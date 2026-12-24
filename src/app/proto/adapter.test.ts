@@ -1,36 +1,37 @@
 import { describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
 import { noHands } from '../controls/input';
+import { gasRound, isPastEdge, keepFresh, ringsOf, ringWorth, slingOffer } from './adapter';
 import {
+  BELTS_AT,
   buildCourse,
   CORNER_AT,
   chooseCourse,
   courseFor,
   courseOf,
+  courseTitle,
   FLANK_AT,
   FREE_FLIGHT,
   GLIDE_AT,
-  gasRound,
   HAIRPIN_AT,
-  isPastEdge,
-  keepFresh,
-  ringsOf,
-  ringWorth,
-  slingOffer,
-} from './adapter';
+  LADDER,
+  LIGHTHOUSE,
+  LIGHTHOUSE_AT,
+  nextCourse,
+} from './courses';
 
 describe('courses', () => {
-  it('come as a map full of mist, the same without, a full one, the belts, and then new ring maps', () => {
-    const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
+  it('come as a map full of mist, a straight, the same map without mist, a full one, the belts, and then ring maps', () => {
+    const courses = [1, 2, 3, 4, 5, 6, 7].map((n) => courseFor(n, 1));
     expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
-      6, 6, 6, 3, 6, 6,
+      6, 6, 6, 6, 3, 6, 6,
     ]);
     expect(courses.map((leg) => leg.mist?.[0]?.drag)).toEqual([
       0.8,
-      ...Array.from({ length: 5 }, () => undefined),
+      ...Array.from({ length: 6 }, () => undefined),
     ]);
-    expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
-    expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
+    expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[2]!.gates);
+    expect(courses[5]!.gates[0]).not.toEqual(courses[6]!.gates[0]);
   });
 
   it('have the corner round a star, the hulls to glide on and the giant planet among them, and go on after them', () => {
@@ -41,7 +42,7 @@ describe('courses', () => {
   });
 
   it('give about the same speed in all, however many rings they have', () => {
-    for (const number of [2, 4]) {
+    for (const number of [2, BELTS_AT]) {
       const leg = courseFor(number, 1);
       const sum = ringWorth(leg) * leg.gates.length;
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
@@ -49,8 +50,18 @@ describe('courses', () => {
     }
   });
 
+  it('begin with the star, and then go on by number', () => {
+    const leg = courseFor(LIGHTHOUSE_AT, 1.5);
+    expect(ghosts.isSystem(leg)).toBe(true);
+    expect(chooseCourse(LIGHTHOUSE_AT, 1.5)).toEqual(LIGHTHOUSE);
+    const walk = [LIGHTHOUSE_AT];
+    while (walk.length < 4) walk.push(nextCourse(walk.at(-1)!));
+    expect(walk.map(courseTitle)).toEqual(['The Lighthouse', 'Course 1', 'Course 2', 'Course 3']);
+    expect(nextCourse(FREE_FLIGHT)).toBe(1);
+  });
+
   it('count extra rings apart from those they ask for', () => {
-    const leg = courseFor(4, 1);
+    const leg = courseFor(BELTS_AT, 1);
     leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
     const s = momentum.createFlight(leg, 0.8);
     s.gateTaken[1] = 1;
@@ -142,7 +153,7 @@ describe('a recorded flight', () => {
     expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 
-  it('turns by less than a right angle on course 3, and by more on course 5', () => {
+  it('turns by less than a right angle on the second of the ladder, and by more on the first of the ring maps', () => {
     const sharpest = (number: number): number => {
       const stops = [{ x: 0, y: 0, z: 0 }, ...buildCourse(chooseCourse(number, 1)).gates];
       const ways = stops.slice(1).map((to, i) => {
@@ -154,8 +165,8 @@ describe('a recorded flight', () => {
         ...ways.slice(1).map((way, i) => way.reduce((d, v, k) => d + v * ways[i]![k]!, 0)),
       );
     };
-    expect(sharpest(3)).toBeGreaterThan(0);
-    expect(sharpest(5)).toBeLessThan(0);
+    expect(sharpest(LADDER[1]!)).toBeGreaterThan(0);
+    expect(sharpest(BELTS_AT + 1)).toBeLessThan(0);
     expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
   });
 
@@ -166,7 +177,7 @@ describe('a recorded flight', () => {
     ];
     const run = (over: object) =>
       ({
-        course: { ...chooseCourse(5, 1), options: RINGS, stamp: 0, ...over },
+        course: { ...chooseCourse(BELTS_AT + 1, 1), options: RINGS, stamp: 0, ...over },
       }) as never;
     expect(courseOf(run({}))?.gates).toHaveLength(6);
     for (const over of [

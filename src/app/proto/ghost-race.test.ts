@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
-import { buildCourse, chooseCourse } from './adapter';
+import { buildCourse, chooseCourse, LADDER } from './courses';
 import { defaultTuning, GhostRace } from './ghost-race';
 
 const ENTRY_W = 0.8;
 const MODEL = { startFuel: 100 };
 const DT = 1 / 120;
-const COURSE = chooseCourse(2, 1);
+const COURSE = chooseCourse(LADDER[0]!, 1);
 const LEG = buildCourse(COURSE);
 const ME = { name: 'Zib', rung: 'player', when: 0 } as const;
 
@@ -28,7 +28,7 @@ function fly(cruise: number, change?: Change, course = COURSE): ghosts.GhostRun 
   return recorder.finish(ME)!;
 }
 
-/** On course 2, with all simulated ghosts ready. */
+/** On course 3, with all simulated ghosts ready. */
 function race(): GhostRace {
   const made = new GhostRace(ENTRY_W, MODEL);
   begin(made);
@@ -138,7 +138,7 @@ describe('the ghosts of a course', () => {
     made.start(choice, { leg: buildCourse(choice), tuning: momentum.FLIGHT_TUNING });
     made.work();
     expect(made.rivals()).toEqual([]);
-    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [] });
+    expect(made.finish(null)).toEqual({ isBest: false, before: null, lines: [], splits: [] });
   });
 });
 
@@ -210,11 +210,11 @@ describe('a pasted run', () => {
 
   it('waits on its own course, and says which that is', () => {
     const made = race();
-    const other = chooseCourse(3, 1.5);
+    const other = chooseCourse(LADDER[1]!, 1.5);
     const result = made.paste(ghosts.writeRunCode(fly(140, undefined, other))!);
     expect(result).toMatchObject({ ok: true, isHere: false });
     expect(result.words).toBe(
-      'Zib is in the list. It is on course 3, with the rocks slider at 1.5.',
+      'Zib is in the list. It is on course 4, with the rocks slider at 1.5.',
     );
     expect(made.rivals()).toHaveLength(3);
     const leg = buildCourse(other);

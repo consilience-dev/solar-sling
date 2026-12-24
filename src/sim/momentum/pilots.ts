@@ -8,6 +8,8 @@ export {
   idle,
   type Line,
   linePilot,
+  listeningPilot,
+  menderPilot,
   neverLiftsPilot,
   type Pilot,
   type RowMove,

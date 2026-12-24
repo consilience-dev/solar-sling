@@ -93,3 +93,15 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **`guide`** has the places for the buoys of the ship's computer: safe, and never the quickest.
 - **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.
 - A hit costs speed and light and never the flight (`isSafe`).
+
+## The straight
+
+`makeStraight(density)` is the second course: six wide rings on one long bend of 8,000 cu, with no mist and no rock within 160 cu of the way. A ship that holds the engine down from start to finish reaches 600 cu/s and takes every ring, if its pilot looks two or three wisps ahead. `straight.test.ts` flies that pilot from 15 places, and a slow and late one.
+
+## Free flight
+
+`makeOpenSpace(density)` is ring map 1 without its rings, for trying moves. Two giants and a flat hull of 1,100 by 260 cu stand near the start.
+
+## Giants
+
+Every ring map has four giants (`leg.giants`), rocks of 100 to 400 cu to find the way by. Each is long, split, or ringed by rubble. They keep 300 cu off the way, and none stands straight behind a ring as seen from the one before. In return, half of the small rocks far from the way are gone.

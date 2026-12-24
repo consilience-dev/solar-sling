@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ghosts } from '@/sim';
-import { buildCourse, chooseCourse, courseOf, isFreeFlight, ROW } from './adapter';
+import { isFreeFlight } from './adapter';
+import { buildCourse, chooseCourse, courseOf, ROW } from './courses';
 import { GhostWatch } from './ghost-watch';
 import { flyRow } from './row';
 
