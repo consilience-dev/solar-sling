@@ -116,13 +116,17 @@ const TUNING = {
   bothEngines: ['#engines', '#manual'],
   /** With this ending to its address the page draws the plain sketch, as it does where WebGL is missing. */
   sketch: '#sketch',
+  /**
+   * PG wants the race first and the lessons kept ready (24 December, 06:51 UTC). With this ending to its address the page
+   * starts with the first lesson and shows the way to the others. Without it nothing leads to them.
+   */
+  lessons: '#lessons',
   /** With one of these endings to its address the page starts with that course. */
   courses: {
     '#corner': CORNER_AT,
     '#glide': GLIDE_AT,
     '#flank': FLANK_AT,
     '#hairpin': HAIRPIN_AT,
-    '#lessons': LESSONS_AT,
   } as Readonly<Record<string, number>>,
 };
 
@@ -167,8 +171,11 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
 const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
+const HAS_LESSONS = window.location.hash === TUNING.lessons;
 /** The course that the page opens with. */
-const FIRST_SEED = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
+const FIRST_SEED = HAS_LESSONS
+  ? LESSONS_AT
+  : (TUNING.courses[window.location.hash] ?? TUNING.firstSeed);
 
 const share = (w: number): number => Math.tanh(w);
 
@@ -234,13 +241,16 @@ class Page {
   private readonly drills = new Drills();
   /** The player has been to the lessons in this visit. */
   private isLearning = false;
-  private readonly lessons = new LessonDesk({
-    again: () => this.restart(this.seed),
-    next: () => this.restart(this.next()),
-    show: () => this.showMove(),
-    skip: () => this.stopWatching(),
-    open: (number) => this.restart(number),
-  });
+  private readonly lessons = new LessonDesk(
+    {
+      again: () => this.restart(this.seed),
+      next: () => this.restart(this.next()),
+      show: () => this.showMove(),
+      skip: () => this.stopWatching(),
+      open: (number) => this.restart(number),
+    },
+    HAS_LESSONS,
+  );
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
   private missed = 0;
@@ -401,7 +411,7 @@ class Page {
   }
 
   private next(): number {
-    return nextCourse(this.picker.wanted, this.isLearning);
+    return nextCourse(this.picker.wanted, this.isLearning, HAS_LESSONS);
   }
 
   /** A new flight, now if the course is here, and otherwise as soon as it has been fetched. */
