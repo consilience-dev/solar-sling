@@ -132,9 +132,14 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
 });
 
 describe('the race of two systems', () => {
+  /** From one Lighthouse to another, which leaves the pilot every side to pick. */
+  const FREE: starRun.RunPlan = {
+    ...RACE,
+    sections: [RACE.sections[0]!, RACE.sections[1]!, RACE.sections[0]!, RACE.sections[3]!],
+  };
   /** Flies to the second system, with the stick held so in the crossing. */
-  const toPair = (stick: { x: number; y: number }) => {
-    const session = new RunSession(RACE, runTuning());
+  const toSecond = (stick: { x: number; y: number }, plan = FREE) => {
+    const session = new RunSession(plan, runTuning());
     const pilot = momentum.linePilot(lines.legend);
     while (!(session.run.system && session.run.results.length > 0)) {
       session.steer({ ...stick, back: false });
@@ -142,14 +147,14 @@ describe('the race of two systems', () => {
     }
     return session;
   };
-  const pair = arrivalOf(fetchedMap('pair')!.build(1, {}))!;
+  const shellOf = (id: string) => arrivalOf(fetchedMap(id)!.build(1, {}))!;
 
   it('sets the ship down where the pilot chose, or on the mark of the computer', () => {
-    const own = toPair({ x: 0, y: 0 });
+    const own = toSecond({ x: 0, y: 0 });
     const ownResult = own.run.results[1]!;
-    expect(Math.abs(ownResult.mark!.right - pair.own.right)).toBeLessThan(0.002);
+    expect(Math.abs(ownResult.mark!.right - shellOf('lighthouse').own.right)).toBeLessThan(0.002);
     expect(ownResult.markAt).toBe(0.5);
-    const left = toPair({ x: -1, y: 0 });
+    const left = toSecond({ x: -1, y: 0 });
     const result = left.run.results[1]!;
     expect(result.mark).toEqual({ right: -1, up: 0 });
     // At once, as the ship turned.
@@ -158,17 +163,20 @@ describe('the race of two systems', () => {
     expect(result.seconds).toBe(ownResult.seconds);
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     const { x, y, z, vx, vy, vz } = left.flight;
-    expect({ x, y, z, vx, vy, vz }).toEqual(crossing.arrivalAt(pair, { right: -1, up: 0 }));
+    expect({ x, y, z, vx, vy, vz }).toEqual(
+      crossing.arrivalAt(shellOf('lighthouse'), { right: -1, up: 0 }),
+    );
     expect(left.flight.seconds).toBe(0);
     expect(left.flight.charge).toBe(0);
   });
 
-  it('goes over the star where the map does not offer the side that was picked', () => {
-    expect(toPair({ x: 1, y: 0 }).run.results[1]!.mark).toEqual({ right: 0, up: 1 });
+  it('leaves the arrival at the Pair to the computer, whatever the stick does', () => {
+    const [pushed, left] = [toSecond({ x: 0, y: 1 }, RACE), toSecond({ x: 0, y: 0 }, RACE)];
+    expect(pushed.run.results[1]).toEqual(left.run.results[1]);
   });
 
   it('starts the second system again on the same mark', () => {
-    const session = toPair({ x: 0, y: 1 });
+    const session = toSecond({ x: 0, y: 1 });
     const { x, y, z } = session.flight;
     session.advance(1, momentum.idle);
     session.restartSection();
@@ -178,11 +186,12 @@ describe('the race of two systems', () => {
   });
 
   it.each([
+    ['right', 1, 0],
     ['over', 0, 1],
     ['under', 0, -1],
     ['left', -1, 0],
   ])('carries idle hands on to the end from the %s side', (_, x, y) => {
-    const session = toPair({ x, y });
+    const session = toSecond({ x, y });
     for (let t = 0; !starRun.isOver(session.run) && t < 90; t += FRAME)
       session.advance(FRAME, momentum.idle);
     expect(starRun.isOver(session.run)).toBe(true);

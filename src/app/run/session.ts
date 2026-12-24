@@ -72,6 +72,8 @@ const TUNING = {
   /** A ship comes out of a crossing tail first. The hands get it when it has come round, s. The picture's `TURN`. */
   turnIn: 0.9,
   startFuel: 100,
+  /** Systems where no side is quicker than the computer's own place. A pick with one right answer is no choice. */
+  noPick: ['pair'],
 };
 
 /**
@@ -184,7 +186,8 @@ export class RunSession {
 
   private shellAhead(): crossing.ArrivalShell | null {
     const next = starRun.awaitedSystem(this.run);
-    return next && arrivalOf(this.legOf(next));
+    const shell = next && arrivalOf(this.legOf(next));
+    return shell && TUNING.noPick.includes(next.map) ? { ...shell, sides: [] } : shell;
   }
 
   private enter(): void {
