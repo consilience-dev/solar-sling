@@ -95,7 +95,7 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   engine pushes, so it takes a ship that drifts and lets one that flies go through. A ship that does nothing after its first
   push is carried through the open gate in 17 to 27 s. Whoever follows the buoys with the trigger held takes 17 s.
 - **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
-  In front of it with the sling takes 7 to 9 s, and so fly the ghosts of the Legend and the Ace.
+  In front of it with the sling takes 7 to 9 s.
 - **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
   shorter crossing, costs a lower or a slower pass.
 - **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to
