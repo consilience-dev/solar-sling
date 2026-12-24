@@ -182,12 +182,9 @@ function tellAhead(): void {
 function setLook(look: Look): void {
   choices.look = look;
   picture.setLook(look);
-  switchLook.textContent = lookText();
   for (const retick of reticks) retick();
 }
-/** The button in flight names the view that is on. */
-const lookText = () => `${LOOKS.find(({ look }) => look === choices.look)!.name} (V)`;
-const switchLook = make('button', { type: 'button' }, lookText());
+const switchLook = make('button', { type: 'button' }, 'View (V)');
 const otherLook = () => {
   switchLook.blur();
   setLook(choices.look === 'sky' ? 'dot' : 'sky');
@@ -208,7 +205,7 @@ const card = make(
   ),
   make(
     'p',
-    { className: 'keys' },
+    { className: 'keys views' },
     'Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y changes between them at any moment.',
   ),
   row('Light-years', 'lightYears', DISTANCES, count),
