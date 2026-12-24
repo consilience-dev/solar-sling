@@ -250,8 +250,9 @@ const SYSTEM_LEADS: Readonly<
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
     'Your time is the arrival at the next star, and more light makes that trip shorter. Which way round is up to you.',
   'The Pair': (sling, thrust, side) =>
-    'Gather light until the gate opens, then fly through. The golden star charges the drive too: lean in and skim ' +
-    `its face, and the gate opens sooner. At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
+    `Gather light until the gate opens, then fly through. Lean ${side} until the nose is over the ${side} half of the ` +
+    'white star, and keep it level: the gate opens sooner. ' +
+    `At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
 };
 

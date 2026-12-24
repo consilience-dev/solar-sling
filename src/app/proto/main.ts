@@ -665,8 +665,6 @@ class Page {
       const frame = { alpha, dt: watch.isPaused ? 0 : this.undrawn * watch.rate, time: now };
       this.view.setShips([]);
       this.view.setLock(watch.lock.index);
-      const isCrossing = ghosts.isSystem(flight.leg) && !this.lessons.current;
-      this.view.setLightWorth(isCrossing ? crossingAhead(flight).rate : null);
       this.view.setDriftWarning(false);
       this.view.setApproach(null);
       // It is the teacher of the glide, and so belongs to the showing.
@@ -966,8 +964,6 @@ class Page {
       const from = this.prev.seconds;
       this.view.setShips(this.race.ships(from + (s.seconds - from) * alpha));
       this.view.setLock(this.lock.index);
-      const isCrossing = ghosts.isSystem(s.leg) && !this.lessons.current;
-      this.view.setLightWorth(isCrossing ? crossingAhead(s).rate : null);
       this.view.look(...this.controls.look());
       this.view.update(this.prev, s, frame, this.events, gaugesOf(s, this.gauges));
       this.undrawn = 0;

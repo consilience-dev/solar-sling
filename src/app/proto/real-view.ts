@@ -57,7 +57,6 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setWorldIsDown: (on) => view.setWorldIsDown(on),
       setWheels: (on) => view.setWheels(on),
       setPushMark: (on) => view.setPushMark(on),
-      setLightWorth: (saves) => view.setLightWorth(saves),
       setEdgeRush: (on) => view.setEdgeRush(on),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,

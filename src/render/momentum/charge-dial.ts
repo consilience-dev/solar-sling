@@ -18,11 +18,9 @@ const TUNING = {
   words: { out: 1.4, up: 0.62, scale: 2.4 },
   /** As the gate opens a second ring runs outward to so many times the size, and the words stand, s. */
   open: { seconds: 0.9, grows: 7, widthPx: 14, rings: 3, apart: 0.16, words: 1.8, scale: 2.4 },
-  /** A second of light is worth staying for when it saves more than itself on the crossing, s. */
-  stay: 1,
 } as const;
 
-const COLORS = { shut: '#ff8a5c', open: '#a6ffca', saves: '#ffe96b' };
+const COLORS = { shut: '#ff8a5c', open: '#a6ffca' };
 const FILLS = new Color('#ff7a1f');
 
 type Charging = Pick<momentum.FlightState, 'charge' | 'light'>;
@@ -40,30 +38,21 @@ export function dialShown({ charge, light }: Readonly<Charging>): number {
   return charge >= TUNING.stays ? 1 : clamp01((light - from) / (to - from));
 }
 
-/**
- * The words beside it: how full the charge is, then what one more second here saves, for as long as that is more
- * than the second. Otherwise the pilot had better go, and reads that the gate is open.
- */
+/** The words beside it: how full the charge is, and for a moment that the gate is open. */
 export function dialWords(
   s: Readonly<Charging>,
   openFor: number,
-  saves: number | null,
 ): { text: string; color: string } | null {
   // Never more than there is: 99.9% is not yet a gate.
   if (s.charge < 1)
     return dialShown(s) > 0
       ? { text: `${Math.floor(100 * s.charge + 1e-9)}%`, color: COLORS.shut }
       : null;
-  const isGain = saves !== null && saves > TUNING.stay;
-  if (openFor < TUNING.open.words && !isGain) return { text: 'GATE OPEN', color: COLORS.open };
-  if (!isGain) return null;
-  return { text: `+1 S HERE: −${saves.toFixed(1)} S`, color: COLORS.saves };
+  return openFor < TUNING.open.words ? { text: 'GATE OPEN', color: COLORS.open } : null;
 }
 
 /** The charge of the ship where the pilot looks: round the ship itself. */
 export class ChargeDial {
-  /** Seconds of the crossing that one more second in this light saves, or null in the dark or while the gate is shut. */
-  saves: number | null = null;
   private openFor = Number.POSITIVE_INFINITY;
   private was = Number.POSITIVE_INFINITY;
   private readonly at = new Vector3();
@@ -110,7 +99,7 @@ export class ChargeDial {
       const style = { widthPx: open.widthPx * (1 - 0.7 * k), billboard: true };
       marks.hoop(x, y, z, size, GAME_COLORS.gain, 5 * (1 - k) + 1, 1 - k, style);
     }
-    const says = dialWords(s, this.openFor, this.saves);
+    const says = dialWords(s, this.openFor);
     if (!says) return;
     const { at, aside } = this;
     at.copy(ship).addScaledVector(
