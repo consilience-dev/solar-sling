@@ -101,6 +101,18 @@
 .race-clock {
   font-size: var(--fs-28);
 }
+.race-clock.is-dim .ui-bignum {
+  opacity: 0.62;
+}
+.race-flown {
+  display: inline-grid;
+  margin-left: var(--s-3);
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  vertical-align: middle;
+}
 .race-added {
   margin-left: var(--s-3);
   color: var(--race-behind);
@@ -173,9 +185,6 @@
 }
 .race-crossing b {
   font-size: var(--fs-16);
-}
-.race-crossing .is-dim {
-  color: var(--c-text-2);
 }
 .race-crossing .pays {
   color: var(--c-gain);

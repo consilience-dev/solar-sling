@@ -236,13 +236,16 @@ describe('the display of a race', () => {
     expect(mount.querySelector('.race-crossing')).toBeNull();
   });
 
-  it('shows the time at the next star in its place where one is given, dim until the gate opens', async () => {
+  it('makes the time at the next star the large number where one is given, dim until the gate opens', async () => {
     await update({ crossing: { seconds: null, rate: null, arrival: 24.68 } });
-    expect(text('.race-crossing')).toBe('Arrival 24.6 s');
-    expect(mount.querySelector('.race-crossing .is-dim')).not.toBeNull();
+    expect(text('.race-clock')).toBe('24.6arrivalflown 27.4');
+    expect(text('.race-crossing')).toBe('');
+    expect(mount.querySelector('.race-clock.is-dim')).not.toBeNull();
     await update({ crossing: { seconds: 15.7, rate: 1.2, arrival: 24.68 } });
-    expect(text('.race-crossing')).toBe('Arrival 24.6 sEach second in this light saves 1.2 s');
-    expect(mount.querySelector('.race-crossing .is-dim')).toBeNull();
+    expect(text('.race-crossing')).toBe('Each second in this light saves 1.2 s');
+    expect(mount.querySelector('.race-clock.is-dim')).toBeNull();
+    await update({ crossing: null });
+    expect(text('.race-clock')).toBe('27.4');
   });
 
   it('counts the hits in place of a hull that cannot break', async () => {

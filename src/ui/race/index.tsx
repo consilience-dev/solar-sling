@@ -53,6 +53,10 @@ interface Shows {
   isUp: Signal<boolean>;
   speed: Signal<string>;
   clock: Signal<string>;
+  /** The seconds flown, where the clock shows the arrival, or nothing. */
+  flown: Signal<string>;
+  /** The arrival is not yet one that the pilot can have. */
+  isDim: Signal<boolean>;
   /** What going back to a ring has just put on the clock, or nothing. */
   added: Signal<string>;
   taken: Signal<number>;
@@ -175,9 +179,11 @@ const Charge = ({
 const CrossingLine = ({ line }: { line: Signal<CrossingText | null> }) =>
   line.value && (
     <div class="race-crossing">
-      <p class={line.value.isDim ? 'is-dim' : ''}>
-        {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
-      </p>
+      {line.value.what && (
+        <p>
+          {line.value.what} {line.value.seconds && <b>{line.value.seconds}</b>}
+        </p>
+      )}
       <p class={line.value.tone}>{line.value.rate}</p>
     </div>
   );
@@ -213,6 +219,15 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
 const Added = ({ text }: { text: Signal<string> }) =>
   text.value ? <b class="race-added">{text}</b> : null;
 
+/** What the large number is, and the small one beside it. */
+const Flown = ({ text }: { text: Signal<string> }) =>
+  text.value ? (
+    <span class="race-flown">
+      <span>arrival</span>
+      <span>flown {text}</span>
+    </span>
+  ) : null;
+
 const Race = ({ shows, children }: { shows: Shows; children: ComponentChildren }) =>
   shows.isRace.value ? (
     <div class={`race-top race-plate ${shows.charge.value === null ? '' : 'is-system'}`}>
@@ -224,8 +239,9 @@ const Flight = ({ shows }: { shows: Shows }) =>
   shows.isUp.value && !shows.result.value ? (
     <div class="race-flight">
       <Race shows={shows}>
-        <div class="race-clock">
+        <div class={`race-clock ${shows.isDim.value ? 'is-dim' : ''}`}>
           <Digits text={shows.clock} />
+          <Flown text={shows.flown} />
           <Added text={shows.added} />
         </div>
         {shows.charge.value === null ? (
@@ -268,6 +284,8 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     isUp: signal(true),
     speed: signal('0'),
     clock: signal(clockText(0)),
+    flown: signal(''),
+    isDim: signal(false),
     added: signal(''),
     taken: signal(0),
     of: signal(0),
@@ -345,7 +363,11 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       const { rings, charge } = data;
       shows.isRace.value = rings !== null;
       shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
-      shows.clock.value = clockText(data.seconds ?? 0);
+      const arrival = data.crossing?.arrival;
+      const flown = clockText(data.seconds ?? 0);
+      shows.clock.value = arrival === undefined ? flown : clockText(arrival);
+      shows.flown.value = arrival === undefined ? '' : flown;
+      shows.isDim.value = arrival !== undefined && data.crossing?.seconds === null;
       const cost = (data.added ?? 0) - added;
       added += cost;
       // By the clock beside it, so that a pause or a slow computer does not swallow it.

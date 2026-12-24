@@ -51,14 +51,13 @@ export function gapText(seconds: number): string {
 
 /** The crossing ahead, in words. */
 export interface CrossingText {
+  /** Empty where the clock has the arrival, which says more. */
   what: string;
   seconds: string;
   /** What the light saves now. Empty in the dark. */
   rate: string;
   /** Whether a second in this light saves more than a second of the crossing. */
   tone: string;
-  /** The time is not yet one that the pilot can have. */
-  isDim: boolean;
   /** Two with the same key read the same. */
   key: string;
 }
@@ -78,16 +77,10 @@ export function crossingText({
   arrival,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
   const isShut = seconds === null;
-  const ahead =
-    arrival === undefined
-      ? {
-          what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
-          seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
-        }
-      : { what: 'Arrival', seconds: `${clockText(arrival)} s` };
+  const what = isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:';
   const text = {
-    ...ahead,
-    isDim: isShut && arrival !== undefined,
+    what: arrival === undefined ? what : '',
+    seconds: isShut || arrival !== undefined ? '' : `${seconds.toFixed(1)} s`,
     rate: rateText(rate),
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
