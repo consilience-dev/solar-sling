@@ -7,13 +7,19 @@
  * `pair` or `loop-grip10`. It prints a line every `--every` seconds and at each picture, and ends at `--end` or at the
  * end of the flight, whose card it reads out. `end` among the shots is a picture of that card. Keys are named as in
  * run-frames.mjs. They act to the nearest 1/120 s, and not in the first 0.03 s.
+ *
+ * `--pad "RT 0-5, LX=0.6 1-2.5, LY=-1 3+0.4, RB 2-8, A 3+0.1"` flies by an Xbox controller on the same clock, alone or
+ * beside the keys: sticks LX, LY, RX, RY from -1 to 1 with right and up positive, LT and RT from 0 to 1, A B X Y LB RB,
+ * L3 R3 VIEW MENU, and the D-pad UP DOWN LEFT RIGHT. The page reads it as it reads a real one, with its dead zone and
+ * its way of turning for a controller. It has the buttons of the page's first preset: RT engine, LT reverse, LB and RB
+ * roll, X sling, A dodge, R3 kick, Y camera.
  */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { preview } from 'vite';
 import { launch, watchErrors } from './browser.mjs';
-import { eventsOf, holdsOf } from './run-frames-plan.mjs';
+import { eventsOf, holdsOf, padHoldsOf } from './run-frames-plan.mjs';
 
 /** One step of the model, so that a key acts at the step that it is meant for. */
 const FRAME = 1 / 120;
@@ -23,6 +29,7 @@ const CARD = 2;
 const { values: args } = parseArgs({
   options: {
     keys: { type: 'string', default: '' },
+    pad: { type: 'string', default: '' },
     page: { type: 'string', default: '' },
     end: { type: 'string', default: '30' },
     shots: { type: 'string', default: '' },
@@ -35,13 +42,30 @@ const [width, height] = args.size.split('x').map(Number);
 const shots = args.shots.split(',').filter(Boolean);
 const events = eventsOf({
   holds: holdsOf(args.keys),
+  pad: padHoldsOf(args.pad),
   shots: shots.filter((shot) => shot !== 'end').map(Number),
   ...{ every: Number(args.every), end: Number(args.end), frame: FRAME },
 });
 
+/** Runs in the page before its own code: a controller as the browser shows one, which `__pad` moves. */
+function plugIn() {
+  const pad = {
+    ...{ id: 'Xbox Wireless Controller', index: 0, connected: true, mapping: 'standard' },
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+  };
+  Object.defineProperty(navigator, 'getGamepads', { value: () => [pad] });
+  window.__pad = (changes) => {
+    for (const { kind, index, value } of changes) {
+      if (kind === 'axis') pad.axes[index] = value;
+      else pad.buttons[index] = { pressed: value > 0, touched: value > 0, value };
+    }
+  };
+}
+
 const whole = (...values) => values.map((v) => v.toFixed(0)).join(' ');
 const lineOf = (b) => {
-  const { sling } = b;
+  const { sling, aim } = b;
   const words = [
     `${b.seconds.toFixed(2).padStart(6)} s`,
     `at ${whole(b.x, b.y, b.z)}`,
@@ -55,6 +79,10 @@ const lineOf = (b) => {
   if (sling)
     words.push(
       `sling ${whole(sling.length)} long, pull ${whole(sling.pull)}, at ${whole(sling.x, sling.y, sling.z)}`,
+    );
+  if (aim)
+    words.push(
+      `aim ${aim.isThrough ? 'through' : 'beside'}, ${whole(aim.aside)} from the middle in ${aim.seconds.toFixed(1)} s`,
     );
   if (b.outcome) words.push(b.outcome);
   return words.join(' · ');
@@ -71,6 +99,7 @@ let errors = [];
 try {
   const page = await browser.newPage({ viewport: { width, height } });
   errors = watchErrors(page);
+  if (args.pad) await page.addInitScript(plugIn);
   const address = ['manual', args.page].filter(Boolean).join('-');
   await page.goto(`${server.resolvedUrls.local[0]}#${address}`);
   await page.waitForFunction(() => window.__proto, null, { timeout: 90_000 });
@@ -101,7 +130,7 @@ try {
   }
   if (now.cardUp || !(now.seconds > 0)) throw new Error('The flight did not begin.');
   const stepsFlown = () => Math.round(now.seconds / FRAME);
-  for (const { frame, up, down, isLine, isShot } of events) {
+  for (const { frame, up, down, pad, isLine, isShot } of events) {
     // By the flight's own clock, since a frame of the page may now and then fly two steps or none.
     if (frame > stepsFlown()) await fly(frame - stepsFlown(), isShot);
     now = await brief();
@@ -110,6 +139,7 @@ try {
     if (now.outcome) break;
     for (const code of up) await page.keyboard.up(code);
     for (const code of down) await page.keyboard.down(code);
+    if (pad) await page.evaluate((changes) => window.__pad(changes), pad);
   }
   if (now.outcome) {
     await fly(CARD / FRAME, true);
