@@ -366,11 +366,15 @@ export function rockName(leg: FlightLeg, rock: number): string {
   return systemName(leg, rock) ?? 'ROCK';
 }
 
-/** Seconds until the present drift comes closest to a rock, and how far from its centre. */
+/**
+ * Seconds until the present drift comes closest to a rock, and how far from its centre. `touch` is when it is at the skin,
+ * or within `margin` of it: for a star that is long before. Infinity where it goes by.
+ */
 export function closestPass(
   rock: FlightLeg['rocks'][number],
   pose: FlightPose,
-): { seconds: number; distance: number } {
+  margin = 0,
+): { seconds: number; distance: number; touch: number } {
   const { t, pace, position: p, velocity: v } = pose;
   const now = momentum.rockAt(rock, t, rockNow);
   const soon = momentum.rockAt(rock, t + MOMENT, rockSoon);
@@ -383,7 +387,9 @@ export function closestPass(
   const speed2 = ux * ux + uy * uy + uz * uz;
   const seconds = speed2 > 0 ? Math.max(0, (dx * ux + dy * uy + dz * uz) / speed2) : 0;
   const distance = Math.hypot(dx - ux * seconds, dy - uy * seconds, dz - uz * seconds);
-  return { seconds, distance };
+  const reach = rock.radius + margin;
+  const before = distance < reach ? Math.sqrt((reach * reach - distance * distance) / speed2) : 0;
+  return { seconds, distance, touch: distance < reach ? Math.max(0, seconds - before) : Infinity };
 }
 
 /** Seconds until the ship is at a ring if it closes in on it as it does now. Infinity if it does not. */
@@ -804,8 +810,8 @@ export class FlightHud {
       const [x, y, z] = momentum.rockAt(r, pose.t, this.rock);
       const away = this.away({ x, y, z });
       if (away > label.look * 2) return;
-      const { seconds, distance } = closestPass(r, pose);
-      const hits = distance < r.radius + threat.margin && seconds < threat.seconds;
+      const { touch: seconds } = closestPass(r, pose, threat.margin);
+      const hits = seconds < threat.seconds;
       if (hits) {
         if (seconds < this.danger) this.threatName = rockName(leg, i);
         this.danger = Math.min(this.danger, seconds);
