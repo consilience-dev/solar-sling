@@ -2,6 +2,7 @@ import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
 import { chooseCourse, courseOf, isFreeFlight, ringWorth } from './adapter';
 import type { Ship } from './commands';
+import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
 
 const TUNING = {
@@ -46,6 +47,11 @@ export interface Gap {
   text: string;
 }
 
+/** A mark that the player has just passed in a system, and how far behind each ghost they were there. */
+export interface SplitNews extends ghosts.Split {
+  gaps: Gap[];
+}
+
 export interface RaceResult {
   /** The flight is the best on this course now. */
   isBest: boolean;
@@ -53,6 +59,8 @@ export interface RaceResult {
   before: ghosts.RunResult | null;
   /** One sentence for each ghost that flew along. */
   lines: string[];
+  /** In a system: every mark of this flight in order, and the gate. None on a course of rings. */
+  splits: SplitNews[];
 }
 
 export type Pasted =
@@ -87,6 +95,8 @@ interface Course {
   ship: Ship;
   maker: ghosts.GhostMaker;
   best: Rival | null;
+  /** Where the best for the settings of the last flight is kept. */
+  key: string;
   last: Rival | null;
   pasted: Rival[];
   /** What the player ticked. Until then the default. */
@@ -121,21 +131,26 @@ export class GhostRace {
   private seconds = 0;
   /** Rings that the player has taken in this flight. */
   private readonly taken = new Set<number>();
+  /** The player's charge when it was last asked for. */
+  private charge = 0;
+  private marks = 0;
   private pastes = 0;
 
   constructor(
     private readonly entryW: number,
     /** What the page changes in the model's own tuning. */
     private readonly model: Partial<momentum.FlightTuning> = {},
+    private readonly home: RunHome = deviceHome(),
   ) {}
 
   /** Call it with every new flight, also on the same course. */
   start(choice: ghosts.CourseChoice, { leg, tuning }: Pick<Flight, 'leg' | 'tuning'>): void {
-    this.seconds = 0;
+    this.seconds = this.charge = this.marks = 0;
     this.slots.fill(null);
     this.taken.clear();
     this.tuning = tuning;
     this.here = isFreeFlight(leg) ? null : this.courseFor(choice, leg, shipOf(tuning));
+    if (this.here) this.recall(this.here, runKey(choice, tuning));
   }
 
   /** Once in every frame. While the player flies it does only a little, because the frame has better uses. */
@@ -170,7 +185,7 @@ export class GhostRace {
       const { run } = slot.rival;
       ghosts.poseAt(run, seconds, slot.pose);
       slot.ship.events = ghosts.eventsBetween(run, from, seconds);
-      slot.ship.isAhead = ringsBy(run, seconds) > this.taken.size;
+      slot.ship.isAhead = progressBy(run, seconds) > this.taken.size + this.marks;
       list[i] = slot.ship;
     });
     return list;
@@ -182,9 +197,28 @@ export class GhostRace {
    */
   gaps(ring: number, seconds: number): Gap[] {
     this.taken.add(ring);
+    return this.gapsBy((run) => ghosts.gapAt(run, ring, seconds));
+  }
+
+  /**
+   * In a system: the marks that the charge has passed since the last call, seldom more than one. Call it at every step
+   * or every frame of the flight, with the ship as it is. On a course of rings nothing ever comes.
+   */
+  splits({ charge, seconds }: Readonly<Pick<Flight, 'charge' | 'seconds'>>): SplitNews[] {
+    const passed = ghosts.marksBetween(this.charge, charge);
+    this.charge = charge;
+    this.marks += passed.length;
+    return passed.map((mark) => ({
+      name: ghosts.markName(mark),
+      seconds,
+      gaps: this.gapsBy((run) => behind(seconds, ghosts.markAt(run, mark))),
+    }));
+  }
+
+  private gapsBy(gapTo: (run: ghosts.GhostRun) => number | null): Gap[] {
     const out: Gap[] = [];
     for (const rival of this.racing()) {
-      const gap = ghosts.gapAt(rival.run, ring, seconds);
+      const gap = gapTo(rival.run);
       if (gap === null) continue;
       const { name, color } = look(rival);
       out.push({ name, color, seconds: gap, text: ghosts.gapText(gap) });
@@ -198,18 +232,46 @@ export class GhostRace {
    */
   finish(run: ghosts.GhostRun | null, counts = true): RaceResult {
     const { here } = this;
-    if (!run || !here) return { isBest: false, before: null, lines: [] };
+    if (!run || !here) return { isBest: false, before: null, lines: [], splits: [] };
     const before = this.best;
     const last = this.rival('last', 'last', run, here.leg);
     const lines = this.racing().map((rival) =>
       ghosts.versusText(last.result, rival.result, inWords(rival)),
     );
-    if (run.rules.changed) return { isBest: false, before, lines };
+    const splits = ghosts.isSystem(here.leg) ? this.splitsOf(run) : [];
+    if (run.rules.changed) return { isBest: false, before, lines, splits };
     here.last = last;
     const isBest =
       counts && ghosts.canRace(last) && (before === null || ghosts.isBetter(last.result, before));
-    if (isBest) here.best = { ...last, id: 'best', from: 'best' };
-    return { isBest, before, lines };
+    if (isBest) {
+      here.best = { ...last, id: 'best', from: 'best' };
+      const code = ghosts.writeRunCode(run);
+      if (code !== null) this.home.write(here.key, code);
+    }
+    return { isBest, before, lines, splits };
+  }
+
+  /** Each split of a flight of the player's, against every ghost that came by the same mark. */
+  private splitsOf(run: ghosts.GhostRun): SplitNews[] {
+    return ghosts.splitsOf(run).map(({ name, seconds }) => ({
+      name,
+      seconds,
+      gaps: this.gapsBy((ghost) => {
+        const theirs = ghosts.splitsOf(ghost).find((split) => split.name === name);
+        return behind(seconds, theirs?.seconds ?? null);
+      }),
+    }));
+  }
+
+  /** Brings back the best that was kept for these settings, if it is by today's course and rules. */
+  private recall(course: Course, key: string): void {
+    if (course.key === key) return;
+    course.key = key;
+    const code = this.home.read(key);
+    const read = code === null ? null : ghosts.readRunCode(code);
+    if (!read?.ok) return;
+    const kept = this.rival('best', 'best', read.run, course.leg);
+    if (kept.fit === 'same' && ghosts.canRace(kept)) course.best = kept;
   }
 
   /** Every ghost of this course: the simulated ones from the slowest, the player's own, and pasted ones. */
@@ -308,7 +370,7 @@ export class GhostRace {
     if (!course) {
       const tuning = defaultTuning(leg, this.model, ship);
       const maker = new ghosts.GhostMaker(leg, choice, tuning, this.entryW);
-      course = { leg, ship, maker, best: null, last: null, pasted: [], chosen: null };
+      course = { leg, ship, maker, best: null, key: '', last: null, pasted: [], chosen: null };
       this.courses.set(stamp, course);
     }
     return course;
@@ -375,11 +437,14 @@ export class GhostRace {
   }
 }
 
-/** How many rings a run has taken by a moment. */
-function ringsBy(run: Readonly<ghosts.GhostRun>, seconds: number): number {
+const behind = (seconds: number, theirs: number | null): number | null =>
+  theirs === null ? null : seconds - theirs;
+
+/** How many rings a run has taken by a moment, and how many marks its charge has passed. */
+function progressBy(run: Readonly<ghosts.GhostRun>, seconds: number): number {
   let rings = 0;
   for (const { name, step } of run.events)
-    if (name === 'ring' && step * STEP <= seconds) rings += 1;
+    if ((name === 'ring' || name === 'charge') && step * STEP <= seconds) rings += 1;
   return rings;
 }
 
