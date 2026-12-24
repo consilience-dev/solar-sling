@@ -11,8 +11,8 @@ const TUNING = {
   growth: 2 / 3,
   /** How hot the place is at first, K: this much, and more for each cu/s, up to what a hit can heat it to. */
   heat: { least: 900, perSpeed: 7, most: 3200 },
-  /** The heat soaks into the ground: after a while of many times this, s, it falls with the cube root of time. */
-  soak: 0.5,
+  /** It cools by its own glow: after a while of many times this, s, its heat falls with the cube root of time. */
+  glow: 0.5,
   /** What it cools down to, K. */
   cold: 250,
   /** So many of the latest are kept. */
@@ -71,9 +71,9 @@ export const scarRadius = ({ speed }: Pick<Scar, 'speed'>): number =>
 
 /** How hot it still is at a time of the map, K. */
 export function scarHeat({ speed, t }: Pick<Scar, 'speed' | 't'>, now: number): number {
-  const { heat, soak, cold } = TUNING;
+  const { heat, glow, cold } = TUNING;
   const first = clamp(heat.least + heat.perSpeed * speed, 0, heat.most);
-  return cold + (first - cold) * pow(1 + Math.max(0, now - t) / soak, -1 / 3);
+  return cold + (first - cold) * pow(1 + Math.max(0, now - t) / glow, -1 / 3);
 }
 
 /** No more than so many are ever kept. */
