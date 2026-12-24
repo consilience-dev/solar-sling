@@ -1,0 +1,10 @@
+.card dl {
+  margin-top: 8px;
+}
+.card .go {
+  margin-bottom: 14px;
+}
+.level {
+  min-width: 4.2em;
+  font-size: 36px;
+}

@@ -11,6 +11,10 @@ Flight near light speed over a map that is flat and small enough to cross by han
   is put back to its last gate with its level, and both clocks go on. Rings are harmless.
 - `gatePilot` is a plain pilot for tests and for the page's demonstration.
 
-The nose is kept in the ship's own frame, which is also the frame of the picture. Bodies do not pull.
+- `createHolePass` and `stepHolePass` fly past a black hole without spin at the middle of the map, exactly, on the ship's
+  clock. It is asked for by how many degrees the hole should turn a ship with hands off. `localSpeed` gives the speed
+  past someone who hangs still there, which is what the picture and the level need.
+
+The nose is kept in the ship's own frame, which is also the frame of the picture. The bodies of a yard do not pull.
 
 **May import:** `core` and `sim/flight`. The data of the yard is in `gen/light`. Enforced by `npm run boundaries`.
