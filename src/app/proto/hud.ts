@@ -190,7 +190,7 @@ export interface HudActions {
   ghosts(): RivalLine[];
   toggleGhost(id: string): boolean;
   /** Takes a run code and says what became of it. */
-  pasteRun(text: string): string;
+  pasteRun(text: string): Promise<string>;
   /** To watch another flight, by its id among the ghosts. */
   watch(id: string): void;
   /** The row of pickups: to try it, or to watch a pilot take it. */
@@ -706,11 +706,14 @@ export class Hud {
     const said = el('small', 'note');
     paste.addEventListener('input', () => {
       if (!paste.value.trim()) return;
-      said.textContent = this.actions.pasteRun(paste.value);
+      const code = paste.value;
       paste.value = '';
+      void this.actions.pasteRun(code).then((words) => {
+        said.textContent = words;
+        this.refreshGhosts();
+      });
       // The keys fly the ship again.
       paste.blur();
-      this.refreshGhosts();
     });
     this.lastGhosts = '';
     return el('div', 'ghosts', el('h2', '', 'Fly against'), this.ghostLists[place], paste, said);

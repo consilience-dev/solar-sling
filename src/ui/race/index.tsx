@@ -32,6 +32,8 @@ const TUNING = {
   ringPips: 8,
   /** Milliseconds a notice stays up, and how many are up at once. */
   noticeMs: 2000,
+  /** What going back has cost stays beside the clock for so long, s. */
+  addedFor: 2,
   notices: 2,
 };
 
@@ -326,12 +328,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
   let nextId = 0;
   let lastPrompt = 'null';
   let added = 0;
-  let addedTimer: ReturnType<typeof setTimeout> | undefined;
-  const showAdded = (text: string) => {
-    clearTimeout(addedTimer);
-    shows.added.value = text;
-    if (text) addedTimer = setTimeout(() => showAdded(''), TUNING.noticeMs);
-  };
+  let addedUntil = 0;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
   const clear = () => {
     for (const timer of timers.values()) clearTimeout(timer);
@@ -351,8 +348,13 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
       shows.clock.value = clockText(data.seconds ?? 0);
       const cost = (data.added ?? 0) - added;
-      if (cost !== 0) showAdded(cost > 0 ? addedText(cost) : '');
       added += cost;
+      // By the clock beside it, so that a pause or a slow computer does not swallow it.
+      const seconds = data.seconds ?? 0;
+      if (cost > 0) {
+        shows.added.value = addedText(cost);
+        addedUntil = seconds + TUNING.addedFor;
+      } else if (cost < 0 || seconds >= addedUntil) shows.added.value = '';
       shows.taken.value = rings?.taken ?? 0;
       shows.of.value = rings?.of ?? 0;
       // Rounded down, so that it reaches the mark only when the gate is open.
@@ -412,7 +414,6 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     },
     dispose() {
       clear();
-      showAdded('');
       render(null, root);
       root.remove();
     },

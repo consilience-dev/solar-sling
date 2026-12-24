@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum } from '@/sim';
 import { buildCourse, chooseCourse, LADDER, LIGHTHOUSE_AT } from './courses';
 import { defaultTuning } from './ghost-race';
 import { backPrompt } from './way-back';
+
+await fetchAllMaps();
 
 const words = (s: Readonly<momentum.Flight>): string | undefined =>
   backPrompt(s, 'B')

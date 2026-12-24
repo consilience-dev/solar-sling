@@ -37,15 +37,17 @@ import {
   FIRST_RINGS,
   FLANK_AT,
   FREE_FLIGHT,
+  fetchCourse,
   GLIDE_AT,
   HAIRPIN_AT,
+  isFetched,
   LADDER,
   LIGHTHOUSE_AT,
   nextCourse,
   ROW,
 } from './courses';
 import { crossingAhead, crossingSeconds } from './crossing';
-import { GhostRace, type RivalLine } from './ghost-race';
+import { GhostRace, NOT_HERE, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
 import { GATE, RingLock } from './lock';
@@ -81,6 +83,8 @@ const TUNING = {
   firstSeed: LIGHTHOUSE_AT,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** s */
+  newsToast: 6,
   chargeToast: 6,
   /** The way to a surface is flown ahead once in so many frames. */
   landingEvery: 3,
@@ -156,6 +160,9 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
 const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
+/** The course that the page opens with. */
+const FIRST_SEED = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
+
 const share = (w: number): number => Math.tanh(w);
 
 /** A list of what is taken that belongs to the copy, so that the picture can tell what a tick changed. */
@@ -229,7 +236,11 @@ class Page {
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
-  private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
+  private seed = FIRST_SEED;
+  /** The course that was picked last. It may still be on its way. */
+  private wanted = this.seed;
+  /** Something to say with the next frame. */
+  private news: string | null = null;
   private flight: Flight;
   private readonly prev: Flight;
   private readonly lock: RingLock;
@@ -301,7 +312,7 @@ class Page {
         listen: (listener) => this.controls.listen(listener),
         ghosts: () => this.race.rivals(),
         toggleGhost: (id) => this.race.toggle(id),
-        pasteRun: (text) => this.race.paste(text).words,
+        pasteRun: async (text) => (await this.race.paste(text)).words,
         runCode: () => this.runCode(),
         watch: (id) => this.watch(id),
         row: () => this.restart(ROW),
@@ -368,6 +379,22 @@ class Page {
     return flight;
   }
 
+  /** Fetches a course and starts on it, unless the player has picked another one by then. */
+  private async fetch(course: ghosts.CourseChoice, seed: number): Promise<void> {
+    this.loading = true;
+    const isHere = await fetchCourse(course).then(
+      () => true,
+      () => false,
+    );
+    if (this.wanted !== seed) return;
+    this.loading = false;
+    if (isHere) this.restart(seed);
+    else {
+      this.wanted = this.seed;
+      this.news = NOT_HERE;
+    }
+  }
+
   /** What the pilot sees by, for somebody who watches the run later. */
   private pilotView(): ghosts.PilotView {
     const [lookX, lookY] = this.controls.look();
@@ -382,7 +409,14 @@ class Page {
     this.flying = true;
   }
 
+  /** A new flight, now if the course is here, and otherwise as soon as it has been fetched. */
   private restart(seed: number): void {
+    this.wanted = seed;
+    const course = chooseCourse(seed, this.settings.rocks);
+    if (!isFetched(course)) {
+      void this.fetch(course, seed);
+      return;
+    }
     if (seed !== this.seed) this.drilled = 0;
     this.seed = seed;
     this.flight = this.newFlight();
@@ -732,8 +766,7 @@ class Page {
       }
       if (type === 'empty') {
         this.hud.notice({ kind: 'empty' });
-        const over = isFreeFlight(this.flight.leg) ? '' : `. ${this.hud.startsOver()}`;
-        this.hud.toast(`${EMPTY_TOAST}${over}`, now, TUNING.edgeToast);
+        this.hud.toast(EMPTY_TOAST, now, TUNING.edgeToast);
       }
       if (type === 'break' && this.coach.explain('break')) {
         this.hud.toast(BREAK_TOAST, now, TUNING.edgeToast);
@@ -789,6 +822,8 @@ class Page {
     const { watching } = this;
     this.controls.leave(watching ? WATCH_KEYS : this.hud.isResultUp ? RESULT_KEYS : NO_KEYS);
     this.hud.showPause(this.paused);
+    if (this.news) this.hud.toast(this.news, now, TUNING.newsToast);
+    this.news = null;
     if (watching) {
       this.controls.settle();
       this.frameWatch(watching, dt, now, draw);
@@ -998,6 +1033,7 @@ class Page {
   brief(): Record<string, unknown> {
     const s = this.flight;
     return {
+      course: this.seed,
       seconds: s.seconds,
       x: s.x,
       y: s.y,
@@ -1036,7 +1072,10 @@ async function openView(host: HTMLElement, picture: Settings['picture']): Promis
 }
 
 const settings = loadSettings();
-const page = new Page(await openView(viewHost, settings.picture), hudRoot, settings);
+// Side by side with the view, which takes longer. Without either there is no page, and the front door says so.
+const firstCourse = fetchCourse(chooseCourse(FIRST_SEED, settings.rocks));
+const [view] = await Promise.all([openView(viewHost, settings.picture), firstCourse]);
+const page = new Page(view, hudRoot, settings);
 
 if (window.location.hash === '#manual') {
   // No loop of its own: a check steps the clock and looks at single frames.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, map, momentum } from '@/sim';
 import { noHands } from '../controls/input';
 import {
@@ -27,6 +28,8 @@ import {
   LIGHTHOUSE_AT,
   nextCourse,
 } from './courses';
+
+await fetchAllMaps();
 
 describe('courses', () => {
   it('come as a map full of mist, a straight, the same map without mist, a full one, the belts, and then ring maps', () => {
@@ -162,7 +165,7 @@ describe('the offer of the sling', () => {
 });
 
 describe('a recorded flight', () => {
-  it('can be flown again from its code alone, on the course that the code names', () => {
+  it('can be flown again from its code alone, on the course that the code names', async () => {
     const choice = chooseCourse(2, 1.25);
     const flight = momentum.createFlight(buildCourse(choice), 0.8);
     const recorder = new ghosts.FlightRecorder(flight, choice);
@@ -175,7 +178,7 @@ describe('a recorded flight', () => {
     const run = recorder.finish({ name: 'Test', rung: 'player', when: 0 });
     const read = ghosts.readRunCode(ghosts.writeRunCode(run!)!);
     if (!read.ok) throw new Error('The code could not be read.');
-    const again = courseOf(read.run)!;
+    const again = (await courseOf(read.run))!;
     expect(ghosts.isProven(read.run, again)).toBe(true);
   });
 
@@ -196,7 +199,7 @@ describe('a recorded flight', () => {
     expect(sharpest(HAIRPIN_AT)).toBeLessThan(0);
   });
 
-  it('is refused when it asks for a course that this page would not build', () => {
+  it('is refused when it asks for a course that this page would not build', async () => {
     const RINGS = [
       ['density', 1],
       ['isGentle', false],
@@ -205,7 +208,7 @@ describe('a recorded flight', () => {
       ({
         course: { ...chooseCourse(BELTS_AT + 1, 1), options: RINGS, stamp: 0, ...over },
       }) as never;
-    expect(courseOf(run({}))?.gates).toHaveLength(6);
+    expect((await courseOf(run({})))?.gates).toHaveLength(6);
     for (const over of [
       { kind: 'maze' },
       { kind: 'constructor' },
@@ -225,7 +228,7 @@ describe('a recorded flight', () => {
       { options: [['density', Number.NaN], RINGS[1]] },
       { options: [['density', '1'], RINGS[1]] },
     ]) {
-      expect(courseOf(run(over)), JSON.stringify(over)).toBeNull();
+      expect(await courseOf(run(over)), JSON.stringify(over)).toBeNull();
     }
   });
 });

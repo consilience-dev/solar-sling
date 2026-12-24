@@ -196,16 +196,18 @@ describe('the display of a race', () => {
 
   it('shows for a moment what going back has put on the clock', async () => {
     expect(mount.querySelector('.race-added')).toBeNull();
-    await update({ added: 3 });
+    await update({ seconds: 30, added: 3 });
     expect(text('.race-added')).toBe('+3 s');
-    await act(() => void vi.advanceTimersByTime(2100));
+    // A slow computer takes longer over the same moment.
+    await act(() => void vi.advanceTimersByTime(9000));
+    await update({ seconds: 31.9, added: 3 });
+    expect(text('.race-added')).toBe('+3 s');
+    await update({ seconds: 32.1, added: 3 });
     expect(mount.querySelector('.race-added')).toBeNull();
-    await update({ added: 3 });
-    expect(mount.querySelector('.race-added')).toBeNull();
-    await update({ added: 6 });
+    await update({ seconds: 40, added: 6 });
     expect(text('.race-added')).toBe('+3 s');
     // A new flight begins with nothing added.
-    await update({ added: 0 });
+    await update({ seconds: 0, added: 0 });
     expect(mount.querySelector('.race-added')).toBeNull();
   });
 

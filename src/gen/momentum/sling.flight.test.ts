@@ -119,20 +119,22 @@ describe('going back to the last ring', () => {
       return s;
     });
 
-  it('comes so late and costs so much that nobody gains by flying away for it', () => {
-    // Nine starts beside each other, as one flight may go wrong for an honest pilot.
-    const starts = [-40, 0, 40].flatMap((x) => [-40, 0, 40].map((y) => [x, y] as const));
-    const middle = (leg: momentum.FlightLeg, pilot: () => momentum.Pilot): number => {
-      const clocks = starts.map(([x, y]) => {
-        const s = momentum.createFlight(leg, 0.8, { ...FREE });
-        Object.assign(s, { x, y });
-        const flies = pilot();
-        while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, flies(s), DT);
-        return s.outcome === 'arrived' ? momentum.clockOf(s) : LONG;
-      });
-      return clocks.sort((p, q) => p - q)[4]!;
-    };
-    for (const leg of courses) {
+  it.each([0, 1, 2, 3])(
+    'comes so late and costs so much that nobody gains by flying away for it, map %i',
+    (map) => {
+      // Nine starts beside each other, as one flight may go wrong for an honest pilot.
+      const starts = [-40, 0, 40].flatMap((x) => [-40, 0, 40].map((y) => [x, y] as const));
+      const middle = (leg: momentum.FlightLeg, pilot: () => momentum.Pilot): number => {
+        const clocks = starts.map(([x, y]) => {
+          const s = momentum.createFlight(leg, 0.8, { ...FREE });
+          Object.assign(s, { x, y });
+          const flies = pilot();
+          while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, flies(s), DT);
+          return s.outcome === 'arrived' ? momentum.clockOf(s) : LONG;
+        });
+        return clocks.sort((p, q) => p - q)[4]!;
+      };
+      const leg = courses[map]!;
       // At every ring, or only where the way on turns by more than 60 degrees.
       const cheats = [1, 0.5].map((turn) => middle(leg, () => momentum.cheatingPilot(turn)));
       const cheat = Math.min(...cheats);
@@ -140,8 +142,8 @@ describe('going back to the last ring', () => {
       console.log(`cheat ${cheat.toFixed(1)} s, slinger ${slinger.toFixed(1)} s, at ${backCost} s`);
       expect(cheat).toBeLessThan(LONG);
       expect(cheat).toBeGreaterThan(1.1 * slinger);
-    }
-  });
+    },
+  );
 
   it('brings somebody home who holds the trigger and always points at the ring', () => {
     const safe = courses.map((course) => {
