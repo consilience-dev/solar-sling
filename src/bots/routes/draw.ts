@@ -322,9 +322,11 @@ ${rowText(obvious.steady, 'the obvious way')}
 
 ${table(about(['N2']))}
 
-## 3. Does a pilot keep the speed?
+## 3. Is there always something to do, and does a pilot keep the speed?
 
-${table(about(['K3']))}
+A pilot has nothing to do while the nose holds its course, with no sling and no brake, no light that counts, and nothing within 300 cu.
+
+${table(about(['Z4', 'K3']))}
 
 ## 4. Do the two clocks ask for different flights?
 

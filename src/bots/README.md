@@ -66,15 +66,16 @@ Budget against quality: gain as a share of the best known gain, mean of 10 fixtu
 
 `npm run route-report -- lighthouse` answers whether the best way through a map is a surprise. It writes a report and a picture to `out/routes`. An open map has a start, a star with light and a gate that opens with the charge. A new one is added to `tools/route-tracks.ts`.
 
-| File         | Holds                                                                           |
-| ------------ | ------------------------------------------------------------------------------- |
-| `track.ts`   | the map with its star in the middle, and the ship that flies it                 |
+| File         | Holds                                                                            |
+| ------------ | -------------------------------------------------------------------------------- |
+| `track.ts`   | the map with its star in the middle, and the ship that flies it                  |
 | `pilot.ts`   | `routePilot`: flies a `Plan` with the sticks and buttons, as well as its `Skill` |
-| `fly.ts`     | one flight in the race's own model, and what it measured                        |
+| `fly.ts`     | one flight in the race's own model, and what it measured                         |
+| `quiet.ts`   | the longest time in a flight with nothing to do, for the four-second rule        |
 | `search.ts`  | the coarse grid, the obvious way, the climbs, and when two flights are one route |
-| `report.ts`  | the checks N2, K3 and C4, and the bars they are held to                         |
-| `draw.ts`    | the report as Markdown and the picture                                          |
-| `one-way.ts` | a map with one way past its star, to check the search with                      |
+| `report.ts`  | the checks N2, Z4, K3 and C4, and the bars they are held to                      |
+| `draw.ts`    | the report as Markdown and the picture                                           |
+| `one-way.ts` | a map with one way past its star, to check the search with                       |
 
 A plan says where to meet the star and where to leave it, the speeds in, round and out, how much charge to wait for, how to brake, where the sling is used and when the boosts are fired. The search flies a coarse grid of plans, keeps the best of each route and makes them better by small changes, once for each clock. The steady pilot is late by a quarter of a second and three degrees off, and a plan of theirs counts as the mean of the flights from beside the start.
 

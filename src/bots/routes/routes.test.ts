@@ -3,6 +3,7 @@ import { makeLighthouse } from '@/gen/momentum';
 import { momentum } from '@/sim';
 import { fly, nameOfSide } from './fly';
 import { PERFECT, type Plan, routePilot } from './pilot';
+import { quietest } from './quiet';
 import { isSameRoute, obviousPlans, STEADY, secondsOn, tryPlan } from './search';
 import { ENTRY_W, placeOf, SHIP } from './track';
 
@@ -77,6 +78,22 @@ describe('a searching pilot', () => {
       .filter(({ flights: [f] }) => f!.arrived && f!.hits === 0)
       .sort((a, b) => a.flights[0]!.seconds - b.flights[0]!.seconds);
     expect(nameOfSide(best!.shape.side)).toBe('in front');
+  });
+});
+
+describe('the four-second rule', () => {
+  it('finds the time in which a pilot only coasts', () => {
+    // Straight at the star from the start, with hands off until it is near.
+    const { from, to, heights, isBefore } = quietest(lighthouse, () => momentum.idle());
+    expect(from).toBeLessThan(0.1);
+    expect(to).toBeGreaterThan(4);
+    expect(heights[1]).toBeLessThan(heights[0]);
+    expect(isBefore).toBe(true);
+  });
+
+  it('knows a turn for something to do', () => {
+    const spin = quietest(lighthouse, () => ({ ...momentum.idle(), yaw: 1 }));
+    expect(spin.to - spin.from).toBeLessThan(1);
   });
 });
 

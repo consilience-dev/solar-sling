@@ -2,7 +2,8 @@ import { momentum } from '@/sim';
 import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
 import { type Flown, fly, nameOfSide, STARTS } from './fly';
 import { mean } from './maths';
-import type { Skill } from './pilot';
+import { routePilot, type Skill } from './pilot';
+import { type Quiet, quietest } from './quiet';
 import {
   alone,
   CLOCKS,
@@ -23,14 +24,17 @@ import {
 import type { Place } from './track';
 
 const TUNING = {
-  /** The bars of FB4 section 3c: N2, K3 and C4. */
+  /** The bars of FB4: N2, Z4, K3 and C4. */
   beatsObvious: 0.08,
   close: 0.03,
   closeRoutes: 3,
   slowing: 0.2,
   otherClock: 0.03,
   leaveSeconds: 2,
+  quiet: 4,
   arrivals: 0.9,
+  /** Less of the time than this is a hand that holds its speed, and no braking. */
+  noBrakes: 0.02,
   /** Routes in a table, and how many of them are flown a little late and a little wide. */
   rows: 6,
   looseRoutes: 6,
@@ -168,6 +172,7 @@ export async function makeReport(
     ghosts,
     checks: [
       ...(await notObvious(found, best, crew, effort)),
+      neverQuiet(place, found),
       ...keepsSpeed(found, line),
       ...twoClocks(found, ghosts),
     ],
@@ -268,28 +273,53 @@ async function notObvious(
   return checks;
 }
 
-/** Flights along the computer's line by somebody who only follows it. Null when the map has none. */
-function lineFlights(place: Place): Flown[] | null {
-  const { guide } = place.track;
+/** Z4, the four-second rule: always something to do, on the computer's line and on the three best routes. */
+function neverQuiet(place: Place, found: Found): Check {
+  const line = linePilotOf(place);
+  const flights: [string, Quiet][] = found.perfect.finish
+    .slice(0, 3)
+    .map((t) => [describe(t), quietest(place, routePilot(place, t.plan))]);
+  if (line) flights.unshift(["the computer's line", quietest(place, line())]);
+  const says = flights.map(([name, { from, to, heights, isBefore }]) => {
+    const where = isBefore ? 'on the way in' : 'once past the star';
+    const [a, b] = heights.map((h) => h.toFixed(0));
+    return `${name}: ${secs(to - from)}, ${where}, from ${secs(from)} to ${secs(to)}, ${a} to ${b} cu from the star`;
+  });
+  return check(
+    'Z4',
+    `Is there never more than ${TUNING.quiet} s with nothing to do, on the computer's line and the three best routes?`,
+    flights.length > 0 && flights.every(([, q]) => q.to - q.from <= TUNING.quiet),
+    says.join('. '),
+  );
+}
+
+/** Somebody who only follows the computer's line. Null when the map has none. */
+function linePilotOf({ track: { guide } }: Place): (() => momentum.Pilot) | null {
   if (!guide) return null;
   const { speed, delay, room } = TUNING.line;
   const stops = guide.map(({ x, y, z }) => ({ x, y, z, speed }));
-  return STARTS.map(({ aside }) =>
-    fly(place, momentum.linePilot({ stops, delay, room }), { aside }),
-  );
+  return () => momentum.linePilot({ stops, delay, room });
+}
+
+/** Flights along the computer's line, from every start. */
+function lineFlights(place: Place): Flown[] | null {
+  const pilot = linePilotOf(place);
+  return pilot && STARTS.map(({ aside }) => fly(place, pilot(), { aside }));
 }
 
 /** K3: braking is a choice that pays, and never a toll. */
 function keepsSpeed(found: Found, line: Flown[] | null): Check[] {
   const T = TUNING;
-  const asks = "Does a pilot who never stalls reach the open gate on the computer's line?";
+  const asks =
+    "Does a pilot who never stalls or brakes reach the open gate on the computer's line?";
   const there = line?.filter((f) => f.arrived) ?? [];
   const first: Check = line
     ? check(
         'K3a',
         asks,
-        there.length >= T.arrivals * line.length,
-        `${there.length} of ${line.length} flights arrive, in ${secs(mean(there.map((f) => f.seconds)))} on average with ${mean(line.map((f) => f.hits)).toFixed(1)} hits`,
+        there.length >= T.arrivals * line.length &&
+          line.every((f) => f.stalls === 0 && f.braking < T.noBrakes),
+        `${there.length} of ${line.length} flights arrive, in ${secs(mean(there.map((f) => f.seconds)))} on average with ${mean(line.map((f) => f.hits)).toFixed(1)} hits, and brake for ${percent(Math.max(...line.map((f) => f.braking)))} of it at most`,
       )
     : { id: 'K3a', asks, verdict: 'not measured', says: 'the map has no computer’s line' };
   const best = found.perfect.finish.slice(0, 3).map((t) => t.flights[0]!);
