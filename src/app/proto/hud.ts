@@ -111,6 +111,9 @@ export function padRows(
   ];
 }
 
+/** For a ship that has none. */
+export const withoutBoosts = (rows: Row[]): Row[] => rows.filter(([, does]) => does !== BOOST);
+
 /** Names for the list where keys and buttons are changed. */
 const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['up', 'Nose down (stick forward)'],
