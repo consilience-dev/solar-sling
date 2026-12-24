@@ -5,7 +5,7 @@ import { watchErrors } from '../../tools/browser.mjs';
 const TIMEOUT = 90_000;
 /** The files of the maps, as the build names them after their source. */
 const MAPS = [
-  ...['corner', 'course', 'flank', 'glide', 'lighthouse'],
+  ...['canyon', 'corner', 'course', 'flank', 'glide', 'lighthouse'],
   ...['open-space', 'rings', 'row', 'straight'],
 ];
 /** The numbered courses in order, up to the first that needs a file that is refused once below. */
