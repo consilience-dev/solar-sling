@@ -17,6 +17,13 @@ export const SLIDERS = {
   mark: { min: 3, max: 6, step: 0.1 },
 } as const;
 
+/**
+ * The mark that goes with a push: the coast at the mark stays as long as with the usual push. A coast lasts about
+ * 2k times 2 to the levels short, so half the drive time is one more level.
+ */
+export const markFor = (k: number, usual: Readonly<{ k: number; mark: number }>): number =>
+  usual.mark + Math.log2(usual.k / k);
+
 type Sums = typeof crossing;
 type Crossing = crossing.Crossing;
 

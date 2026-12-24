@@ -6,6 +6,7 @@ import {
   DISTANCES,
   displayNow,
   displayPlan,
+  markFor,
   planOf,
   resultLine,
   SLIDERS,
@@ -24,6 +25,25 @@ describe('the choices before a crossing', () => {
             expect(Number.isFinite(c.aboard)).toBe(true);
             if (charge === 'full') expect(c.coast).toBeLessThan(1e-6);
           }
+  });
+
+  it('moves the mark with the push, so that the coast at the mark keeps its length', () => {
+    const { k: usual, mark } = START;
+    for (const [k, wanted] of [
+      [0.1, 5.7],
+      [0.2, 4.7],
+      [0.25, 4.4],
+      [usual, 4],
+    ] as const) {
+      const tied = markFor(k, { k: usual, mark });
+      expect(tied).toBeCloseTo(wanted, 1);
+      expect(Math.abs(plan({ k, mark: tied }).coast - plan().coast)).toBeLessThan(0.5);
+    }
+    // Both ends of the push's slider lead to a mark that the other slider can show.
+    for (const k of [SLIDERS.k.min, SLIDERS.k.max]) {
+      expect(markFor(k, START)).toBeGreaterThan(SLIDERS.mark.min);
+      expect(markFor(k, START)).toBeLessThan(SLIDERS.mark.max);
+    }
   });
 
   it('gives the display parts that add up to the whole', () => {
