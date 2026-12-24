@@ -102,6 +102,18 @@ describe('going back to the last ring', () => {
     expect(s.t).toBeCloseTo(seconds + backHold, 6);
   });
 
+  it('goes to the start of a system from its star, and keeps the light that it has gathered', () => {
+    const light = { at: 200, rate: 1 };
+    const s = launch({ gates: [{ x: 0, y: 0, z: 900, radius: 60, light }] });
+    while (s.gates === 0 && s.seconds < 60) hold(s, {}, DT);
+    expect(s.gates).toBe(1);
+    const { charge } = s;
+    const [event] = back(s).filter((e) => e.type === 'back');
+    expect(event).toMatchObject({ x: 0, y: 0, z: 0 });
+    expect(s.charge).toBeGreaterThanOrEqual(charge);
+    expect(s.gates).toBe(1);
+  });
+
   it('costs seconds on the clock each time, also against the par', () => {
     const s = launch({
       gates: [],
@@ -162,6 +174,12 @@ describe('LostWatch', () => {
     expect(lost(away, 1.9)).toBe(false);
     expect(lost({ z: -300, vz: -200 }, 5)).toBe(false);
     expect(lost({ z: -500, vz: 200 }, 5)).toBe(false);
+  });
+
+  it('leaves a pilot alone who swings round a star', () => {
+    const light = { at: 200, rate: 1 };
+    const leg = { ...LEG, gates: [{ x: 0, y: 0, z: 900, radius: 60, light }] };
+    expect(lost({ leg, z: -500, vz: -200 }, 5)).toBe(false);
   });
 
   it('knows one who crawls on an empty tank', () => {

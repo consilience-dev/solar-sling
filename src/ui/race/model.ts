@@ -18,11 +18,17 @@ export interface FlightData {
   /** Rings taken, and rings there are. Null in free flight, which counts nothing. */
   rings: { taken: number; of: number } | null;
   /**
-   * On a course where the ship charges at a star: how much of what the gate asks for it has, 0 to 1, and what comes
+   * On a course where the ship charges at a star: how much it has, 1 being what the gate asks for, and what comes
    * in now, as a share a second. After a hit nothing comes in while the collector is folded. It is shown in place
    * of the rings.
    */
   charge?: { level: number; light: number; isFolded: boolean } | null;
+  /**
+   * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null for one too long
+   * to name. How much the light has changed it, below zero for shorter, and how many seconds it saves for each second
+   * in the light, or null in the dark.
+   */
+  crossing?: { seconds: number | null; change: number; rate: number | null } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
   /** Share of the tank that is full, 0 to 1. */
@@ -48,6 +54,8 @@ export interface Gap {
 /** Something that has just happened. It is shown for about two seconds. */
 export type Notice =
   | { kind: 'ring'; gap?: Gap | undefined }
+  /** A mark in the charge: its name, how far behind a ghost, and what it saves on the crossing, s. */
+  | { kind: 'split'; name: string; gap?: Gap | undefined; saved?: number }
   | { kind: 'missed' }
   | { kind: 'hit' }
   | { kind: 'charge' }
@@ -83,10 +91,20 @@ export interface Rival {
   canWatch: boolean;
 }
 
+export interface SystemResult {
+  /** At the gate, 1 being what opens it, and the seconds aboard that the crossing takes with it. */
+  charge: number;
+  crossing: number;
+  /** Each mark on the way, and how far behind the ghost of the headline, or null without one. */
+  splits: readonly { name: string; seconds: number; gap: number | null }[];
+}
+
 export interface ResultData {
   outcome: 'arrived' | 'wrecked';
   seconds: number;
   rings: { taken: number; of: number };
+  /** On a course where the ship charges at a star, in place of the rings. */
+  system?: SystemResult | null;
   hits: number;
   /** The ship cannot be wrecked on this course, so the result says plainly how often it was hit. */
   isSafe: boolean;

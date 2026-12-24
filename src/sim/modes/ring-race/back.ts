@@ -5,7 +5,7 @@ import type { Race } from './types';
 /** What a page can tell a pilot who is lost. */
 
 const TUNING = {
-  /** Lost is who flies away from the next ring for so long, s, and is farther from it than this, cu, */
+  /** On a course of rings, lost is who flies away from the next one for so long, s, and is farther from it than this, cu, */
   away: 2,
   far: 600,
   /** or has an empty tank and is slower than this, cu/s. */
@@ -19,7 +19,9 @@ export class LostWatch {
   /** Call it once a step, or once a frame with its seconds. True for as long as the pilot is lost. */
   update(s: Readonly<Race>, dt: number): boolean {
     const [x, y, z] = wayToRing(s);
-    const isAway = x * s.vx + y * s.vy + z * s.vz < 0;
+    // A star is swung round, so to fly away from it, or from the gate behind it, is no sign of being lost.
+    const isRace = !s.leg.gates.some(({ light }) => light);
+    const isAway = isRace && x * s.vx + y * s.vy + z * s.vz < 0;
     this.away = isAway ? this.away + dt : 0;
     const far = Math.sqrt(x * x + y * y + z * z);
     if (this.away >= TUNING.away && far > TUNING.far) return true;

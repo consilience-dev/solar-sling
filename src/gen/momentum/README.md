@@ -78,3 +78,30 @@ Rings, rocks and pickups are the same either way. `keel.flight.test.ts` holds th
 `ladder.flight.test.ts` holds them to the floor, with a keel on all three and without one on the first: a first-timer arrives in at least 8 of 9 flights, with 1.5 hits on average at most. With a keel the engine still has to pay by 15%, and the mist has to hold the ship to four fifths of the fair speed of the slowest corner.
 
 On the third course, for a ship with a keel, one standing rock is moved 42 cu aside. A pilot who never lets go of the engine swings wide there and met it on every flight.
+
+## The Lighthouse: the first open system
+
+`makeLighthouse()` has no rings. It is a start, a white dwarf at its true size and weight (1 cu is 25 km) and a gate that
+stays shut until the ship has gathered enough of the star's light. That is `charge` 1. More goes on counting, for the
+crossing to the next star. The light falls with the square of distance, and nothing comes in behind a rock or for three
+seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken once the ship is charged.
+
+- **The road** is gas all the way: a river to the star, a whirlpool round it, a stream to the gate, and gas behind the gate
+  that drifts back to it for whoever shot past. Every test pilot arrives by it, first-timers included.
+- **The ways of somebody who knows it** are in clear space: in front of the star, over it, under it and behind it. Flown by
+  `lighthouse.flight.test.ts` they take 12 to 14 s and lie within 15% of each other. The careful pilot takes 35 s.
+- **`guide`** has the places for the buoys of the ship's computer: safe, and never the quickest.
+- **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.
+- A hit costs speed and light and never the flight (`isSafe`).
+
+## The straight
+
+`makeStraight(density)` is the second course: six wide rings on one long bend of 8,000 cu, with no mist and no rock within 160 cu of the way. A ship that holds the engine down from start to finish reaches 600 cu/s and takes every ring, if its pilot looks two or three wisps ahead. `straight.test.ts` flies that pilot from 15 places, and a slow and late one.
+
+## Free flight
+
+`makeOpenSpace(density)` is ring map 1 without its rings, for trying moves. Two giants and a flat hull of 1,100 by 260 cu stand near the start.
+
+## Giants
+
+Every ring map has four giants (`leg.giants`), rocks of 100 to 400 cu to find the way by. Each is long, split, or ringed by rubble. They keep 300 cu off the way, and none stands straight behind a ring as seen from the one before. In return, half of the small rocks far from the way are gone.

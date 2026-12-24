@@ -272,12 +272,14 @@ function growChain(s: Race): number {
 }
 
 function takeRing(s: Race, index: number): void {
-  const { x, y, z } = s.leg.gates[index]!;
+  const { x, y, z, light } = s.leg.gates[index]!;
   s.gates += 1;
-  const gain = growChain(s);
+  // The light of a star is for the crossing. It makes no stream faster and is no ring of a chain.
+  const gain = light ? 0 : growChain(s);
   addRapidity(s, gain);
   s.events.push({ type: 'gate', index, gain, x, y, z });
-  if (s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
+  if (gain > 0 && s.chain > 1) s.events.push({ type: 'chainGrow', chain: s.chain, x, y, z });
   if (s.tuning.gateReset && recharge(s, 'gate', { index })) s.gateResets += 1;
-  s.mark = markAt(s, index, { x, y, z });
+  // Nobody can be set down in the middle of a star.
+  if (!light) s.mark = markAt(s, index, { x, y, z });
 }

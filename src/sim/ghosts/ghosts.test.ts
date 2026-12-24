@@ -3,7 +3,7 @@ import { acos, cos, hypot, PI, sin } from '@/core/dmath';
 import { hashString, makeRng } from '@/core/prng';
 import { makeLeg } from '../momentum/course';
 import { carefulPilot, casualPilot, idle, type Pilot } from '../momentum/pilots';
-import { createFlight, FLIGHT_TUNING, type Flight, stepFlight } from '../momentum/step';
+import { clockOf, createFlight, FLIGHT_TUNING, type Flight, stepFlight } from '../momentum/step';
 import type { Dir, FlightInput, FlightLeg, FlightSurface, FlightTuning } from '../momentum/types';
 import { CODE_WORDS, readRunCode, VERSION, writeRunCode } from './code';
 import {
@@ -16,9 +16,10 @@ import {
   roundInput,
 } from './momentum';
 import { eventsBetween, handsAt, newPose, poseAt } from './player';
+import { resultOf } from './race';
 import { Recorder } from './recorder';
 import type { GhostRun } from './types';
-import { cleanName, LIMITS, secondsOf } from './units';
+import { cleanName, clockAt, LIMITS, secondsOf } from './units';
 
 const DT = 1 / 120;
 /** No flight here takes longer than this, s. */
@@ -428,5 +429,30 @@ describe('a pasted run code', () => {
     expect([...cleanName('🚀'.repeat(500))].length).toBeLessThanOrEqual(LIMITS.name);
     const named = { ...careful.run, pilot: { ...PLAYER, name: '<script>' } };
     expect(decoded(named).pilot.name).toBe('script');
+  });
+});
+
+describe('a recorded flight that goes back to its last ring', () => {
+  const pilot = carefulPilot();
+  // It holds the button for a second from here on, twice.
+  const isHeld = (seconds: number) => [10, 20].some((at) => seconds >= at && seconds < at + 1);
+  const { run, flight, leg } = fly((s) => ({ ...pilot(s), back: isHeld(s.seconds) }), makeLeg(3));
+
+  it('keeps the button and what it cost, and is proven by flying it again', () => {
+    const again = decoded(run);
+    expect(again).toEqual(run);
+    expect(flightHandsAt(again, 10.5, newHands()).back).toBe(true);
+    expect(flightHandsAt(again, 11.5, newHands()).back).toBe(false);
+    expect(flight.returns).toBe(2);
+    expect(run.events.filter(({ name }) => name === 'back')).toHaveLength(2);
+    expect(isProven(again, leg)).toBe(true);
+  });
+
+  it('shows the clock of the flight, and plays for as long as it took', () => {
+    expect(secondsOf(run)).toBeCloseTo(flight.seconds, 6);
+    expect(clockAt(run)).toBeCloseTo(clockOf(flight), 6);
+    expect(resultOf(run, leg).seconds).toBeCloseTo(clockOf(flight), 6);
+    expect(clockAt(run, 0)).toBe(0);
+    expect(clockAt(run, 15 / DT)).toBeCloseTo(15 + flight.tuning.backCost, 6);
   });
 });

@@ -84,6 +84,7 @@ export class Coach {
     parted: 0,
     landing: 0,
     letGo: 0,
+    charge: 0,
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
