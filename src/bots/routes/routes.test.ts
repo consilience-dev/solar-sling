@@ -21,9 +21,10 @@ const KNOWN: Plan = {
   laps: 0,
   speeds: [300, 160, 600],
   charge: 1,
+  stays: 'round',
   brake: 'engine',
   isEarly: true,
-  slings: [true, true],
+  turns: ['sling', 'sling'],
   boosts: [0, 0, 3],
 };
 
@@ -45,6 +46,41 @@ describe('a searching pilot', () => {
     expect(s.outcome).toBe('arrived');
     expect(s.seconds).toBe(flown.seconds);
     expect(s.charge).toBe(flown.charge);
+  });
+
+  it('can make up for too little light with one stall and a moment more, in place of a lap', () => {
+    const more = { ...KNOWN, charge: 2 };
+    const lap = fly(place, routePilot(place, more));
+    const save = fly(place, routePilot(place, { ...more, stays: 'stall' }));
+    expect(save).toMatchObject({ arrived: true, stalls: 1, hits: 0 });
+    expect(save.charge).toBeGreaterThan(1.9);
+    expect(save.seconds).toBeLessThan(lap.seconds);
+    expect(save.shape.swept).toBeLessThan(lap.shape.swept - 180);
+    // And a pilot who has enough does not stall.
+    expect(fly(place, routePilot(place, { ...KNOWN, stays: 'stall' })).stalls).toBe(0);
+  });
+
+  it('turns with a dodge when the plan says so, once, and toward the way that it wants', () => {
+    const last = (turns: Plan['turns'], skill = PERFECT) => {
+      const pilot = routePilot(place, { ...KNOWN, turns }, skill);
+      let seen: { dodges: number; toward: number } | null = null;
+      let before: number[] = [];
+      const flown = fly(place, (s) => {
+        const way = [s.vx, s.vy, s.vz];
+        // The gate is on the +x side of the star, and the ship comes in along +z.
+        if (s.dodges > (seen?.dodges ?? 0)) seen = { dodges: s.dodges, toward: s.vx - before[0]! };
+        before = way;
+        return pilot(s);
+      });
+      return { flown, seen: seen as { dodges: number; toward: number } | null };
+    };
+    expect(last(['engine', 'engine']).seen).toBeNull();
+    for (const skill of [PERFECT, STEADY]) {
+      const { flown, seen } = last(['engine', 'dodge'], skill);
+      expect(seen!.dodges).toBe(1);
+      expect(seen!.toward).toBeGreaterThan(50);
+      expect(flown.arrived).toBe(true);
+    }
   });
 
   it('stays in the light until it has the charge that it wants', () => {

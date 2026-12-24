@@ -6,12 +6,12 @@ import { bar, least, percent, type Run, type Runs, secs } from './runs';
 const TUNING = {
   /** So little behind the best on the ship's clock is nearly the best, s. */
   flat: 0.3,
-  /** The quickest run is so far behind on the ship's clock: s for the steady pilot, a share for the perfect one. */
-  behind: 2,
+  /** The quickest run is so far behind on the ship's clock: this share of the best, and for the steady pilot also s. */
+  behind: { steady: 1, perfect: 0 },
   behindShare: 0.03,
   /** Nearly the best on the ship's clock is so much slower than the quickest. */
   slower: { steady: 0.05, perfect: 0.03 },
-  /** The steady pilot's quickest run leaves with no more than this. */
+  /** The perfect pilot's quickest run leaves with no more than this. */
   mark: 1.15,
 };
 export const FLAT = TUNING.flat;
@@ -29,7 +29,7 @@ export function clockChecks(runs: Runs): Check[] {
 
 function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[]): Check {
   const T = TUNING;
-  const lag = who === 'steady' ? `${T.behind} s` : bar(T.behindShare);
+  const lag = `${T.behind[who] > 0 ? `${T.behind[who]} s and ` : ''}${bar(T.behindShare)}`;
   const asks = `Does the ${who} pilot have to choose: is the quickest run ${lag} behind on the ship's clock, and every run within ${T.flat} s of the best there ${bar(T.slower[who])} slower to finish?`;
   if (runs.length === 0) return { id, asks, verdict: 'fail', says: 'no run arrives' };
   const quick = least(runs, 'finish');
@@ -44,7 +44,7 @@ function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[]): Che
   // A longer crossing is the same few seconds more for all, and so the share is less.
   const shares = CROSSINGS.map((ly) => behind / Math.min(...runs.map((r) => on(r, ly))));
   const slower = near.finish / quick.finish - 1;
-  const isBehind = who === 'steady' ? behind >= T.behind : Math.min(...shares) >= T.behindShare;
+  const isBehind = behind >= T.behind[who] && Math.min(...shares) >= T.behindShare;
   return {
     id,
     asks,
@@ -55,13 +55,14 @@ function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[]): Che
 
 function mark({ perfect, steady }: Runs): Check {
   const id = 'Z13';
-  const asks = `Does the steady pilot's quickest run leave with no more than ${TUNING.mark} of the gate's mark?`;
-  if (steady.length === 0) return { id, asks, verdict: 'fail', says: 'no run arrives' };
-  const [calm, sharp] = [steady, perfect].map((r) => (r.length > 0 ? least(r, 'finish') : null));
+  const asks = `Does the perfect pilot's quickest run leave with no more than ${TUNING.mark} of the gate's mark? The steady pilot's is there to read.`;
+  const [sharp, calm] = [perfect, steady].map((r) => (r.length > 0 ? least(r, 'finish') : null));
+  const leaves = (r: Run): string =>
+    `${r.charge.toFixed(2)}, past the star at ${r.shape.speed.toFixed(0)} cu/s (${r.name})`;
   return {
     id,
     asks,
-    verdict: calm!.charge <= TUNING.mark ? 'pass' : 'fail',
-    says: `it leaves with ${calm!.charge.toFixed(2)} (${calm!.name})${sharp ? `, and the perfect pilot's with ${sharp.charge.toFixed(2)} (${sharp.name})` : ''}`,
+    verdict: sharp && sharp.charge <= TUNING.mark ? 'pass' : 'fail',
+    says: `perfect: ${sharp ? leaves(sharp) : 'no run arrives'}. Steady: ${calm ? leaves(calm) : 'no run arrives'}`,
   };
 }

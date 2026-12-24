@@ -1,7 +1,7 @@
 import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { map } from '@/sim';
-import { crossingSeconds } from './clocks';
+import { crossingSeconds, FULL_CHARGE } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
 import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
@@ -94,7 +94,7 @@ const TUNING = {
   share: 0.25,
   slowest: 60,
   fastest: FLAT_OUT,
-  mostCharge: 16,
+  mostCharge: FULL_CHARGE,
   /** How often a climb moves the mark where the ship arrives, and the cu of a stride that move it by a whole radius. */
   marks: 0.15,
   markStride: 260,
@@ -220,11 +220,12 @@ export function arc(
   return { first: times(out, radius), last: times(last, radius), isLong: angle > PI };
 }
 
-const PLAIN: Pick<Plan, 'mark' | 'laps' | 'brake' | 'slings'> = {
+const PLAIN: Pick<Plan, 'mark' | 'laps' | 'stays' | 'brake' | 'turns'> = {
   mark: null,
   laps: 0,
+  stays: 'round',
   brake: 'engine',
-  slings: [false, false],
+  turns: ['engine', 'engine'],
 };
 
 /** Where to arrive for a pass on this side of the star: at the computer's own place, or out on that side. */
@@ -324,7 +325,11 @@ function climb(
   const [far, near] = TUNING.stride as [number, number];
   for (let i = 0; i < tries; i++) {
     const f = i / tries;
-    const plan = changed(place, best.plan, kind, far * (1 - f) + near * f, rng.float);
+    // A plan that never came up short does not know yet what to do then, so that is tried first.
+    const plan =
+      i === 0
+        ? otherStay(best.plan)
+        : changed(place, best.plan, kind, far * (1 - f) + near * f, rng.float);
     // A flight that takes longer than the best so far need not be flown to its end.
     const now = attempt(plan, Math.min(LONGEST, least + 1));
     const seconds = cost(now);
@@ -335,8 +340,13 @@ function climb(
   return best;
 }
 
+const otherStay = (plan: Plan): Plan => ({
+  ...plan,
+  stays: plan.stays === 'round' ? 'stall' : 'round',
+});
+
 function changed(
-  { track: { arrival } }: Place,
+  { track: { arrival }, ship }: Place,
   plan: Plan,
   clock: Clock,
   stride: number,
@@ -371,8 +381,13 @@ function changed(
     if (clock === 'finish') next.charge = plan.charge === 0 ? 1 : 0;
     else if (random() < 0.2) next.charge = plan.charge === 0 ? 2 : 0;
     else next.charge = clamp((plan.charge || 1) * share, 1, T.mostCharge);
-  } else if (what < 0.91) next.slings = flipped(plan.slings, random() < 0.5 ? 0 : 1);
-  else if (what < 0.94)
+  } else if (what < 0.91 || (what >= 0.96 && ship.startCharges === 0)) {
+    const i = random() < 0.5 ? 0 : 1;
+    const others = (['engine', 'sling', 'dodge'] as const).filter((t) => t !== plan.turns[i]);
+    next.turns = [...plan.turns];
+    next.turns[i] = others[random() < 0.5 ? 0 : 1]!;
+  } else if (what < 0.93) return otherStay(plan);
+  else if (what < 0.95)
     next.brake = (['engine', 'reverse', 'stall'] as const)[Math.floor(random() * 3)]!;
   else if (what < 0.96) next.isEarly = !plan.isEarly;
   else {
@@ -382,8 +397,6 @@ function changed(
   }
   return next;
 }
-const flipped = (slings: Plan['slings'], i: 0 | 1): Plan['slings'] =>
-  i === 0 ? [!slings[0], slings[1]] : [slings[0], !slings[1]];
 
 /** A piece of the work, which needs nothing but the track, so that several can be done at once. */
 export type Job =

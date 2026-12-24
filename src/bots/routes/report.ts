@@ -14,6 +14,7 @@ import {
   type Found,
   FULL,
   inBatches,
+  isSameOrMirror,
   isSameRoute,
   type Job,
   obviousPlans,
@@ -217,14 +218,16 @@ async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Chec
       .sort((a, b) => a.seconds - b.seconds);
     const own = flown.find((f) => f.i === 0)!.seconds;
     const winner = flown[0]!;
+    const [best, first] = [top[clock][0]!, top[clock][winner.i]!];
+    const isStill = isSameOrMirror(best.shape, first.shape);
     const isLost = loose[from]!.flights.some((f) => !f.arrived);
     return check(
       'N2d',
-      `Does the best route still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
-      winner.i === 0,
+      `Does the best route, or its mirror image, still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
+      isStill,
       winner.i === 0
         ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
-        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(top[clock][winner.i]!)} takes ${secs(winner.seconds)}`,
+        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(first)} takes ${secs(winner.seconds)}`,
     );
   });
 }

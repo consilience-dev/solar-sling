@@ -34,6 +34,19 @@ describe('the choice between the clocks', () => {
     expect(verdicts(quick, young, run(13.4, 1.5)).C4b).toBe('fail');
   });
 
+  it('asks a second of the steady pilot, and looks at the perfect one for the charge of the quickest run', () => {
+    // The steady pilot's two of the Lighthouse's third version, and the first version's that failed.
+    const calm = [run(8.66, 1.37), run(9.74, 2.14)];
+    const sharp = [run(6.93, 1), run(8.72, 2.39)];
+    const both = Object.fromEntries(
+      clockChecks({ steady: calm, perfect: sharp, obvious: [] }).map((c) => [c.id, c]),
+    );
+    expect(both.C4b!.verdict).toBe('pass');
+    expect(both.Z13!.verdict).toBe('pass');
+    expect(both.Z13!.says).toMatch(/^perfect: 1\.00.*Steady: 1\.37/);
+    expect(verdicts(run(8.66, 1.37), run(9.74, 1.8)).C4b).toBe('fail');
+  });
+
   it('is not there without a run', () => {
     expect(verdicts()).toEqual({ C4a: 'fail', C4b: 'fail', Z13: 'fail' });
   });
