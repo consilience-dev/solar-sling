@@ -15,6 +15,8 @@ export const STEADY: Readonly<Skill> = { delay: 0.25, aim: 3, share: 1 };
 
 /** How much is tried. Counted in flights, so that a report does not depend on the machine. */
 export interface Effort {
+  /** Another one rolls the dice of the small changes anew, and shows how sure a close call is. */
+  seed: number;
   /** Of the coarse grid and of the obvious ways it flies one plan in so many. */
   sparse: number;
   /** Plans of each clock that are made better, and by how many tries each. */
@@ -29,6 +31,7 @@ export interface Effort {
 }
 
 export const FULL: Readonly<Effort> = {
+  seed: 20261224,
   sparse: 1,
   climbs: 32,
   tries: 120,
@@ -75,7 +78,6 @@ const TUNING = {
   slowest: 60,
   fastest: 600,
   mostCharge: 16,
-  seed: 20261224,
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
   coarse: 180,
@@ -365,7 +367,7 @@ export async function searchRoutes(
   effort: Effort = FULL,
   tell: (what: string) => void = () => {},
 ): Promise<Found> {
-  const { seed } = TUNING;
+  const { seed } = effort;
   const most = (length(place.start) + length(place.gate)) / TUNING.coarse;
   const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
   const coarse = (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();

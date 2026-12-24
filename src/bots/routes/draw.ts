@@ -340,7 +340,7 @@ ${report.ghosts.map((g) => `| ${g.name} | ${g.best.toFixed(2)} | ${g.most.toFixe
 
 ## 5. How to read this
 
-- The search is not exhaustive. It can miss a quicker way, and it never invents one: every flight here was flown by the game's own flight model with the ship's own controls.
+- The search is not exhaustive. It can miss a quicker way, and it never invents one: every flight here was flown by the game's own flight model with the ship's own controls. Run it with another \`--seed\` to see how sure a close call is.
 - Two flights are one route when they pass the star within 40 degrees of each other, at nearly the same height and speed, and go round it nearly as far.
 - The obvious way goes straight to the star at the best speed for it, round the near side at the entry speed until charged, and flat out to the gate.
 `;

@@ -9,6 +9,7 @@ import { placeOf } from './track';
 const SLOW = 240_000;
 /** Enough to find the way through a hole, and quick enough for every check of the code. */
 const QUICK: Effort = {
+  seed: 1,
   sparse: 11,
   climbs: 6,
   tries: 40,
