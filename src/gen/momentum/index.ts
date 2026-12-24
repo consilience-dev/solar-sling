@@ -4,6 +4,8 @@ export { type FlankMap, makeFlankMap } from './flank';
 export type { Giant, GiantKind } from './giants';
 export { type GlideMap, makeGlideMap } from './glide';
 export { type LighthouseMap, lighthouseLines, makeLighthouse } from './lighthouse';
+export { makeOpenSpace, type OpenSpace } from './open-space';
 export type { TrackOptions } from './options';
 export { makeFirstMap, makeLadderMap, makeRingMap, type RingMap } from './rings';
 export { makeRow, ROWS, type RowMap, type RowOptions } from './row';
+export { makeStraight, type StraightMap } from './straight';

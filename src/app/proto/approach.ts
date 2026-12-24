@@ -31,6 +31,14 @@ export interface Taken {
 /** The whole way ahead at once. */
 export const wayAhead = (s: Flight): PathPoint[] => predictPath(s, TUNING.horizon);
 
+/** Whether the ship moves toward a ring at all, however wide of it. */
+export function isOnWay(s: Flight, ring: Readonly<Point>): boolean {
+  const speed = Math.hypot(s.vx, s.vy, s.vz);
+  const to = [ring.x - s.x, ring.y - s.y, ring.z - s.z] as const;
+  const along = (to[0] * s.vx + to[1] * s.vy + to[2] * s.vz) / speed;
+  return speed >= TUNING.still && along >= TUNING.toward * Math.hypot(...to);
+}
+
 /** `line` goes through the ring, `steer` still can, and `fast` can no longer. */
 export type Approach = momentum.Approach;
 
@@ -43,10 +51,7 @@ export function approachTo(
   ring: Readonly<momentum.FlightGate>,
   way: readonly PathPoint[] = wayAhead(s),
 ): Approach | null {
-  const speed = Math.hypot(s.vx, s.vy, s.vz);
-  const to = [ring.x - s.x, ring.y - s.y, ring.z - s.z] as const;
-  const along = (to[0] * s.vx + to[1] * s.vy + to[2] * s.vz) / speed;
-  if (speed < TUNING.still || along < TUNING.toward * Math.hypot(...to)) return null;
+  if (!isOnWay(s, ring)) return null;
   return momentum.approachTo(s, ring, way);
 }
 

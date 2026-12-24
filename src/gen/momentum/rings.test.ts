@@ -154,14 +154,52 @@ describe('makeRingMap', () => {
   });
 
   it('has one big landmark, off the line and inside the volume', () => {
-    for (const { landmark, rocks } of maps) {
+    for (const { landmark, giants, rocks } of maps) {
+      const giant = new Set(giants.flatMap((g) => g.rocks));
       const { x, y, z, radius } = landmark;
       expect(rocks[landmark.rock]).toMatchObject({ x, y, z, radius });
       expect(radius).toBeGreaterThanOrEqual(150);
       expect(
-        Math.max(...rocks.filter((_, i) => i !== landmark.rock).map((r) => r.radius)),
+        Math.max(
+          ...rocks.filter((_, i) => i !== landmark.rock && !giant.has(i)).map((r) => r.radius),
+        ),
       ).toBeLessThan(radius / 1.8);
     }
+  });
+
+  it('has four giants, well off the way, never behind a ring and nearly always in the picture', () => {
+    let blind = 0;
+    for (const map of [...maps, ...gentle]) {
+      const { rocks, giants } = map;
+      const [stops, ways] = [stopsOf(map), waysOf(map)];
+      expect(giants).toHaveLength(4);
+      expect(new Set(giants.map((g) => g.kind)).size).toBe(3);
+      const balls = giants.flatMap((g) => g.rocks.map((i) => rocks[i]!));
+      for (const ball of balls) {
+        for (const other of rocks) {
+          if (balls.includes(other) || other.swing) continue;
+          expect(distance(ball, other)).toBeGreaterThan(ball.radius + other.radius);
+        }
+        ways.forEach((way, i) => {
+          const share = dot(minus(ball, stops[i]!), way) / dot(way, way);
+          const [from, on] = [stops[i]!, Math.min(1, Math.max(0, share))];
+          const near = { x: from.x + way.x * on, y: from.y + way.y * on, z: from.z + way.z * on };
+          expect(distance(ball, near) - ball.radius).toBeGreaterThan(299);
+          // Beyond the ring, its edge is to the side of the ring's edge.
+          if (share < 1) return;
+          const off = degrees(minus(ball, from), way);
+          const wide = (Math.asin(ball.radius / distance(ball, from)) * 360) / TAU;
+          const ring = [...map.gates, map.destination][i]!;
+          expect(off - wide).toBeGreaterThan(
+            degrees(way, way) + (ring.radius / distance(ring, from)) * 57,
+          );
+        });
+      }
+      ways.forEach((way, i) => {
+        if (!balls.some((b) => degrees(minus(b, stops[i]!), way) < 46)) blind += 1;
+      });
+    }
+    expect(blind).toBeLessThan(0.02 * 7 * 2 * SEEDS.length);
   });
 
   it('gives the first ring to a ship that only coasts, with nothing in its way', () => {
@@ -252,7 +290,8 @@ describe('makeRingMap', () => {
       }
     }
     console.log(`a rock within 300 cu at ${((100 * near) / places).toFixed(0)}% of places`);
-    expect(near / places).toBeGreaterThan(0.9);
+    // It was 0.9 before far small rocks made way for giants, as there were too many to find one's way among.
+    expect(near / places).toBeGreaterThan(0.87);
   });
 
   it('fills the first map with mist, and puts bonus rings in clear holes away from the line', () => {

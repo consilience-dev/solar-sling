@@ -1,9 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { lighthouseLines, makeLighthouse } from '@/gen/momentum';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
-import { LIGHTHOUSE } from './adapter';
+import { LIGHTHOUSE } from './courses';
 import { defaultTuning, GhostRace, type SplitNews } from './ghost-race';
 import { deviceHome, type RunHome, runKey } from './run-home';
+
+await fetchAllMaps();
 
 const ENTRY_W = 0.8;
 const MODEL = { startFuel: 100 };
@@ -104,15 +107,15 @@ describe('the splits of the player', () => {
     expect(made.ships(at)[0]!.isAhead).toBe(false);
   });
 
-  it('are in a run code, which can be raced where it was flown', () => {
+  it('are in a run code, which can be raced where it was flown', async () => {
     const code = ghosts.writeRunCode(run)!;
     const made = race();
-    expect(made.paste(code)).toMatchObject({ ok: true, isHere: true });
+    expect(await made.paste(code)).toMatchObject({ ok: true, isHere: true });
     const read = ghosts.readRunCode(code);
     expect(read.ok && ghosts.splitsOf(read.run)).toEqual(ghosts.splitsOf(run));
     // A mark that was moved is found out by flying the run again.
     const events = run.events.map((e) => (e.name === 'charge' ? { ...e, step: e.step - 9 } : e));
-    expect(made.paste(ghosts.writeRunCode({ ...run, events })!).ok).toBe(false);
+    expect((await made.paste(ghosts.writeRunCode({ ...run, events })!)).ok).toBe(false);
   });
 });
 

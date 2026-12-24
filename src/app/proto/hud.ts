@@ -179,12 +179,15 @@ export interface HudActions {
   next(): void;
   /** Open space without rings, clock or score. */
   free(): void;
+  /** The course with a star to charge at, and the first of those with rings. */
+  system(): void;
+  rings(): void;
   change(settings: Settings): void;
   /** The ghosts of this course, and switching one on or off: false when it cannot be. */
   ghosts(): RivalLine[];
   toggleGhost(id: string): boolean;
   /** Takes a run code and says what became of it. */
-  pasteRun(text: string): string;
+  pasteRun(text: string): Promise<string>;
   /** To watch another flight, by its id among the ghosts. */
   watch(id: string): void;
   /** The row of pickups: to try it, or to watch a pilot take it. */
@@ -212,11 +215,19 @@ export interface Readout {
   hits: number;
   /** Where the ship charges at a star. */
   charge: FlightData['charge'];
+  crossing: FlightData['crossing'];
   gates: number;
   gatesOf: number;
   /** Share of the tank that is full. */
   fuel: number;
 }
+
+const RINGS_LEAD =
+  'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
+  'Take every ring, then fly through the big gate.';
+const SYSTEM_LEAD =
+  'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
+  'More light makes the trip to the next star shorter. Which way round is up to you.';
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
 export class Hud {
@@ -514,6 +525,7 @@ export class Hud {
       hullOf: r.hullOf,
       hits: r.hits,
       charge: r.charge,
+      crossing: r.crossing,
       lightShare: r.speed,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
@@ -525,10 +537,18 @@ export class Hud {
 
   /** The way into free flight, on both cards. */
   private freeButton(): HTMLButtonElement {
-    const free = el('button', '', 'Free flight: moves to try, no clock');
+    const free = el('button', '', 'Free flight: moves to try');
     free.type = 'button';
     free.addEventListener('click', () => this.actions.free());
     return free;
+  }
+
+  /** From the star to the rings, or back. */
+  private wayButton(isSystem: boolean): HTMLButtonElement {
+    const way = el('button', '', isSystem ? 'Ring courses' : 'The Lighthouse');
+    way.type = 'button';
+    way.addEventListener('click', () => (isSystem ? this.actions.rings() : this.actions.system()));
+    return way;
   }
 
   /** The check lies over the flight, which waits meanwhile, but is still drawn: that is the load that counts. */
@@ -583,7 +603,7 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine): void {
+  showStart(engine: Engine, isSystem: boolean): void {
     this.watchBar.hide();
     const go = el('button', 'go');
     const controls = el('div');
@@ -592,18 +612,13 @@ export class Hud {
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
-      el('h1', '', 'Momentum flight'),
-      el(
-        'p',
-        'lead',
-        'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
-          'Take every ring, then fly through the big gate.',
-      ),
+      el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
+      el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
       says,
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', go, this.freeButton()),
+      el('div', 'buttons main', go, this.wayButton(isSystem), this.freeButton()),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -673,11 +688,14 @@ export class Hud {
     const said = el('small', 'note');
     paste.addEventListener('input', () => {
       if (!paste.value.trim()) return;
-      said.textContent = this.actions.pasteRun(paste.value);
+      const code = paste.value;
       paste.value = '';
+      void this.actions.pasteRun(code).then((words) => {
+        said.textContent = words;
+        this.refreshGhosts();
+      });
       // The keys fly the ship again.
       paste.blur();
-      this.refreshGhosts();
     });
     this.lastGhosts = '';
     return el('div', 'ghosts', el('h2', '', 'Fly against'), this.ghostLists[place], paste, said);
@@ -852,6 +870,8 @@ export class Hud {
       ),
     );
     this.panel.replaceChildren(
+      this.wayButton(false),
+      this.wayButton(true),
       this.freeButton(),
       ...rows,
       this.delayButton(),

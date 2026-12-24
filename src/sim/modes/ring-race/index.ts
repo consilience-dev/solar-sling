@@ -7,6 +7,8 @@ export {
   firstTimer,
   handsOffPilot,
   idle,
+  listeningPilot,
+  menderPilot,
   neverLiftsPilot,
   type Pilot,
   racerPilot,

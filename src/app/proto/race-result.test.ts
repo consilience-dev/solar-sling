@@ -61,6 +61,30 @@ describe('the result of a flight', () => {
     expect(resultData({ ...ended, rivals: all, report: slow }).against).toBe('cadet');
   });
 
+  it('gives the charge, the crossing it buys and the marks on the way, against the ghost of the headline', () => {
+    expect(resultData(ended).system).toBeNull();
+    const gap = (name: string, seconds: number) => ({ name, seconds, color: '#fff', text: '' });
+    const splits = [
+      { name: 'Gate open', seconds: 30, gaps: [gap('ACE', 2), gap('PILOT', -1)] },
+      { name: 'Charge ×2', seconds: 33, gaps: [] },
+      { name: 'Through the gate', seconds: 41, gaps: [gap('PILOT', -1)] },
+    ];
+    const { system } = resultData({
+      ...ended,
+      race: { ...ended.race, splits },
+      report: { ...report, charge: 2 },
+    });
+    expect(system).toMatchObject({
+      charge: 2,
+      splits: [
+        { name: 'Gate open', seconds: 30, gap: -1 },
+        { name: 'Charge ×2', seconds: 33, gap: null },
+      ],
+    });
+    expect(system!.splits).toHaveLength(2);
+    expect(system!.crossing).toBeCloseTo(16.5, 0);
+  });
+
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {
     const { start, end } = resultData(ended);
     expect(start).toEqual({ share: 0, yearsPerYear: 0 });
