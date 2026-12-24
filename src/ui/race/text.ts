@@ -43,6 +43,11 @@ export function chargeText(level: number): string {
   return `×${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)}`;
 }
 
+/** What holding on to a star uses up of the charge, a second. */
+export function takesText(share: number): string {
+  return share > 0 ? `star takes ${Math.max(1, Math.round(100 * share))}%/s` : '';
+}
+
 export function gapText(seconds: number): string {
   const size = Math.abs(seconds).toFixed(1);
   if (size === '0.0') return '0.0 s';

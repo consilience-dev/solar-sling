@@ -197,6 +197,8 @@ export interface Visitor extends Ship {
   hold: Hold | null;
   holdWasDown: boolean;
   holdSpent: boolean;
+  /** The button is down a little before the star is in reach, and takes it there. */
+  holdWaits: boolean;
   /** Where it ran into things, the latest last. No rule of the flight reads them. */
   scars: readonly Scar[];
 }

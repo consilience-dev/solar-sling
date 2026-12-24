@@ -152,6 +152,10 @@
 .race-charge .race-label {
   flex: none;
 }
+.race-charge .race-label.is-taken {
+  color: var(--c-loss-text);
+  font-variant-numeric: tabular-nums;
+}
 .race-gauge {
   position: relative;
   display: flex;

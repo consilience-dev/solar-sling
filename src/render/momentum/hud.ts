@@ -875,7 +875,9 @@ export class FlightHud {
       if (away > label.look * 2) return;
       const { touch } = closestPass(r, pose, threat.margin);
       const seconds = Math.min(touch, parts.get(i) ?? Infinity);
-      const hits = seconds < threat.seconds;
+      // The star that has hold of the ship leads it round, unless the held way says that it cannot.
+      const isHeld = s.hold !== null && s.hold.x === x && s.hold.y === y && s.hold.z === z;
+      const hits = seconds < threat.seconds && !(isHeld && this.held?.pass?.room !== 0);
       if (hits) {
         if (seconds < this.danger) this.threatName = rockName(leg, i);
         this.danger = Math.min(this.danger, seconds);

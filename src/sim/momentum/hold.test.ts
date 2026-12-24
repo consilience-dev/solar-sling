@@ -147,6 +147,78 @@ describe('the hold on a star', () => {
     expect(kept.slings).toBeLessThanOrEqual(2);
   });
 
+  it('waits for the star when the button is down a little early, and throws no sling', () => {
+    // 450 cu from the face is the edge of its reach, and this is 0.6 s before it.
+    const s = beside({ speed: 500, aside: 330, short: 906 });
+    held(s, 0.5);
+    expect(s.holdWaits).toBe(true);
+    expect(s.sling).toBeNull();
+    held(s, 0.4);
+    expect(s.slings).toBe(1);
+    expect(s.sling).toBeNull();
+    expect(s.hold).not.toBeNull();
+    // Far out, or on the way past, it is the sling as ever.
+    for (const from of [
+      { speed: 500, aside: 330, short: 1600 },
+      { speed: 500, aside: 900, short: 800 },
+    ]) {
+      const far = beside(from);
+      held(far, 0.2);
+      expect(far.sling).not.toBeNull();
+    }
+  });
+
+  it('bends a ship that aims at the middle off toward the goal, from either side of it', () => {
+    for (const to of [1, -1])
+      for (const aside of [-90, -30, 0.1, 30, 90]) {
+        const s = beside({ speed: 500, aside, short: 685 });
+        s.leg = { ...leg, destination: { ...leg.destination, x: 1500 * to, y: 0, z: star.z } };
+        held(s, 1.9);
+        expect(s.hits).toBe(0);
+        expect(s.hold).not.toBeNull();
+        // Round the other way it would be turning its back on the goal by now.
+        expect(s.vx * to).toBeGreaterThan(0);
+      }
+  });
+
+  it('does not bend a ship over to the goal where that would take it into the face', () => {
+    for (const to of [1, -1]) {
+      const s = beside({ speed: 583, aside: 90, short: 532 });
+      s.leg = { ...leg, destination: { ...leg.destination, x: 1500 * to, y: 0, z: star.z } };
+      held(s, 1.2);
+      expect(s.hits).toBe(0);
+    }
+  });
+
+  it('saves no ship that the line cannot bend clear of the face, and never pushes harder than it can', () => {
+    const dead = (short: number, speed = 583) => {
+      const s = beside({ speed, aside: 0.1, short: star.radius + short });
+      const holds = held(s, 1.4);
+      for (const { pull, most } of holds) {
+        expect(Math.abs(pull)).toBeLessThanOrEqual(most + 1e-9);
+        expect(most).toBeLessThanOrEqual(s.tuning.slingPull);
+      }
+      return s;
+    };
+    expect(dead(440).hits).toBe(0);
+    expect(dead(200).hits).toBeGreaterThan(0);
+    // The same place at a lower speed is time enough.
+    expect(dead(200, 450).hits).toBe(0);
+  });
+
+  it('bends a ship clear that was aimed just inside the edge, and has it pass low', () => {
+    for (const aside of [120, 180, 220, 236]) {
+      const s = beside({ speed: 583, aside, short: 640 });
+      let low = Infinity;
+      for (let i = 0; i < 1.5 / DT; i++) {
+        momentum.stepFlight(s, { ...momentum.idle(), sling: i > 0 }, DT);
+        low = Math.min(low, farOf(s));
+      }
+      expect(s.hits).toBe(0);
+      expect(low).toBeLessThan(90);
+    }
+  });
+
   it('is told while the star is ahead and the gate is still shut', () => {
     expect(isStarAhead(beside({ speed: 500, aside: 340, short: 300 }))).toBe(true);
     expect(isStarAhead(beside({ speed: 500, aside: 340, short: -300 }))).toBe(false);

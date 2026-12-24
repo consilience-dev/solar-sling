@@ -85,6 +85,7 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     hold: null,
     holdWasDown: false,
     holdSpent: false,
+    holdWaits: false,
     scars: [],
     wisps: 0,
     orbs: 0,

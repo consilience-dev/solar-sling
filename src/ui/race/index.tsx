@@ -15,7 +15,15 @@ import type {
 } from './model';
 import { Notices, type Shown } from './notices';
 import { Result } from './result';
-import { addedText, type CrossingText, chargeText, clockText, crossingText, percent } from './text';
+import {
+  addedText,
+  type CrossingText,
+  chargeText,
+  clockText,
+  crossingText,
+  percent,
+  takesText,
+} from './text';
 
 export type * from './model';
 
@@ -67,6 +75,8 @@ interface Shows {
   charge: Signal<number | null>;
   /** Starlight comes in at this moment. */
   isLit: Signal<boolean>;
+  /** What the line to a star takes from it, in words, or nothing. */
+  takes: Signal<string>;
   light: Signal<string>;
   fuel: Signal<number>;
   isReserve: Signal<boolean>;
@@ -159,12 +169,15 @@ const Charge = ({
   level,
   isLit,
   isFolded,
-}: Pick<Shows, 'isLit' | 'isFolded'> & { level: number }) => {
+  takes,
+}: Pick<Shows, 'isLit' | 'isFolded' | 'takes'> & { level: number }) => {
   const isOpen = level >= 1;
   const label = isOpen ? 'gate open' : 'charge';
   return (
     <div class={`race-charge ${isLit.value ? 'is-lit' : ''} ${isOpen ? 'is-open' : ''}`}>
-      <span class="race-label">{isFolded.value ? 'collector folded' : label}</span>
+      <span class={`race-label ${takes.value ? 'is-taken' : ''}`}>
+        {isFolded.value ? 'collector folded' : takes.value || label}
+      </span>
       <span class="race-gauge">
         <span class="race-bar">
           <i style={{ transform: `scaleX(${placeOf(level)})` }} />
@@ -253,7 +266,12 @@ const Flight = ({ shows }: { shows: Shows }) =>
         {shows.charge.value === null ? (
           <Rings on={shows.taken} of={shows.of} />
         ) : (
-          <Charge level={shows.charge.value} isLit={shows.isLit} isFolded={shows.isFolded} />
+          <Charge
+            level={shows.charge.value}
+            isLit={shows.isLit}
+            isFolded={shows.isFolded}
+            takes={shows.takes}
+          />
         )}
         <CrossingLine line={shows.crossing} />
         <p class="race-light">
@@ -298,6 +316,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     of: signal(0),
     charge: signal(null),
     isLit: signal(false),
+    takes: signal(''),
     light: signal(''),
     fuel: signal(TUNING.fuelSteps),
     isReserve: signal(false),
@@ -396,6 +415,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
       shows.isFolded.value = charge?.isFolded ?? false;
       shows.isLit.value = (charge?.light ?? 0) > 0;
+      shows.takes.value = takesText(charge?.takes ?? 0);
       shows.light.value = percent(data.lightShare);
       shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
       shows.isReserve.value = data.isReserve;

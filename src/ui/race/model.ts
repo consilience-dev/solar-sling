@@ -19,10 +19,10 @@ export interface FlightData {
   rings: { taken: number; of: number } | null;
   /**
    * On a course where the ship charges at a star: how much it has, 1 being what the gate asks for, and what comes
-   * in now, as a share a second. After a hit nothing comes in while the collector is folded. It is shown in place
-   * of the rings.
+   * in now, as a share a second. After a hit nothing comes in while the collector is folded. `takes` is what
+   * the line to a star uses up, as a share a second. It is shown in place of the rings.
    */
-  charge?: { level: number; light: number; isFolded: boolean } | null;
+  charge?: { level: number; light: number; isFolded: boolean; takes?: number } | null;
   /**
    * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
    * is shut. And how many of them each second in the light saves, or null in the dark. With `arrival`, which is the

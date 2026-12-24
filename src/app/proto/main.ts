@@ -205,11 +205,15 @@ const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
 const [LOOP, HOLD] = [loopOf(ENDINGS), holdOf(ENDINGS)];
 /** On the start card of a test page. SLING is the button. */
-const TEST_LINE =
-  (HOLD
-    ? 'Test page: beside the star, hold SLING and the sling takes hold of the star itself.'
-    : 'Test page: here the sling holds at full speed, and swings you round in half a second.') +
-  ' No medals or crew times here.';
+const TEST_LINE = [
+  'Test page:',
+  LOOP && 'the sling holds at full speed, and swings you round in half a second.',
+  HOLD &&
+    `${LOOP ? 'Beside' : 'beside'} the star, hold SLING and it takes hold of the star itself.`,
+  'No medals or crew times here.',
+]
+  .filter(Boolean)
+  .join(' ');
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
@@ -220,7 +224,9 @@ const FIRST_SEED = HAS_LESSONS
 const share = (w: number): number => Math.tanh(w);
 
 const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
-  ghosts.isSystem(s.leg) ? { level: s.charge, light: s.light, isFolded: s.folded > 0 } : null;
+  ghosts.isSystem(s.leg)
+    ? { level: s.charge, light: s.light, isFolded: s.folded > 0, takes: s.hold?.cost ?? 0 }
+    : null;
 
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
@@ -851,14 +857,20 @@ class Page {
     const { hold, sling, outcome, t, mist } = this.flight;
     if (!this.flying || outcome !== null) return null;
     const calm = (words: string) => ({ words, isAlarm: false });
+    if (this.flight.holdWaits) return calm('Keep holding. The star is about to catch you');
     if (!sling && !hold)
       return isStarAhead(this.flight)
         ? calm(`The star is in reach. Hold ${this.hud.slingName()}`)
         : null;
     if (met && met.t - t < TUNING.gripTold) {
       const left = Math.max(0, met.t - t).toFixed(1);
+      const what = met.isStar ? 'the star' : 'a rock';
+      // Who was aimed into the face goes there without the line as well.
+      const isFull = hold && -hold.pull > 0.95 * hold.most;
+      const late = isFull ? 'You took hold too late' : 'Let the stick go';
+      const advice = hold?.side ? late : 'Let go';
       return {
-        words: `You hit ${met.isStar ? 'the star' : 'a rock'} in ${left} s. Let go`,
+        words: `You hit ${what} in ${left} s. ${advice}`,
         isAlarm: true,
       };
     }
@@ -905,7 +917,7 @@ class Page {
     const move = this.coach.prompt(
       // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
       {
-        isRocked: danger !== null && !s.sling,
+        isRocked: danger !== null && !s.sling && !s.hold && !s.holdWaits,
         isTooLate: isTooFast(s, this.ahead.approach, isGate),
       },
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
@@ -945,9 +957,13 @@ class Page {
         this.hud.toast(`Back at ${place}`, now, TUNING.backToast);
       }
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
+      // The star has the ship now, and what the gas does is no longer the news.
+      if (type === 'sling' && s.hold)
+        for (const words of [...Object.values(GAS_TOASTS), HELD_TOAST]) this.hud.takeBack(words);
       if (type === 'mistIn') {
         const gas = gasRound(s);
-        if (this.coach.meetsGas(gas)) this.hud.toast(GAS_TOASTS[gas], now, TUNING.gasToast);
+        if (!s.hold && this.coach.meetsGas(gas))
+          this.hud.toast(GAS_TOASTS[gas], now, TUNING.gasToast);
       }
       if (type === 'glide' && this.coach.explain('glide')) {
         this.hud.toast(GLIDE_TOAST, now, TUNING.edgeToast);

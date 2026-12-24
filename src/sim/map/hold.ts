@@ -34,8 +34,15 @@ const TUNING = {
   trim: 4,
   keeps: 2,
   climb: 110,
-  /** A ship that would come nearer to the face than this, or meet it, is led round at this height, cu. */
-  clear: 14,
+  /**
+   * A press so many seconds before the ship gets into reach, straight on, waits for the star. The way has to pass within
+   * this share of the reach.
+   */
+  early: { seconds: 1, share: 0.8 },
+  /** A ship that would pass the middle nearer than this has chosen no side, cu, and is bent off toward the goal. */
+  open: 100,
+  /** What the computer aims to have between hull and face for a ship that was aimed just inside the edge, cu. */
+  graze: 6,
   /** The gas is at least this thick for the price, although the map draws none so near the face. */
   thin: 0.3,
   /** How fast the ship comes round to its way with the star under it, 1/s. */
@@ -52,6 +59,14 @@ export interface Hold extends Point {
   wide: number;
   /** The ship has not reached the circle yet, and goes straight to its side. */
   isComing: boolean;
+  /**
+   * For a ship that is on its way into the face: the side of the way that the star shall come to lie on. The line bends
+   * it off with no more than it can give, and where that is not enough the ship hits. Null for one that would pass.
+   */
+  side: Dir | null;
+  /** How deep into the face it was aimed when it was gripped, 0 at the edge to 1 at the middle. It is bent off as hard, or as
+   * hard as it takes to get clear. */
+  dive: number;
   /** The push now, cu/s²: toward the star above 0. And the most that field and line can give there. */
   pull: number;
   most: number;
@@ -112,6 +127,21 @@ function seen(s: Visitor, star: Star) {
   };
 }
 
+/**
+ * The push, cu/s², of the widest circle that clears the face of a star at `far` cu, for a ship on its way into it whose
+ * way passes the middle at `aside`, above 0 on the side that it is bent to.
+ */
+function bendClear(
+  { tuning }: Visitor,
+  { radius }: Star,
+  far: number,
+  speed: number,
+  aside: number,
+): number {
+  const edge = radius + tuning.radius + TUNING.graze;
+  return (2 * speed * speed * (edge - aside)) / Math.max(1, far * far - edge * edge);
+}
+
 /** Whether a press now would take hold of the star, for a pilot of the computer's too. */
 export function holdable(s: Visitor): boolean {
   if (!s.tuning.starField) return false;
@@ -124,6 +154,25 @@ export function holdable(s: Visitor): boolean {
     Math.abs(tilt) < sin((TUNING.tilt * PI) / 180) &&
     most >= TUNING.least * needed
   );
+}
+
+/** Whether the ship, straight on, is about to come where it can hold the star: a press then waits for that. */
+function isNearly(s: Visitor): boolean {
+  if (!s.tuning.starField) return false;
+  const star = starOf(s.leg);
+  if (!star) return false;
+  const { far, way, out, speed, rises } = seen(s, star);
+  if (rises >= 0 || speed < s.tuning.slingLeast) return false;
+  const { early, reach, tilt } = TUNING;
+  const down = -far * dot(way, out);
+  const aside = Math.sqrt(Math.max(0, far * far - down * down));
+  if (aside > star.radius + reach * early.share) return false;
+  const edge = star.radius + reach;
+  // How far it still has to go to the edge of the reach, and where that is.
+  const left = Math.max(0, down - Math.sqrt(edge * edge - aside * aside));
+  if (left > early.seconds * speed) return false;
+  const high = far * dot(star.axis, out) + left * dot(star.axis, way);
+  return Math.abs(high) < edge * sin((tilt * PI) / 180);
 }
 
 /** Whether the star is ahead and can be held, and the ship still has something to get there: when to tell a pilot. */
@@ -143,17 +192,28 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
   s.holdWasDown = sling;
   if (!sling) {
     if (s.hold) letGo(s, 'release', tell);
-    s.holdSpent = false;
+    s.holdSpent = s.holdWaits = false;
     return input;
   }
-  if (isPressed && !s.sling && holdable(s)) {
+  if (isPressed && !s.sling && !holdable(s) && isNearly(s)) s.holdWaits = s.holdSpent = true;
+  if (s.holdWaits && !isNearly(s) && !holdable(s)) s.holdWaits = false;
+  if ((isPressed || s.holdWaits) && !s.sling && holdable(s)) {
+    s.holdWaits = false;
     const star = starOf(s.leg)!;
-    const { far, rises, speed } = seen(s, star);
+    const { far, rises, speed, push } = seen(s, star);
     const isComing = rises < 0;
     const past = isComing ? Math.sqrt(Math.max(0, 1 - (rises / speed) * (rises / speed))) : 1;
-    const wide = Math.max(far * past, star.radius + TUNING.clear);
+    const wide = far * past;
+    const isDive = isComing && wide <= star.radius + s.tuning.radius;
+    const { x, y, z } = s.leg.destination;
+    // The gate is on the side to which the line then turns the way. Not where the line cannot bend it clear any more.
+    const goal: Dir = [x - star.x, y - star.y, z - star.z];
+    const isFree = wide < TUNING.open && bendClear(s, star, far, speed, -wide) < s.tuning.slingPull;
+    const turn = isFree && dot(push, goal) < 0 ? -1 : 1;
     s.hold = {
       ...star,
+      dive: turn < 0 ? 1 : isDive ? 1 - wide / (star.radius + s.tuning.radius) : 0,
+      side: isDive ? [push[0] * turn, push[1] * turn, push[2] * turn] : null,
       wide,
       isComing: isComing && far > wide,
       pull: 0,
@@ -200,16 +260,27 @@ export function roundStar(
   }
   const { trim, keeps, climb } = TUNING;
   const asks = clamp(pitch, -1, 1) * climb;
-  hold.wide += asks * dt;
-  if (far <= hold.wide || rises >= 0) hold.isComing = false;
+  const { side } = hold;
+  // The circle of a ship that was bent off is where that ends.
+  if (hold.isComing && side) hold.wide = far;
+  else hold.wide += asks * dt;
+  if ((far <= hold.wide && !side) || rises >= 0) hold.isComing = false;
   let wanted: number;
-  if (hold.isComing) {
+  // Which way along `push` the star is to be, once the ship is at its side.
+  if (hold.isComing && side && dot(push, side) < 0) for (let i = 0; i < 3; i++) push[i] = -push[i]!;
+  const isDive = hold.isComing && side !== null;
+  if (isDive) {
+    // Off the face: all that there is for a ship aimed at the middle, and for others at least the bend whose circle just
+    // clears it. The stick asks for more or less.
+    const clears = bendClear(s, hold, far, speed, -far * dot(out, side));
+    wanted = -most * clamp(Math.max(hold.dive, clears / most) + pitch, 0, 1);
+  } else if (hold.isComing) {
     // Straight along the line that touches the circle, which takes no push but the one against the star's pull.
     const aside = hold.wide / far;
     wanted = falls + trim * (rises + speed * Math.sqrt(1 - aside * aside));
   } else wanted = needed + trim * (rises - asks - clamp(keeps * (hold.wide - far), -climb, climb));
   // The share of the push that points at the star.
-  const share = Math.max(cos((60 * PI) / 180), -dot(push, out));
+  const share = isDive ? 1 : Math.max(cos((60 * PI) / 180), -dot(push, out));
   const force = clamp(wanted / share, -most, most);
   // More than the line can give: it slides out, and stays where that ends.
   if (force === most && !hold.isComing) hold.wide = Math.max(hold.wide, far);
