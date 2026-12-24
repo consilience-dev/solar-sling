@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { drawMap, writeReport, writeRuling } from '../src/bots/routes/draw';
 import { makeReport, type Report } from '../src/bots/routes/report';
-import { FULL, QUICK } from '../src/bots/routes/search';
+import { FULL, flyGrid, QUICK } from '../src/bots/routes/search';
 import { placeOf, SHIP, WITHOUT_BOOSTS, withRing } from '../src/bots/routes/track';
 import { momentum } from '../src/sim';
 import { hireCrew } from './route-crew';
@@ -69,11 +69,11 @@ const name = `${id}-v${place.track.version}${hasBoosts ? '-boosts' : ''}${disc &
 mkdirSync(values.out, { recursive: true });
 
 const reports: Report[] = [];
+const grid = await flyGrid(place, crew, values.quick ? QUICK : FULL);
 for (const [i, seed] of seeds.entries()) {
   const effort = { ...(values.quick ? QUICK : FULL), seed };
-  const report = await makeReport(place, crew, effort, (what) =>
-    console.log(`${passed()}  ${what}`),
-  );
+  const tell = (what: string): void => console.log(`${passed()}  ${what}`);
+  const report = await makeReport(place, crew, effort, tell, grid);
   reports.push(report);
   const file = i === 0 ? name : `${name}-seed-${i + 1}`;
   writeFileSync(join(values.out, `${file}.svg`), drawMap(report));

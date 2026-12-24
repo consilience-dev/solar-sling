@@ -1,5 +1,5 @@
-import { momentum } from '@/sim';
-import { across, beside, cross, length, minus, plus, times, unit, type Vec } from './maths';
+import { map, momentum } from '@/sim';
+import { across, beside, cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
 
 /** An open map: a start, a star to charge at, and a gate that is shut until the ship is charged. */
 export interface Track extends momentum.FlightLeg {
@@ -61,13 +61,18 @@ export const WITHOUT_BOOSTS: Readonly<momentum.FlightTuning> = { ...SHIP, startC
 /** The stream's speed counts for nothing here, but a flight has one. */
 export const ENTRY_W = 0.8;
 
-/** A track as the pilots need it: seen from the middle of its star. */
-export interface Place {
-  track: Track;
-  /** The ship that is flown. */
-  ship: Readonly<momentum.FlightTuning>;
-  star: momentum.FlightGate;
-  /** From the star to the start and to the gate, cu. */
+/** A star to turn round, which may move. Places by it are seen from its middle, cu. */
+export interface Star {
+  /** For a sentence: empty where there is only one. */
+  name: string;
+  radius: number;
+  /** So far from its middle does its bright light reach, cu. */
+  bright: number;
+  /** Where its middle is at a time of the flight. */
+  at: (seconds: number) => Vec;
+  /** The same when a ship comes past. */
+  middle: Vec;
+  /** From there to the start and to the gate. */
   start: Vec;
   gate: Vec;
   /** Unit vectors: from the start to the gate, square to it up, and square to both toward the inside of the bend. */
@@ -76,27 +81,99 @@ export interface Place {
   inside: Vec;
 }
 
+/** A track as the pilots need it. */
+export interface Place {
+  track: Track;
+  /** The ship that is flown. */
+  ship: Readonly<momentum.FlightTuning>;
+  /** Those that shine. */
+  stars: Star[];
+  /** The gate's middle on the map. */
+  gate: Vec;
+  /** Whether a way over the stars has a mirror image under them. */
+  hasMirror: boolean;
+}
+
+const TUNING = {
+  /** Stars that move are looked at where they are so many seconds into the flight. */
+  meets: 5,
+  /** A star that is one of several is bright where it gives this share of the gate's mark a second, as the Lighthouse's is. */
+  bright: 0.53,
+  /** Stars lie in one plane when they are nearer to it than this share of their radius. */
+  flat: 0.2,
+};
+
 export function placeOf(track: Track, ship: Place['ship'] = SHIP): Place {
-  const star = track.gates.find((g) => g.light);
-  if (!star || !track.destination.isShut)
+  const target = track.gates.find((g) => g.light);
+  if (!target || !track.destination.isShut)
     throw new Error(
       `${track.id} is no open map: it needs a star with light and a gate that is shut`,
     );
-  const middle: Vec = [star.x, star.y, star.z];
-  const start = times(middle, -1);
   const { x, y, z } = track.destination;
-  const gate = minus([x, y, z], middle);
+  const gate: Vec = [x, y, z];
+  const lamps = track.lamps ?? [];
+  const seen =
+    lamps.length > 0
+      ? lamps.map((lamp) => ({
+          radius: track.rocks[lamp.rock ?? -1]?.radius ?? 0,
+          bright: lamp.light.at * Math.sqrt(lamp.light.rate / TUNING.bright),
+          at: (seconds: number): Vec => map.placeAt(lamp, seconds, [0, 0, 0]),
+        }))
+      : [
+          {
+            radius: target.radius,
+            bright: target.light!.at,
+            at: (): Vec => [target.x, target.y, target.z],
+          },
+        ];
+  const largest = Math.max(...seen.map((s) => s.radius));
+  const stars = seen.map((star): Star => {
+    const isLargest = star.radius === largest;
+    const name = seen.length === 1 ? '' : isLargest ? 'the large star' : 'the small star';
+    return { ...star, name, ...viewFrom(star, gate) };
+  });
+  return { track, ship, stars, gate, hasMirror: isFlat(track, stars) };
+}
+
+function viewFrom(
+  { at, radius }: Pick<Star, 'at' | 'radius'>,
+  goal: Vec,
+): Pick<Star, 'middle' | 'start' | 'gate' | 'on' | 'up' | 'inside'> {
+  const middle = at(TUNING.meets);
+  const start = times(middle, -1);
+  const gate = minus(goal, middle);
   const on = unit(minus(gate, start));
   // The point of the straight way from start to gate that is nearest to the star.
   const straight = across(start, on);
-  const inside = length(straight) > star.radius / 2 ? unit(straight) : beside(on, [1, 0, 0]);
+  const inside = length(straight) > radius / 2 ? unit(straight) : beside(on, [1, 0, 0]);
   const over = cross(on, inside);
-  const up = over[1] < 0 ? times(over, -1) : over;
-  return { track, ship, star, start, gate, on, up, inside };
+  return { middle, start, gate, on, up: over[1] < 0 ? times(over, -1) : over, inside };
 }
 
-export const toMap = ({ star }: Place, v: Readonly<Vec>): Vec => plus([star.x, star.y, star.z], v);
+/** With one star there is always a plane through the way in, the star and the gate. With more it has to hold them all. */
+function isFlat({ arrival, destination }: Track, [first, ...others]: Star[]): boolean {
+  if (!first || others.length === 0) return true;
+  const away = others.map((o) => minus(o.middle, first.middle));
+  const normal = unit(cross(arrival?.course ?? first.on, away[0]!));
+  return (
+    Math.abs(dot(first.gate, normal)) < destination.radius &&
+    away.every((v, i) => Math.abs(dot(v, normal)) < TUNING.flat * others[i]!.radius)
+  );
+}
+
+/** Where something is at its own time, seen from the middle of a star. */
 export const fromStar = (
-  { star }: Place,
-  at: Readonly<{ x: number; y: number; z: number }>,
-): Vec => [at.x - star.x, at.y - star.y, at.z - star.z];
+  star: Star,
+  { x, y, z, t }: Readonly<{ x: number; y: number; z: number; t: number }>,
+): Vec => minus([x, y, z], star.at(t));
+
+/** The light that falls on a place, as a share of the gate's mark a second. */
+export function lightOn(
+  { track: { lamps, gates, rocks } }: Place,
+  [x, y, z]: Vec,
+  t: number,
+): number {
+  const at = { x, y, z };
+  if (lamps) return lamps.reduce((sum, lamp) => sum + map.lampAt(lamp, at, rocks, t), 0);
+  return map.lightAt(gates.find((g) => g.light)!, at, rocks, t);
+}

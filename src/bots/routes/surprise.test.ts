@@ -4,7 +4,16 @@ import { inContention, surpriseChecks } from './surprise';
 
 const run = (seconds: number, side: number): Run => ({
   name: `at ${side}`,
-  shape: { side, height: 50, speed: 300, swept: 150 },
+  shape: {
+    star: '',
+    bright: 300,
+    isBoth: false,
+    hasMirror: true,
+    side,
+    height: 50,
+    speed: 300,
+    swept: 150,
+  },
   charge: 1,
   finish: seconds,
   ship: seconds + 20,
@@ -50,6 +59,17 @@ describe('whether the best way is a surprise', () => {
     expect(inContention(runs)).toHaveLength(3);
     expect(verdicts(speeds, speeds).N2b).toBe('fail');
     expect(verdicts([...speeds, run(10.1, 180)], speeds).N2b).toBe('pass');
+  });
+
+  it('takes two heights on one side for two roads only when they are half a bright line apart', () => {
+    const at = (height: number, speed: number, seconds: number): Run => {
+      const r = run(seconds, 0);
+      return { ...r, shape: { ...r.shape, height, speed } };
+    };
+    // The bright line is 300 cu from the middle of the star.
+    const lanes = (top: number): Run[] => [at(5, 300, 10), at(top, 500, 10.1), at(5, 150, 10.2)];
+    expect(verdicts(lanes(150), lanes(150)).N2b).toBe('fail');
+    expect(verdicts(lanes(160), lanes(160)).N2b).toBe('pass');
   });
 
   it('takes a way that is the best for one pilot on one clock only', () => {
