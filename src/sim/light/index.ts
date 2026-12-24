@@ -1,3 +1,10 @@
+export {
+  createHolePass,
+  type LocalSpeed,
+  levelBeside,
+  localSpeed,
+  stepHolePass,
+} from './pass';
 export { gatePilot } from './pilot';
 export {
   createLightShip,

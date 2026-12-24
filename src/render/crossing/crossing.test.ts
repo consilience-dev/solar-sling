@@ -6,6 +6,7 @@ import type { CourseBody } from '../momentum/leaving';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
 import glsl from '../shaders/relativity.glsl?raw';
 import { boostOf, dopplerOf, seenDirection } from './boost';
+import { magnification, seenLevel } from './canopy';
 import { Join, TURN } from './depart';
 import { holdAt } from './hold';
 import { LeftBehind, wayGone } from './left-behind';
@@ -14,6 +15,7 @@ import { driveAt, flipAt } from './moment';
 import { moveStars } from './moved-stars';
 import { sampleCrossing } from './sample';
 import { skyLight } from './sky';
+import { Stream } from './stream';
 
 const COURSE = new Vector3(0, 0, -1);
 const MOONS = 1 / 400_000;
@@ -57,6 +59,54 @@ describe('where and how things are seen', () => {
   it('is off in shaders that did not ask for it', () => {
     expect(glsl).not.toMatch(/^#define REL_BOOST/m);
     expect(glsl.match(/#ifdef REL_BOOST/g)).toHaveLength(6);
+  });
+});
+
+describe('the canopy as a telescope', () => {
+  /** Degrees from the course at which light of `tempK` at rest is seen as a dull red, in the magnified view. */
+  const rimDeg = (tempK: number, level: number) => {
+    const half = Math.sqrt((tempK * boostOf(level)) / 900 - 1) / boostOf(seenLevel(level));
+    return (2 * Math.atan(half) * 180) / Math.PI;
+  };
+  it('changes nothing until the sky has folded up ahead', () => {
+    for (const level of [0, 1, 3, 5]) {
+      expect(seenLevel(level)).toBe(level);
+      expect(magnification(level)).toBe(1);
+    }
+  });
+  it('opens without a jump and never makes anything smaller than life', () => {
+    for (let level = 0; level < 42; level += 0.01) {
+      expect(Math.abs(seenLevel(level + 0.01) - seenLevel(level))).toBeLessThan(0.012);
+      expect(magnification(level)).toBeGreaterThanOrEqual(1);
+    }
+  });
+  it("lets the afterglow's rim grow to a third of a right angle or so and stay in view", () => {
+    expect(rimDeg(2.7255, 10)).toBeLessThan(15);
+    for (const level of [14, 20, 24, 30, 41]) {
+      expect(rimDeg(2.7255, level)).toBeGreaterThan(25);
+      expect(rimDeg(2.7255, level)).toBeLessThan(35);
+    }
+  });
+  it('gives the light its true shift, whatever the size', () => {
+    // The same sums as relDopplerApparent under REL_BOOST.
+    const [boost, seen] = [boostOf(9), boostOf(seenLevel(9))];
+    for (const deg of [0, 40, 90, 160]) {
+      const rest = off(deg);
+      const d = seenDirection(rest, COURSE, seen, new Vector3());
+      const wide = ((1 + d.z) / (1 - d.z)) * seen * seen;
+      const shift = (boost + wide / boost) / (1 + wide);
+      expect(shift / dopplerOf(rest, COURSE, boost)).toBeCloseTo(1, 6);
+    }
+    expect(glsl).toContain('return (h.x * uRelBoost + wide / uRelBoost) / (h.x + wide);');
+  });
+  it('shows passing stars only where the ship covers light-years', () => {
+    const stream = new Stream();
+    const up = new Vector3(0, 1, 0);
+    stream.update(COURSE, up, 8, 0, 10);
+    expect(stream.object.visible).toBe(false);
+    stream.update(COURSE, up, 22, 0.5, 10);
+    expect(stream.object.visible).toBe(true);
+    stream.dispose();
   });
 });
 

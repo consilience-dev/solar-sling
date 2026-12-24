@@ -15,6 +15,9 @@ uniform highp vec3 uRelCamPos;             // observer position
 // For speeds beyond uRelBeta's range, where 1 - beta is too small for a float: the Doppler factor dead
 // ahead, 2 to the power of the level. src/render/crossing/level-context.ts defines REL_BOOST and sets it.
 uniform highp float uRelBoost;
+// The boost that directions are seen with. Smaller than uRelBoost where the view ahead is magnified: a magnified
+// picture of a patch is that of a slower ship, with the colours of the fast one.
+uniform highp float uRelSeen;
 #endif
 uniform highp sampler2D uBlackbodyLUT;     // rgb = chromaticity (max channel 1), a = log10 radiance
 uniform highp sampler2D uSpectrumLUT;      // rgb = linear sRGB of a monochromatic line
@@ -61,7 +64,7 @@ highp vec3 relBoostDir(highp vec3 d, highp float beta) {
   highp vec3 across = d - along * uRelBetaDir;
 #ifdef REL_BOOST
   highp vec2 h = relHalves(d);
-  highp float k = beta > 0.0 ? uRelBoost : 1.0 / uRelBoost;
+  highp float k = beta > 0.0 ? uRelSeen : 1.0 / uRelSeen;
   return normalize(0.5 * (h.x * k - h.y / k) * uRelBetaDir + across);
 #endif
   return normalize((along + beta) * uRelBetaDir + across / uRelGamma);
@@ -92,7 +95,8 @@ highp float relDopplerApparent(highp vec3 dApparent) {
   if (uRelBeta == 0.0) return 1.0;
 #ifdef REL_BOOST
   highp vec2 h = relHalves(dApparent);
-  return 2.0 / (h.y * uRelBoost + h.x / uRelBoost);
+  highp float wide = h.y * uRelSeen * uRelSeen;
+  return (h.x * uRelBoost + wide / uRelBoost) / (h.x + wide);
 #endif
   return 1.0 / (uRelGamma * (1.0 - uRelBeta * dot(dApparent, uRelBetaDir)));
 }

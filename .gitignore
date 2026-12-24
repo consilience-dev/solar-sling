@@ -3,6 +3,7 @@ dist/
 dist-proto/
 dist-worlds/
 dist-light/
+dist-pass/
 dist-crossing/
 dist-run/
 dist-bodies/

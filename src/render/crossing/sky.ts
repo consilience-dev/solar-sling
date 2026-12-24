@@ -19,9 +19,9 @@ const TUNING = {
   dark: [1.5, 5] as const,
   /** What is left of them: space on a screen is never quite black. */
   least: 0.12,
-  /** From this level clouds are smaller than a fingertip, and from the second the whole sky is the knot. */
+  /** From this level clouds are smaller than a fingertip, and from the second the last coloured ring is behind the ship. */
   noClouds: 4.5,
-  noSky: 10.5,
+  noSky: 11.6,
 };
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
