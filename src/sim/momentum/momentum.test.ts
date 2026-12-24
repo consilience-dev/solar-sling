@@ -20,6 +20,7 @@ import {
   flowAt,
   gasAt,
   handsOffPilot,
+  lightAt,
   MIST,
   makeLeg,
   type Pilot,
@@ -1252,6 +1253,79 @@ describe('gas that moves, and heavy things', () => {
     const end = predictPath(s, 3).at(-1)!;
     expect(end.seconds).toBeLessThan(1);
     expect(s.hits).toBe(0);
+  });
+});
+
+describe('a star to charge at', () => {
+  const star = { x: 0, y: 0, z: 600, radius: 240, light: { at: 300, rate: 0.6 } };
+  const open: Partial<FlightLeg> = {
+    gates: [star],
+    destination: { x: 0, y: 0, z: 200, radius: 130, name: 'Test', isShut: true },
+  };
+
+  it('gives four times the light at half the distance', () => {
+    expect(lightAt(star, { x: 0, y: 0, z: 300 }, [])).toBeCloseTo(0.6);
+    expect(lightAt(star, { x: 600, y: 0, z: 600 }, [])).toBeCloseTo(0.15);
+  });
+
+  it('gives none in the shadow of a rock, and is no shadow itself', () => {
+    const at = { x: 0, y: 0, z: 0 };
+    expect(lightAt(star, at, [rock(0, 200)])).toBe(0);
+    expect(lightAt(star, at, [rock(30, 200), rock(0, -50), rock(0, 600, 240)])).toBeCloseTo(0.15);
+    // A rock that has drifted into the way.
+    expect(lightAt(star, at, [{ ...rock(-100, 200), vx: 10 }], 10)).toBe(0);
+  });
+
+  it('is taken once the ship has gathered its light, and only then', () => {
+    const s = launch(open, { entrySpeed: 0 });
+    const events = hold(s, {}, 6);
+    expect(s.light).toBeCloseTo(0.15);
+    expect(s.charge).toBeCloseTo(0.9);
+    expect(events.filter((e) => e.type === 'gate')).toEqual([]);
+    const taken = hold(s, {}, 1).filter((e) => e.type === 'gate');
+    expect(taken).toHaveLength(1);
+    expect(taken[0]).toMatchObject({ index: 0 });
+    expect(s).toMatchObject({ charge: 1, light: 0, outcome: null });
+  });
+
+  it('is not taken by flying through', () => {
+    const s = launch({ ...open, gates: [{ ...star, x: 50, light: { at: 1, rate: 1 } }] });
+    hold(s, {}, 5);
+    expect(s.z).toBeGreaterThan(star.z);
+    expect(s.gates).toBe(0);
+  });
+
+  it('gives nothing for a while after a hit', () => {
+    const s = launch({
+      gates: [{ ...star, x: 600, z: 0 }],
+      rocks: [{ ...rock(0, 100), shove: 100 }],
+    });
+    expect(hold(s, {}, 1).some((e) => e.type === 'hit')).toBe(true);
+    const { charge } = s;
+    expect(s.light).toBe(0);
+    hold(s, {}, 1);
+    expect(s.charge).toBe(charge);
+    hold(s, {}, 2);
+    expect(s.charge).toBeGreaterThan(charge);
+  });
+
+  it('opens a gate that is shut', () => {
+    const early = launch(open);
+    hold(early, {}, 2);
+    expect(early.z).toBeGreaterThan(200);
+    expect(early.outcome).toBe(null);
+    const charged = launch(open);
+    charged.charge = 1;
+    hold(charged, {}, 2);
+    expect(charged.outcome).toBe('arrived');
+  });
+
+  it('stands on a course where hits are counted and never end the flight', () => {
+    const s = launch({ rocks: [{ ...rock(0, 300, 100), shove: 50 }], isSafe: true });
+    hold(s, { thrust: true }, 20);
+    expect(s.hits).toBeGreaterThan(4);
+    expect(s.hull).toBe(4);
+    expect(s.outcome).not.toBe('wrecked');
   });
 });
 

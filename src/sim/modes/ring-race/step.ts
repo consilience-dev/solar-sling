@@ -106,7 +106,12 @@ export function stepRace(s: Race, input: ShipInput, dt = STEP_SECONDS): void {
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
-  else if (isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  else if (isOpen(s) && isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+}
+
+/** A gate that is shut opens once everything that the course asks for is taken. */
+export function isOpen({ leg, gateTaken }: Race): boolean {
+  return !leg.destination.isShut || leg.gates.every((g, i) => g.isBonus || gateTaken[i] === 1);
 }
 
 /** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
@@ -141,7 +146,7 @@ function addRapidity(s: Race, dw: number): void {
 
 /** Running into something costs hull and cruise speed. */
 function hit(s: Race, event: Of<'crash'>): void {
-  s.hull -= 1;
+  if (!s.leg.isSafe) s.hull -= 1;
   s.hits += 1;
   addRapidity(s, -s.tuning.hitW);
   s.events.push({ ...event, type: 'hit' });
