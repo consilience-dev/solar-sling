@@ -28,6 +28,12 @@ const TUNING = {
   /** From this device pixel ratio on, pixels are small enough for fewer overlay samples. */
   fineDpr: 1.5,
   fineSamples: 2,
+  /** Smaller still, and the marks smooth their own edges: from here on it gets none, which saves much memory. */
+  finestDpr: 2,
+  /** The world's own pixels for each CSS pixel from which on it gets by with fewer samples too. */
+  fineWorld: 1.25,
+  /** How much the edges are drawn out again after the world was scaled up, and when it was not. */
+  sharpen: { scaled: 0.55, whole: 0.18 },
   /** Frames without marks after which the overlay gives its memory back. */
   overlayIdleFrames: 60,
   /** Darkening of the world around overlay marks, so they read on bright backgrounds: gain and limit. */
@@ -122,6 +128,7 @@ export class PostChain {
       tWorld: texture(),
       tOverlay: texture(),
       tOverlayGlow: texture(),
+      uSharpen: { value: 0 },
       uBlueNoise: shared.uBlueNoise,
       uOverlay: { value: 0 },
       uOverlayGlow: { value: 1 },
@@ -145,6 +152,7 @@ export class PostChain {
     const own = this.finalFilter()?.worldSize?.(canvasWidth, canvasHeight);
     const w = Math.max(2, Math.round(own?.width ?? worldWidth));
     const h = Math.max(2, Math.round(own?.height ?? worldHeight));
+    this.sampleWorld((w / Math.max(2, canvasWidth)) * canvasDpr >= TUNING.fineWorld);
     this.hdr.setSize(w, h);
     this.graded.setSize(w, h);
     if (this.spare.width > 2) this.spare.setSize(w, h);
@@ -159,6 +167,14 @@ export class PostChain {
     this.composite.uniforms.uAspect.value = w / h;
     this.fxaa.uniforms.uWorldTexel.value.set(1 / w, 1 / h);
     this.ctx.shared.uResolution.value.set(w, h);
+  }
+
+  private sampleWorld(isFine: boolean): void {
+    const { msaaSamples } = this.tier;
+    const samples = isFine ? Math.min(TUNING.fineSamples, msaaSamples) : msaaSamples;
+    if (this.hdr.samples === samples) return;
+    this.hdr.samples = samples;
+    this.hdr.dispose(); // three allocates it again on next use
   }
 
   /** The next frame uses its ideal exposure and bloom at once. Call it on a cut. */
@@ -244,8 +260,8 @@ export class PostChain {
   private growOverlay(): void {
     const { width, height, dpr } = this.canvasSize;
     const { overlaySamples } = this.tier;
-    const samples =
-      dpr >= TUNING.fineDpr ? Math.min(TUNING.fineSamples, overlaySamples) : overlaySamples;
+    const most = dpr >= TUNING.finestDpr ? 0 : dpr >= TUNING.fineDpr ? TUNING.fineSamples : 4;
+    const samples = Math.min(most, overlaySamples);
     if (this.overlay.samples !== samples) {
       this.overlay.samples = samples;
       this.overlay.dispose(); // three allocates it again on next use
@@ -336,6 +352,8 @@ export class PostChain {
   private present(world: WebGLRenderTarget, params: PostParams, marks: boolean): void {
     const u = this.output.uniforms;
     u.tWorld.value = world.texture;
+    const { scaled, whole } = TUNING.sharpen;
+    u.uSharpen.value = world.width < this.canvasSize.width ? scaled : whole;
     u.tOverlay.value = this.overlay.texture;
     u.tOverlayGlow.value = this.glow.texture;
     u.uOverlay.value = marks ? params.overlay : 0;
