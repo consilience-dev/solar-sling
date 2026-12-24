@@ -174,7 +174,7 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
 const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
-/** A page that is about one map alone names it on its first element. */
+/** A page that is about one map alone names it where its picture goes. */
 const HOMES: Readonly<Record<string, Home & { race: number; freeAt: number }>> = {
   canyon: {
     ...{ race: CANYON_AT, freeAt: CANYON_FREE_AT, title: 'A canyon on Mars' },
@@ -185,7 +185,7 @@ const HOMES: Readonly<Record<string, Home & { race: number; freeAt: number }>> =
     free: 'Free flight: no rings, no clock',
   },
 };
-const HOME = HOMES[document.documentElement.dataset.map ?? ''] ?? null;
+const HOME = HOMES[document.querySelector<HTMLElement>('#view')?.dataset.map ?? ''] ?? null;
 
 const HAS_LESSONS = window.location.hash === TUNING.lessons;
 /** The course that the page opens with. */
