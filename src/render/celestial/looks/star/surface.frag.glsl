@@ -15,7 +15,8 @@ uniform vec3 uHot;
 uniform vec3 uRim;
 uniform float uLight;
 uniform highp sampler3D uCellNoise;
-uniform float uWhite;     // how far it is too bright to have a colour
+uniform float uWhite;     // how far it is too bright to have a colour of its own
+uniform vec3 uBare;       // what it looks like there
 uniform float uCells;     // of its boiling gas, across a radius
 uniform float uContrast;
 uniform float uBroad;     // how uneven it is over large parts
@@ -108,7 +109,7 @@ void main() {
   color = mix(color, uRim * max(color.r, max(color.g, color.b)), 0.7 * pow(1.0 - mu, 2.2));
   // Too bright for a colour in the middle, and deep in colour, not dark, at the edge.
   float bare = uWhite * smoothstep(0.1, 0.8, mu) * mix(1.0, smoothstep(0.25, 0.75, heat), 1.3 - uWhite);
-  color = mix(color, vec3(0.9, 0.96, 1.0) * uLight * (0.5 + 0.8 * heat), bare);
+  color = mix(color, uBare * uLight * (0.5 + 0.8 * heat), bare);
   color = mix(color, uRim * uLight, min(1.0, 1.5 * uWhite) * pow(1.0 - mu, 2.0));
 
   if (uStruck.w > 0.0) {

@@ -22,6 +22,7 @@ import noiseChunk from '../../../worlds/glsl/world-noise.glsl?raw';
 import { NOISE_CELLS } from '../../../worlds/noise';
 import { borrowCap, CapView, returnCap } from '../../shared/cap';
 import capVert from '../../shared/cap.vert.glsl?raw';
+import { dwarfColours, fierceness } from '../../shared/dwarf-colours';
 import { borrowNoise, returnNoise } from '../../shared/noise';
 import type { Look, Member, Part, Partners } from '../../types';
 import bodyChunk from './body.glsl?raw';
@@ -46,11 +47,13 @@ interface Style {
   bands: number;
   /** How far its face is too bright to have a colour, 0 to 1. */
   white: number;
+  /** Its rays and its cross against those of other stars as hot. */
+  glare: number;
 }
 
 const SMALL: Style = {
   ...{ light: 4.4, cells: 44, contrast: 0.4, broad: 0.55, limb: 0.55 },
-  ...{ corona: 1.1, flames: 1, wind: 0, reach: 4.5, bands: 0, white: 0 },
+  ...{ corona: 1.1, flames: 1, wind: 0, reach: 4.5, bands: 0, white: 0, glare: 1 },
 };
 
 const TUNING = {
@@ -77,6 +80,13 @@ const TUNING = {
       ...{ corona: 0.12, flames: 0, reach: 2, bands: 1 },
     },
   } satisfies Record<string, Style>,
+  /** The coolest white dwarf and the hottest. The others lie in between. */
+  dwarfs: {
+    calm: { light: 2.7, corona: 0.8, white: 0.6, glare: 0.3, contrast: 0.16, reach: 4 },
+    fierce: { light: 5.6, corona: 1.7, white: 0.85, glare: 1.7, contrast: 0.08, reach: 7.5 },
+  },
+  /** Where a star is too bright for a colour of its own. */
+  bare: new Color(0.9, 0.96, 1),
   /** Above so many K a star has no boiling skin to speak of, and glares. */
   hot: 7500,
   /** Larger than so many Suns it is a giant. */
@@ -109,7 +119,14 @@ const TUNING = {
 function styleOf({ kind, kelvin = 0, radius, look }: bodies.Body): Style {
   const { styles, hot, giant } = TUNING;
   if (look === 'wolfRayet') return styles.stripped;
-  if (kind === 'whiteDwarf') return styles.dead;
+  if (kind === 'whiteDwarf') {
+    const { calm, fierce } = TUNING.dwarfs;
+    const f = fierceness(kelvin);
+    const style: Style = { ...styles.dead };
+    for (const key of Object.keys(calm) as (keyof typeof calm)[])
+      style[key] = calm[key] + (fierce[key] - calm[key]) * f;
+    return style;
+  }
   if (kind === 'brownDwarf') return styles.brown;
   if (kelvin > hot) return styles.hot;
   return radius > giant * bodies.SUN_RADIUS ? styles.giant : styles.small;
@@ -122,7 +139,13 @@ const ease = (from: number, to: number, x: number) => {
 };
 
 function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
-  if (kind === 'brownDwarf') return { ...TUNING.brown, flame: TUNING.brown.base };
+  const plain = TUNING.bare;
+  if (kind === 'brownDwarf') return { ...TUNING.brown, flame: TUNING.brown.base, bare: plain };
+  if (kind === 'whiteDwarf') {
+    const { face, edge } = dwarfColours(kelvin);
+    const [cool, base] = [0.6, 0.3].map((by) => face.clone().lerp(edge, by)) as [Color, Color];
+    return { cool, base, hot: face, halo: edge, flame: edge, bare: face };
+  }
   const { lanes, cells, deep, blue } = TUNING;
   const isHot = ease(6500, 11_000, kelvin);
   const lane = lanes.cool + (lanes.hot - lanes.cool) * isHot;
@@ -138,7 +161,7 @@ function coloursOf({ kind, kelvin = 3000, look }: bodies.Body) {
       base: tint(1, deep.surface + golden),
       hot: tint(cells, deep.surface * 0.8 + golden),
     },
-    ...{ halo: tint(0.95, deep.halo + golden), flame },
+    ...{ halo: tint(0.95, deep.halo + golden), flame, bare: plain },
   };
 }
 
@@ -256,6 +279,7 @@ class StarPart implements Part {
         uSpots: value(style.flames > 0 ? (body.activity ?? 0) : 0),
         uBands: value(style.bands),
         uWhite: value(style.white),
+        uBare: value(colours.bare),
       },
       true,
     );
@@ -268,7 +292,7 @@ class StarPart implements Part {
         ...{ uReach: value(style.reach), uHalo: value(colours.halo), uFlame: value(colours.flame) },
         ...{ uCorona: value(style.corona), uWind: value(style.wind) },
         uFlames: value(style.flames * (0.3 + 0.7 * (body.activity ?? 0))),
-        uGlare: value(glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
+        uGlare: value(style.glare * glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
       },
       false,
     );
