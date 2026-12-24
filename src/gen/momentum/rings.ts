@@ -2,6 +2,7 @@ import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { cos, lerp, sin, TAU } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
+import { GIANT_REACH, type Giant, type GiantKind, giantRocks } from './giants';
 import type { TrackOptions } from './options';
 
 type FlightRock = momentum.FlightRock;
@@ -146,6 +147,28 @@ const TUNING = {
     tries: 400,
     kinds: ['wreck', 'moon', 'station'] as const,
   },
+  /**
+   * Very large rocks to find the way by, in sight from the rings but well off the way. They take the place of small
+   * ones: of the standing rocks up to `small` cu that lie farther than `far` from the way, every second one goes.
+   */
+  giants: {
+    kinds: ['long', 'split', 'rubble', 'long'] as GiantKind[],
+    radius: [130, 230] as Span,
+    /** From the way to the surface, and between a giant and any other rock. */
+    off: 300,
+    room: 30,
+    far: 300,
+    small: 30,
+    /** Places tried for each. */
+    tries: 160,
+    /**
+     * Seen from a ring, one counts as in the picture so far to the side of the way to the next, as cosines, and so near.
+     * None stands behind a ring as seen from the one before: this much, as a tangent, is left beside its edge.
+     */
+    view: [0.72, 0.985] as Span,
+    sight: 2600,
+    beside: 0.09,
+  },
 };
 
 const NAMES = ['Vega Vista', 'Port Cinder', 'Halfway Halo', 'Tin Lantern', 'Old Meridian'];
@@ -156,6 +179,8 @@ export interface RingMap extends momentum.FlightLeg {
   destination: Ring & { name: string };
   bounds: momentum.FlightBounds;
   landmark: Landmark;
+  /** Very large rocks to find the way by. Their balls are the last of `rocks`. */
+  giants: Giant[];
   /** Seconds that a careful flight takes, and a quarter more. */
   par: number;
   /** Length of the line through all rings, cu. */
@@ -241,11 +266,12 @@ class Builder {
   private destination!: Ring;
   private readonly bonus: Ring[] = [];
   private line: Step[] = [];
-  private readonly rocks: FlightRock[] = [];
+  private rocks: FlightRock[] = [];
   private readonly wisps: Vec[] = [];
   private readonly orbs: Vec[] = [];
 
   private landmark!: Landmark;
+  private readonly giants: Giant[] = [];
   private readonly density: number;
   private readonly isGentle: boolean;
   private readonly hasMist: boolean;
@@ -280,10 +306,12 @@ class Builder {
     this.placeMoons(this.rng.fork('moons'));
     this.placeWanderers(this.rng.fork('wanderers'));
     this.scatter(this.rng.fork('scattered'));
+    this.thinOut();
+    this.placeGiants(this.rng.fork('giants'));
     const lineLength = this.line
       .slice(1)
       .reduce((sum, p, i) => sum + distance(p, this.line[i]!), 0);
-    const { rocks, wisps, orbs, landmark, bonus, hasMist, hasKeel } = this;
+    const { rocks, wisps, orbs, landmark, giants, bonus, hasMist, hasKeel } = this;
     const holes = bonus.map(({ x, y, z }) => ({ x, y, z, radius: TUNING.bonus.hole }));
     const destination = { ...this.destination, name: this.rng.fork('name').pick(NAMES) };
     return {
@@ -300,6 +328,7 @@ class Builder {
       }),
       bounds: this.bounds,
       landmark,
+      giants,
       par: this.line.at(-1)!.t * this.parShare,
       lineLength,
     };
@@ -563,6 +592,83 @@ class Builder {
     }));
   }
 
+  /** How far a place is from the way: from the line, and from the straight ways between the rings. */
+  private offWay(p: Vec): number {
+    const stops = [...this.gates, this.destination];
+    return Math.min(
+      ...this.line.map((s) => distance(s, p)),
+      ...stops.map((g, i) => toSegment(p, i > 0 ? stops[i - 1]! : ORIGIN, g)),
+    );
+  }
+
+  /** Every second small rock goes, far from the way. Those near it stay as they are. */
+  private thinOut(): void {
+    const { far, small } = TUNING.giants;
+    let count = 0;
+    this.rocks = this.rocks.filter((rock) => {
+      const isSpare = !rock.swing && rock.radius <= small && this.offWay(rock) > far;
+      if (isSpare) count += 1;
+      return !isSpare || count % 2 === 1;
+    });
+  }
+
+  /** Each where it is seen from the most rings that see none yet. Rocks in its place make room. */
+  private placeGiants(rng: Rng): void {
+    const { kinds, radius: size, off, room, tries } = TUNING.giants;
+    const { x, y, z } = this.bounds;
+    const blind = new Set(this.views());
+    const placed: { p: Vec; reach: number }[] = [];
+    const balls: FlightRock[] = [];
+    for (const kind of kinds) {
+      const radius = rng.range(...size);
+      const reach = radius * GIANT_REACH[kind];
+      let best: Vec | null = null;
+      let most = Number.NEGATIVE_INFINITY;
+      for (let i = 0; i < tries; i++) {
+        const p = { x: rng.range(...x), y: rng.range(...y), z: rng.range(...z) };
+        const isApart =
+          distance(p, this.landmark) > reach + this.landmark.radius + room &&
+          placed.every((o) => distance(p, o.p) > reach + o.reach + room);
+        if (!isApart || this.offWay(p) < reach + off || this.isBehindRing(p, reach)) continue;
+        // What it adds first, and then how far it is from the other ones.
+        const apart = Math.min(1, ...placed.map((o) => distance(p, o.p) / TUNING.giants.sight));
+        const worth = [...blind].filter((v) => sees(v, p)).length + apart;
+        if (worth <= most) continue;
+        most = worth;
+        best = p;
+      }
+      if (!best) continue;
+      const at = best;
+      const long = unit(sphere(rng));
+      placed.push({ p: at, reach });
+      for (const v of blind) if (sees(v, at)) blind.delete(v);
+      this.rocks = this.rocks.filter((o) => o.swing || distance(o, at) > reach + o.radius + room);
+      const own = giantRocks(kind, at, radius, [long.x, long.y, long.z]);
+      this.giants.push({ kind, rocks: own.map((_, i) => balls.length + i) });
+      balls.push(...own);
+    }
+    for (const giant of this.giants) giant.rocks = giant.rocks.map((i) => this.rocks.length + i);
+    this.rocks.push(...balls);
+  }
+
+  /** From the start and every ring, the way to the next. */
+  private views(): View[] {
+    const stops = [ORIGIN, ...this.gates, this.destination];
+    return stops.slice(1).map((to, i) => ({ from: stops[i]!, way: unit(minus(to, stops[i]!)) }));
+  }
+
+  private isBehindRing(p: Vec, reach: number): boolean {
+    const stops = [...this.gates, this.destination];
+    return this.views().some(({ from, way }, i) => {
+      const ring = stops[i]!;
+      const far = dot(minus(p, from), way);
+      const near = distance(ring, from);
+      if (far < near) return false;
+      const aside = distance(minus(p, from), scale(way, far));
+      return (aside - reach) / far < ring.radius / near + TUNING.giants.beside;
+    });
+  }
+
   /** Places standing rocks, each at the best of `spread` places: the one farthest from the others. */
   private spreadOut(
     count: number,
@@ -655,6 +761,19 @@ class Builder {
   private attempt(place: () => boolean): void {
     for (let i = 0; i < TUNING.tries; i++) if (place()) return;
   }
+}
+
+/** What a pilot sees at a ring, on the way to the next. */
+interface View {
+  from: Vec;
+  way: Vec;
+}
+
+function sees({ from, way }: View, p: Vec): boolean {
+  const { view, sight } = TUNING.giants;
+  const far = distance(p, from);
+  const ahead = dot(minus(p, from), way) / far;
+  return far < sight && ahead > view[0] && ahead < view[1];
 }
 
 const AXIS_NAMES = ['x', 'y', 'z'] as const;
