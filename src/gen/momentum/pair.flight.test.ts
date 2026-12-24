@@ -267,6 +267,28 @@ describe('the Pair', () => {
     expect(flown.time).toBeLessThan(0.85 * fly(() => idle()).time);
   });
 
+  it('hardly makes anybody brake who follows the buoys at a steady speed', {
+    timeout: SLOW,
+  }, () => {
+    const stops = leg.guide.map((p) => ({ ...p, speed: 200 }));
+    for (const x of [-40, 0, 40])
+      for (const y of [-40, 0, 40]) {
+        const pilot = linePilot({ delay: 0.25, room: 150, stops });
+        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+        s.x += x;
+        s.y += y;
+        let braked = 0;
+        while (s.outcome === null && s.seconds < 60) {
+          momentum.stepFlight(s, pilot(s), DT);
+          if (s.thrusting && s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz < 0)
+            braked += DT;
+        }
+        expect([x, y, s.outcome, s.hits]).toEqual([x, y, 'arrived', 0]);
+        // Along the middle of the gas, as up to version 7, it was 0.108.
+        expect(braked / s.seconds).toBeLessThan(0.09);
+      }
+  });
+
   it('lets everybody arrive, from the first flight on', { timeout: SLOW }, () => {
     const pilots = [
       () => firstTimer(),
