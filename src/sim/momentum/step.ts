@@ -8,6 +8,7 @@ export {
   clockOf,
   isOpen,
   parOf,
+  pushTo,
   pushWay,
   RULES_VERSION,
   raceStars as flightStars,

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type CrossingDisplay, type CrossingNow, createCrossingDisplay } from './index';
 import { PLAN } from './previews';
 import { countText, oneDecimal, outsideText } from './text';
@@ -44,10 +44,13 @@ describe('the display of a crossing', () => {
     (mount.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const line = () => text('.crossing-line');
   const update = (now: Partial<CrossingNow> = {}) => act(() => display.update({ ...NOW, ...now }));
-  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** Time passes in the flight, in frames, and nothing else changes. */
+  const wait = (seconds: number, now: Partial<CrossingNow> = {}) =>
+    act(() => {
+      for (let i = 0; i < seconds * 60; i++) display.update({ ...NOW, ...now }, 1 / 60);
+    });
 
   beforeEach(async () => {
-    vi.useFakeTimers();
     mount = document.createElement('div');
     document.body.append(mount);
     await act(() => {
@@ -59,7 +62,6 @@ describe('the display of a crossing', () => {
   afterEach(() => {
     display.dispose();
     mount.remove();
-    vi.useRealTimers();
   });
 
   it('shows the level, the time left and the time outside', async () => {
@@ -83,37 +85,59 @@ describe('the display of a crossing', () => {
     expect(text('.crossing-ghost')).toBe('Last time 31.2');
   });
 
-  it('says each change once, for two seconds, and nothing between', async () => {
+  it('says each change once, longer at the gate and at the arrival, and nothing between', async () => {
     expect(line()).toBe('The gate sets your course. 4.2 light-years to the next star.');
-    await wait(2100);
+    await wait(2.9);
+    expect(line()).toContain('The gate sets your course');
+    await wait(0.2);
     expect(line()).toBe('');
-    await update({ part: 'coast' });
+    const coast = { part: 'coast' } as const;
+    await wait(0.1, coast);
     expect(line()).toBe('Energy spent. Coasting at level 24.6.');
-    await wait(2100);
-    await update({ part: 'coast' });
+    await wait(2, coast);
     expect(line()).toBe('');
-    await update({ part: 'coast', isTurning: true });
+    await wait(1, { ...coast, isTurning: true });
     expect(line()).toBe('Turning to brake.');
-    await wait(1000);
-    await update({ part: 'coast' });
-    expect(line()).toBe('Turning to brake.');
-    await update({ part: 'brake' });
+    await wait(0.1, { part: 'brake' });
     expect(line()).toBe('Braking.');
-    await wait(2100);
-    await update({ part: 'arrived', secondsLeft: 0 });
+    await wait(2, { part: 'brake' });
+    expect(line()).toBe('');
+    expect(display.isTalking()).toBe(false);
+    const there = { part: 'arrived', secondsLeft: 0 } as const;
+    await wait(2.9, there);
     expect(line()).toBe('Arrived. 21.4 seconds for us. 4.2 years outside.');
-    await wait(2100);
+    await wait(0.2, there);
     expect(line()).toBe('The drive is empty. This star will fill it.');
-    await wait(2100);
+    await wait(2.7, there);
+    expect(line()).toContain('The drive is empty');
+    expect(display.isTalking()).toBe(true);
+    await wait(0.4, there);
+    expect(line()).toBe('');
+    expect(display.isTalking()).toBe(false);
+  });
+
+  it('goes by the time of the flight and not by that of the browser', async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await update();
+    expect(line()).toContain('The gate sets your course');
+    await act(() => display.update(NOW, 3));
     expect(line()).toBe('');
   });
 
+  it('lets the line of the gate stand though the burn is over sooner, and says only what still holds', async () => {
+    await wait(1);
+    await wait(1, { part: 'coast' });
+    expect(line()).toContain('The gate sets your course');
+    await wait(1.1, { part: 'brake' });
+    expect(line()).toBe('Braking.');
+  });
+
   it('does not talk over itself in a coast that is over at once', async () => {
-    await update({ part: 'coast' });
-    await wait(200);
+    await wait(3);
+    await wait(0.2, { part: 'coast' });
     await update({ part: 'coast', isTurning: true });
     expect(line()).toContain('Coasting at level');
-    await update({ part: 'brake' });
+    await wait(1, { part: 'brake' });
     expect(line()).toBe('Braking.');
   });
 
@@ -124,8 +148,8 @@ describe('the display of a crossing', () => {
     await update();
     expect(mount.querySelector('.crossing-card')).toBeNull();
     expect(line()).toContain('The gate sets your course');
-    await wait(2100);
-    // The line that would have followed the arrival is gone with it.
+    await wait(3.1);
+    // The lines that would have followed the arrival are gone with it.
     expect(line()).toBe('');
   });
 

@@ -150,6 +150,7 @@ export class SketchView implements FlightView {
   setCameraValues(): void {}
   setRoofRules(): void {}
   setFreeLooks(): void {}
+  setPushMark(): void {}
   setEdgeRush(): void {}
   setWorldIsDown(): void {}
   setWheels(): void {}

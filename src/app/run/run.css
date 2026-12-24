@@ -8,3 +8,9 @@
     text-align: left;
   }
 }
+
+/* The flight's readouts go out before the crossing's come in, at the same places. */
+.is-leaving .crossing .race-flight {
+  animation: none;
+  opacity: 0;
+}

@@ -94,6 +94,8 @@ export class Coach {
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
+  /** In a lesson only its own words are said. What is held back then is still to be said on another course. */
+  isQuiet = false;
 
   newFlight(): void {
     this.shown = 0;
@@ -114,6 +116,7 @@ export class Coach {
     { hasDodge, line }: Readonly<{ hasDodge: boolean; line: SlingOffer }>,
     dt: number,
   ): Move | null {
+    if (this.isQuiet) return null;
     const { dodge, sling, stall } = this;
     if (dodge.update(isRocked, hasDodge, dt)) this.shown += 1;
     const isLate = isTooLate && !dodge.isUp;
@@ -126,6 +129,7 @@ export class Coach {
 
   /** Whether to say now that the engine should go off: once in a flight, when it was on for long and the ship is fast. */
   letGo(isThrusting: boolean, speed: number, dt: number, canShow = true): boolean {
+    if (this.isQuiet) return false;
     this.thrust = isThrusting ? this.thrust + dt : 0;
     if (this.hasSaidLetGo || this.thrust < TUNING.held || speed <= TUNING.fast || !canShow)
       return false;
@@ -156,7 +160,7 @@ export class Coach {
    * to charge, to fly free and to get out of a stream.
    */
   explain(what: keyof Coach['told']): boolean {
-    if (this.told[what] >= TUNING.times) return false;
+    if (this.isQuiet || this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
     this.shown += 1;
     return true;

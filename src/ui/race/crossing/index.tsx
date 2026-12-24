@@ -19,10 +19,12 @@ import {
 export type * from './model';
 
 const TUNING = {
-  /** Milliseconds a line of the computer stays up. */
-  lineMs: 2000,
-  /** The turn is not announced over a line that has been up for less than this. */
-  readMs: 900,
+  /** A line of the computer stays up so long, s on the ship's clock. */
+  line: 2,
+  /** One at the gate or at the arrival, which is longer and says more. */
+  longLine: 3,
+  /** Any other line stands so long before the next may take its place, s. */
+  read: 0.9,
   /** Every so many levels the ladder has a number. */
   numbered: 5,
   /** Steps in a level that the filled part of the ladder moves in. */
@@ -30,6 +32,8 @@ const TUNING = {
   /** Marks closer than this share of the ladder would cover each other's words. */
   near: 0.08,
 };
+
+const LONG: ReadonlySet<Change> = new Set<Change>(['leaving', 'arriving', 'there']);
 
 interface Shows {
   isUp: Signal<boolean>;
@@ -46,8 +50,13 @@ interface Shows {
 export interface CrossingDisplay {
   /** A crossing begins, for the first time or again. */
   start(plan: CrossingPlan): void;
-  /** Call it on every frame. It touches the page only where a shown value has changed. */
-  update(now: Readonly<CrossingNow>): void;
+  /**
+   * Call it on every frame with the time since the last one, s, by which the computer's lines come and go. It touches
+   * the page only where a shown value has changed.
+   */
+  update(now: Readonly<CrossingNow>, dt?: number): void;
+  /** The computer has a line up or waiting. After the arrival the timeline should wait for it. */
+  isTalking(): boolean;
   /** Puts up the timeline of the crossing, or takes it away. The readouts are out of sight meanwhile. */
   card(isUp: boolean): void;
   /** Hides everything, for the choices before a crossing. */
@@ -214,26 +223,34 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
   render(<Crossing shows={shows} />, root);
 
   let last: Pick<CrossingNow, 'part' | 'isTurning'> = { part: 'burn', isTurning: false };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let saidAt = 0;
+  /** The line that is up, how long it has been, and those that wait for it to be read. */
+  let said: Change | null = null;
+  let upFor = 0;
+  let waiting: Change[] = [];
   const say = (change: Change | null) => {
-    clearTimeout(timer);
     const { value: plan } = shows.plan;
+    said = change;
+    upFor = 0;
     shows.line.value = change && plan ? computerLine(change, plan) : '';
-    if (!change) return;
-    saidAt = performance.now();
-    timer = setTimeout(() => say(change === 'arriving' ? 'there' : null), TUNING.lineMs);
+  };
+  /** A line may take the place of one that has been read. At the gate and at the arrival each stands its full time. */
+  const isRead = () => !said || upFor >= (LONG.has(said) ? TUNING.longLine : TUNING.read);
+  const talk = (dt: number) => {
+    upFor += dt;
+    if (waiting.length > 0) {
+      if (isRead()) say(waiting.shift()!);
+    } else if (said && upFor >= (LONG.has(said) ? TUNING.longLine : TUNING.line)) say(null);
   };
   const tell = ({ part, isTurning }: Readonly<CrossingNow>) => {
     if (part !== last.part) {
-      if (part === 'coast') say('coasting');
-      else if (part === 'brake') say('braking');
-      else if (part === 'arrived') say('arriving');
+      // What was not said by now is over.
+      if (part === 'coast') waiting = ['coasting'];
+      else if (part === 'brake') waiting = ['braking'];
+      else if (part === 'arrived') waiting = ['arriving', 'there'];
     }
     // In a short coast the line before it is still being read, and "Braking" follows at once.
-    const isRead = performance.now() - saidAt >= TUNING.readMs;
-    if (part === 'coast' && isTurning && !last.isTurning && (isRead || !shows.line.value))
-      say('turning');
+    if (part === 'coast' && isTurning && !last.isTurning && waiting.length === 0 && isRead())
+      waiting = ['turning'];
     last = { part, isTurning };
   };
 
@@ -242,15 +259,18 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       last = { part: 'burn', isTurning: false };
       shows.isCard.value = false;
       shows.plan.value = plan;
+      waiting = [];
       say('leaving');
     },
-    update(now) {
+    update(now, dt = 0) {
       shows.level.value = oneDecimal(now.level);
       shows.fill.value = Math.round(now.level * TUNING.fillSteps);
       shows.arrive.value = oneDecimal(Math.max(0, now.secondsLeft));
       shows.outside.value = outsideText(now.yearsOutside);
       if (now.part !== last.part || now.isTurning !== last.isTurning) tell(now);
+      talk(dt);
     },
+    isTalking: () => said !== null || waiting.length > 0,
     card(isUp) {
       shows.isCard.value = isUp;
     },
@@ -258,7 +278,6 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       shows.isUp.value = isUp;
     },
     dispose() {
-      clearTimeout(timer);
       render(null, root);
       root.remove();
     },

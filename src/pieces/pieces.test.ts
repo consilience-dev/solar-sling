@@ -43,8 +43,8 @@ describe('the list of maps', () => {
   it('gives every map an id of its own, a name and a line', () => {
     expect(new Set(MAPS.map(({ id }) => id)).size).toBe(MAPS.length);
     for (const { id, name, line, version } of MAPS) {
-      // As in the run codes.
-      expect(id).toMatch(/^[a-z][a-z-]*$/);
+      // As in the run codes, which take no hyphen.
+      expect(id).toMatch(/^[a-z][A-Za-z]{0,31}$/);
       expect(name.length).toBeGreaterThan(2);
       expect(line).toMatch(/^[A-Z].{10,80}\.$/);
       expect(Number.isInteger(version) && version > 0).toBe(true);

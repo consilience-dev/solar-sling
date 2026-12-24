@@ -3,6 +3,15 @@ export { makeCourse } from './course';
 export { type FlankMap, makeFlankMap } from './flank';
 export type { Giant, GiantKind } from './giants';
 export { type GlideMap, makeGlideMap } from './glide';
+export {
+  HANDS,
+  type Hand,
+  LESSONS_VERSION,
+  type Lesson,
+  type LessonFlight,
+  type LessonId,
+  makeLessons,
+} from './lessons';
 export { type LighthouseMap, lighthouseLines, makeLighthouse } from './lighthouse';
 export { makeOpenSpace, type OpenSpace } from './open-space';
 export type { TrackOptions } from './options';
