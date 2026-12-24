@@ -4,8 +4,7 @@ import { type ApproachNow, type ApproachPlan, createApproachDisplay } from './in
 const PLAN: ApproachPlan = {
   chart: {
     name: 'The next star',
-    star: { x: 0.0, y: 0.0, radius: 0.36 },
-    light: 0.46,
+    stars: [{ x: 0, y: 0, radius: 0.36, light: 0.46 }],
     gate: { x: 3.16, y: 1.24, radius: 0.24 },
     rocks: [
       { x: 1.16, y: 0.7, radius: 0.32 },

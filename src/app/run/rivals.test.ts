@@ -1,34 +1,35 @@
 import { expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
-import { crossing, momentum, starRun } from '@/sim';
-import { flyCrew, racersOf, resultsOf } from './rivals';
-import { FIRST_RUN, RAPIDITY, RunSession, runTuning } from './session';
+import { momentum, starRun } from '@/sim';
+import { flyCrew, racersOf } from './rivals';
+import { RACE, RunSession, runTuning } from './session';
 
 await fetchAllMaps();
-const home = FIRST_RUN.sections[0] as starRun.SystemSection;
 
-it('gives the crew the times that a player with their hands would get', () => {
-  const crew = flyCrew(home, runTuning(), RAPIDITY);
+it('gives the crew the times that a player with their hands would get, in every part', () => {
+  const crew = flyCrew(RACE, runTuning());
   expect(crew.map(({ name }) => name)).toEqual(['Legend', 'Ace', 'Pilot', 'Cadet']);
-  const session = new RunSession(FIRST_RUN, runTuning());
-  const pilot = momentum.linePilot(fetchedMap(home.map)!.lines!().legend);
-  while (session.run.system) session.advance(1 / 60, pilot);
-  const [mine] = session.run.results;
-  expect(crew[0]).toMatchObject({ seconds: mine!.seconds, charge: mine!.charge });
-
-  const racers = racersOf(session.run, 4.2, crew, [mine!]);
-  expect(racers.map(({ name }) => name)).toEqual([
-    ...['You', 'Legend', 'Ace', 'Pilot', 'Cadet', 'Last time'],
-  ]);
-  expect(racers[0]!.isYou).toBe(true);
-  expect(racers[0]!.arrival).toBe(mine!.seconds + crossing.secondsAboard(4.2, mine!.charge));
-
-  // The Legend's whole run is the one that the same hands would have flown to the end.
-  while (!starRun.isOver(session.run)) session.advance(1 / 60, pilot);
-  const whole = resultsOf(session.run, 4.2, crew[0]!);
-  for (const [i, result] of session.run.results.entries()) {
+  const session = new RunSession(RACE, runTuning());
+  const { run } = session;
+  while (!starRun.isOver(run)) {
+    const section = starRun.sectionOf(run)!;
+    if (section.type === 'crossing') {
+      const racers = racersOf(run, crew, null);
+      expect(racers.map(({ name }) => name)).toEqual(['You', 'Legend', 'Ace', 'Pilot', 'Cadet']);
+      const [you, legend] = racers;
+      expect(you!.isYou).toBe(true);
+      expect(legend!.gate).toBeCloseTo(you!.gate, 9);
+      expect(legend!.arrival).toBeCloseTo(you!.arrival, 9);
+      while (starRun.sectionOf(run) === section) session.advance(1 / 60, momentum.idle);
+      expect(starRun.shipClock(run)).toBeCloseTo(you!.arrival, 9);
+      continue;
+    }
+    const pilot = momentum.linePilot(fetchedMap(section.map)!.lines!().legend);
+    while (starRun.sectionOf(run) === section) session.advance(1 / 60, pilot);
+  }
+  for (const [i, result] of run.results.entries()) {
     const { mark: _, markAt: __, ...flown } = result;
-    expect(whole[i]).toEqual(flown);
+    expect(crew[0]!.results[i]).toEqual(flown);
   }
 });

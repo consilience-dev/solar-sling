@@ -1,6 +1,6 @@
 /**
  * The computer's chart of the system ahead, as the incoming pilot sees it. All places and sizes are shares of the
- * radius of the arrival shell, from the star: `x` to the right and `y` up. The page works them out.
+ * radius of the arrival shell, from the middle of the ring: `x` to the right and `y` up. The page works them out.
  */
 
 export interface Spot {
@@ -14,9 +14,8 @@ export interface Round extends Spot {
 export interface SystemChart {
   /** The system's name, or whatever is known of it. */
   name: string;
-  star: Round;
-  /** So far out the star's light is at full strength. 0 for none. */
-  light: number;
+  /** So far out as `light` the light of each is at full strength. */
+  stars: readonly (Round & { light: number })[];
   /** A way out. */
   gate: Round | null;
   rocks: readonly Round[];

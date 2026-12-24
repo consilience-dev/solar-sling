@@ -1,6 +1,6 @@
 import { fetchedMap, fetchMap, mapOf } from '@/pieces';
 import { crossing, ghosts, momentum, starRun } from '@/sim';
-import { NEXT_SHELL } from '../crossing/next-star';
+import { arrivalOf } from '../crossing/next-star';
 import { copyState } from '../proto/copy';
 
 const LIGHTHOUSE = mapOf('lighthouse')!;
@@ -12,6 +12,20 @@ export const FIRST_RUN: starRun.RunPlan = {
   sections: [
     { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
     { type: 'crossing', lightYears: 4.2, to: 'The next star' },
+  ],
+};
+
+const PAIR = mapOf('pair')!;
+
+/** Two systems and two crossings, because a race ends with an arrival and never at a gate. */
+export const RACE: starRun.RunPlan = {
+  id: 'two-stars',
+  version: 1,
+  sections: [
+    { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
+    { type: 'crossing', lightYears: 4.2, to: PAIR.name },
+    { type: 'system', map: PAIR.id, version: PAIR.version },
+    { type: 'crossing', lightYears: 4.2, to: 'The finish star' },
   ],
 };
 
@@ -29,6 +43,20 @@ export function buildSystem({ map, version }: starRun.SystemSection): momentum.F
   if (!file || piece?.version !== version)
     throw new Error(`No such system: ${map}, version ${version}`);
   return file.build(piece.seeds?.[0] ?? 1, {});
+}
+
+/** A ship at the start of a system: where its crossing has set it down, or at the start of the map. */
+export function setDown(
+  leg: momentum.FlightLeg,
+  tuning: momentum.FlightTuning,
+  mark?: Readonly<crossing.Mark>,
+): momentum.Flight {
+  const flight = momentum.createFlight(leg, RAPIDITY, tuning);
+  const shell = arrivalOf(leg);
+  if (!mark || !shell) return flight;
+  const [nose, up] = [[...shell.course], [...shell.up]] as [momentum.Dir, momentum.Dir];
+  const right = [...crossing.rightOf(shell)] as momentum.Dir;
+  return Object.assign(flight, crossing.arrivalAt(shell, mark), { nose, up, right });
 }
 
 /** In a system the sky is at rest: nothing there moves near the speed of light. */
@@ -60,6 +88,7 @@ export class RunSession {
   before: readonly starRun.SectionResult[] | null = null;
   /** Time that is not flown yet, s. Less than a step. */
   private carry = 0;
+  private readonly legs = new Map<starRun.SystemSection, momentum.FlightLeg>();
 
   constructor(
     readonly plan: starRun.RunPlan,
@@ -106,7 +135,8 @@ export class RunSession {
   private cross(dt: number): void {
     const { run } = this;
     if (!run.crossing || starRun.isOver(run)) return;
-    if (!run.approach) starRun.approach(run, NEXT_SHELL);
+    const shell = !run.approach && this.shellAhead();
+    if (shell) starRun.approach(run, shell);
     const next = crossing.aboardAfter(run.crossing, this.showing, this.shown + dt);
     starRun.stepRun(run, next - run.crossed);
   }
@@ -128,11 +158,25 @@ export class RunSession {
     this.enter();
   }
 
+  /** The map of a system of this run, built once: the picture knows it by this very object. */
+  legOf(section: starRun.SystemSection): momentum.FlightLeg {
+    const leg = this.legs.get(section) ?? buildSystem(section);
+    this.legs.set(section, leg);
+    return leg;
+  }
+
+  private shellAhead(): crossing.ArrivalShell | null {
+    const next = starRun.awaitedSystem(this.run);
+    return next && arrivalOf(this.legOf(next));
+  }
+
   private enter(): void {
     if (starRun.sectionOf(this.run)?.type !== 'system' || this.run.system) return;
     const next = starRun.awaitedSystem(this.run)!;
-    this.flight = momentum.createFlight(buildSystem(next), RAPIDITY, this.tuning);
-    this.prev = momentum.createFlight(this.flight.leg, RAPIDITY, this.tuning);
+    // On the mark of the crossing before it, again after a restart.
+    const mark = this.run.results.at(-1)?.mark;
+    this.flight = setDown(this.legOf(next), this.tuning, mark);
+    this.prev = setDown(this.flight.leg, this.tuning, mark);
     copyState(this.prev, this.flight);
     this.events.length = 0;
     this.carry = 0;

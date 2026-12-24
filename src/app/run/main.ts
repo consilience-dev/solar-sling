@@ -22,7 +22,7 @@ import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
 import { Hints } from './hints';
-import { flyCrew, racersOf, resultsOf } from './rivals';
+import { flyCrew, racersOf } from './rivals';
 import { FIRST_RUN, fetchSystems, RAPIDITY, RunSession, runLine, runTuning } from './session';
 import { type OtherRun, timelineOf } from './timeline';
 
@@ -229,7 +229,7 @@ async function start(): Promise<void> {
     cross.show(true);
     const { crossing: c } = run;
     const { before, showing } = session;
-    const racers = racersOf(run, c.lightYears, crew, before);
+    const racers = racersOf(run, crew, before);
     cross.start(displayPlan(crossing, c, { racers, showing }));
     const last = before?.at(-1);
     approaching.start(
@@ -305,14 +305,11 @@ async function start(): Promise<void> {
   }
 
   /** The pilot's own last run, and before there is one the run of the best of the crew. */
-  function toCompare(run: starRun.StarRun): OtherRun | null {
+  function toCompare(): OtherRun | null {
     const { before } = session;
     if (before) return { name: 'Last time', isOwn: true, results: before };
     const [best] = crew;
-    const { lightYears } = run.crossing!;
-    return best
-      ? { name: best.name, isOwn: false, results: resultsOf(run, lightYears, best) }
-      : null;
+    return best ? { name: best.name, isOwn: false, results: best.results } : null;
   }
 
   function drawCrossing(dt: number, took: number): void {
@@ -335,7 +332,7 @@ async function start(): Promise<void> {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
       cross.show(false);
-      timeline.show(timelineOf(run, toCompare(run)));
+      timeline.show(timelineOf(run, toCompare()));
       show('result');
     }
   }

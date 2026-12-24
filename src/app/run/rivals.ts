@@ -1,7 +1,8 @@
 import { fetchedMap } from '@/pieces';
 import { crossing, ghosts, momentum, type starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
-import { buildSystem } from './session';
+import { arrivalOf } from '../crossing/next-star';
+import { buildSystem, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -15,63 +16,76 @@ const TUNING = {
   ] as const,
 };
 
-/** When somebody came to the gate, and with how much charge. */
-export interface GateTime {
+/** Somebody's flight of a run, as far as it goes. */
+export interface CrewRun {
   name: string;
-  seconds: number;
-  charge: number;
+  results: starRun.SectionResult[];
 }
 
-/** The game's own pilots fly the system by the lines that its map has for them, under the rules of the player. */
-export function flyCrew(
-  section: starRun.SystemSection,
-  tuning: momentum.FlightTuning,
-  rapidity: number,
-): GateTime[] {
-  const lines = fetchedMap(section.map)?.lines?.();
-  if (!lines) return [];
+/**
+ * The game's own pilots fly every system by the lines that its map has for them, under the rules of the player. They
+ * arrive on the computer's own mark. A crossing goes by the charge they left with.
+ */
+export function flyCrew(plan: starRun.RunPlan, tuning: momentum.FlightTuning): CrewRun[] {
   return TUNING.crew.flatMap(({ rung, name }) => {
-    const flight = momentum.createFlight(buildSystem(section), rapidity, tuning);
-    const pilot = momentum.linePilot(lines[rung]);
-    while (flight.outcome === null && flight.seconds < TUNING.longest)
-      momentum.stepFlight(flight, ghosts.roundInput(pilot(flight), tuning), TUNING.step);
-    const { outcome, seconds, charge } = flight;
-    return outcome === 'arrived' ? [{ name, seconds, charge }] : [];
+    const results: starRun.SectionResult[] = [];
+    for (const section of plan.sections) {
+      const result =
+        section.type === 'system'
+          ? flySystem(section, rung, tuning, results.length > 0)
+          : cross(section, results.at(-1)!.charge);
+      if (!result) return [];
+      results.push(result);
+    }
+    return [{ name, results }];
   });
 }
 
-/** The whole run of somebody who flew only its first system: the crossing after it goes by the charge they left with. */
-export function resultsOf(
-  { drive }: starRun.StarRun,
-  lightYears: number,
-  { seconds, charge }: GateTime,
-): starRun.SectionResult[] {
-  const { aboard, behindLight, topLevel } = crossing.planCrossing(lightYears, charge, drive);
-  return [
-    { type: 'system', seconds, galaxy: { years: 0, seconds }, charge },
-    {
-      ...{ type: 'crossing', seconds: aboard, charge, topLevel },
-      galaxy: { years: lightYears, seconds: behindLight },
-    },
-  ];
+function flySystem(
+  section: starRun.SystemSection,
+  rung: (typeof TUNING.crew)[number]['rung'],
+  tuning: momentum.FlightTuning,
+  hasCrossed: boolean,
+): starRun.SectionResult | null {
+  const line = fetchedMap(section.map)?.lines?.()[rung];
+  if (!line) return null;
+  const leg = buildSystem(section);
+  const shell = hasCrossed && arrivalOf(leg);
+  const mark = shell ? crossing.lockedMark(crossing.newApproach(shell)) : undefined;
+  const flight = setDown(leg, tuning, mark);
+  const pilot = momentum.linePilot(line);
+  while (flight.outcome === null && flight.seconds < TUNING.longest)
+    momentum.stepFlight(flight, ghosts.roundInput(pilot(flight), tuning), TUNING.step);
+  const { outcome, seconds, charge } = flight;
+  if (outcome !== 'arrived') return null;
+  return { type: 'system', seconds, galaxy: { years: 0, seconds }, charge };
 }
 
-/** Everybody on the two boards of a crossing: the pilot, the crew, and the pilot's own last run. */
+function cross({ lightYears }: starRun.CrossingSection, charge: number): starRun.SectionResult {
+  const { aboard, behindLight, topLevel } = crossing.planCrossing(lightYears, charge);
+  const galaxy = { years: lightYears, seconds: behindLight };
+  return { type: 'crossing', seconds: aboard, charge, topLevel, galaxy };
+}
+
+/**
+ * Everybody on the two boards of the crossing that the run is in: the pilot, the crew, and the pilot's own last run.
+ * The years are the same for all, so the order to the gate goes by the seconds beyond them.
+ */
 export function racersOf(
   run: starRun.StarRun,
-  lightYears: number,
-  crew: readonly GateTime[],
+  crew: readonly CrewRun[],
   before: readonly starRun.SectionResult[] | null,
 ): Racer[] {
-  const racer = ({ name, seconds, charge }: GateTime, isYou = false): Racer => ({
-    ...{ name, isYou, gate: seconds },
-    arrival: seconds + crossing.secondsAboard(lightYears, charge, run.drive),
+  const flown = run.results.length;
+  const racer = (name: string, results: readonly starRun.SectionResult[], aboard: number) => ({
+    ...{ name, isYou: false },
+    gate: results.slice(0, flown).reduce((sum, { galaxy }) => sum + galaxy.seconds, 0),
+    arrival: results.slice(0, flown).reduce((sum, { seconds }) => sum + seconds, 0) + aboard,
   });
-  const you = run.results[0]!;
-  const last = before?.[0];
+  const other = ({ name, results }: CrewRun) => racer(name, results, results[flown]!.seconds);
   return [
-    racer({ name: 'You', ...you }, true),
-    ...crew.map((one) => racer(one)),
-    ...(last ? [racer({ name: 'Last time', ...last })] : []),
+    { ...racer('You', run.results, run.crossing!.aboard), isYou: true },
+    ...crew.map(other),
+    ...(before ? [other({ name: 'Last time', results: [...before] })] : []),
   ];
 }

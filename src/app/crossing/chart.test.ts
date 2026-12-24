@@ -1,45 +1,55 @@
 import { expect, it } from 'vitest';
-import { fetchNextStar, NEXT_SHELL } from './next-star';
+import { fetchedMap } from '@/pieces';
+import { fetchAllMaps } from '@/pieces/test-kit';
+import { fetchNextStar, nextStarOf } from './next-star';
 
-it('draws the Lighthouse as the incoming pilot sees it', async () => {
-  const chart = await fetchNextStar();
-  expect(chart.star).toEqual({ x: 0, y: 0, radius: 240 / 650 });
-  expect(chart.light).toBeCloseTo(300 / 650, 9);
-  // The gate is to the right and high, and far beyond the disc.
-  expect(chart.gate!.x).toBeCloseTo(2050 / 650, 9);
-  expect(chart.gate!.y).toBeCloseTo(800 / 650, 9);
-  // The computer's own mark is on the side of the gas.
-  const { own } = NEXT_SHELL;
-  const { x, y } = chart.roads[0]!.line[0]!;
-  expect(Math.atan2(own.up, own.right)).toBeCloseTo(Math.atan2(y, x), 1);
-  // The star is not one of the rocks, and the whirlpool is seen from its edge, high on the right.
+await fetchAllMaps();
+const DEGREES = Math.PI / 180;
+
+it('draws the Lighthouse as the incoming pilot sees it', () => {
+  const leg = fetchedMap('lighthouse')!.build(1, {});
+  const { chart, shell } = nextStarOf('The Lighthouse', leg)!;
+  const [star, ...none] = chart.stars;
+  expect(none).toEqual([]);
+  expect(star).toMatchObject({ x: 0, y: 0, radius: 240 / shell.radius });
+  expect(star!.light).toBeCloseTo(300 / shell.radius, 9);
+  // The star is not one of the rocks.
   expect(chart.rocks.length).toBeGreaterThan(4);
-  expect(chart.rocks.every(({ x, y }) => Math.hypot(x, y) > 0.1)).toBe(true);
+  // One disc, tipped open, so that its turning can be seen: one way in front, the other way behind.
+  expect(chart.discs.length).toBe(1);
   const [disc] = chart.discs;
-  expect(disc!.turned).toBeCloseTo(20, 0);
-  // It is tipped open, so that its turning can be seen: low and to the left in front, high and to the right behind.
   expect(disc!.short / disc!.long).toBeCloseTo(0.36, 2);
-  const across = (isFar: boolean) =>
+  const along = (isFar: boolean) =>
     chart.flows
-      .filter((f) => f.isFar === isFar && Math.hypot(f.x, f.y) < 0.7)
-      .map(({ turn }) => Math.sign(Math.cos((turn * Math.PI) / 180)));
-  expect(across(false).length).toBeGreaterThan(0);
-  expect(new Set(across(false))).toEqual(new Set([-1]));
-  expect(new Set(across(true))).toEqual(new Set([1]));
-  // The four sides are named: the gas comes toward the pilot on one limb and goes the ship's way on the other.
-  const named = Object.fromEntries(chart.sides.map(({ x, y, text }) => [text, [x, y]]));
+      // Those of the disc come last. At its ends they point across it.
+      .slice(-10)
+      .filter((f) => f.isFar === isFar && Math.hypot(f.x, f.y) < 0.6)
+      .map(({ turn }) => Math.sign(Math.cos((turn - disc!.turned) * DEGREES)));
+  expect(new Set(along(false)).size).toBe(1);
+  expect(new Set(along(true)).size).toBe(1);
+  expect(along(true)[0]).toBe(-along(false)[0]!);
+  // The four sides are named, and the computer goes in with the gas.
   expect(chart.sides.map(({ text }) => text).sort()).toEqual([
     'against the gas',
     'clear space',
     'clear space',
     'with the gas',
   ]);
-  for (const { x, y } of chart.sides) expect(Math.hypot(x, y)).toBeCloseTo(1, 1);
-  expect(Math.sign(named['with the gas']![0]!)).toBe(Math.sign(own.right));
-  // Neither the ring nor the computer's own mark is within the star's bright line.
-  expect(chart.light).toBeLessThan(1);
-  expect(Math.hypot(own.right, own.up)).toBeGreaterThan(chart.light);
-  // The plume goes to the gate.
-  const toGate = Math.atan2(chart.gate!.y, chart.gate!.x) * (180 / Math.PI);
-  expect(chart.flows.some((f) => f.x > 1.3 && Math.abs(f.turn - toGate) < 10)).toBe(true);
+  const goes = chart.sides.find(({ text }) => text === 'with the gas')!;
+  expect(goes.x * shell.own.right + goes.y * shell.own.up).toBeGreaterThan(0);
+});
+
+it('draws the Pair with both stars, and names only what is beside the ring', async () => {
+  const { chart, shell } = await fetchNextStar();
+  expect(chart.stars.length).toBe(2);
+  const [large, small] = chart.stars.toSorted((a, b) => b.radius - a.radius);
+  expect(Math.hypot(large!.x, large!.y)).toBeLessThan(0.35);
+  // Far to the left.
+  expect(small!.x).toBeLessThan(-2);
+  // The net behind the gate is not on the chart.
+  expect(chart.discs.length).toBe(1);
+  const [goes, ...clear] = chart.sides;
+  expect(goes!.text).toBe('with the gas');
+  expect(goes!.x * shell.own.right + goes!.y * shell.own.up).toBeGreaterThan(0.9);
+  expect(clear.map(({ text }) => text)).toEqual(['clear space', 'clear space', 'clear space']);
 });

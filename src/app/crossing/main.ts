@@ -20,7 +20,7 @@ import {
 } from './choices';
 import { Joins } from './joins';
 import { fillMoment, newMoment } from './moment';
-import { fetchNextStar, NEXT_SHELL } from './next-star';
+import { fetchNextStar } from './next-star';
 import { openPicture } from './view';
 
 /** A page to fly one crossing after another between two stars, second for second on the ship's own clock. */
@@ -71,14 +71,14 @@ const page = document.getElementById('page')!;
 const host = document.getElementById('view')!;
 const display = createCrossingDisplay(document.getElementById('display')!);
 const controls = new Controls<Command>(COMMANDS);
-const [picture, chart] = await Promise.all([openPicture(host), fetchNextStar()]);
-const approaching = new Approaching(document.getElementById('display')!, chart, controls);
+const [picture, { chart, shell }] = await Promise.all([openPicture(host), fetchNextStar()]);
+const approaching = new Approaching(document.getElementById('display')!, controls);
 const held = nothingHeld();
 const state = crossing.newCrossingState();
 
 let plan = planOf(crossing, choices);
 let showing = crossing.showingOf(plan);
-let approach = crossing.newApproach(NEXT_SHELL);
+let approach = crossing.newApproach(shell);
 /** Where the last crossing arrived. */
 let lastMark: OtherMark | null = null;
 /** The last one flown that was another crossing than this, to compare with. */
@@ -276,8 +276,8 @@ async function go(): Promise<void> {
   if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
   plan = next;
   showing = showingFor(plan);
-  approach = crossing.newApproach(NEXT_SHELL);
-  approaching.start(lastMark ? [lastMark] : []);
+  approach = crossing.newApproach(shell);
+  approaching.start(chart, lastMark ? [lastMark] : []);
   seconds = TUNING.wait;
   joins.start();
   isFlying = true;

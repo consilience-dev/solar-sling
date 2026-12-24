@@ -147,11 +147,15 @@ const Bodies = ({ chart }: { chart: SystemChart }) => (
       />
     ))}
     <Flows flows={chart.flows.filter((f) => f.isFar)} />
-    {chart.light > 0 && <circle class="chart-light" {...at(chart.star)} r={chart.light * unit} />}
+    {chart.stars.map((star, i) => (
+      <circle key={i} class="chart-light" {...at(star)} r={star.light * unit} />
+    ))}
     {chart.rocks.map((rock, i) => (
       <circle key={i} class="chart-rock" {...at(rock)} r={rock.radius * unit} />
     ))}
-    <circle class="chart-star" {...at(chart.star)} r={chart.star.radius * unit} />
+    {chart.stars.map((star, i) => (
+      <circle key={i} class="chart-star" {...at(star)} r={star.radius * unit} />
+    ))}
     <Flows flows={chart.flows.filter((f) => !f.isFar)} />
     {chart.gate && <Gate gate={chart.gate} />}
   </>
