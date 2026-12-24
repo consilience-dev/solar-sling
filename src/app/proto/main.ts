@@ -684,7 +684,7 @@ class Page {
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
-    this.hud.prompt(move);
+    this.hud.prompt(move, this.lock.index === GATE);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
       const speed = Math.hypot(s.vx, s.vy, s.vz);
