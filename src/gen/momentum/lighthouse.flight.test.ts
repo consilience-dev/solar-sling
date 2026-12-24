@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts/units';
 import { momentum } from '@/sim';
-import { makeLighthouse } from './lighthouse';
+import { lighthouseLines, makeLighthouse } from './lighthouse';
 
 const SLOW = 120_000;
 /** The ship as everybody flies it: it keeps its drift, and has no keel. */
@@ -12,7 +12,7 @@ const ASIDE = [-40, 0, 40];
 type Vec = [x: number, y: number, z: number];
 type Flight = momentum.Flight;
 
-const { carefulPilot, casualPilot, firstTimer, idle, slingerPilot } = momentum;
+const { carefulPilot, casualPilot, firstTimer, idle, linePilot, slingerPilot } = momentum;
 const leg = makeLighthouse();
 const { landmark: star, destination: gate } = leg;
 
@@ -37,47 +37,20 @@ function push(s: Flight, way: Vec, isNeeded: boolean): momentum.FlightInput {
 }
 
 /** A way past the star: two places, as seen from its middle, and the speeds to each and to the gate, cu/s. */
-interface Line {
+interface Way {
   first: Vec;
   second: Vec;
   speeds: Vec;
 }
 
-/** Somebody who knows a way and flies it by hand, without the sling, the dodge or a boost. */
-function along({ first, second, speeds }: Line): momentum.Pilot {
-  const stops = [plus(at(star), first), plus(at(star), second), at(gate)];
-  let on = 0;
-  let last = Number.POSITIVE_INFINITY;
-  return (s) => {
-    let way = plus(stops[on]!, at(s), -1);
-    const far = size(way);
-    if (on < 2 && (far < 60 || (far > last && far < 250))) {
-      on += 1;
-      last = Number.POSITIVE_INFINITY;
-      way = plus(stops[on]!, at(s), -1);
-    } else last = far;
-    const change = plus(plus([0, 0, 0], unit(way), speeds[on]!), [s.vx, s.vy, s.vz], -1);
-    const out = plus(at(s), at(star), -1);
-    const { pull, near } = leg.pulls![0]!;
-    const weight = pull * Math.min(1, (near / size(out)) ** 2);
-    const need = plus(plus([0, 0, 0], change, 2.5), unit(out), weight);
-    return push(s, need, size(need) > 50);
-  };
-}
+const along = ({ first, second, speeds }: Way): momentum.Pilot => {
+  const places = [plus(at(star), first), plus(at(star), second), at(gate)];
+  return linePilot({ stops: places.map(([x, y, z], i) => ({ x, y, z, speed: speeds[i]! })) });
+};
 
 /** Flies from buoy to buoy at one speed, and sees everything half a second late. It knows nothing else. */
-function follower(speed = 220): momentum.Pilot {
-  const seen: Vec[] = [];
-  let on = 0;
-  return (s) => {
-    const { guide } = leg;
-    while (on < guide.length - 1 && size(plus(at(guide[on]!), at(s), -1)) < 150) on += 1;
-    const way = unit(plus(at(guide[on]!), at(s), -1));
-    seen.push(plus([-s.vx, -s.vy, -s.vz], way, speed));
-    const change = seen.length > 0.5 / DT ? seen.shift()! : seen[0]!;
-    return push(s, change, size(change) > 15);
-  };
-}
+const follower = (speed = 220): momentum.Pilot =>
+  linePilot({ delay: 0.5, room: 150, stops: leg.guide.map((p) => ({ ...p, speed })) });
 
 function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 120) {
   const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
@@ -93,7 +66,7 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
   return { s, charged, side: side ?? [0, 0], time: s.outcome === 'arrived' ? s.seconds : most };
 }
 
-const WAYS: Record<'front' | 'over' | 'under' | 'behind', Line> = {
+const WAYS: Record<'front' | 'over' | 'under' | 'behind', Way> = {
   front: { first: [168, -174, -329], second: [195, -273, -470], speeds: [469, 106, 552] },
   over: { first: [-3, 287, -252], second: [-58, 408, -411], speeds: [488, 103, 509] },
   under: { first: [58, -377, -265], second: [128, -357, -305], speeds: [411, 410, 595] },
@@ -166,6 +139,27 @@ describe('the Lighthouse', () => {
       expect(middle(flights.map(({ s }) => s.hits))).toBeLessThanOrEqual(hits);
       expect(middle(flights.map(({ time }) => time))).toBeLessThan(leg.par);
     }
+  });
+
+  it('is flown by four of ours, each clearly quicker than the last and none as quick as it can be', {
+    timeout: SLOW,
+  }, () => {
+    const { cadet, pilot, ace, legend } = lighthouseLines();
+    const flights = [cadet, pilot, ace, legend].map((line) => fly(linePilot(line)));
+    for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
+    const times = flights.map((f) => f.time);
+    times.slice(1).forEach((time, i) => {
+      expect(time).toBeLessThan(0.93 * times[i]!);
+    });
+    expect(fly(along(WAYS.front)).time).toBeLessThan(0.95 * times[3]!);
+  });
+
+  it('pays for the longer way behind the star with more light than the gate asks for', {
+    timeout: SLOW,
+  }, () => {
+    const [front, behind] = [fly(along(WAYS.front)), fly(along(WAYS.behind))];
+    expect(front.s.charge).toBeLessThan(1.1);
+    expect(behind.s.charge).toBeGreaterThan(1.4);
   });
 
   it('opens for whoever only follows the buoys, half a second late', { timeout: SLOW }, () => {

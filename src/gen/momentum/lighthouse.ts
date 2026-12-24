@@ -102,6 +102,21 @@ const TUNING = {
     [1400, 560, 500],
     [1750, 690, 500],
   ] as Vec[],
+  /**
+   * How the game's own four fly it: three on the way behind the star, each with a surer hand than the one before, and
+   * the first from buoy to buoy. There are quicker ways, which are for people to find.
+   */
+  lines: {
+    behind: {
+      first: [-302, 95, -224] as Vec,
+      second: [166, 328, 222] as Vec,
+      speeds: [458, 475, 544],
+    },
+    legend: { share: 1, delay: 0 },
+    ace: { share: 0.92, delay: 0.1 },
+    pilot: { share: 0.8, delay: 0.1 },
+    cadet: { speed: 300, delay: 0.25, room: 150 },
+  },
   /** Room round everything before the current carries a ship back in, cu. */
   room: 900,
 };
@@ -215,5 +230,24 @@ export function makeLighthouse(): LighthouseMap {
         flow: [harbour.flow, harbour.flow],
       },
     ],
+  };
+}
+
+/** What `momentum.linePilot` flies for each of the four ghosts, from the slowest to the quickest. */
+export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
+  const { behind, cadet } = TUNING.lines;
+  const { guide, destination: gate } = makeLighthouse();
+  const { x, y, z } = gate;
+  const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
+    const { share, delay } = TUNING.lines[who];
+    const places = [place(behind.first), place(behind.second), { x, y, z }];
+    return { delay, stops: places.map((p, i) => ({ ...p, speed: behind.speeds[i]! * share })) };
+  };
+  const { speed, delay, room } = cadet;
+  return {
+    cadet: { delay, room, stops: guide.map((p) => ({ ...p, speed })) },
+    pilot: line('pilot'),
+    ace: line('ace'),
+    legend: line('legend'),
   };
 }
