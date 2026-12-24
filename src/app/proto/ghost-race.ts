@@ -101,15 +101,9 @@ export function defaultTuning(
   return tuning;
 }
 
-/** The lines that are best by the arrival, as in the race. A map without any has only those to its gate. */
-function crewLines(kind: string) {
-  const map = fetchedMap(kind);
-  return (map?.raceLines ?? map?.lines)?.();
-}
-
 /** In a system the ghosts fly the lines that its map has for them, and on a course of rings their own way. */
 function crewFor({ kind }: ghosts.CourseChoice): ghosts.Crew | undefined {
-  const lines = crewLines(kind);
+  const lines = fetchedMap(kind)?.lines?.();
   if (!lines) return undefined;
   return LINE_CREW.map(({ rung, name }) => ({
     rung,

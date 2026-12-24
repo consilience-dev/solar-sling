@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { lighthouseLines, makeLighthouse } from '@/gen/momentum';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
-import { LIGHTHOUSE } from './courses';
+import { buildCourse, LIGHTHOUSE, PAIR } from './courses';
 import { arrivalSeconds } from './crossing';
 import { defaultTuning, GhostRace, type SplitNews } from './ghost-race';
 import { deviceHome, type RunHome, runKey } from './run-home';
@@ -60,6 +60,15 @@ describe('the ghosts of the Lighthouse', () => {
       expect(seconds).toBeLessThan(lines[i]!.seconds);
     });
     expect(lines.filter(({ isOn }) => isOn).map(({ id }) => id)).toEqual(['pilot']);
+  });
+
+  it('are four at the Pair too, where two of them are at the gate almost together', () => {
+    const leg = buildCourse(PAIR);
+    const made = new GhostRace(ENTRY_W, MODEL);
+    made.start(PAIR, { leg, tuning: defaultTuning(leg, MODEL) });
+    for (let frame = 0; frame < 400; frame++) made.work();
+    const lines = made.rivals();
+    expect(lines.map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace', 'legend']);
   });
 
   it('pass every mark and then the gate, and can be proven', () => {
@@ -151,14 +160,14 @@ describe('the best on this device', () => {
   it('is replaced only by a better one, and never by practice', () => {
     const storage = box();
     const made = race(deviceHome(() => storage));
-    // Later at the gate and with more light, it is at the next star first.
-    const slow = fly(0.7);
-    expect(ghosts.secondsOf(slow)).toBeGreaterThan(ghosts.secondsOf(run));
+    // Later at the gate and with more light, the run is at the next star first.
+    const quick = fly(1);
+    expect(ghosts.secondsOf(run)).toBeGreaterThan(ghosts.secondsOf(quick));
+    expect(made.finish(quick).isBest).toBe(true);
     expect(made.finish(run).isBest).toBe(true);
-    expect(made.finish(slow).isBest).toBe(true);
-    expect(made.finish(run).isBest).toBe(false);
-    made.finish({ ...slow, rules: { ...run.rules, changed: true } });
-    expect(race(deviceHome(() => storage)).best?.seconds).toBe(arrival(slow));
+    expect(made.finish(quick).isBest).toBe(false);
+    made.finish({ ...run, rules: { ...run.rules, changed: true } });
+    expect(race(deviceHome(() => storage)).best?.seconds).toBe(arrival(run));
     expect(storage).toHaveLength(1);
   });
 

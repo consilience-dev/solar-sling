@@ -89,7 +89,7 @@ export class GhostMaker {
     private readonly course: Readonly<CourseChoice>,
     private readonly tuning: Readonly<FlightTuning>,
     private readonly entryW: number,
-    crew = RING_CREW,
+    private readonly crew = RING_CREW,
   ) {
     this.jobs = crew.flatMap(({ rung, name, tries }) =>
       tries.map((hire) => ({ rung, name, hire })),
@@ -126,6 +126,8 @@ export class GhostMaker {
     const { rung } = this.jobs[0]!;
     const own = this.runs.find((run) => run.pilot.rung === rung);
     if (own) return seconds >= secondsOf(own);
+    // Lines that a map has for its crew are drawn a step apart, on the clock that counts there.
+    if (this.crew !== RING_CREW) return false;
     const below = this.runs.find((run) => run.pilot.rung === BELOW[rung]);
     return below !== undefined && seconds >= secondsOf(below) * (1 - TUNING.step);
   }
