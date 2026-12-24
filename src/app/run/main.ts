@@ -10,7 +10,7 @@ import { createCrossingDisplay } from '@/ui/race/crossing';
 import { createTimeline } from '@/ui/race/timeline';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
-import { Approaching } from '../crossing/approaching';
+import { Approaching, lookAtStar } from '../crossing/approaching';
 import { displayNow, displayPlan } from '../crossing/choices';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
@@ -312,8 +312,10 @@ async function start(): Promise<void> {
     fillMoment(moment, showing, run.moment, isThere ? showing.total + since : session.shown);
     joins.see(showing, moment.seconds, took);
     const frame = { alpha: 1, dt, time: clock };
-    view.crossing.look(...controls.look());
-    if (run.approach) approaching.update(run.approach, run.moment, settings.keys, view.crossing);
+    const { approach } = run;
+    const stick = controls.look();
+    view.crossing.look(...(approach ? lookAtStar(approach, run.moment, stick) : stick));
+    if (approach) approaching.update(approach, run.moment, settings.keys, view.crossing);
     view.cross(moment, frame);
     const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
     sound.frame({ ...flight, thrusting: isBurning }, [], 0);
@@ -365,9 +367,10 @@ async function start(): Promise<void> {
   cross.show(false);
   show('choices');
 
-  // Whom the player meets on the boards of the crossing. They fly the same system, before the page is up.
+  // Whom the player meets on the boards of the crossing. They fly the same system in the same
+  // ship, before the page is up.
   const home = FIRST_RUN.sections.find((s) => s.type === 'system')!;
-  const crew = flyCrew(home, runTuning(), RAPIDITY);
+  const crew = flyCrew(home, tuning, RAPIDITY);
 
   // The crossing is built while the start card is up, so that nothing is left to build at the gate.
   const ahead = FIRST_RUN.sections.find((s) => s.type === 'crossing')!;
