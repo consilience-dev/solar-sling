@@ -44,13 +44,9 @@ export async function fetchSystems({ sections }: starRun.RunPlan): Promise<void>
 
 export type Rung = 'cadet' | 'pilot' | 'ace' | 'legend';
 
-/**
- * The line that a pilot of the crew flies through a system of a run, or null if its map has none. A race ranks by the
- * ship's clock, so where a map has lines for that clock they go before the quickest ways to its gate.
- */
+/** The line that a pilot of the crew flies through a system of a run, or null if its map has none. */
 export function lineOf({ map, lines }: starRun.SystemSection, rung: Rung): momentum.Line | null {
-  const file = fetchedMap(map);
-  return (file?.raceLines ?? file?.lines)?.()[(lines?.[rung] ?? rung) as Rung] ?? null;
+  return fetchedMap(map)?.lines?.()[(lines?.[rung] ?? rung) as Rung] ?? null;
 }
 
 /** A run names a map without a seed, so it is flown with the first. */

@@ -90,7 +90,7 @@ const TUNING = {
     flow: 368,
     gas: { drag: 2.4, pull: 419, fuel: 2, edge: 80 },
   },
-  /** Whoever misses the gate is caught here, and led back: past the gate, and far behind the small star. */
+  /** Whoever misses the gate is caught here, and led back: past the gate, beside the large star, and far behind the small one. */
   nets: [
     {
       at: [758, 837, -121],
@@ -99,6 +99,17 @@ const TUNING = {
       ways: [
         [816, 837, -333],
         [696, 837, 101],
+      ],
+    },
+    // On the gate's side of the large star, for whoever burns on past the gate the wrong way.
+    {
+      at: [994, 930, -2243],
+      normal: [0, 0, 1],
+      outer: 1000,
+      ways: [
+        [994, 930, -2393],
+        [994, 930, -1543],
+        [824, 837, -393],
       ],
     },
     {
@@ -132,16 +143,17 @@ const TUNING = {
     { kind: 'long', at: [-1908, 830, -2473], radius: 210, along: [0.8, 0.2, 0.55] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
   /**
-   * How the game's own four fly it, as well as hands do. The Legend leans to the large star and turns tight on the sling. The
-   * Ace flies straight on, with the same turn. The Pilot turns on the engine alone, and the Cadet flies from buoy to buoy.
+   * How the game's own four fly it, by the ship's clock over the system and the crossing after it. They differ by how close
+   * to the small star they dare to turn. The Legend and the Ace do it on the sling, the Pilot on the engine alone, and the
+   * Cadet flies from buoy to buoy.
    */
   lines: {
     legend: {
       by: [
-        { to: [-419, 645, -1142] as Vec, speed: 639, sling: false },
-        { to: [196, 660, 456] as Vec, speed: 648, sling: true },
+        { to: [-508, 594, -966] as Vec, speed: 650, sling: false },
+        { to: [-71, 496, 481] as Vec, speed: 647, sling: true },
       ],
-      out: 508,
+      out: 640,
       delay: 0,
     },
     ace: {
@@ -161,20 +173,6 @@ const TUNING = {
       delay: 0.15,
     },
     cadet: { speed: 240, delay: 0.25, room: 150 },
-  },
-  /**
-   * In a race of systems more light makes the next crossing shorter, and the Legend goes closer to the small star for it. The
-   * others fly as they always do, so that a medal here and a place in the race mean the same pilot.
-   */
-  raceLines: {
-    legend: {
-      by: [
-        { to: [-216, 493, 165] as Vec, speed: 632, sling: false },
-        { to: [-57, 463, 533] as Vec, speed: 533, sling: true },
-      ],
-      out: 346,
-      delay: 0,
-    },
   },
   /** Quicker than the gas alone brings a ship in, so that it has to be flown. */
   par: 25,
@@ -360,10 +358,11 @@ export function makePair(): PairMap {
 
 type Lines = Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>;
 
-function linesOf(all: typeof TUNING.lines): Lines {
+/** The one line of each of the game's own four, on a page of its own and in a race alike. */
+export function pairLines(): Lines {
   const { guide, destination: gate } = makePair();
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { by, out, delay } = all[who];
+    const { by, out, delay } = TUNING.lines[who];
     const { x, y, z } = gate;
     const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
     return { delay, stops: [...stops, { x, y, z, speed: out }] };
@@ -376,9 +375,3 @@ function linesOf(all: typeof TUNING.lines): Lines {
     legend: line('legend'),
   };
 }
-
-/** The quickest ways to the gate of the game's own four, each as well as it flies. */
-export const pairLines = (): Lines => linesOf(TUNING.lines);
-
-/** Their best ways in a race of systems, by the ship's clock over the system and the crossing after it. */
-export const pairRaceLines = (): Lines => linesOf({ ...TUNING.lines, ...TUNING.raceLines });

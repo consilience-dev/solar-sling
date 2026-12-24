@@ -151,38 +151,11 @@ const TUNING = {
     [1012, 368, 180],
   ] as Vec[],
   /**
-   * How the game's own four fly it. The two quickest swing on the sling before the star and pass its near face, one goes
-   * over it with stick and thrust, and the first flies from buoy to buoy. There are quicker ways, for people to find.
+   * How the game's own four fly it, by the ship's clock over the system and the crossing after it: along the face of the star
+   * for its light. They differ by how close they dare to pass, and the first flies from buoy to buoy. There are quicker ways,
+   * for people to find.
    */
   lines: {
-    legend: {
-      by: [
-        { to: [-129, -42, -493] as Vec, speed: 539, sling: true },
-        { to: [218, 66, -285] as Vec, speed: 520, sling: false },
-      ],
-      out: 484,
-      delay: 0,
-    },
-    ace: {
-      by: [
-        { to: [-126, -51, -570] as Vec, speed: 472, sling: true },
-        { to: [268, 95, -206] as Vec, speed: 448, sling: false },
-      ],
-      out: 438,
-      delay: 0.1,
-    },
-    pilot: {
-      by: [
-        { to: [-307, 191, -260] as Vec, speed: 303, sling: false },
-        { to: [-114, 283, -43] as Vec, speed: 193, sling: false },
-      ],
-      out: 511,
-      delay: 0.1,
-    },
-    cadet: { speed: 300, delay: 0.25, room: 150 },
-  },
-  /** And in a race of systems, where more light makes the next crossing shorter: along the face of the star, and for longer. */
-  raceLines: {
     legend: {
       by: [
         { to: [-313, 22, -383] as Vec, speed: 424, sling: false },
@@ -192,8 +165,8 @@ const TUNING = {
       delay: 0,
     },
     ace: {
-      by: [{ to: [-227, -243, -664] as Vec, speed: 251, sling: false }],
-      out: 358,
+      by: [{ to: [-400, 65, -329] as Vec, speed: 348, sling: false }],
+      out: 360,
       delay: 0.1,
     },
     pilot: {
@@ -201,6 +174,7 @@ const TUNING = {
       out: 325,
       delay: 0.1,
     },
+    cadet: { speed: 300, delay: 0.25, room: 150 },
   },
   /** Room round everything before the current carries a ship back in, cu. */
   room: 900,
@@ -383,11 +357,12 @@ export function makeLighthouse(): LighthouseMap {
 
 type Lines = Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>;
 
-function linesOf(all: typeof TUNING.lines | typeof TUNING.raceLines): Lines {
+/** The one line of each of the game's own four, on a page of its own and in a race alike. */
+export function lighthouseLines(): Lines {
   const { guide, destination: gate } = makeLighthouse();
   const { x, y, z } = gate;
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { by, out, delay } = all[who];
+    const { by, out, delay } = TUNING.lines[who];
     const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
     return { delay, stops: [...stops, { x, y, z, speed: out }] };
   };
@@ -399,9 +374,3 @@ function linesOf(all: typeof TUNING.lines | typeof TUNING.raceLines): Lines {
     legend: line('legend'),
   };
 }
-
-/** The quickest ways to the gate of the game's own four, each as well as it flies. */
-export const lighthouseLines = (): Lines => linesOf(TUNING.lines);
-
-/** Their best ways in a race of systems, by the ship's clock over the system and the crossing after it. */
-export const lighthouseRaceLines = (): Lines => linesOf(TUNING.raceLines);

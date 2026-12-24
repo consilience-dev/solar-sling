@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts/units';
 import { crossing, map, momentum } from '@/sim';
-import { makePair, pairLines, pairRaceLines } from './pair';
+import { makePair, pairLines } from './pair';
 
 const SLOW = 120_000;
 /** The ship as everybody flies it: it keeps its drift, and has no keel. It arrives without boosts. */
@@ -22,10 +22,6 @@ const size = (a: Readonly<Vec>): number => Math.sqrt(dot(a, a));
 const unit = (a: Vec): Vec => plus([0, 0, 0], a, 1 / (size(a) || 1));
 const at = (p: { x: number; y: number; z: number }): Vec => [p.x, p.y, p.z];
 const middle = (all: number[]): number => all.toSorted((a, b) => a - b)[all.length >> 1]!;
-
-/** The quickest way of ours, and the one that wins the voyage: closer to the small star, for more light. */
-const quick = () => linePilot(pairLines().legend);
-const close = () => linePilot(pairRaceLines().legend);
 
 /**
  * What a hand does by the clock and nothing else, s: the trigger from the start, straight on. Let go. The nose round to the
@@ -75,23 +71,6 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
 }
 
 describe('the Pair', () => {
-  it('is a choice: over both stars either way, and closer to the small one is the slower race and the shorter voyage', {
-    timeout: SLOW,
-  }, () => {
-    const [first, second] = [fly(quick()), fly(close())];
-    for (const { s, near } of [first, second]) {
-      expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-      expect(near[0]).toBeLessThan(400);
-      expect(near[1]).toBeLessThan(400);
-    }
-    expect(second.near[0]).toBeLessThan(100);
-    // Not so far apart that the slower one is out of the question.
-    expect(second.time).toBeGreaterThan(1.03 * first.time);
-    expect(second.time).toBeLessThan(1.4 * first.time);
-    expect(second.aboard).toBeLessThan(first.aboard - 1.5);
-    expect(second.s.charge).toBeGreaterThan(1.5 * first.s.charge);
-  });
-
   it('is flown by hand: straight on, round, and through a gate that is open a second before', () => {
     const { s, time, open } = fly(byHand(), [0, 0], 30);
     expect(s).toMatchObject({ outcome: 'arrived', hits: 0, slings: 1 });
@@ -274,6 +253,12 @@ describe('the Pair', () => {
     }
   });
 
+  it('brings back whoever leans too far, burns on the wrong way past the gate, and then lets go', () => {
+    const wrong = byHand({ ...HAND, lean: 0.16, down: 0.04 });
+    const { s } = fly((now) => (now.seconds < 12.5 ? wrong(now) : idle()), [0, 0], 40);
+    expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
+  });
+
   it('is seconds quicker along the buoys for whoever holds the trigger', () => {
     const stops = leg.guide.map((p) => ({ ...p, speed: 600 }));
     const flown = fly(linePilot({ delay: 0.5, room: 150, stops }));
@@ -301,29 +286,20 @@ describe('the Pair', () => {
     expect(fly(() => idle()).time).toBeGreaterThan(leg.par);
   });
 
-  it('is flown by four of ours, each clearly quicker than the last', { timeout: SLOW }, () => {
+  it('is flown by four of ours, who dare to go closer and closer, with even steps between them', {
+    timeout: SLOW,
+  }, () => {
     const { cadet, pilot, ace, legend } = pairLines();
     const flights = [cadet, pilot, ace, legend].map((line) => fly(linePilot(line)));
     for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-    flights.slice(1).forEach(({ time }, i) => {
-      expect(time).toBeLessThan(0.93 * flights[i]!.time);
-    });
-  });
-
-  it('is flown by the same four in a race of systems, with even steps between them on the voyage', {
-    timeout: SLOW,
-  }, () => {
-    const race = pairRaceLines();
-    const flights = [race.cadet, race.pilot, race.ace, race.legend].map((l) => fly(linePilot(l)));
-    for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-    flights.slice(1).forEach(({ aboard }, i) => {
+    flights.slice(1).forEach(({ time, aboard }, i) => {
+      const last = flights[i]!;
+      expect(time).toBeLessThan(last.time);
+      expect(aboard).toBeLessThan(last.aboard - 1.5);
       // Nobody is without a rival within reach.
-      expect(aboard).toBeLessThan(flights[i]!.aboard - 0.5);
-      expect(aboard).toBeGreaterThan(0.82 * flights[i]!.aboard);
+      expect(aboard).toBeGreaterThan(0.82 * last.aboard);
     });
-    // Whoever earns a medal here is about as quick in a race as the one it is named after.
-    const { pilot, ace, legend } = pairLines();
-    expect([race.pilot, race.ace]).toEqual([pilot, ace]);
-    expect(fly(linePilot(legend)).aboard).toBeLessThan(flights[2]!.aboard + 0.5);
+    const depths = flights.slice(1).map(({ near }) => near[0]!);
+    expect(depths).toEqual(depths.toSorted((a, b) => b - a));
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts/units';
 import { crossing, momentum } from '@/sim';
-import { lighthouseLines, lighthouseRaceLines, makeLighthouse } from './lighthouse';
+import { lighthouseLines, makeLighthouse } from './lighthouse';
 
 const SLOW = 120_000;
 /** The ship as everybody flies it: it keeps its drift, and has no keel. It arrives without boosts. */
@@ -242,26 +242,12 @@ describe('the Lighthouse', () => {
       expect(time).toBeLessThan(0.93 * times[i]!);
     });
     expect(fly(QUICK()).time).toBeLessThan(0.95 * times[3]!);
-  });
-
-  it('is flown by the same four in a race of systems: later at the gate for more light, and with even steps between them', {
-    timeout: SLOW,
-  }, () => {
-    const all = (lines: ReturnType<typeof lighthouseLines>) =>
-      [lines.cadet, lines.pilot, lines.ace, lines.legend].map((line) => {
-        const { s, time } = fly(linePilot(line));
-        expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
-        return { time, aboard: time + crossing.secondsAboard(4, s.charge) };
-      });
-    const [race, toGate] = [all(lighthouseRaceLines()), all(lighthouseLines())];
-    race.slice(1).forEach(({ aboard, time }, i) => {
-      expect(aboard).toBeLessThan(race[i]!.aboard - 0.4);
-      // Nobody is without a rival within reach.
-      expect(aboard).toBeGreaterThan(0.8 * race[i]!.aboard);
-      expect(time).toBeGreaterThan(toGate[i + 1]!.time);
+    // By the ship's clock over the leg, which a race goes by, nobody is without a rival within reach.
+    const legs = flights.map(({ s, time }) => time + crossing.secondsAboard(4, s.charge));
+    legs.slice(1).forEach((leg, i) => {
+      expect(leg).toBeLessThan(legs[i]! - 1.5);
+      expect(leg).toBeGreaterThan(0.8 * legs[i]!);
     });
-    // The two who know the star win by its light. The Pilot flies both ways as forgivingly, with an error in it.
-    for (const i of [2, 3]) expect(race[i]!.aboard).toBeLessThan(toGate[i]!.aboard - 1);
   });
 
   it('gives the quick way no more light than the gate asks for, and more to who takes the time', {
