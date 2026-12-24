@@ -598,7 +598,7 @@ class Page {
 
   private openWatch(
     run: ghosts.GhostRun,
-    line: Pick<RivalLine, 'name' | 'canRace'> | null,
+    line: Pick<RivalLine, 'name' | 'canRace' | 'shows'> | null,
     race = (): void => {},
   ): void {
     const watch = GhostWatch.of(run, this.flight.leg);

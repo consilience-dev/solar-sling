@@ -65,6 +65,12 @@ describe('the ghosts of the Lighthouse', () => {
       expect(seconds).toBeLessThan(lines[i]!.seconds);
     });
     expect(lines.filter(({ isOn }) => isOn).map(({ id }) => id)).toEqual(['pilot']);
+    expect(lines.map(({ shows }) => shows)).toEqual([
+      'the safe road',
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it('are four at the Pair too, where two of them are at the gate almost together', () => {
@@ -160,6 +166,30 @@ describe('the best on this device', () => {
     expect(again.best).toBeNull();
     begin(again);
     expect(again.best?.seconds).toBe(arrival(run));
+  });
+
+  it('stays when a new version of the map changed nothing that a ship touches, and its code can be pasted', async () => {
+    const leg = buildCourse(PAIR);
+    const open = (home: RunHome): GhostRace => {
+      const made = new GhostRace(ENTRY_W, MODEL, home);
+      made.start(PAIR, { leg, tuning: defaultTuning(leg, MODEL) });
+      return made;
+    };
+    const maker = open(deviceHome(box));
+    for (let frame = 0; frame < 400; frame++) maker.work();
+    const now = maker.runOf('pilot')!;
+    const old = { ...now, course: { ...now.course, version: 7, stamp: 3558002414 } };
+    const home = deviceHome(box);
+    home.write(runKey(PAIR, defaultTuning(leg, MODEL)), ghosts.writeRunCode(old)!);
+    expect(open(home).best?.seconds).toBe(maker.rivals().find(({ id }) => id === 'pilot')!.seconds);
+    expect(await open(deviceHome(box)).paste(ghosts.writeRunCode(old)!)).toMatchObject({
+      ok: true,
+    });
+    // Any other build of that version is another map.
+    const other = { ...old, course: { ...old.course, stamp: 1 } };
+    expect(await open(deviceHome(box)).paste(ghosts.writeRunCode(other)!)).toMatchObject({
+      ok: false,
+    });
   });
 
   it('is replaced only by a better one, and never by practice', () => {

@@ -582,13 +582,13 @@ export class Hud {
   /** Another flight takes the place of the player's, without a card. */
   watch(
     watch: GhostWatch,
-    { name, canRace }: Pick<RivalLine, 'name' | 'canRace'>,
+    { name, canRace, shows }: Pick<RivalLine, 'name' | 'canRace' | 'shows'>,
     actions: WatchActions,
   ): void {
     this.hideCard();
     this.keysUp = false;
     this.race.keys(null);
-    this.watchBar.open(watch, name, canRace, actions);
+    this.watchBar.open(watch, shows ? `${name} on ${shows}` : name, canRace, actions);
   }
 
   get cardUp(): boolean {
@@ -715,7 +715,7 @@ export class Hud {
     const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
-    const controls = el('div');
+    const controls = el('div', 'controls');
     const pad = el('p', 'small');
     const lead = el('p', 'lead');
     const move = el('p', 'lead tip');
@@ -764,7 +764,7 @@ export class Hud {
     const isFull = lines.filter(({ isOn }) => isOn).length >= ghosts.MOST_GHOSTS;
     this.ghostLists.forEach((list, place) => {
       list.replaceChildren(
-        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note }) => {
+        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note, shows }) => {
           const box = el('input');
           box.type = 'checkbox';
           box.checked = isOn;
@@ -781,7 +781,7 @@ export class Hud {
           row.append(el('small', '', note || time));
           // Among the sliders a flight may be under way, which watching would end.
           if (place > 0) return row;
-          const watch = el('button', '', 'Watch');
+          const watch = el('button', '', shows ? `Watch ${shows}` : 'Watch');
           watch.type = 'button';
           watch.addEventListener('click', () => this.actions.watch(id));
           return el('div', 'ghost-row', row, watch);

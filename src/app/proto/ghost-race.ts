@@ -5,6 +5,7 @@ import { fitTuning, isFreeFlight } from './adapter';
 import { chooseCourse, courseOf, LIGHTHOUSE, PAIR } from './courses';
 import { arrivalSeconds } from './crossing';
 import { deviceHome, type RunHome, runKey } from './run-home';
+import { broughtUp } from './same-flights';
 import { applySettings, DEFAULTS } from './tune';
 
 const TUNING = {
@@ -39,6 +40,8 @@ export interface RivalLine {
   /** Without it the ghost cannot be switched on, and `note` says why. */
   canRace: boolean;
   note: string;
+  /** What there is to see in it, where that is not the quick way. */
+  shows?: string;
 }
 
 export interface Gap {
@@ -278,13 +281,14 @@ export class GhostRace {
     const code = this.home.read(key);
     const read = code === null ? null : ghosts.readRunCode(code);
     if (!read?.ok) return;
-    const kept = this.rival('best', 'best', read.run, course.leg);
+    const kept = this.rival('best', 'best', broughtUp(read.run), course.leg);
     if (kept.fit === 'same' && ghosts.canRace(kept)) course.best = kept;
   }
 
   /** Every ghost of this course: the simulated ones from the slowest, the player's own, and pasted ones. */
   rivals(): RivalLine[] {
     const on = new Set(this.racing().map(({ id }) => id));
+    const isSystem = this.here !== null && ghosts.isSystem(this.here.leg);
     return this.all().map((rival) => {
       const { id, from, fit, result, run } = rival;
       const canRace = ghosts.canRace(rival);
@@ -294,7 +298,9 @@ export class GhostRace {
       if (!result.arrived) note = 'Did not arrive.';
       else if (run.rules.changed) note = 'Practice: its settings changed on the way.';
       const { seconds, missed } = result;
-      return { id, ...look(rival), seconds, missed, isOn: on.has(id), canRace, note };
+      const line = { id, ...look(rival), seconds, missed, isOn: on.has(id), canRace, note };
+      // In a system the Cadet follows the buoys.
+      return isSystem && id === 'cadet' ? { ...line, shows: 'the safe road' } : line;
     });
   }
 
@@ -332,7 +338,7 @@ export class GhostRace {
   async paste(text: string): Promise<Pasted> {
     const read = ghosts.readRunCode(text);
     if (!read.ok) return { ok: false, words: ghosts.CODE_WORDS[read.problem] };
-    const { run } = read;
+    const run = broughtUp(read.run);
     const leg = await courseOf(run).catch(() => undefined);
     if (leg === undefined) return { ok: false, words: NOT_HERE };
     if (!leg || isFreeFlight(leg)) return { ok: false, words: ghosts.FIT_WORDS.course };
