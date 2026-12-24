@@ -1,6 +1,6 @@
 /**
  * The computer's chart of the system ahead, as the incoming pilot sees it. All places and sizes are shares of the
- * radius of the arrival shell, from the star: `x` to the right and `y` up. The page works them out.
+ * radius of the arrival shell, from the middle of the ring: `x` to the right and `y` up. The page works them out.
  */
 
 export interface Spot {
@@ -14,19 +14,16 @@ export interface Round extends Spot {
 export interface SystemChart {
   /** The system's name, or whatever is known of it. */
   name: string;
-  star: Round;
-  /** So far out the star's light is at full strength. 0 for none. */
-  light: number;
+  /** So far out as `light` the light of each is at full strength. */
+  stars: readonly (Round & { light: number })[];
   /** A way out. */
   gate: Round | null;
   rocks: readonly Round[];
   /** Roads of gas, each round a line of places. */
   roads: readonly { line: readonly Spot[]; radius: number }[];
-  /** Flat rings of gas, as wide ovals. `turned` is how far the long side is turned from level, degrees, right side up. */
-  discs: readonly (Spot & { long: number; short: number; turned: number })[];
-  /** Which way the gas goes. `turn` is up from the right, degrees. What is beyond the star is drawn behind it. */
-  flows: readonly (Spot & { turn: number; isFar: boolean })[];
-  /** What the ship meets on each side of the star, three words at most. The places are unit steps from the star. */
+  /** Which way the gas of the roads goes. `turn` is up from the right, degrees. */
+  flows: readonly (Spot & { turn: number })[];
+  /** What sets a side of the star apart, in two or three words, where the sides differ. The places are unit steps from it. */
   sides: readonly (Spot & { text: string })[];
 }
 
@@ -48,6 +45,8 @@ export interface ApproachNow {
 export interface ApproachPlan {
   chart: SystemChart;
   others: readonly { name: string; color: string }[];
+  /** False where the map leaves no side to pick. The chart is then only the picture of what is ahead. */
+  canPick: boolean;
   /** The computer's own mark, which stays to be seen when the pilot's has moved away from it. */
   own: Readonly<ChartMark>;
   /** What picks the side, as printed on the keys or the controller, and what gives it back to the computer. */

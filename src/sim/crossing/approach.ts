@@ -44,7 +44,7 @@ export interface ArrivalShell {
   readonly up: Vec;
   /** The computer's own mark, which stands if the pilot does nothing. It need not lie on the ring. */
   readonly own: Readonly<Mark>;
-  /** The parts of the ring that can be picked, degrees up from the right, `from` below `to`. All of it if left out. */
+  /** The parts of the ring that can be picked, degrees up from the right, `from` below `to`. All of it if left out, and none if empty. */
   readonly sides?: readonly (readonly [from: number, to: number])[];
 }
 
@@ -68,6 +68,9 @@ export const newApproach = (shell: ArrivalShell): Approach => ({
 export const isChoosing = ({ turned, secondsLeft }: Readonly<CrossingState>): boolean =>
   turned > 0 && secondsLeft > APPROACH_TUNING.lock;
 
+/** Whether there is anything to pick: a map may leave only the computer's own place. */
+export const hasSides = ({ sides }: Pick<ArrivalShell, 'sides'>): boolean => sides?.length !== 0;
+
 /** The nearest side that the map allows, both in degrees up from the right. */
 function allowed(wanted: number, sides: ArrivalShell['sides']): number {
   if (!sides) return wanted;
@@ -82,7 +85,7 @@ function allowed(wanted: number, sides: ArrivalShell['sides']): number {
   const ends = sides.flat();
   return ends.reduce(
     (best, end) => (between(wanted, end) < between(wanted, best) ? end : best),
-    ends[0] ?? wanted,
+    ends[0]!,
   );
 }
 
@@ -99,7 +102,7 @@ export function pickSide(
   const [far, before] = [Math.sqrt(x * x + y * y), Math.sqrt(had.x * had.x + had.y * had.y)];
   const isNew = x !== had.x || y !== had.y;
   // A push that is held already as the choice opens counts too.
-  if (!isChoosing(now)) return;
+  if (!isChoosing(now) || !hasSides(shell)) return;
   approach.push = { x, y };
   let { right, up } = mark;
   if (back) ({ right, up } = shell.own);

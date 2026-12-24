@@ -21,6 +21,7 @@ import type { AirUniforms } from './air';
 import groundFrag from './glsl/ground.frag.glsl?raw';
 import groundVert from './glsl/ground.vert.glsl?raw';
 import type { GroundLook } from './looks';
+import { RELIEF, type Relief, type ReliefSpot } from './relief';
 import { METRES } from './scale';
 import type { Wish } from './source';
 
@@ -45,10 +46,20 @@ const TUNING = {
   /** What the frame shows, and a little more, as a tangent. */
   margin: 0.08,
   /** The pattern of the finest ground repeats after so many metres. A power of two. */
-  period: 2048,
+  period: 16_384,
   order: 0.5,
   steps: 7,
 };
+
+/** What the shader has to know of one piece. */
+interface Own extends Record<string, unknown> {
+  glide: Vector3;
+  at: Vector3;
+  anchor: Vector3;
+  relief: ReliefSpot | null;
+  cell: number;
+  height: number;
+}
 
 interface Piece {
   key: string;
@@ -98,6 +109,7 @@ export class Terrain {
     map: Texture | null,
     starK: number,
     depth: { value: Vector4 },
+    private readonly relief: Relief | null = null,
   ) {
     const { finest, period, steps } = TUNING;
     this.finest = Math.max(0, Math.ceil(Math.log2(ground.tileCell(body.radius, 0) / finest)));
@@ -112,6 +124,10 @@ export class Terrain {
         uGlide: { value: new Vector3() },
         uTileAt: { value: new Vector3() },
         uAnchor: { value: new Vector3() },
+        uCell: { value: 1 },
+        uHeight: { value: 0 },
+        uWall: { value: new Vector3(...look.wall) },
+        ...relief?.uniforms,
         uMetres: { value: METRES },
         uDepth: depth,
         uGrain: { value: new Vector2(...look.grain) },
@@ -127,6 +143,7 @@ export class Terrain {
         GROUND_STEPS: `${steps}`,
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
+        ...(relief && { RELIEF: `${relief.count}`, RELIEF_BLUR: RELIEF.blur.toFixed(2) }),
       },
       // Not see-through, but drawn after the sky and the air, which the renderer takes for see-through.
       transparent: true,
@@ -168,6 +185,10 @@ export class Terrain {
     this.object.add(mesh);
     const { middle, reach, low, high } = tile;
     const id = { face: tile.face, level: tile.level, x: tile.x, y: tile.y };
+    const relief = this.relief?.spotOf(middle) ?? null;
+    mesh.userData.relief = relief;
+    mesh.userData.height = Math.hypot(...middle) - this.body.radius;
+    mesh.userData.cell = ground.tileCell(this.body.radius, tile.level);
     this.pieces.set(key, {
       ...{ key, id, mesh, middle, reach, low, high, wanted: this.frame, drawn: -2, born: 0 },
     });
@@ -235,6 +256,7 @@ export class Terrain {
     this.pieces.clear();
     this.spare.length = 0;
     this.material.dispose();
+    this.relief?.dispose();
   }
 
   private makeMesh(): Mesh<BufferGeometry, ShaderMaterial> {
@@ -251,13 +273,19 @@ export class Terrain {
     mesh.matrixAutoUpdate = false;
     mesh.onBeforeRender = () => {
       const { uniforms } = this.material;
-      const own = mesh.userData as { glide: Vector3; at: Vector3; anchor: Vector3 };
+      const own = mesh.userData as Own;
+      if (own.relief) this.relief?.set(own.relief);
+      uniforms.uCell!.value = own.cell;
+      uniforms.uHeight!.value = own.height;
       uniforms.uGlide!.value.copy(own.glide);
       uniforms.uTileAt!.value.copy(own.at);
       uniforms.uAnchor!.value.copy(own.anchor);
       this.material.uniformsNeedUpdate = true;
     };
-    mesh.userData = { glide: new Vector3(), at: new Vector3(), anchor: new Vector3() };
+    mesh.userData = {
+      ...{ glide: new Vector3(), at: new Vector3(), anchor: new Vector3() },
+      ...{ relief: null, cell: 1, height: 0 },
+    } satisfies Own;
     return mesh;
   }
 
@@ -393,7 +421,7 @@ export class Terrain {
     const { split, glide, fresh, period } = TUNING;
     if (piece.drawn < this.frame - 1) piece.born = this.time;
     piece.drawn = this.frame;
-    const own = mesh.userData as { glide: Vector3; at: Vector3; anchor: Vector3 };
+    const own = mesh.userData as Own;
     const scale = 1 / METRES;
     mesh.matrix
       .makeScale(scale, scale, scale)

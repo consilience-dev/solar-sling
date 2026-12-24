@@ -39,6 +39,7 @@ const movers = (
 export class Approaching {
   private readonly display: ApproachDisplay;
   private isUp = false;
+  private chart: SystemChart | null = null;
   private others: readonly OtherMark[] = [];
   /** The mark on its way to where the pilot has set it. */
   private readonly shown = { right: 0, up: 0 };
@@ -46,14 +47,14 @@ export class Approaching {
 
   constructor(
     mount: HTMLElement,
-    private readonly chart: SystemChart,
     private readonly controls: Readonly<{ device: Device }>,
   ) {
     this.display = createApproachDisplay(mount);
   }
 
-  /** A crossing begins. */
-  start(others: readonly OtherMark[]): void {
+  /** A crossing begins, to the system of this chart. */
+  start(chart: SystemChart, others: readonly OtherMark[]): void {
+    this.chart = chart;
     this.others = others;
     this.hide();
   }
@@ -71,14 +72,17 @@ export class Approaching {
     picture: Picture,
   ): void {
     const { shell, mark } = approach;
+    const { chart } = this;
+    if (!chart) return;
     this.glide(mark, now.secondsLeft);
     picture.arriveAt(this.shown, shell);
     const isWanted = now.turned > 0 && now.part !== 'arrived';
     if (isWanted && !this.isUp) {
       const others = this.others.map(({ name }) => ({ name, color: OTHER }));
       this.display.start({
-        chart: this.chart,
+        chart,
         others,
+        canPick: crossing.hasSides(shell),
         own: shell.own,
         keys: movers(this.controls, keys),
         back: this.controls.device === 'pad' ? TUNING.back : (capsOf(keys.back)[0]?.name ?? ''),

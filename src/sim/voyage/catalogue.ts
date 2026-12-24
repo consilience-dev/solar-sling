@@ -68,8 +68,8 @@ const near = (of: Readonly<Vec>, distance: number, angle: number, high = 0): Vec
   of[2] + distance * cos(angle * RAD),
 ];
 
-/** The Sun stands over this place on Mars, so that it is a late morning light over the landing site in the canyons. */
-const MARS = litAt(-24, 8, 1.524 * AU);
+/** The Sun stands over this place on Mars, so that it is a morning light over the landing site in the canyons. */
+const MARS = litAt(-13, 9, 1.524 * AU);
 const EARTH = orbit(1, 118);
 const JUPITER = orbit(5.2, 72);
 const SATURN = orbit(9.54, -150);
@@ -112,7 +112,7 @@ const sun: StarSystem = {
     {
       ...{ id: 'mars', name: 'Mars', kind: 'rock', radius: 3.38952e6, pull: 3.711, at: MARS },
       air: { density: 0.02, height: 11_100 },
-      site: [-73.62, -10.25],
+      site: [-74.943, -11.47],
     },
     {
       ...{ id: 'phobos', name: 'Phobos', kind: 'rock', radius: 1.1267e4, pull: 0.0057 },

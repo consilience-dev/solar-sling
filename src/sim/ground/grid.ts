@@ -9,6 +9,27 @@ export interface HeightMap {
   /** Row by row, in units of `unit` metres. */
   readonly heights: Int16Array;
   readonly unit: number;
+  /** Over how many of its steps a finer map fades in from its edge. */
+  readonly edge?: number;
+}
+
+/** The same map at half its size, for whoever asks from far away: each height is the mean of four. */
+export function halved(m: HeightMap): HeightMap {
+  const columns = m.columns >> 1;
+  const rows = m.rows >> 1;
+  const heights = new Int16Array(columns * rows);
+  for (let j = 0, n = 0; j < rows; j++)
+    for (let i = 0; i < columns; i++, n++) {
+      const a = 2 * (j * m.columns + i);
+      const b = a + m.columns;
+      const sum = m.heights[a]! + m.heights[a + 1]! + m.heights[b]! + m.heights[b + 1]!;
+      heights[n] = Math.round(sum / 4);
+    }
+  const { west, north, step, unit } = m;
+  return {
+    ...{ west: west + step / 2, north: north - step / 2, step: 2 * step },
+    ...{ columns, rows, heights, unit },
+  };
 }
 
 export const isAround = (m: HeightMap): boolean => m.columns * m.step > 359.9;

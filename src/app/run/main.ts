@@ -3,7 +3,7 @@ import '../crossing/crossing.css';
 import './run.css';
 import { fetchedMap } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
-import { openRun, wayOut } from '@/render/run';
+import { openRun, type RunStage } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
 import { createRaceDisplay, type FlightData } from '@/ui/race';
 import { createCrossingDisplay } from '@/ui/race/crossing';
@@ -15,19 +15,19 @@ import { displayNow, displayPlan } from '../crossing/choices';
 import { heardOf } from '../crossing/heard';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
-import { fetchNextStar } from '../crossing/next-star';
+import { arrivalOf, nextStarOf, starBeside } from '../crossing/next-star';
 import { HULL } from '../proto/adapter';
 import { crossingAhead } from '../proto/crossing';
 import { el } from '../proto/dom';
+import { Hints } from '../proto/hints';
 import { keyboardRows, padRows, withoutBoosts } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
-import { Hints } from './hints';
-import { flyCrew, racersOf, resultsOf } from './rivals';
-import { FIRST_RUN, fetchSystems, RAPIDITY, RunSession, runLine, runTuning } from './session';
+import { flyCrew, racersOf } from './rivals';
+import { fetchSystems, RACE, RunSession, runLine, runTuning } from './session';
 import { type OtherRun, timelineOf } from './timeline';
 
-/** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
+/** The race as one flight: every system, its gate, a crossing and the arrival, with no cut and no loading between. */
 
 const TUNING = {
   /** A longer frame than this is not caught up on, s. */
@@ -53,14 +53,14 @@ const page = document.getElementById('page')!;
 async function start(): Promise<void> {
   const canvas = el('canvas');
   host.append(canvas);
-  const [{ game, view }, chart] = await Promise.all([
-    openRun(canvas, defaultQuality('high')),
-    fetchNextStar(),
-    fetchSystems(FIRST_RUN),
+  const systems = RACE.sections.filter((s) => s.type === 'system');
+  const [{ game, view }] = await Promise.all([
+    openRun(canvas, defaultQuality('high'), systems.length),
+    fetchSystems(RACE),
   ]);
   const settings = loadSettings();
   const tuning = runTuning();
-  const session = new RunSession(FIRST_RUN, tuning);
+  const session = new RunSession(RACE, tuning);
   const controls = new Controls<Command>(COMMANDS);
   controls.keys = settings.keys;
   controls.buttons = settings.buttons;
@@ -68,7 +68,7 @@ async function start(): Promise<void> {
   const sound = new Sound();
   const race = createRaceDisplay(overlay, { again: () => {}, next: () => {}, watch: () => {} });
   const cross = createCrossingDisplay(overlay);
-  const approaching = new Approaching(overlay, chart, controls);
+  const approaching = new Approaching(overlay, controls);
   const timeline = createTimeline(overlay);
   const held = nothingHeld();
   const hands = noHands();
@@ -77,12 +77,13 @@ async function start(): Promise<void> {
   const hints = new Hints();
   let pilot: momentum.Pilot | null = null;
   let isFlying = false;
-  let isReady = false;
   let section: starRun.Section['type'] | null = null;
   let flown: momentum.Flight | null = null;
   /** Off only in checks, to fly on without a picture. */
   let draws = true;
   let since = 0;
+  /** How the crossing now flown is shown, for its last picture. Null outside of one. */
+  let arrivesAs: crossing.Showing | null = null;
   /** Time left for the flight's readouts to fade, s. */
   let leaving = 0;
   let clock = 0;
@@ -94,11 +95,14 @@ async function start(): Promise<void> {
     Object.assign(tuning, { ringChain: false });
   };
   settle();
-  for (const one of [view.flight, view.crossing]) one.setCameraValues(cameraValues(settings));
-  view.flight.setCamera('free');
-  view.flight.setFreeLooks(settings.freeLooks);
-  view.flight.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
-  view.flight.setWorldIsDown(settings.worldIsDown);
+  for (const one of [...view.flights, ...view.crossings])
+    one.setCameraValues(cameraValues(settings));
+  for (const flight of view.flights) {
+    flight.setCamera('free');
+    flight.setFreeLooks(settings.freeLooks);
+    flight.setRoofRules({ ring: settings.ringRoof, free: settings.freeRoof });
+    flight.setWorldIsDown(settings.worldIsDown);
+  }
 
   const fly = (s: momentum.Flight): momentum.FlightInput => {
     controls.step();
@@ -155,7 +159,7 @@ async function start(): Promise<void> {
   const card = el(
     'section',
     'card',
-    el('h1', '', 'The first run'),
+    el('h1', '', 'Two stars'),
     el('p', '', 'Fly close to the star to charge the drive. The gate opens when it holds enough.'),
     el('p', '', 'More charge makes the crossing after the gate shorter. Is it worth the time?'),
     go,
@@ -192,8 +196,17 @@ async function start(): Promise<void> {
     if (run.system && flown !== flight) {
       flown = flight;
       section = 'system';
-      isReady = false;
-      view.show('flight');
+      const stage = run.results.length / 2;
+      if (arrivesAs) {
+        // Its last moment, from which the flight goes on.
+        fillMoment(moment, arrivesAs, run.moment, arrivesAs.total);
+        view.cross(moment, { alpha: 1, dt: 0, time: clock });
+        view.arrive();
+      } else {
+        view.show('flight', stage);
+        view.flight.jump();
+      }
+      arrivesAs = null;
       cross.show(false);
       approaching.hide();
       sound.crossing(null);
@@ -203,13 +216,6 @@ async function start(): Promise<void> {
       hints.reset();
       race.prompt(null);
       race.show(isFlying);
-      const done = () => {
-        if (flown === flight) isReady = true;
-      };
-      view.flight.load(flight.leg, HULL).then(done, (error: unknown) => {
-        console.error('The system could not be drawn.', error);
-        done();
-      });
       return;
     }
     if (run.system || !run.crossing || (section === 'crossing' && since >= 0)) return;
@@ -220,9 +226,9 @@ async function start(): Promise<void> {
       view.flight.update(flight, flight, { alpha: 1, dt: toGate, time: clock }, []);
       sound.frame(flight, session.events, 0);
       session.events.length = 0;
-      view.leave(flight, run.crossing.lightYears);
+      view.leave(flight);
     } else {
-      view.show('crossing');
+      view.show('crossing', (run.results.length - 1) / 2);
       view.crossing.jump();
     }
     section = 'crossing';
@@ -233,12 +239,16 @@ async function start(): Promise<void> {
     cross.show(true);
     const { crossing: c } = run;
     const { before, showing } = session;
-    const racers = racersOf(run, c.lightYears, crew, before);
+    const racers = racersOf(run, crew, before);
     cross.start(displayPlan(crossing, c, { racers, showing }));
-    const last = before?.at(-1);
-    approaching.start(
-      last?.mark ? [{ name: 'Last time', mark: last.mark, markAt: last.markAt! }] : [],
-    );
+    const chart = charts[run.results.length];
+    const last = before?.[run.results.length];
+    approaching.hide();
+    if (chart)
+      approaching.start(
+        chart,
+        last?.mark ? [{ name: 'Last time', mark: last.mark, markAt: last.markAt! }] : [],
+      );
   }
 
   function begin(): void {
@@ -254,6 +264,7 @@ async function start(): Promise<void> {
     timeline.show(null);
     session.restart();
     since = -1;
+    arrivesAs = null;
     isFlying = false;
     begin();
   }
@@ -264,6 +275,7 @@ async function start(): Promise<void> {
     }
     session.restartSection();
     since = -1;
+    arrivesAs = null;
     show('crossing');
   }
 
@@ -308,18 +320,16 @@ async function start(): Promise<void> {
   }
 
   /** The pilot's own last run, and before there is one the run of the best of the crew. */
-  function toCompare(run: starRun.StarRun): OtherRun | null {
+  function toCompare(): OtherRun | null {
     const { before } = session;
     if (before) return { name: 'Last time', isOwn: true, results: before };
     const [best] = crew;
-    const { lightYears } = run.crossing!;
-    return best
-      ? { name: best.name, isOwn: false, results: resultsOf(run, lightYears, best) }
-      : null;
+    return best ? { name: best.name, isOwn: false, results: best.results } : null;
   }
 
   function drawCrossing(dt: number, took: number): void {
     const { run, showing } = session;
+    arrivesAs = showing;
     const isThere = starRun.isOver(run);
     if (isThere) since += dt;
     fillMoment(moment, showing, run.moment, isThere ? showing.total + since : session.shown);
@@ -336,7 +346,7 @@ async function start(): Promise<void> {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
       cross.show(false);
-      timeline.show(timelineOf(run, toCompare(run)));
+      timeline.show(timelineOf(run, toCompare()));
       show('result');
     }
   }
@@ -355,7 +365,7 @@ async function start(): Promise<void> {
       else begin();
     }
     follow();
-    const waits = !isFlying || (section === 'system' && !isReady);
+    const waits = !isFlying;
     if (!waits) {
       // The list of keys is for the start. What is seen on an arrival stands clear.
       if (isTouched(held) || session.run.results.length > 0) race.keys(null);
@@ -365,7 +375,7 @@ async function start(): Promise<void> {
     }
     fadeReadouts(dt);
     if (section === 'crossing') drawCrossing(dt, took);
-    else if (isReady) drawFlight(waits ? 0 : dt);
+    else drawFlight(waits ? 0 : dt);
   }
 
   const fit = () =>
@@ -382,13 +392,29 @@ async function start(): Promise<void> {
 
   // Whom the player meets on the boards of the crossing. They fly the same system in the same
   // ship, before the page is up.
-  const home = FIRST_RUN.sections.find((s) => s.type === 'system')!;
-  const crew = flyCrew(home, tuning, RAPIDITY);
+  const crew = flyCrew(RACE, tuning);
 
-  // The crossing is built while the start card is up, so that nothing is left to build at the gate.
-  const ahead = FIRST_RUN.sections.find((s) => s.type === 'crossing')!;
-  const { leg } = session.flight;
-  await view.crossing.load({ distance: ahead.lightYears, from: leg, ...wayOut(leg) });
+  // Everything is built while the start card is up, so that nothing is left to build on the way.
+  const legs = systems.map((one) => session.legOf(one));
+  /** By the crossing's place among the sections. */
+  const charts = RACE.sections.map((one, i) => {
+    const next = RACE.sections[i + 1];
+    if (one.type !== 'crossing' || next?.type !== 'system') return null;
+    return nextStarOf(one.to, session.legOf(next))?.chart ?? null;
+  });
+  const stages = legs.map((leg, i): RunStage => {
+    const out = RACE.sections[2 * i + 1];
+    if (out?.type !== 'crossing') throw new Error('A race ends with an arrival');
+    const shell = arrivalOf(leg);
+    return {
+      ...{ leg, lightYears: out.lightYears },
+      ...(shell && {
+        arrival: { course: [...shell.course], up: [...shell.up], before: shell.before },
+        star: starBeside(leg, shell),
+      }),
+    };
+  });
+  await view.load(stages, HULL);
 
   let last: number | null = null;
   const loop = (ms: number) => {
@@ -407,7 +433,17 @@ async function start(): Promise<void> {
       draws = true;
     },
     flyAs: (name: 'cadet' | 'pilot' | 'ace' | 'legend') => {
-      pilot = momentum.linePilot(fetchedMap(home.map)!.lines!()[name]);
+      // A line is for one system, so each flight gets a pilot of its own.
+      let at: momentum.Flight['leg'] | null = null;
+      let own: momentum.Pilot | null = null;
+      pilot = (s) => {
+        if (at !== s.leg || !own) {
+          at = s.leg;
+          const { map } = systems[legs.indexOf(at)]!;
+          own = momentum.linePilot(fetchedMap(map)!.lines!()[name]);
+        }
+        return own(s);
+      };
     },
     session,
   });

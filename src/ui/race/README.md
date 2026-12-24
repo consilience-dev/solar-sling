@@ -56,7 +56,7 @@ const display = createCrossingDisplay(host);
 ## The chart of the approach
 
 `approach/` is the plain chart of the system ahead, on which the pilot picks the side of the star
-where the ship arrives. Each side says in words whether gas or clear space is there. A gate beyond the edge is an arrow. `start(plan)` puts it up,
+where the ship arrives. Where the gate lies beside the star, two sides say "short turn" and "long turn", and a faint line shows the way. A gate beyond the edge is an arrow. `start(plan)` puts it up,
 `update(now)` on every frame, `show(false)` takes it away. It never tells a time for a mark.
 To look at it: `node tools/ui-shots.mjs --filter approach- --size 1280x720,800x450,390x844`.
 

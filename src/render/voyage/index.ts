@@ -11,7 +11,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { FrameInfo, LegSpec, QualitySettings } from '@/contracts';
-import { momentum, voyage } from '@/sim';
+import { type ground, momentum, voyage } from '@/sim';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
@@ -80,6 +80,8 @@ export interface VoyageView extends SceneSource {
   load(parts: {
     tiles: TileSource;
     maps: Readonly<Record<string, Texture>>;
+    /** The measured heights of the bodies that have some. */
+    heights?: Readonly<Record<string, readonly ground.HeightMap[]>>;
     grounds: voyage.Grounds;
   }): void;
   update(state: voyage.Voyage, frame: FrameInfo, target: string | null): void;
@@ -238,7 +240,8 @@ export function createVoyageView(host: ViewHost): VoyageView {
         for (const body of system.bodies) {
           if (body === star) continue;
           const url = GROUND_LOOKS[body.id]?.map?.url;
-          planets.push(new Planet(ctx, body, star, (url && parts.maps[url]) || null, depth));
+          const map = (url && parts.maps[url]) || null;
+          planets.push(new Planet(ctx, body, star, map, depth, parts.heights?.[body.id]));
         }
       }
       for (const body of [...stars, ...planets]) scene.add(...(body.parts as Object3D[]));
