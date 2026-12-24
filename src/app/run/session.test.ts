@@ -163,7 +163,8 @@ describe('the race of two systems', () => {
 
   it('opens on the last seconds of a brake, which no clock counts', () => {
     const { session, watched } = toFirst({ x: 0, y: 1 });
-    expect(Math.abs(watched - RACE.opening!.seconds)).toBeLessThan(2 * FRAME);
+    // The ship turns with the clocks still at 0, and the hands get it at the very start of the map.
+    expect(Math.abs(watched - RACE.opening!.seconds - TURN)).toBeLessThan(2 * FRAME);
     const { run, flight } = session;
     expect(run.opened).toEqual({ mark: { right: 0, up: 1 }, markAt: expect.any(Number) });
     expect(run.opened!.markAt).toBeGreaterThan(2.9);
@@ -173,10 +174,7 @@ describe('the race of two systems', () => {
       { years: 0, seconds: 0 },
     ]);
     expect(flight).toMatchObject(crossing.arrivalAt(shellOf('lighthouse'), { right: 0, up: 1 }));
-    // Tail first, as from every crossing.
-    expect(session.isInHand).toBe(false);
-    session.advance(TURN + FRAME, momentum.idle);
-    expect(session.isInHand).toBe(true);
+    expect(flight.seconds).toBe(0);
   });
 
   it('starts the first system again on the same mark, and the whole race in its opening', () => {
@@ -185,7 +183,8 @@ describe('the race of two systems', () => {
     session.advance(1, momentum.idle);
     session.restartSection();
     expect(session.flight).toMatchObject({ x, y, z, seconds: 0 });
-    expect([session.isInHand, session.run.isPractice]).toEqual([true, true]);
+    expect(session.run.system).not.toBeNull();
+    expect(session.run.isPractice).toBe(true);
     session.restart();
     expect(starRun.isOpening(session.run)).toBe(true);
     expect(session.run.isPractice).toBe(false);
@@ -282,26 +281,51 @@ describe('the race of two systems', () => {
     },
   );
 
-  it('gives the hands the ship as soon as it has come round, and not before', () => {
-    const second = () => {
-      const session = new RunSession(RACE, runTuning());
-      const pilot = momentum.linePilot(lines.legend);
-      while (session.run.results.length < 2) session.advance(FRAME, pilot);
-      return session;
-    };
-    const [flown, idle] = [second(), second()];
+  it('turns the ship on the way to its mark, and gives it to the hands there', () => {
+    expect(RACE.turnIn).toBe(TURN);
+    const session = new RunSession(RACE, runTuning());
     const pushes = () => ({ ...momentum.idle(), thrust: true, yaw: 1 });
-    while (flown.flight.seconds < TURN - FRAME) {
-      flown.advance(FRAME, pushes);
-      idle.advance(FRAME, momentum.idle);
-      expect(flown.flight.nose).toEqual(idle.flight.nose);
-      expect(flown.flight.vx).toBe(idle.flight.vx);
+    const pilot = momentum.linePilot(lines.legend);
+    while (session.run.results.length < 1) session.advance(FRAME, pilot);
+    while (!session.isThere) session.advance(FRAME, pushes);
+    const mark = crossing.lockedMark(session.run.approach!);
+    const start = crossing.arrivalAt(session.run.approach!.shell, mark);
+    const { flight } = session;
+    const clock = starRun.shipClock(session.run);
+    let turned = 0;
+    for (; !session.run.system; turned += FRAME) {
+      const left = starRun.turnLeft(session.run);
+      expect(flight.z).toBeCloseTo(start.z - 160 * left, 6);
+      expect([flight.seconds, flight.vz, flight.thrusting]).toEqual([0, 160, false]);
+      session.advance(FRAME, pushes);
     }
-    for (let i = 0; i < 3; i++) flown.advance(FRAME, pushes);
-    expect(flown.flight.thrusting).toBe(true);
-    // Begun again it stands with its nose ahead, so there is nothing to wait for.
-    flown.restartSection();
-    flown.advance(FRAME, pushes);
-    expect(flown.flight.thrusting).toBe(true);
+    expect(Math.abs(turned - TURN)).toBeLessThan(2 * FRAME);
+    // The race's clock ran on, and the system's begins.
+    const total = starRun.shipClock(session.run);
+    expect(Math.abs(total - clock - turned)).toBeLessThan(FRAME);
+    expect(session.flight).toBe(flight);
+    expect(flight).toMatchObject({ ...start, seconds: 0 });
+    session.advance(FRAME, pushes);
+    expect(flight.thrusting).toBe(true);
+  });
+
+  it('gives a line the time that it has outside of a race', () => {
+    for (const line of Object.values(lines)) {
+      const alone = new RunSession(FIRST_RUN, runTuning());
+      const race = new RunSession(RACE, runTuning());
+      for (const session of [alone, race]) {
+        const pilot = momentum.linePilot(line);
+        while (session.run.results.length < 1) session.advance(FRAME, pilot);
+      }
+      expect(race.run.results[0]).toEqual(alone.run.results[0]);
+    }
+  });
+
+  it('goes back to the start of a crossing from the turn after it', () => {
+    const session = toSecond({ x: 0, y: 0 });
+    session.restart();
+    while (!session.isThere) session.advance(FRAME, momentum.idle);
+    session.restartSection();
+    expect([session.isThere, starRun.isOpening(session.run)]).toEqual([false, true]);
   });
 });

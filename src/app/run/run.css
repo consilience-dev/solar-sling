@@ -20,3 +20,29 @@
   animation: none;
   opacity: 0;
 }
+
+/* The start card: its words, and beside them the chart of the first system. */
+.card.is-start {
+  width: min(820px, 94vw);
+}
+.start {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: center;
+}
+.first-chart .ui-root {
+  position: static;
+}
+.first-chart .approach-card {
+  position: static;
+  width: 100%;
+  border-right: 0;
+  animation: none;
+}
+@media (max-width: 699px) {
+  .start {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}

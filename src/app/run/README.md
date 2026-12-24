@@ -2,7 +2,9 @@
 
 The page of the race (`npm run run`, built by `npm run run:build`): two systems, each with its gate and a crossing after it,
 and the arrival at the finish star. It begins on the last three seconds of a brake, in which the pilot picks a side of the
-first star. The clocks start at that arrival.
+first star. After every arrival the ship turns nose ahead for 0.9 s on the way to its mark, and there the hands get it, at the
+map's own start. The turn belongs to the crossing, so a line takes the same time in the race as outside of it. The race's
+clocks start with the first system. The first system's chart also stands on the start card.
 
 - `session.ts` flies one pilot's run without a picture: the list of sections, the maps by id, and the hand-over.
   After a crossing the ship begins its system where the pilot's mark was (`setDown`), and the same after a restart.

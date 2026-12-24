@@ -26,6 +26,11 @@ export interface RunPlan {
   sections: Section[];
   /** The run begins on the way into its first system. Without it, at the start of that map. */
   opening?: Opening;
+  /**
+   * A ship arrives tail first. For so long it turns, and the crossing ends when the hands get it, at the very start of
+   * the system: s. So one line through a system takes one time, in a run or out of one. 0 if left out.
+   */
+  turnIn?: number;
 }
 /** The end of a crossing that nobody flew. No clock counts it, so it is the same for every pilot. */
 export interface Opening {
@@ -137,6 +142,16 @@ export function createRun(plan: RunPlan, drive?: Drive): StarRun {
   return run;
 }
 
+/** s that the crossing now flown goes on after the arrival, until the hands get the ship. None where the run ends. */
+export const turnAhead = (run: StarRun): number =>
+  run.crossing && awaitedSystem(run) ? (run.plan.turnIn ?? 0) : 0;
+
+/** s until the hands get a ship that has arrived and is still turning. 0 at any other time. */
+export const turnLeft = (run: StarRun): number =>
+  run.crossing && run.moment.part === 'arrived'
+    ? Math.max(0, run.crossing.aboard + turnAhead(run) - run.crossed)
+    : 0;
+
 /** On the way into the first system. Both clocks stand at 0 until the ship is there. */
 export const isOpening = (run: StarRun): boolean =>
   run.crossing !== null && run.results.length === 0;
@@ -178,11 +193,13 @@ export function approach(run: StarRun, shell: ArrivalShell): void {
 export function stepRun(run: StarRun, dt: number): boolean {
   if (run.system) return run.system.outcome !== null && leaveSystem(run, run.system);
   if (!run.crossing || !(isUnderway(run) || isOpening(run))) return false;
-  run.crossed = Math.min(run.crossing.aboard, run.crossed + dt);
+  const seconds = run.crossing.aboard + turnAhead(run);
+  run.crossed = Math.min(seconds, run.crossed + dt);
   crossingAt(run.crossing, run.crossed, run.moment);
-  if (run.moment.part !== 'arrived') return false;
-  const { aboard, behindLight, lightYears, charge, topLevel } = run.crossing;
-  const galaxy = { years: lightYears, seconds: behindLight };
+  if (run.crossed < seconds) return false;
+  const { behindLight, lightYears, charge, topLevel } = run.crossing;
+  // The turn takes as long on both clocks.
+  const galaxy = { years: lightYears, seconds: behindLight + turnAhead(run) };
   const { approach } = run;
   const arrival = approach && { mark: lockedMark(approach), markAt: approach.setAt };
   if (isOpening(run)) {
@@ -190,7 +207,7 @@ export function stepRun(run: StarRun, dt: number): boolean {
     run.crossing = null;
     return true;
   }
-  run.results.push({ type: 'crossing', seconds: aboard, galaxy, charge, topLevel, ...arrival });
+  run.results.push({ type: 'crossing', seconds, galaxy, charge, topLevel, ...arrival });
   return true;
 }
 
@@ -245,7 +262,10 @@ export function galaxyClock(run: StarRun): GalaxyTime {
     now.years += galaxy.years;
     now.seconds += galaxy.seconds;
   }
-  if (isUnderway(run)) now.years += run.moment.yearsOutside;
+  if (isUnderway(run)) {
+    now.years += run.moment.yearsOutside;
+    now.seconds += Math.max(0, run.crossed - run.crossing!.aboard);
+  }
   return now;
 }
 

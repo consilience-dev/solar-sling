@@ -1,5 +1,10 @@
 import { crossing } from '@/sim';
-import { type ApproachDisplay, createApproachDisplay, type SystemChart } from '@/ui/race/approach';
+import {
+  type ApproachDisplay,
+  type ApproachPlan,
+  createApproachDisplay,
+  type SystemChart,
+} from '@/ui/race/approach';
 import { capsOf, type KeyBindings } from '../controls/bindings';
 import type { Device } from '../controls/input';
 
@@ -34,6 +39,18 @@ const movers = (
           .slice(0, 1)
           .map(({ name }) => name),
       );
+
+/** What the chart shows and names, for the keys or the pad in use. */
+export const chartPlan = (
+  chart: SystemChart,
+  shell: crossing.ArrivalShell,
+  controls: Readonly<{ device: Device }>,
+  keys: KeyBindings,
+): ApproachPlan => ({
+  ...{ chart, others: [], canPick: crossing.hasSides(shell), own: shell.own },
+  keys: movers(controls, keys),
+  back: controls.device === 'pad' ? TUNING.back : (capsOf(keys.back)[0]?.name ?? ''),
+});
 
 /** The chart of the approach on a page: up from the flip to the arrival, and in step with the picture. */
 export class Approaching {
@@ -80,12 +97,8 @@ export class Approaching {
     if (isWanted && !this.isUp) {
       const others = this.others.map(({ name }) => ({ name, color: OTHER }));
       this.display.start({
-        chart,
+        ...chartPlan(chart, shell, this.controls, keys),
         others,
-        canPick: crossing.hasSides(shell),
-        own: shell.own,
-        keys: movers(this.controls, keys),
-        back: this.controls.device === 'pad' ? TUNING.back : (capsOf(keys.back)[0]?.name ?? ''),
       });
     } else if (!isWanted && this.isUp) this.display.show(false);
     this.isUp = isWanted;

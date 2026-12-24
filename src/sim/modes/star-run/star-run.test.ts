@@ -189,6 +189,18 @@ describe('an opening', () => {
     expect(shipClock(run)).toBeCloseTo(600 * DT + secondsAboard(4.2, 1), 9);
   });
 
+  it('runs both clocks through the turn after a crossing, but not after the last one', () => {
+    const run = createRun({ ...LONGER, turnIn: 0.9 });
+    fly(run, 100, 1);
+    const before = shipClock(run);
+    cross(run);
+    expect(shipClock(run) - before).toBeCloseTo(secondsAboard(4.2, 1) + 0.9, 9);
+    expect(galaxyClock(run).seconds).toBeCloseTo(before + 2 * CROSSING_TUNING.k + 0.9, 3);
+    fly(run, 100, 2);
+    cross(run);
+    expect(run.results[3]!.seconds).toBe(secondsAboard(1_000, 2));
+  });
+
   it('is refused without a distance, a charge or a time', () => {
     for (const wrong of [{ lightYears: 0 }, { charge: 0 }, { seconds: 0 }])
       expect(problemOf({ ...OPENED, opening: { ...OPENED.opening!, ...wrong } })).not.toBeNull();
