@@ -26,6 +26,7 @@
     "src",
     "tests",
     "tools",
+    "trials",
     "vite.config.ts",
     "vite.proto.config.ts",
     "vite.worlds.config.ts",
@@ -33,6 +34,7 @@
     "vite.pass.config.ts",
     "vite.crossing.config.ts",
     "vite.voyage.config.ts",
+    "vite.webgpu.config.ts",
     "vite.run.config.ts",
     "vite.bodies.config.ts",
     "vitest.config.ts"

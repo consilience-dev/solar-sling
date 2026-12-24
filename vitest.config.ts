@@ -17,7 +17,12 @@ export default mergeConfig(
           extends: true,
           test: {
             name: 'all',
-            include: ['src/**/*.test.{ts,tsx}', 'tests/**/*.test.ts', 'tools/**/*.test.ts'],
+            include: [
+              'src/**/*.test.{ts,tsx}',
+              'tests/**/*.test.ts',
+              'tools/**/*.test.ts',
+              'trials/**/*.test.ts',
+            ],
             exclude: [...SKIPPED, SPEED],
           },
         },
