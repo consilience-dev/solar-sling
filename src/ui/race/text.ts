@@ -21,10 +21,12 @@ export function yearsText(years: number): string {
   return years < 99.95 ? years.toFixed(1) : years.toFixed(0);
 }
 
-/** From the start of the race to its end. */
+const rangeText = (from: string, to: string): string => (from === to ? from : `${from} to ${to}`);
+
+/** From the start of the race to its end. What reads the same at both is said once. */
 export const lightRange = (from: LightSpeed, to: LightSpeed): string[] => [
-  `${percent(from.share)} to ${percent(to.share)} of light speed`,
-  `${yearsText(from.yearsPerYear)} to ${yearsText(to.yearsPerYear)} light-years per ship year`,
+  `${rangeText(percent(from.share), percent(to.share))} of light speed`,
+  `${rangeText(yearsText(from.yearsPerYear), yearsText(to.yearsPerYear))} light-years per ship year`,
 ];
 
 /** The clock during the flight: tenths, and minutes only once there is one. */

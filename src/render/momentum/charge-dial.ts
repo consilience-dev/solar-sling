@@ -26,6 +26,7 @@ const COLORS = { shut: '#ff8a5c', open: '#a6ffca', saves: '#ffe96b' };
 const FILLS = new Color('#ff7a1f');
 
 type Charging = Pick<momentum.FlightState, 'charge' | 'light'>;
+type Flying = Charging & Pick<momentum.FlightState, 'outcome'>;
 
 /** The full part of the ring begins at the top and grows as a clock's hand goes. A dash is drawn round its middle. */
 const turnOf = (fill: number): number => -Math.PI * (0.5 + fill);
@@ -70,14 +71,15 @@ export class ChargeDial {
 
   draw(
     leg: Pick<momentum.FlightLeg, 'gates'>,
-    s: Readonly<Charging>,
+    s: Readonly<Flying>,
     ship: Vector3,
     camera: PerspectiveCamera,
     dt: number,
     marks: Marks,
     labels: Labels,
   ): void {
-    if (!leg.gates.some(isLight)) return;
+    // Once the flight has ended the result says it all.
+    if (s.outcome !== null || !leg.gates.some(isLight)) return;
     this.openFor = this.was < 1 && s.charge >= 1 ? 0 : this.openFor + dt;
     this.was = s.charge;
     const { radius, widthPx, track, words, open } = TUNING;

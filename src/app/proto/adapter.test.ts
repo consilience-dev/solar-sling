@@ -6,12 +6,13 @@ import {
   gasRound,
   isHeldByGas,
   isPastEdge,
+  isTooFast,
   keepFresh,
+  lightShareOf,
   ringsOf,
   ringWorth,
   slingOffer,
   swingsToward,
-  thickestGas,
 } from './adapter';
 import {
   BELTS_AT,
@@ -77,8 +78,14 @@ describe('courses', () => {
     expect(ghosts.isSystem(leg)).toBe(true);
     expect(chooseCourse(LIGHTHOUSE_AT, 1.5)).toEqual(LIGHTHOUSE);
     const walk = [LIGHTHOUSE_AT];
-    while (walk.length < 4) walk.push(nextCourse(walk.at(-1)!));
-    expect(walk.map(courseTitle)).toEqual(['The Lighthouse', 'Course 1', 'Course 2', 'Course 3']);
+    while (walk.length < 5) walk.push(nextCourse(walk.at(-1)!));
+    expect(walk.map(courseTitle)).toEqual([
+      'The Lighthouse',
+      'The Pair',
+      'Course 1',
+      'Course 2',
+      'Course 3',
+    ]);
     expect(nextCourse(FREE_FLIGHT)).toBe(1);
   });
 
@@ -177,13 +184,26 @@ describe('the offer of the sling', () => {
   });
 });
 
-describe('the gas round the ship', () => {
-  it('is told apart by the body that the ship is deepest in, so that each is explained once', () => {
+describe('the share of light speed', () => {
+  it('is the speed of the ship itself in a system, and what the rings have won on a course of rings', () => {
+    const at = (number: number, vx: number, w: number) =>
+      lightShareOf(
+        Object.assign(momentum.createFlight(courseFor(number, 1), 0.8), { vx, vy: 0, vz: 0, w }),
+      );
+    // 600 cu/s are 15,000 km/s. A hit lowers `w`, which is of no account there.
+    expect(at(LIGHTHOUSE_AT, 600, 0.8)).toBeCloseTo(0.05, 3);
+    expect(at(LIGHTHOUSE_AT, 600, 0.7)).toBe(at(LIGHTHOUSE_AT, 600, 0.8));
+    expect(at(BELTS_AT, 600, 0.8)).toBeCloseTo(0.664, 3);
+  });
+});
+
+describe('a ship that cannot make the turn', () => {
+  it('is told at the gate that it is too fast only when it is', () => {
     const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
-    const placeIn = (i: number) => s.leg.mist![i]!.tube!.line[1]!;
-    const at = (place: { x: number; y: number; z: number } | null) =>
-      thickestGas(Object.assign(s, place ?? { x: 0, y: 9000, z: 0 }));
-    expect([at(placeIn(0)), at(placeIn(3)), at(placeIn(0)), at(null)]).toEqual([0, 3, 0, -1]);
+    const at = (speed: number, approach: string | null, isGate: boolean) =>
+      isTooFast(Object.assign(s, { vx: speed, vy: 0, vz: 0 }), approach, isGate);
+    expect([175, 290, 310].map((speed) => at(speed, 'fast', true))).toEqual([false, false, true]);
+    expect([at(175, 'fast', false), at(500, null, true)]).toEqual([true, false]);
   });
 });
 

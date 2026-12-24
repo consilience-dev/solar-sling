@@ -106,6 +106,10 @@ describe('the words of a race', () => {
       '66% to 85% of light speed',
       '0.88 to 1.61 light-years per ship year',
     ]);
+    expect(lightRange(RESULT.start, RESULT.start)).toEqual([
+      '66% of light speed',
+      '0.88 light-years per ship year',
+    ]);
   });
 
   it('counts time in tenths, and signs a gap', () => {
@@ -337,11 +341,23 @@ describe('the display of a race', () => {
     expect(mount.querySelector('.race-flight')).not.toBeNull();
   });
 
+  it('says how near to light speed only where rings bring the ship nearer', async () => {
+    await act(() => display.result(RESULT));
+    expect(text('.race-facts')).toContain('of light speed');
+    const system = { charge: 1.2, crossing: 19.1, splits: [] };
+    await act(() => display.result({ ...RESULT, system }));
+    expect(text('.race-facts')).toBe('No hits');
+  });
+
   it('does not start again from a key that is still held from the flight', async () => {
     await act(() => display.result(RESULT));
     expect(send('keydown', ' ', true)).toBe(true);
     expect(send('keyup', ' ')).toBe(true);
-    // A new press is the pilot's choice.
+    // Neither does a tap that was meant for the ship, down and up again.
+    expect(send('keydown', ' ')).toBe(true);
+    expect(send('keyup', ' ')).toBe(true);
+    vi.advanceTimersByTime(1000);
+    // After a second a new press is the pilot's choice.
     expect(send('keydown', ' ')).toBe(false);
     expect(send('keyup', ' ')).toBe(false);
   });

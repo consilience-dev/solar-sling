@@ -21,12 +21,13 @@ import {
   isFreeFlight,
   isHeldByGas,
   isPastEdge,
+  isTooFast,
   keepFresh,
+  lightShareOf,
   ringsOf,
   slingOffer,
   spentOf,
   swingsToward,
-  thickestGas,
   toModel,
 } from './adapter';
 import { Ahead, isOnWay } from './approach';
@@ -199,7 +200,7 @@ const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
   crossing,
-  speed: share(s.w),
+  lightShare: lightShareOf(s),
   hull: s.hull,
   hullOf: s.leg.isSafe ? 0 : HULL,
   hits: s.hits,
@@ -268,8 +269,6 @@ class Page {
   /** How the race stood at each ring. */
   private readonly splits: Split[] = [];
   private missed = 0;
-  /** The bodies of gas that this flight has been in. */
-  private readonly gasTold = new Set<number>();
   /** This flight has been past the edge, and the player was told what it does. */
   private edgeTold = false;
   /** What a pilot is told near the gate of a system, and which line of that was the last. */
@@ -452,7 +451,6 @@ class Page {
     this.carry = 0;
     this.endedFor = 0;
     this.edgeTold = false;
-    this.gasTold.clear();
     this.hasBegun = false;
     this.hints.reset();
     this.hinted = null;
@@ -785,14 +783,15 @@ class Page {
     const isRinged = isFlying && !this.loading && this.view.rockAhead();
     this.watchApproach(isFlying, dt);
     this.watchLanding(isFlying, now);
+    const isGate = this.lock.index === GATE;
     const move = this.coach.prompt(
       // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
-      { isRocked: isRinged && !s.sling, isTooLate: this.ahead.approach === 'fast' },
+      { isRocked: isRinged && !s.sling, isTooLate: isTooFast(s, this.ahead.approach, isGate) },
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
     const isAstray = !swingsToward(s, this.hands, this.lockedRing());
-    this.hud.prompt(move, this.lock.index === GATE, isAstray);
+    this.hud.prompt(move, isGate, isAstray);
     this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {
@@ -826,11 +825,7 @@ class Page {
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
       if (type === 'mistIn') {
         const gas = gasRound(s);
-        // Once for each: a ship that goes in and out of one stream has been told.
-        const which = thickestGas(s);
-        if (!this.gasTold.has(which) && this.coach.explain(gas))
-          this.hud.toast(GAS_TOASTS[gas], now, TUNING.gasToast);
-        this.gasTold.add(which);
+        if (this.coach.meetsGas(gas)) this.hud.toast(GAS_TOASTS[gas], now, TUNING.gasToast);
       }
       if (type === 'glide' && this.coach.explain('glide')) {
         this.hud.toast(GLIDE_TOAST, now, TUNING.edgeToast);
