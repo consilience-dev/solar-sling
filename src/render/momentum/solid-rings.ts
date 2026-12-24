@@ -19,7 +19,8 @@ import type { AheadRims } from './ahead';
 import type { ApproachRim } from './approach';
 import ringFrag from './glsl/ring.frag.glsl?raw';
 import ringVert from './glsl/ring.vert.glsl?raw';
-import { colorOf, DESTINATION, isFree, placeOf } from './rings';
+import { colorOf, DESTINATION, isFree, isLight, isShut, placeOf } from './rings';
+import { SHUT } from './shutter';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -142,6 +143,7 @@ export class SolidRings {
     const tinted = (own: Color) => approach?.tint(own, new Color()) ?? own;
     if (!isFree(leg)) {
       leg.gates.forEach((g, i) => {
+        if (isLight(g)) return;
         const locked = i === lock;
         const gain = s.gateTaken[i] ? light.taken : locked ? lockedGain : light.later;
         const white = ahead?.of('gates', i) ?? 0;
@@ -151,8 +153,10 @@ export class SolidRings {
       });
       const last = lock === DESTINATION;
       const gain = last ? lockedGain : light.later;
-      const color = last ? tinted(GAME_COLORS.anchor) : GAME_COLORS.anchor;
-      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0));
+      const shut = isShut(leg, s);
+      const own = shut ? SHUT : GAME_COLORS.anchor;
+      const color = last ? tinted(own) : own;
+      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0), !shut);
     }
     rings.upload();
     buoys.upload();
@@ -189,9 +193,9 @@ export class SolidRings {
     };
     if (!isFree(leg)) {
       leg.gates.forEach((g, i) => {
-        if (!s.gateTaken[i]) look(g);
+        if (!s.gateTaken[i] && !isLight(g)) look(g);
       });
-      look(leg.destination);
+      if (!isShut(leg, s)) look(leg.destination);
     }
     const last = this.step;
     this.step = null;
@@ -214,6 +218,8 @@ export class SolidRings {
     chain: number,
     number: number,
     rim: readonly number[],
+    /** Lights lead only to a ring that lets the ship through. */
+    leads = true,
   ): void {
     const { middle, normal, a, rings, buoys, lamps } = this;
     const { light, room } = TUNING;
@@ -225,6 +231,7 @@ export class SolidRings {
       ...{ middle: middle.clone(), normal: normal.clone(), radius: ring.radius },
       ...{ color, gain },
     });
+    if (!leads) return;
     const { every, count, size, later } = TUNING.buoys;
     const bright = gain > light.later ? 1 : later;
     for (let i = 1; i <= count; i++)

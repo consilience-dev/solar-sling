@@ -14,7 +14,7 @@ out vec3 vScreen; // reference px from the centre times w, and w
 void main() {
   vP = position.xy * 1.15;
   // Panels and plates are wider or narrower than high.
-  if (iGlyph.x > 13.5 && iGlyph.x != 15.0) vP.x *= max(iGlyph.y, 0.01);
+  if (iGlyph.x > 13.5 && iGlyph.x < 17.5 && iGlyph.x != 15.0) vP.x *= max(iGlyph.y, 0.01);
   vColor = iColor;
   vGlyph = iGlyph;
   float s = sin(iSize.w);
