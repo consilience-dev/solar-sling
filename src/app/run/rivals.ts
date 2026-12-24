@@ -2,7 +2,7 @@ import { mapOf } from '@/pieces';
 import { crossing, ghosts, momentum, starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
 import { arrivalOf } from '../crossing/next-star';
-import { buildSystem, lineOf, type Rung, setDown } from './session';
+import { buildSystem, lineOf, type Rung, runTuning, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -27,9 +27,11 @@ export interface CrewRun {
 
 /**
  * The game's own pilots fly every system by the lines that its map has for them, under the rules of the player. They
- * arrive on the computer's own mark. A crossing goes by the charge they left with.
+ * arrive on the computer's own mark. A crossing goes by the charge they left with. Their ship turns as their lines were
+ * found for, and not as the pilot's keys or sliders have it: that difference alone can put a line into a star.
  */
-export function flyCrew(plan: starRun.RunPlan, tuning: momentum.FlightTuning): CrewRun[] {
+export function flyCrew(plan: starRun.RunPlan): CrewRun[] {
+  const tuning = runTuning();
   return TUNING.crew.flatMap(({ rung, name }) => {
     const results: starRun.SectionResult[] = [];
     const flights = new Map<number, ghosts.GhostRun>();

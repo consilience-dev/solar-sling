@@ -493,7 +493,7 @@ async function start(): Promise<void> {
 
   // Whom the player meets on the boards of the crossing. They fly the same system in the same
   // ship, before the page is up.
-  const crew = flyCrew(RACE, tuning);
+  const crew = flyCrew(RACE);
 
   // Everything is built while the start card is up, so that nothing is left to build on the way.
   const legs = systems.map((one) => session.legOf(one));

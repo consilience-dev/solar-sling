@@ -7,7 +7,7 @@ import { lineOf, RACE, RunSession, runTuning } from './session';
 await fetchAllMaps();
 
 it('gives the crew the times that a player with their hands would get, in every part', () => {
-  const crew = flyCrew(RACE, runTuning());
+  const crew = flyCrew(RACE);
   expect(crew.map(({ name }) => name)).toEqual(['Legend', 'Ace', 'Pilot', 'Cadet']);
   const session = new RunSession(RACE, runTuning());
   const { run } = session;
@@ -34,9 +34,15 @@ it('gives the crew the times that a player with their hands would get, in every 
 });
 
 it("ranks the crew by the whole race on the ship's clock, which the last board goes by", () => {
-  const totals = flyCrew(RACE, runTuning()).map(({ results }) =>
+  const totals = flyCrew(RACE).map(({ results }) =>
     results.reduce((sum, { seconds }) => sum + seconds, 0),
   );
   expect(totals).toHaveLength(4);
   expect(totals).toEqual([...totals].sort((a, b) => a - b));
+});
+
+it('flies the crew through every system without a hit', () => {
+  for (const { name, flights } of flyCrew(RACE))
+    for (const [at, { events }] of flights)
+      expect([name, at, events.filter(({ name: what }) => what === 'hit')]).toEqual([name, at, []]);
 });
