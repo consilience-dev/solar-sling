@@ -300,8 +300,10 @@ export function createFlightView(host: ViewHost): FlightView {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
         } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
-        else if (e.type === 'slingEnd' && e.cause === 'parted') parts.sling.parted();
-        else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
+        else if (e.type === 'slingEnd' && e.cause === 'parted') {
+          parts.sling.parted();
+          parts.shell.parted();
+        } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
         else if (e.type === 'dodge') {
           chase.punch(TUNING.punch.dodge);
           ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);

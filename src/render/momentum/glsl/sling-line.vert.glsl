@@ -3,7 +3,7 @@ uniform vec3 uAnchor;
 uniform vec3 uShip;
 uniform vec2 uPicture;
 uniform float uPx;
-uniform float uFallen; // of a parted line, 0 to 1
+uniform float uFallen; // of a parted line, above 0 to 1
 uniform float uTime;
 uniform float uBreak; // where it gives, as a share of its length from the ship
 out vec2 vAt; // along, 0 to 1, and across, -1 to 1

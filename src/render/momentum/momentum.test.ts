@@ -1537,16 +1537,22 @@ describe('the sling', () => {
     expect(colors(true)).not.toEqual(colors(false));
   });
 
-  it('lets both ends fall away for half a second after the line has parted, and flashes', () => {
+  it('lets both ends fall away for half a second after the line has parted, bright and wide at first', () => {
     const sling = new Sling(ctx);
     run(sling, { ...anchor, length: 239 }, 0.2);
     sling.parted();
     run(sling, null, 0.1);
     for (const name of ['sling-line', 'sling-flash']) expect(shown(sling, name)).toHaveLength(1);
+    const { uPx, uFresh } = (shown(sling, 'sling-line')[0] as Mesh<BufferGeometry, ShaderMaterial>)
+      .material.uniforms;
+    expect(uFresh!.value).toBe(1);
+    const wide = uPx!.value;
     run(sling, null, 0.3);
+    expect(uFresh!.value).toBe(0);
+    expect(uPx!.value).toBeCloseTo(wide / 2, 6);
     expect(shown(sling, 'sling-line')).toHaveLength(1);
     expect(shown(sling, 'sling-flash')).toHaveLength(0);
-    run(sling, null, 0.2);
+    run(sling, null, 0.25);
     expect(shown(sling, 'sling-line')).toHaveLength(0);
     // A new one is whole, and so is the next flight.
     run(sling, anchor, 0.1);
@@ -1788,6 +1794,30 @@ describe('a dodge into a small rock', () => {
       seconds += 1 / 60;
     }
     expect(Math.abs(seconds - dodgeSafeSeconds)).toBeLessThan(1.5 / 60);
+  });
+
+  it('blinks once in amber as the line of the sling parts, and a dodge goes before that', () => {
+    const shell = new DodgeShell(ctx);
+    const pose = createFlightPose();
+    const [light, color] = [
+      () => shell.object.material.uniforms.uLight!.value as number,
+      () => (shell.object.material.uniforms.uColor!.value as Vector3).toArray(),
+    ];
+    shell.parted();
+    shell.update(pose, 1 / 60);
+    const amber = color();
+    expect(light()).toBe(1);
+    expect(amber[2]).toBeLessThan(0.1);
+    for (let i = 0; i < 9; i++) shell.update(pose, 1 / 60);
+    expect(light()).toBeLessThan(0.6);
+    shell.wrap();
+    shell.update(pose, 1 / 60);
+    expect(light()).toBe(1);
+    expect(color()).not.toEqual(amber);
+    shell.settle();
+    shell.parted();
+    for (let i = 0; i < 20; i++) shell.update(pose, 1 / 60);
+    expect(shell.object.visible).toBe(false);
   });
 
   it('flies apart from where the rock was, and nothing is left after two seconds', () => {
