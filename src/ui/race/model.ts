@@ -40,8 +40,8 @@ export interface FlightData {
   /** 0 where a ship cannot be wrecked: then the hits are shown in place of the hull. */
   hullOf: number;
   hits: number;
-  /** Share of light speed, 0 to 1. */
-  lightShare: number;
+  /** Share of light speed, 0 to 1. Null in a system, where nothing hangs on it: the charge makes the crossing. */
+  lightShare: number | null;
 }
 
 /** A gap in seconds to somebody else's flight. Below zero the pilot is ahead. */

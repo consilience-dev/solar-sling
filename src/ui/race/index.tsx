@@ -59,7 +59,7 @@ interface Shows {
   charge: Signal<number | null>;
   /** Starlight comes in at this moment. */
   isLit: Signal<boolean>;
-  light: Signal<string>;
+  light: Signal<string | null>;
   fuel: Signal<number>;
   isReserve: Signal<boolean>;
   hull: Signal<number>;
@@ -232,9 +232,11 @@ const Flight = ({ shows }: { shows: Shows }) =>
           <Charge level={shows.charge.value} isLit={shows.isLit} isFolded={shows.isFolded} />
         )}
         <CrossingLine line={shows.crossing} />
-        <p class="race-light">
-          <b>{shows.light}</b> of light speed
-        </p>
+        {shows.light.value !== null && (
+          <p class="race-light">
+            <b>{shows.light}</b> of light speed
+          </p>
+        )}
       </Race>
       <div class="race-middle">
         <Notices shown={shows.notices} />
@@ -271,7 +273,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     of: signal(0),
     charge: signal(null),
     isLit: signal(false),
-    light: signal(''),
+    light: signal(null),
     fuel: signal(TUNING.fuelSteps),
     isReserve: signal(false),
     hull: signal(0),
@@ -356,7 +358,7 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
       shows.isFolded.value = charge?.isFolded ?? false;
       shows.isLit.value = (charge?.light ?? 0) > 0;
-      shows.light.value = percent(data.lightShare);
+      shows.light.value = data.lightShare === null ? null : percent(data.lightShare);
       shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
       shows.isReserve.value = data.isReserve;
       shows.hull.value = data.hull;

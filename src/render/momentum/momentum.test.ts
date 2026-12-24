@@ -1555,7 +1555,7 @@ describe('the sling', () => {
       const hud = new FlightHud(marks, quiet as Marks, quiet as Labels);
       for (let i = 60; i >= 0; i--) {
         s.vz = 150 - (grows * i) / 60;
-        hud.handle([], s, 1 / 60);
+        hud.handle([], s, 1 / 60, course);
       }
       const now = interpolateFlight(s, s, 1, createFlightPose());
       hud.draw(course, s, now, camera(), 0, 0, new AheadRims());

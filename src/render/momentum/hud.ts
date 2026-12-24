@@ -469,7 +469,12 @@ export class FlightHud {
   chainShare = (s: FlightState): number =>
     s.chain > 0 && this.chainFull > 0 ? s.chainLeft / this.chainFull : -1;
 
-  handle(events: readonly momentum.FlightEvent[], s: FlightState, dt: number): void {
+  handle(
+    events: readonly momentum.FlightEvent[],
+    s: FlightState,
+    dt: number,
+    { gates }: Pick<FlightLeg, 'gates'>,
+  ): void {
     const share = 100 * (Math.tanh(s.w) - Math.tanh(this.w ?? s.w));
     this.w = s.w;
     this.change.left = Math.max(0, this.change.left - dt / TUNING.change.seconds);
@@ -480,7 +485,9 @@ export class FlightHud {
         color: SIGN.gate,
         left: 1,
       };
-    if (Number(text) < 0 && events.some((e) => e.type === 'hit'))
+    // In a system a hit costs the ship its collector for a while. The crossing after it is no longer for the lost speed.
+    const isSystem = gates.some(isLight);
+    if (!isSystem && Number(text) < 0 && events.some((e) => e.type === 'hit'))
       this.change = { text: `−${text.slice(1)}%`, color: SIGN.loss, left: 1 };
     const { pop, flash } = TUNING.dodge;
     this.pop = Math.max(0, this.pop - dt / pop);

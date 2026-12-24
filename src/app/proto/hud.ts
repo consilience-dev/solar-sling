@@ -595,7 +595,7 @@ export class Hud {
       hits: r.hits,
       charge: r.charge,
       crossing: r.crossing,
-      lightShare: r.speed,
+      lightShare: r.charge === null ? r.speed : null,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
       this.keysUp = false;

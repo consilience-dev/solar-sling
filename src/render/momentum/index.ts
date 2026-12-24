@@ -435,7 +435,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.landing = landing;
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
-      hud.handle(events, curr, dt);
+      hud.handle(events, curr, dt, leg);
       hud.dial.saves = lightWorth;
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
     },
