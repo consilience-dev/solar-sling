@@ -351,3 +351,12 @@ body {
     font-size: 15px;
   }
 }
+.card .go + .note {
+  margin-top: 8px;
+}
+/* The choice that the controller is on. */
+.card .is-at {
+  border-radius: 8px;
+  outline: 2px solid var(--c-anchor);
+  outline-offset: 4px;
+}
