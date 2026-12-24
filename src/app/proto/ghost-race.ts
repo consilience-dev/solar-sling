@@ -2,7 +2,7 @@ import { fetchedMap } from '@/pieces';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
 import { fitTuning, isFreeFlight } from './adapter';
-import { chooseCourse, courseOf, LIGHTHOUSE } from './courses';
+import { chooseCourse, courseOf, LIGHTHOUSE, PAIR } from './courses';
 import { deviceHome, type RunHome, runKey } from './run-home';
 import { applySettings, DEFAULTS } from './tune';
 
@@ -471,6 +471,7 @@ function inWords(rival: Readonly<Rival>): string {
 /** The number that the page has for the course of a run, and its rocks if they are not the usual ones. */
 export function courseName({ course }: Readonly<ghosts.GhostRun>): string {
   if (course.kind === LIGHTHOUSE.kind) return 'the Lighthouse';
+  if (course.kind === PAIR.kind) return 'the Pair';
   const options = new Map(course.options);
   const density = Number(options.get('density'));
   const rocks = density === DEFAULTS.rocks ? '' : `, with the rocks slider at ${density}`;

@@ -12,7 +12,7 @@ const ship = (
   vz = 160,
   over: { taken?: number[]; nose?: number; returns?: number } = {},
 ) => ({
-  ...{ x: 0, y: 0, z, vx: 0, vy: 0, vz },
+  ...{ t: 0, x: 0, y: 0, z, vx: 0, vy: 0, vz },
   nose: [0, 0, over.nose ?? Math.sign(vz)] as [number, number, number],
   gateTaken: Uint8Array.from([0, 1, 2], (i) => (over.taken?.includes(i) ? 1 : 0)),
   returns: over.returns ?? 0,
@@ -118,5 +118,23 @@ describe('ring lock', () => {
     lock.follow(ship(1400, 160, { taken: [0] }));
     lock.follow(ship(1190, -160, { taken: [0, 1] }));
     expect(lock.goneBackFor).toBe(1);
+  });
+
+  it('knows where a star that moves is now, when the camera is locked again', () => {
+    // At first it is far ahead of the ring. After ten seconds it has come back to 300 from the ship.
+    const star = { ...ring(0, 2000), light: { at: 300, rate: 1 }, lamp: 0 };
+    const lamp = { x: 0, y: 0, z: 2000, radius: 60, light: star.light };
+    const track = { every: 10, places: [0, 0, 0, 0, 0, -1700] };
+    const lock = new RingLock({
+      gates: [ring(0, 500), star],
+      destination: course.destination,
+      lamps: [{ ...lamp, track }],
+    });
+    const lockedAt = (t: number) => {
+      lock.isFree = true;
+      lock.press({ ...ship(0), t });
+      return lock.index;
+    };
+    expect([lockedAt(0), lockedAt(10)]).toEqual([0, 1]);
   });
 });

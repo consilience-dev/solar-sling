@@ -11,6 +11,7 @@ import {
   ringWorth,
   slingOffer,
   swingsToward,
+  thickestGas,
 } from './adapter';
 import {
   BELTS_AT,
@@ -173,6 +174,16 @@ describe('the offer of the sling', () => {
     expect(at(340, 0)).toBe(null);
     expect(at(340, 100, { slingPull: 500 })).toBe('pays');
     expect(at(100, 100, { slingPull: 0 })).toBe(null);
+  });
+});
+
+describe('the gas round the ship', () => {
+  it('is told apart by the body that the ship is deepest in, so that each is explained once', () => {
+    const s = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8);
+    const placeIn = (i: number) => s.leg.mist![i]!.tube!.line[1]!;
+    const at = (place: { x: number; y: number; z: number } | null) =>
+      thickestGas(Object.assign(s, place ?? { x: 0, y: 9000, z: 0 }));
+    expect([at(placeIn(0)), at(placeIn(2)), at(placeIn(0)), at(null)]).toEqual([0, 2, 0, -1]);
   });
 });
 
