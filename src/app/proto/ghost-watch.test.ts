@@ -1,8 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { fetchAllMaps } from '@/pieces/test-kit';
 import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse, LADDER } from './courses';
 import { defaultTuning } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
+
+await fetchAllMaps();
 
 const DT = 1 / 120;
 const COURSE = chooseCourse(LADDER[0]!, 1);

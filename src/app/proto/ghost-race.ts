@@ -1,4 +1,4 @@
-import { lighthouseLines } from '@/gen/momentum';
+import { fetchedMap } from '@/pieces';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
 import { ghosts, momentum } from '@/sim';
 import { isFreeFlight, ringWorth } from './adapter';
@@ -101,14 +101,17 @@ export function defaultTuning(
 
 /** In a system the ghosts fly the lines that its map has for them, and on a course of rings their own way. */
 function crewFor({ kind }: ghosts.CourseChoice): ghosts.Crew | undefined {
-  if (kind !== LIGHTHOUSE.kind) return undefined;
-  const lines = lighthouseLines();
+  const lines = fetchedMap(kind)?.lines?.();
+  if (!lines) return undefined;
   return LINE_CREW.map(({ rung, name }) => ({
     rung,
     name,
     tries: [() => momentum.linePilot(lines[rung])],
   }));
 }
+/** For a course that has to be fetched, and does not arrive. */
+export const NOT_HERE = 'This course did not arrive. Try again.';
+
 /** The Pilot first, because that is the one that is on. */
 const LINE_CREW = [
   { rung: 'pilot', name: 'Pilot' },
@@ -317,11 +320,12 @@ export class GhostRace {
    * Takes a run code from anybody. A run by today's rules is flown again, which takes about a tenth of a second,
    * and refused when it does not go as it says. A good one is switched on, on its own course.
    */
-  paste(text: string): Pasted {
+  async paste(text: string): Promise<Pasted> {
     const read = ghosts.readRunCode(text);
     if (!read.ok) return { ok: false, words: ghosts.CODE_WORDS[read.problem] };
     const { run } = read;
-    const leg = courseOf(run);
+    const leg = await courseOf(run).catch(() => undefined);
+    if (leg === undefined) return { ok: false, words: NOT_HERE };
     if (!leg || isFreeFlight(leg)) return { ok: false, words: ghosts.FIT_WORDS.course };
     const id = `pasted-${this.pastes++}`;
     const rival = this.rival(id, 'pasted', run, leg);
