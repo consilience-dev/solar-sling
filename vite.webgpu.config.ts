@@ -13,5 +13,15 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 2000,
   },
+  plugins: [
+    {
+      // A warning in three names a web page. It is never fetched, but the check of the built page forbids addresses.
+      name: 'no-addresses',
+      transform: (code, id) =>
+        id.includes('/three/') && code.includes('https://github.com/mrdoob')
+          ? code.replaceAll('https://github.com/mrdoob/three.js/issues/', 'three.js issue ')
+          : null,
+    },
+  ],
   worker: { format: 'es' },
 });

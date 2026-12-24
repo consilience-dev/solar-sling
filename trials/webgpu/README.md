@@ -1,0 +1,30 @@
+# The WebGPU test
+
+A page of its own, apart from the game, that answers one question: can a browser hold 60 frames a second with a far
+richer picture, if it is drawn with WebGPU instead of WebGL2? Nothing in `src/` imports from here.
+
+A ship flies a round trip of 210 s by itself: through a sea of dust on the floor of a Mars canyon, over a herd, up the
+wall, to 600 km and back. The page counts frames for ten minutes, since a laptop is warm by then, and gives a result to copy.
+
+| Command                                           | Does                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `npm run webgpu`                                  | dev server                                                                            |
+| `npm run webgpu:build`                            | the page, into `dist-webgpu/`                                                         |
+| `npm run webgpu:stills -- name:t=20`              | single pictures at a second of the round, into `out/webgpu/`, without a graphics card |
+| `sh trials/webgpu/sheet.sh 960 540 a:t=16 b:t=30` | several at once, side by side                                                         |
+| `node trials/webgpu/live.mjs`                     | opens the real page and presses keys                                                  |
+
+A still also takes `run` (seconds that go by before it, for dust and animals) and `stand` (m east, m south, m over the
+ground, degrees round, degrees up). Speed cannot be measured here: the stand-in for a graphics card needs seconds a frame.
+
+## How it is drawn
+
+- **Ground** (`pieces.ts`, `ground.ts`): the pieces of `src/sim/ground`, as in the flight page. All lie in one buffer, and
+  one draw shows them. Near the ship the picture comes from four materials that `stuff.ts` makes from numbers.
+- **Stones** (`rocks.ts`): each finds its place in the shader, on a triangle of the ground's buffer.
+- **Animals** (`herd.ts`): the graphics card moves them, sorts out who is seen, and fills in its own draw counts.
+- **Dust** (`dust.ts`): the air round the ship is worked out in 311,040 cells, so dust flows round the hull.
+- **Sharpness** (`meter.ts`): on "auto" the picture gives up dots until 60 frames a second hold.
+
+Heights: NASA MOLA and USGS models from NASA's Context Camera, the files of the flight page. No other pictures of the
+planet are used, except its colours at 5 km to the dot, which the flight page has too.

@@ -6,7 +6,7 @@ const AIR_HIGH: f32 = 11.1;
 const AIR_TOP: f32 = 3484.52;
 const AIR_GAS: vec3f = vec3f(0.00006, 0.00014, 0.0003);
 const AIR_DUST: vec3f = vec3f(0.0088, 0.009, 0.0092);
-const AIR_KEPT: vec3f = vec3f(0.97, 0.74, 0.46);
+const AIR_KEPT: vec3f = vec3f(0.97, 0.68, 0.4);
 const AIR_THROW: vec3f = vec3f(0.63, 0.66, 0.74);
 const AIR_TAKE: vec3f = vec3f(0.00886, 0.00914, 0.0095);
 // The deepest basins lie so far below the mean radius.

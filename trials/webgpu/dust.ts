@@ -82,12 +82,13 @@ const lay = wgslFn(`fn lay(scene: texture_2d<f32>, dust: texture_2d<f32>, uv: ve
   let f = at - i;
   var sum = vec4f(0.0);
   var all = 0.0;
-  for (var k = 0; k < 4; k++) {
-    let o = vec2f(f32(k & 1), f32(k >> 1));
+  // Four by four: as wide as the pattern by which the steps of neighbouring dots are shifted.
+  for (var k = 0; k < 16; k++) {
+    let o = vec2f(f32(k & 3), f32(k >> 2)) - 1.0;
     let q = clamp(i + o, vec2f(0.0), half - 1.0);
     let far = textureLoad(scene, vec2i((q + 0.5) / half * full), 0).a;
-    let w = mix(1.0 - f, f, o);
-    let near = (w.x * w.y + 0.02) / (0.02 + abs(min(far, 2000.0) - min(own.a, 2000.0)) / min(own.a, 2000.0));
+    let w = max(1.0 - abs(o - f) / vec2f(2.0), vec2f(0.0));
+    let near = (w.x * w.y + 0.003) / (0.02 + abs(min(far, 2000.0) - min(own.a, 2000.0)) / min(own.a, 2000.0));
     sum += textureLoad(dust, vec2i(q), 0) * near;
     all += near;
   }
@@ -165,8 +166,15 @@ export class Dust {
 
     const material = new NodeMaterial();
     material.name = 'dust';
+    const slice = new URLSearchParams(location.search).get('slice');
     material.fragmentNode = Fn(() => {
       const field = texture3D(air);
+      if (slice) {
+        const f = field.sample(
+          slice === 'top' ? vec3(uv().y, 0.4, uv().x) : vec3(0.5, uv().y.oneMinus(), uv().x),
+        );
+        return vec4(f.a.mul(12), f.xyz.length().div(70), f.y.div(20).abs(), 0);
+      }
       const xy = uv().mul(2).sub(1);
       const ray = axes.mul(vec3(xy.x.mul(half.x), xy.y.negate().mul(half.y), -1));
       return see({

@@ -7,15 +7,16 @@ fn dustNoise(map: texture_3d<f32>, s: sampler, p: vec3f) -> f32 {
 // How much dust hangs in still air: banks over the floor of the canyon, 1/m.
 fn dustStill(map: texture_3d<f32>, s: sampler, p: vec3f, ground: f32, t: f32) -> f32 {
   let high = p.y - ground;
-  let place = exp(-dot(p.xz - vec2f(330.0, -160.0), p.xz - vec2f(330.0, -160.0)) / (560.0 * 560.0));
-  if (place < 0.01 || high > 90.0) { return 0.0; }
+  let away = length((p.xz - vec2f(640.0, -330.0)) / vec2f(420.0, 300.0));
+  let place = smoothstep(1.25, 0.55, away);
+  if (place <= 0.0 || high > 70.0) { return 0.0; }
   let q = p + vec3f(-1.6 * t, 0.0, 0.7 * t);
-  let wide = dustNoise(map, s, q / vec3f(420.0, 260.0, 420.0));
-  let small = dustNoise(map, s, q / vec3f(118.0, 70.0, 118.0) + 0.37);
-  let n = wide + 0.42 * (small - 0.5);
-  let top = 10.0 + 62.0 * smoothstep(0.35, 0.75, wide);
-  let body = smoothstep(0.46, 0.72, n + 0.12 * (1.0 - high / top)) * smoothstep(1.0, 0.35, high / top) * smoothstep(-2.0, 1.0, high);
-  return place * (0.05 * body + 0.0012 * exp(-max(high, 0.0) / 14.0));
+  let wide = dustNoise(map, s, vec3f(q.x, 0.25 * q.y, q.z) / 310.0);
+  let small = dustNoise(map, s, vec3f(q.x, 0.8 * q.y, q.z) / 84.0 + 0.37);
+  // A shallow sea of dust with a clear top, and here and there a tower that rises out of it.
+  let top = place * (7.0 + 13.0 * wide + 11.0 * (small - 0.4)) + 34.0 * smoothstep(0.66, 0.86, wide);
+  let body = smoothstep(1.0, 0.72, high / max(top, 0.5)) * smoothstep(-3.0, 1.0, high);
+  return place * (0.085 * body + 0.0016 * exp(-max(high, 0.0) / 14.0));
 }
 
 // The box: its middle, and the level axes to the right and back. `size` is its width, height and length.
@@ -76,9 +77,9 @@ fn dustMove(
   // Close over the ground the ship presses on the air, and the air runs out to the sides and lifts dust.
   let high = p.y - floor0;
   let over = ship.y - ground.x;
-  let press = smoothstep(26.0, 7.0, over) * exp(-dot(d.xz, d.xz) / 90.0) * smoothstep(0.0, -2.0, d.y);
+  let press = smoothstep(42.0, 16.0, over) * exp(-dot(d.xz, d.xz) / 110.0) * smoothstep(0.0, -2.0, d.y);
   let out2 = vec3f(d.x, 0.0, d.z) / max(length(d.xz), 0.5);
-  now = vec4f(now.xyz + (out2 * 90.0 - vec3f(0.0, 24.0, 0.0)) * press * dt, now.a);
+  now = vec4f(now.xyz + (out2 * 170.0 - vec3f(0.0, 30.0, 0.0)) * press * dt, now.a * (1.0 - min(1.0, 7.0 * press * dt)));
   let slide = length(now.xz);
   now.a += smoothstep(3.6, 0.0, high) * smoothstep(3.0, 14.0, slide) * 0.11 * dt * smoothstep(0.075, 0.0, now.a) * 2.0;
   if (high < 0.0) { now = vec4f(now.x * 0.4, max(now.y, 0.0), now.z * 0.4, now.a); }
@@ -86,7 +87,7 @@ fn dustMove(
   let hull = dustHull(p, ship, shipRight, shipUp, shipBack);
   now.a *= smoothstep(0.98, 1.18, hull);
   if (hull < 1.0) { now = vec4f(shipSpeed, 0.0); }
-  return vec4f(clamp(now.xyz, vec3f(-120.0), vec3f(120.0)), clamp(now.a, 0.0, 0.12));
+  return vec4f(clamp(now.xyz, vec3f(-120.0), vec3f(120.0)), clamp(now.a, 0.0, 0.16));
 }
 
 fn dustCell(field: texture_3d<f32>, at: vec3i, top: vec3i) -> vec4f {
@@ -140,9 +141,9 @@ fn dustSee(
     let p = eye + dir * at;
     let d = dustAt(field, s, noise, ns, land, landStep, p, middle, right, size, t);
     if (d > 0.0002) {
-      let near = dustAt(field, s, noise, ns, land, landStep, p + sun * 5.0, middle, right, size, t);
+      let near = dustAt(field, s, noise, ns, land, landStep, p + sun * 4.5, middle, right, size, t);
       let next = dustAt(field, s, noise, ns, land, landStep, p + sun * 17.0, middle, right, size, t);
-      var lit = exp(-(d * 3.0 + near * 8.0 + next * 20.0));
+      var lit = exp(-(d * 4.0 + near * 11.0 + next * 26.0));
       // The hull's own shadow in the dust.
       let q = p - ship;
       let a = vec3f(dot(q, shipRight) / 5.2, dot(q, shipUp) / 1.6, dot(q, shipBack) / 5.6);
@@ -150,8 +151,8 @@ fn dustSee(
       let k = max(-dot(a, b) / dot(b, b), 0.0);
       lit *= smoothstep(0.75, 1.15, length(a + b * k));
       let stays = exp(-d * wide);
-      let tone = vec3f(0.95, 0.63, 0.37);
-      light += left * (1.0 - stays) * tone * (sunLight * lit * phase * 1.5 + skyLight * 1.5 + sunLight * 0.045);
+      let tone = vec3f(0.95, 0.57, 0.31);
+      light += left * (1.0 - stays) * tone * (sunLight * lit * phase * 2.3 + skyLight * 0.75 + sunLight * 0.012 + sunLight * 0.05 * sqrt(lit));
       left *= stays;
       if (left < 0.02) { break; }
     }

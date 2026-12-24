@@ -51,14 +51,14 @@ const TUNING = {
   size: [0.75, 1.45] as const,
   /** Homes of the first herds, m east and south, along the way that the round takes. */
   homes: [
-    [330, -190],
-    [-230, 60],
-    [60, 330],
-    [620, -420],
-    [-420, 520],
-    [430, 160],
-    [-560, 130],
-    [150, -520],
+    [170, 110],
+    [-130, 300],
+    [30, -40],
+    [-420, 500],
+    [-330, 170],
+    [290, 330],
+    [-620, 200],
+    [-740, 620],
   ] as const,
   spread: 1050,
   /** Rings and sides of the body for each of the three shapes. */

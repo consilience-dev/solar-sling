@@ -9,6 +9,9 @@ import { EAST, PLACE, SOUTH, toPlace, UP, type Vec } from './place';
 export const PIECES = {
   /** A piece is cut in four when the eye is nearer to it than so many of its widths. */
   split: 1.4,
+  /** From high up fewer pieces are in sight, so there they can be finer: up to this, between these heights, m. */
+  splitHigh: 2.7,
+  heights: [6000, 60_000] as const,
   /** Between these shares of that distance, counted for its parent, a piece lies down on its parent. */
   glide: [0.68, 0.96] as const,
   /** A piece that comes in late does so over this long, s. */
@@ -84,6 +87,7 @@ export class Pieces {
   /** What the last frame missed in sight. */
   private readonly sights = new Set<string>();
   private away = 1;
+  private split = PIECES.split;
   private frame = 0;
   private time = 0;
 
@@ -132,6 +136,12 @@ export class Pieces {
       for (let f = 0; f < 6; f++) this.lookFor(f, 0, 0, 0);
     }
     this.setEye(eye);
+    const [low, top] = PIECES.heights;
+    const t = Math.max(
+      0,
+      Math.min(1, Math.log((this.away - radius + 4000) / low) / Math.log(top / low)),
+    );
+    this.split = PIECES.split + (PIECES.splitHigh - PIECES.split) * t;
     this.setSides(camera);
     for (let f = 0; f < 6; f++) this.visit(f, 0, 0, 0);
     this.write(toPlace(eye));
@@ -150,7 +160,8 @@ export class Pieces {
   }
 
   private write(eye: Vec): void {
-    const { split, glide, fresh, period, own } = PIECES;
+    const { glide, fresh, period, own } = PIECES;
+    const { split } = this;
     // The near ones first, so that they spare the far ones behind them.
     const far = (p: Piece) =>
       Math.hypot(p.at[0] - eye[0], p.at[1] - eye[1], p.at[2] - eye[2]) - p.reach;
@@ -266,7 +277,7 @@ export class Pieces {
       return;
     }
     piece.wanted = this.frame;
-    if (l >= this.finest || near > wide * PIECES.split) return;
+    if (l >= this.finest || near > wide * this.split) return;
     for (let c = 0; c < 4; c++) this.lookFor(f, l + 1, 2 * x + (c & 1), 2 * y + (c >> 1));
   }
 
@@ -288,7 +299,7 @@ export class Pieces {
       }
       return;
     }
-    if (l < this.finest && near < wide * PIECES.split) {
+    if (l < this.finest && near < wide * this.split) {
       let isWhole = true;
       for (let c = 0; c < 4; c++) {
         const [cx, cy] = [2 * x + (c & 1), 2 * y + (c >> 1)];

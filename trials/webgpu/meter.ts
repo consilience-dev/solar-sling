@@ -1,0 +1,106 @@
+/** Counts frames, and chooses how sharp the picture may be. Knows nothing of the page, so that it can be tested. */
+export const METER = {
+  /** Minutes of a whole run. A laptop is warm by then. */
+  minutes: 10,
+  /** The rate to hold, and the sharpness it may give up for that, as a share of the screen's own dots. */
+  rate: 60,
+  least: 0.4,
+  /** The first guess: so many dots in all. */
+  dots: 2.6e6,
+  /** Seconds between two looks at the sharpness, and the wait before it tries for more. */
+  look: 1.5,
+  wait: 6,
+  /** A frame longer than this, ms, was a pause and not a slow frame. */
+  pause: 1000,
+};
+
+export interface Minute {
+  /** Mean frames a second, and those of the slowest hundredth of the frames. */
+  mean: number;
+  slow: number;
+  sharp: number;
+}
+
+const sorted = (list: readonly number[]) => [...list].sort((a, b) => a - b);
+
+/** Frames a second over some frame times in ms: the mean, and at the slowest hundredth. */
+export function rates(times: readonly number[]): { mean: number; slow: number } {
+  if (times.length === 0) return { mean: 0, slow: 0 };
+  const whole = times.reduce((a, b) => a + b, 0);
+  const tail = sorted(times).slice(-Math.max(1, Math.round(times.length / 100)));
+  return {
+    mean: (1000 * times.length) / whole,
+    slow: (1000 * tail.length) / tail.reduce((a, b) => a + b, 0),
+  };
+}
+
+export class Meter {
+  readonly minutes: Minute[] = [];
+  /** ms of the last second and of the running minute. */
+  private last: number[] = [];
+  private minute: number[] = [];
+  private spent = 0;
+  private looked = 0;
+  private calm = 0;
+  /** After a try for more that failed it waits longer. */
+  private patience = METER.wait;
+  private tried = false;
+  isAuto = true;
+
+  constructor(public sharp: number) {}
+
+  static first(width: number, height: number): number {
+    return Math.max(METER.least, Math.min(1, Math.sqrt(METER.dots / (width * height))));
+  }
+
+  /** Seconds run, without the pauses. */
+  get seconds(): number {
+    return this.spent / 1000;
+  }
+  get isDone(): boolean {
+    return this.minutes.length >= METER.minutes;
+  }
+  now(): { mean: number; slow: number } {
+    return rates(this.last);
+  }
+
+  /** Takes a frame's length, ms. True when the sharpness has changed. */
+  frame(ms: number): boolean {
+    if (ms > METER.pause || ms <= 0) return false;
+    this.spent += ms;
+    this.last.push(ms);
+    let sum = this.last.reduce((a, b) => a + b, 0);
+    while (sum > 2000 && this.last.length > 1) sum -= this.last.shift()!;
+    this.minute.push(ms);
+    if (this.spent >= 60_000 * (this.minutes.length + 1)) {
+      this.minutes.push({ ...rates(this.minute), sharp: this.sharp });
+      this.minute = [];
+    }
+    if (this.isAuto && this.seconds - this.looked >= METER.look) {
+      this.looked = this.seconds;
+      return this.look();
+    }
+    return false;
+  }
+
+  private look(): boolean {
+    const { mean } = this.now();
+    const before = this.sharp;
+    if (mean < METER.rate * 0.96) {
+      // The time of a frame goes about with the number of dots.
+      const share = Math.max(0.8, Math.min(0.96, Math.sqrt(mean / METER.rate)));
+      this.sharp = Math.max(METER.least, this.sharp * share);
+      if (this.tried) this.patience = Math.min(120, this.patience * 2);
+      this.tried = false;
+      this.calm = 0;
+    } else {
+      this.calm += METER.look;
+      if (this.calm >= this.patience && this.sharp < 1) {
+        this.sharp = Math.min(1, this.sharp * 1.07);
+        this.tried = true;
+        this.calm = 0;
+      }
+    }
+    return Math.abs(before - this.sharp) > 1e-4;
+  }
+}

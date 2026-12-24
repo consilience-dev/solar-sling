@@ -35,7 +35,10 @@ fn groundBit(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, dy
   return out;
 }
 
-fn groundFade(b: GroundBit, k: f32) -> GroundBit {
+// The land from afar at one size, and how much of it there is to see.
+fn groundLayer(map: texture_2d_array<f32>, grain: sampler, p: vec3f, dx: vec3f, dy: vec3f, n: vec3f, size: f32, off: f32, k: f32) -> GroundBit {
+  if (k <= 0.0) { return GroundBit(vec3f(0.0), 0.5, 0.5); }
+  let b = groundBit(map, grain, p / size + off, dx / size, dy / size, n, 3);
   return GroundBit(b.slope * k, mix(0.5, b.high, k), mix(0.5, b.tone, k));
 }
 
@@ -76,11 +79,9 @@ fn groundLight(
 
   // Sizes of the same land, one inside the other: wide ones shape what narrow ones cover. A size whose squares would be
   // seen side by side gives way to the next.
-  let vast = groundFade(groundBit(map, grain, p / 8192.0, dx / 8192.0, dy / 8192.0, n, 3), smoothstep(700.0, 160.0, foot));
-  var broad = groundBit(map, grain, p / 1365.33333 + 0.31, dx / 1365.33333, dy / 1365.33333, n, 3);
-  var middle = groundBit(map, grain, p / 178.086957 + 0.17, dx / 178.086957, dy / 178.086957, n, 3);
-  broad = groundFade(broad, smoothstep(80.0, 22.0, foot));
-  middle = groundFade(middle, smoothstep(13.0, 4.0, foot));
+  let vast = groundLayer(map, grain, p, dx, dy, n, 8192.0, 0.0, smoothstep(150.0, 45.0, foot));
+  let broad = groundLayer(map, grain, p, dx, dy, n, 1365.33333, 0.31, smoothstep(80.0, 22.0, foot));
+  let middle = groundLayer(map, grain, p, dx, dy, n, 178.086957, 0.17, smoothstep(13.0, 4.0, foot));
   let patches = 0.7 * (vast.high - 0.5) + (broad.high - 0.5) + 0.7 * (middle.high - 0.5);
   let rocky = smoothstep(0.28, 0.62, steep + 0.5 * patches);
 

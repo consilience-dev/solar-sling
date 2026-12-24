@@ -26,8 +26,8 @@ fn skyLight(eye: vec3f, sun: vec3f, ray: vec3f, light: f32, pixel: f32) -> vec4f
     let r = vec4f(f32(h & 255u), f32((h >> 8u) & 255u), f32((h >> 16u) & 255u), f32(h >> 24u)) / 255.0;
     let at = normalize(cell + 0.2 + 0.6 * r.xyz);
     let near = length(at - dir) / max(pixel * 0.8, 0.0003);
-    let bright = pow(max(r.w - 0.9, 0.0) / 0.1, 3.0) * 1.3;
-    color += air[1] * air[1] * smoothstep(0.12, 0.0, color.g) * bright * exp(-near * near) * mix(vec3f(1.0, 0.8, 0.6), vec3f(0.7, 0.85, 1.0), r.x);
+    let bright = pow(max(r.w - 0.9, 0.0) / 0.1, 7.0) * 1.8;
+    color += air[1] * air[1] * smoothstep(0.03, 0.0, color.g) * bright * exp(-near * near) * mix(vec3f(1.0, 0.8, 0.6), vec3f(0.7, 0.85, 1.0), r.x);
   }
   return vec4f(color, 1e9);
 }

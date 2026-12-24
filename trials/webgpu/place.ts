@@ -8,7 +8,7 @@ export const PLACE = {
   /** The height picture: dots along a side, and m from one to the next. */
   patch: { dots: 1024, step: 2.5 },
   /** Where the sun stands: degrees from north over east, and over the horizon. */
-  sun: { from: 78, high: 24 },
+  sun: { from: 318, high: 23 },
 };
 
 export type Vec = [number, number, number];

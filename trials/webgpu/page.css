@@ -1,9 +1,24 @@
+:root {
+  color-scheme: dark;
+  --ink: #f6ead9;
+  --dim: #d9bfa2;
+  --back: rgba(26, 14, 8, 0.72);
+  --line: rgba(246, 234, 217, 0.18);
+  --good: #8fe3b0;
+  --bad: #ffb27a;
+}
 html,
 body {
   margin: 0;
   height: 100%;
   background: #120a07;
   overflow: hidden;
+  color: var(--ink);
+  font:
+    14px / 1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
 }
 canvas {
   position: fixed;
@@ -11,4 +26,116 @@ canvas {
   width: 100%;
   height: 100%;
   display: block;
+}
+.panel {
+  position: fixed;
+  left: 16px;
+  top: 16px;
+  padding: 12px 14px;
+  background: var(--back);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  max-width: min(320px, calc(100vw - 60px));
+}
+.panel b {
+  display: block;
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 650;
+}
+.panel p {
+  margin: 2px 0 0;
+  color: var(--dim);
+}
+.bar {
+  height: 4px;
+  margin-top: 9px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ink);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: rgba(246, 234, 217, 0.1);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+button:hover {
+  background: rgba(246, 234, 217, 0.2);
+}
+button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #2a160c;
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.keys {
+  position: fixed;
+  left: 16px;
+  bottom: 14px;
+  color: var(--dim);
+  background: var(--back);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  max-width: calc(100vw - 52px);
+}
+.card {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(520px, calc(100vw - 40px));
+  height: fit-content;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 22px 24px;
+  background: rgba(26, 14, 8, 0.93);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.card h1 {
+  margin: 0 0 8px;
+  font-size: 21px;
+  line-height: 1.25;
+}
+.card p {
+  margin: 0 0 12px;
+  color: var(--dim);
+}
+.card pre {
+  margin: 0 0 14px;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  font:
+    13px / 1.5 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+  user-select: all;
+}
+.panel[hidden],
+.keys[hidden] {
+  display: none;
 }

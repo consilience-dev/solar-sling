@@ -16,7 +16,6 @@ import { airChunk, shared } from './common';
 import { PIECES, type Pieces, POINTS } from './pieces';
 import { STUFF } from './stuff';
 import {
-  type Any,
   Fn,
   floatBitsToUint,
   instanceIndex,
@@ -199,23 +198,6 @@ export class GroundDraw {
         ...{ p: v.p, base: v.tone, sunLight: v.sun, skyLight: v.sky, far, pixel: shared.pixel },
         info: vec4(v.info.xyz, shade),
       });
-      const see = new URLSearchParams(location.search).get('see');
-      if (see) {
-        const views: Record<string, Any> = {
-          normal: v.normal.mul(0.5).add(0.5),
-          tone: v.tone.rgb.mul(2),
-          sun: v.sun.mul(0.3),
-          sky: v.sky,
-          left: v.left,
-          air: v.air,
-          seen: vec3(v.info.z),
-          shade: vec3(shade),
-          cell: vec3(v.info.x.div(10)),
-          amb: vec3(v.tone.a),
-          up: v.up.mul(0.5).add(0.5),
-        };
-        return vec4(views[see], far);
-      }
       return vec4(vec3(color).mul(v.left).add(v.air), far);
     })();
     this.mesh = new Mesh(geometry, material);
