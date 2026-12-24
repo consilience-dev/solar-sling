@@ -5,6 +5,7 @@ export default defineConfig({
   base: './',
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
-  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  // The manifest is for tools/piece-sizes.mjs, which takes it away again.
+  build: { target: 'es2022', chunkSizeWarningLimit: 2000, manifest: 'manifest.json' },
   worker: { format: 'es' },
 });

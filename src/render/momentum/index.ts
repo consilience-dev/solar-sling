@@ -19,6 +19,7 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { AheadRims, type Taken } from './ahead';
+import { type Approach, ApproachRim } from './approach';
 import { StreamBanks } from './banks';
 import {
   type CameraMode,
@@ -31,18 +32,26 @@ import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
+import { Giants } from './giants';
+import { GuideLine } from './guide';
 import { Haze } from './haze';
-import { FlightHud } from './hud';
+import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
+import { hasKeel, Keel, keelOut } from './keel';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
-import { LandmarkWorld } from './landmark-world';
+import { LandmarkSystem, systemOf } from './landmark-system';
+import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
-import { firstRing, isFree, ringAt } from './rings';
+import { firstRing, isFree, isLight, ringAt } from './rings';
+import { Shards } from './shards';
+import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
+import { Shutter } from './shutter';
+import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
@@ -53,7 +62,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { CameraMode, CameraValues, FreeLooks, Taken, UpRule };
+export type { Approach, CameraMode, CameraValues, FreeLooks, Landing, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -79,6 +88,8 @@ export interface FlightView extends SceneSource {
   jump(): void;
   /** What the ship takes in the next seconds with hands off. It gets a white rim. Call it whenever that changes. */
   setAhead(taken: Taken): void;
+  /** Whether the ship will make the locked ring. It shows on the ring's rim and in the colour of its number. */
+  setApproach(state: Approach): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -86,6 +97,8 @@ export interface FlightView extends SceneSource {
    * destination. Until the first call it is the first ring that is still to be taken.
    */
   setLock(ring: number): void;
+  /** The model's `landingAhead`, or null. It shows as an arc under the ship until the next call. */
+  setLanding(landing: Landing | null): void;
   /** The right stick, each -1 to 1, right and pulled back positive. The view springs back at 0, 0. */
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
@@ -96,6 +109,10 @@ export interface FlightView extends SceneSource {
   setWorldIsDown(on: boolean): void;
   /** Whether the saucer shows the wheels that it turns against. At the start it does. */
   setWheels(on: boolean): void;
+  /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
+  setGuide(on: boolean): void;
+  /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
+  setPushMark(on: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -133,14 +150,19 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
+  let landing: Landing | null = null;
   let edgeRush = true;
   let hasWheels = true;
   let worldIsDown = true;
+  let hasGuide = true;
+  let loads = 0;
+  let hasPushMark = false;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
   const haze = new Haze();
   const ahead = new AheadRims();
+  const approach = new ApproachRim();
   let eye = 1;
   const look = new Vector3();
   const kick = new Vector3();
@@ -148,7 +170,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
 
-  function build(leg: FlightLeg, maxHull: number) {
+  function build(leg: FlightLeg, maxHull: number, system: LandmarkSystem | null) {
     if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
       installRelativityLUTs(ctx.shared);
     const spec = legFor(leg);
@@ -158,7 +180,7 @@ export function createFlightView(host: ViewHost): FlightView {
     const landmark = landmarkOf(leg);
     const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
     const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
-    const world = isWorld ? new LandmarkWorld(ctx, landmark, leg.seed) : null;
+    const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
     const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
@@ -169,14 +191,22 @@ export function createFlightView(host: ViewHost): FlightView {
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
       mist: new MistThreads(ctx, leg),
-      gas: new FlowingGas(ctx, leg, star),
+      gas: new FlowingGas(ctx, leg, star ?? system),
       ringDust: new RingDust(ctx, leg),
       star,
+      system,
       body,
       world,
       hulls: new Hulls(ctx, leg),
+      shutter: new Shutter(ctx, leg),
+      giants: new Giants(ctx, leg, star?.object.position ?? system?.middle),
+      guide: new GuideLine(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
+      keel: new Keel(ctx),
+      sling: new Sling(ctx),
+      shell: new DodgeShell(ctx),
+      shards: new Shards(leg.seed),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -194,8 +224,15 @@ export function createFlightView(host: ViewHost): FlightView {
       made.gas.object,
       made.ringDust.object,
       made.hulls.object,
+      made.giants.object,
+      made.shutter.object,
+      made.guide.object,
       made.field.object,
       made.dish.object,
+      made.keel.object,
+      made.sling.object,
+      made.shell.object,
+      made.shards.object,
       made.rings.object,
       made.trail.object,
       ghosts.object,
@@ -204,6 +241,7 @@ export function createFlightView(host: ViewHost): FlightView {
       labels.object,
     );
     if (star) scene.add(star.object);
+    if (system) scene.add(system.object);
     if (body) scene.add(body.object);
     if (world) scene.add(world.object);
     return made;
@@ -219,9 +257,17 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.gas.dispose();
     parts.ringDust.dispose();
     parts.hulls.dispose();
+    parts.giants.dispose();
+    parts.shutter.dispose();
+    parts.guide.dispose();
     parts.field.dispose();
     parts.dish.dispose();
+    parts.keel.dispose();
+    parts.sling.dispose();
+    parts.shell.dispose();
+    parts.shards.dispose();
     parts.star?.dispose();
+    parts.system?.dispose();
     parts.body?.dispose();
     parts.world?.dispose();
     parts.banks.dispose();
@@ -241,11 +287,17 @@ export function createFlightView(host: ViewHost): FlightView {
     camera,
 
     async load(leg, maxHull = 4) {
+      const own = systemOf(leg);
+      const turn = ++loads;
+      const system = own && (await LandmarkSystem.load(ctx, own));
+      // Another course was asked for while this one was fetched.
+      if (turn !== loads) return system?.dispose();
       unload();
       ghosts.reset();
       haze.reset();
       ahead.clear();
-      parts = build(leg, maxHull);
+      approach.clear();
+      parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
       chase.reset();
       asked = lock = skyW = null;
@@ -278,11 +330,16 @@ export function createFlightView(host: ViewHost): FlightView {
       for (const e of events) {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
+        } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
+        else if (e.type === 'slingEnd' && e.cause === 'parted') {
+          parts.sling.parted();
+          parts.shell.parted();
         } else if (e.type === 'gate') chase.punch(TUNING.punch.gate);
         else if (e.type === 'dodge') {
           chase.punch(TUNING.punch.dodge);
           ship.kicked(kick.set(e.x ?? 0, e.y ?? 0, -(e.z ?? 0)), pose);
           haze.dodge(kick);
+          parts.shell.wrap();
         } else if (e.type === 'stall') haze.stall();
         else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
@@ -298,6 +355,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const ring = ringAt(leg, lock);
       target.set(ring.x, ring.y, -ring.z);
       chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
+      chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
@@ -328,6 +386,7 @@ export function createFlightView(host: ViewHost): FlightView {
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
       ahead.update(dt);
+      approach.update(lock, dt);
       rings.update(
         leg,
         curr,
@@ -335,18 +394,28 @@ export function createFlightView(host: ViewHost): FlightView {
         lock,
         hud.chainShare(curr),
         ahead,
+        approach,
       );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
       gas.update(pose.position, dt);
+      parts.giants.update(dt);
+      parts.guide.isOn = hasGuide;
+      parts.guide.update(pose.position);
+      parts.shutter.update(leg, curr, dt);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
       parts.world?.update(camera, time, dt);
+      parts.system?.update(camera, pose.t, dt);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
+      parts.keel.update(pose, curr.keel, keelOut(curr), curr.gas, dt);
+      parts.sling.update(pose, curr, camera, dt);
+      parts.shell.update(pose, dt);
+      parts.shards.update(dt);
       motes.update(old, pose.velocity.length(), camera);
       solids.update(state, old, time, dt, camera.position);
       for (const layer of layers) layer.update(state, state, frame, []);
@@ -356,11 +425,16 @@ export function createFlightView(host: ViewHost): FlightView {
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
-      ship.update(curr, pose, camera, time, dt, (star ?? parts.world)?.lightOn(pose.position));
+      const one = (star ?? parts.world)?.lightOn(pose.position);
+      const shine = one ? [one] : parts.system?.lightsOn(pose.position);
+      ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
+      hud.landing = landing;
+      hud.hasPushMark = hasPushMark;
+      hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt);
-      hud.draw(leg, curr, pose, camera, time, lock, ahead);
+      hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
     },
 
     jump() {
@@ -370,8 +444,14 @@ export function createFlightView(host: ViewHost): FlightView {
       ghosts.reset();
       haze.clear();
       ahead.clear();
+      approach.clear();
+      parts?.keel.settle();
+      parts?.sling.clear();
+      parts?.shards.clear();
+      parts?.shell.settle();
+      parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = null;
+      lock = skyW = landing = null;
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
@@ -381,11 +461,15 @@ export function createFlightView(host: ViewHost): FlightView {
       late = on;
     },
     setAhead: (taken) => ahead.set(taken),
+    setApproach: (state) => approach.set(state),
     setShips(ships) {
       others = ships;
     },
     setCamera(next) {
       mode = next;
+    },
+    setLanding(next) {
+      landing = next;
     },
     setLock(ring) {
       asked = ring;
@@ -404,8 +488,14 @@ export function createFlightView(host: ViewHost): FlightView {
       hasWheels = on;
       parts?.ship.setWheels(on);
     },
+    setGuide(on) {
+      hasGuide = on;
+    },
     setWorldIsDown(on) {
       worldIsDown = on;
+    },
+    setPushMark(on) {
+      hasPushMark = on;
     },
     setEdgeRush(on) {
       edgeRush = on;
@@ -416,6 +506,7 @@ export function createFlightView(host: ViewHost): FlightView {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
       parts?.banks.prepare();
       parts?.world?.prepare(parts.layers, camera);
+      parts?.system?.prepare(parts.layers, camera);
     },
     resize(aspect) {
       camera.aspect = aspect;
@@ -426,6 +517,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.banks.contextRestored();
     },
     dispose() {
+      loads++;
       unload();
       haze.clear();
       labels.dispose();

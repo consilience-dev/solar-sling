@@ -18,7 +18,8 @@ type P3 = readonly [number, number, number];
 
 /**
  * Parts that tell the round saucer's sides apart, each with one job: a warm roof with a tall fin, a flat belly
- * with a large cool lamp, a prow with two white lights, an engine block, red on the left, green on the right.
+ * with one bright stripe, a prow with two white lights, an engine block, red on the left, green on the right. Arrow
+ * heads on roof and belly point to the nose, so that forward can be read from any side.
  * In the ship's own axes: +y up through the dome, -z forward, +x right, and the rim has radius 1.
  */
 const TUNING = {
@@ -67,7 +68,18 @@ const TUNING = {
       [0.86, -0.1],
       [0.64, -0.31],
     ],
-    lamp: { inner: 0.4, outer: 0.58, ring: 2.4, middle: 0.55 },
+    /** The lamp of the dodge is a ring round the plate. The stripe is always lit. */
+    lamp: { inner: 0.5, outer: 0.6, ring: 2.4 },
+    stripe: { half: 0.06, from: 0.46, to: -0.3, glow: 1.5 },
+  },
+  /** Arrow heads: half width, length from tip to tail, thickness of the line, and how far they lie over the paint. */
+  arrows: {
+    over: 0.012,
+    /** On the deck, to both sides of the dome. */
+    deck: { x: 0.79, at: [-0.32, 0, 0.32], half: 0.085, long: 0.2, line: 0.1 },
+    prow: { at: [-0.92], half: 0.3, long: 0.24, line: 0.11 },
+    block: { x: 0.29, at: [0.98], half: 0.13, long: 0.24, line: 0.1 },
+    belly: { at: [-0.24], half: 0.34, long: 0.44, line: 0.2 },
   },
   side: { from: 52, to: 128, radius: 1.0, y: 0.03, size: 0.075, glow: 2.6 },
 };
@@ -183,9 +195,43 @@ function beam(f: Facets, cuts: readonly Cut[], way: number, paints: readonly Pai
     f.tri(end[0]!, end[k]!, end[k + 1]!, [0, 0, way], paints[paints.length - 1]!);
 }
 
+/** An arrow head that points forward, on a face whose height at (x, z) is `high`. */
+function arrow(
+  f: Facets,
+  x: number,
+  z: number,
+  { half, long, line }: { half: number; long: number; line: number },
+  high: (x: number, z: number) => number,
+  up: number,
+  paint: Paint,
+): void {
+  const over = up * TUNING.arrows.over;
+  const at = (dx: number, dz: number): P3 => [x + dx, high(x + dx, z + dz) + over, z + dz];
+  for (const s of [-1, 1])
+    f.quad(
+      at(0, -long / 2),
+      at(s * half, long / 2 - line),
+      at(s * half, long / 2),
+      at(0, -long / 2 + line),
+      [0, up, 0],
+      paint,
+    );
+}
+
+/** Height of a beam's top or bottom (`side` 2 or 3) this far along it. */
+const beamAt = (cuts: readonly Cut[], side: 2 | 3) => (_: number, z: number) => {
+  const far = Math.abs(z);
+  const i = Math.max(
+    1,
+    cuts.findIndex((c) => c[0]! >= far),
+  );
+  const [a, b] = [cuts[i - 1]!, cuts[i]!];
+  return a[side]! + ((b[side]! - a[side]!) * (far - a[0]!)) / (b[0]! - a[0]!);
+};
+
 export function trimGeometry(): BufferGeometry {
   const f = new Facets();
-  const { deck, collar, prow, engine, fin, belly, side } = TUNING;
+  const { deck, collar, prow, engine, fin, belly, side, arrows } = TUNING;
   const p2 = (p: readonly number[]) => p as unknown as P2;
 
   f.band(p2(deck.inner), p2(deck.band), 1, { color: RED });
@@ -222,12 +268,44 @@ export function trimGeometry(): BufferGeometry {
   edge(back, d, [0, 0, 1], { color: CREAM });
 
   const [high, low] = [p2(belly.skirt[0]!), p2(belly.skirt[1]!)];
-  const { inner, outer, ring, middle } = belly.lamp;
+  const { inner, outer, ring } = belly.lamp;
   const flat = low[1];
   f.band(high, low, -1, { color: BELLY });
   f.band(low, [outer, flat], -1, { color: BELLY });
   f.band([outer, flat], [inner, flat], -1, { color: COOL, glow: ring, lamp: Lamp.Belly });
-  f.band([inner, flat], [0, flat], -1, { color: COOL, glow: middle, lamp: Lamp.Belly });
+  f.band([inner, flat], [0, flat], -1, { color: BELLY });
+
+  const stripe = { color: COOL, glow: belly.stripe.glow };
+  const { half, from, to } = belly.stripe;
+  const under = flat - arrows.over;
+  f.quad(
+    [-half, under, from],
+    [half, under, from],
+    [half, under, to],
+    [-half, under, to],
+    [0, -1, 0],
+    stripe,
+  );
+  for (const at of arrows.belly.at) arrow(f, 0, at, arrows.belly, () => flat, -1, stripe);
+  const dark = { color: SLATE };
+  const [band, rim] = [deck.band, deck.rim];
+  const slope = (rim[1]! - band[1]!) / (rim[0]! - band[0]!);
+  const onDeck = (px: number, pz: number) => band[1]! + slope * (Math.hypot(px, pz) - band[0]!);
+  for (const s of [-1, 1]) {
+    for (const at of arrows.deck.at) arrow(f, s * arrows.deck.x, at, arrows.deck, onDeck, 1, dark);
+    for (const [k, up] of [
+      [2, 1],
+      [3, -1],
+    ] as const)
+      for (const at of arrows.block.at)
+        arrow(f, s * arrows.block.x, at, arrows.block, beamAt(engine.cuts, k), up, {
+          color: CREAM,
+        });
+  }
+  for (const at of arrows.prow.at) {
+    arrow(f, 0, at, arrows.prow, beamAt(prow.cuts, 2), 1, dark);
+    arrow(f, 0, at, arrows.prow, beamAt(prow.cuts, 3), -1, dark);
+  }
 
   const steps = 10;
   for (const s of [-1, 1]) {

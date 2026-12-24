@@ -29,7 +29,8 @@ export function toGameEvents(
     const at = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
     const id = e.index ?? 0;
     if (e.type === 'hit') out.push({ type: 'damage', amount: 1, cause: 'debris', hull });
-    else if (e.type === 'wisp') {
+    // A broken rock gives fuel, and sounds like it.
+    else if (e.type === 'wisp' || e.type === 'break') {
       out.push({
         type: 'pickup',
         kind: 'fuel',

@@ -18,7 +18,7 @@ export const GATE = -1;
 
 type Flight = Pick<
   momentum.FlightState,
-  'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'nose' | 'gateTaken'
+  'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'nose' | 'gateTaken' | 'returns'
 >;
 type Course = Pick<momentum.FlightLeg, 'gates' | 'destination'>;
 
@@ -35,6 +35,7 @@ export class RingLock {
   /** Rings taken after the ship had left them behind. */
   goneBackFor = 0;
   private readonly missed = new Set<number>();
+  private returns = 0;
   /** Every ring that was flown past, in order, and the camera in use then. */
   readonly misses: Miss[] = [];
 
@@ -48,18 +49,22 @@ export class RingLock {
     this.index = course.gates.length > 0 ? 0 : GATE;
     this.goneBackFor = 0;
     this.missed.clear();
+    this.returns = 0;
     this.misses.length = 0;
   }
 
   /** After each tick: moves on from a ring that was taken, and stays on one that was missed. */
   follow(s: Readonly<Flight>): void {
-    this.course.gates.forEach(({ isBonus }, i) => {
+    if (s.returns > this.returns) this.goBack(s);
+    this.course.gates.forEach(({ isBonus, light }, i) => {
       if (isBonus) return;
       if (s.gateTaken[i]) {
         if (this.missed.delete(i)) this.goneBackFor += 1;
         return;
       }
       const { cos, distance } = this.toward(s, i);
+      // A star is flown by, and never through.
+      if (light) return;
       if (cos >= TUNING.passed || distance >= TUNING.missed || this.missed.has(i)) return;
       this.missed.add(i);
       this.misses.push({ ring: i + 1, camera: this.isFree ? 'free' : 'ring' });
@@ -69,6 +74,13 @@ export class RingLock {
       ({ isBonus }, i) => i > this.index && !isBonus && !s.gateTaken[i],
     );
     this.index = next < 0 ? GATE : next;
+  }
+
+  /** The ship was set back to its last ring and flies at the next one, which can be missed once more. */
+  private goBack(s: Readonly<Flight>): void {
+    this.returns = s.returns;
+    this.missed.clear();
+    this.index = this.course.gates.findIndex(({ isBonus }, i) => !isBonus && !s.gateTaken[i]);
   }
 
   /** Y: frees the camera, or locks it on the ring ahead. A ring that was missed stays locked until then. */

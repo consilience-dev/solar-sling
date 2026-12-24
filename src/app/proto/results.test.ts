@@ -5,9 +5,9 @@ import { pointingText, reportLine, uncounted } from './results';
 describe('results line', () => {
   it('says everything on one line that can be pasted', () => {
     expect(reportLine(report)).toBe(
-      'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1, longest chain 2 · ' +
+      'Momentum prototype, course 3: arrived in 34.3 s, par 46.9 s · hits 1, hull 3/4, rings 2/3, gone back for 1, returns 0, longest chain 2 · ' +
         'speed 66% to 80% (top 85%) · fuel burned 61, boosts 2, empty tank 0.0 s · ' +
-        'dodges 3, stalls 1, drift removed 212 · ' +
+        'dodges 3, stalls 1, rocks broken 2, sling 1000 at 120, slings 4 for 9.3 fuel, drift removed 212 · ' +
         'dodge back by belly skim 1, gate 0, distance 2, skims 2, near misses 4, glides 1, bounces 3, hints 2 · Rocket League pointing, ring camera, flew past ring 1 (ring camera), ring 3 (free camera) · controller, Rocket League turning, stabiliser off · ' +
         'frames 16.9 ms mean, 41 ms worst, high picture · thrust 120, turn 1, rocks 1.25',
     );

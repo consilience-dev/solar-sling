@@ -4,6 +4,7 @@ import {
   addFuel,
   createShip,
   type Dir,
+  endSling,
   type Ground,
   moveShip,
   type Point,
@@ -12,20 +13,35 @@ import {
   type ShipEvent,
   type ShipInput,
   STEP_SECONDS,
+  setAnchorGas,
   setGas,
   shoveShip,
   steerShip,
   type Tell,
   throwShip,
 } from '../flight/index';
+import { addMoves, placeAt } from './orbit';
 import { spotOn } from './surfaces';
-import type { MapEvent, MapTuning, Mist, Rock, Surface, Target, Visitor, WorldMap } from './types';
+import type {
+  Lamp,
+  Light,
+  MapEvent,
+  MapTuning,
+  Mist,
+  Rock,
+  Surface,
+  Target,
+  Visitor,
+  WorldMap,
+} from './types';
 import { addPull, dragToward, gasAt } from './world';
 
 export const MAP_TUNING: Readonly<MapTuning> = {
   wispFuel: 6,
   hitShove: 50,
   invulnSeconds: 1,
+  breakRadius: 30,
+  breakFuel: 8,
   skimMargin: 15,
   skimCone: 45,
   skimSpeed: 60,
@@ -41,6 +57,8 @@ const TUNING = {
   wallDepth: 200,
   /** It lets go of a ship that comes back in at this speed, cu/s, so that nobody is thrown across the leg. */
   wallReturn: 60,
+  /** A hit folds the collector for so many seconds. Else falling onto a star would be the quickest way to charge. */
+  foldSeconds: 3,
 };
 
 /** What a ship is on a map before it has touched anything. */
@@ -52,6 +70,9 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     t: 0,
     bellyNear: false,
     mist: 0,
+    charge: 0,
+    light: 0,
+    folded: 0,
     invuln: 0,
     wispTaken: new Uint8Array(leg.wisps.length),
     orbTaken: new Uint8Array(leg.orbs.length),
@@ -84,17 +105,67 @@ export function flyMap(
   touchRocks(s, from, s.t - dt, tell);
   touchSurfaces(s, from, tell);
   s.bellyNear = isBellyNear(s);
+  gather(s, dt);
   collect(s, tell);
   return from;
 }
 
-/** Takes every target that the last step, which began at `from`, went through. */
+/** Takes every target that the last step, which began at `from`, went through, and a star that has charged the ship. */
 export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEvent>): void {
   s.leg.gates.forEach((gate, index) => {
-    if (s.gateTaken[index] === 1 || !isThrough(s, from, gate)) return;
+    if (s.gateTaken[index] === 1) return;
+    if (!(gate.light ? s.charge >= 1 : isThrough(s, from, gate))) return;
     s.gateTaken[index] = 1;
     tell({ type: 'target', index, x: gate.x, y: gate.y, z: gate.z });
   });
+}
+
+/** Charges the ship with the light that falls on it. */
+function gather(s: Visitor, dt: number): void {
+  const { gates, lamps, rocks } = s.leg;
+  const star = gates.find((g) => g.light);
+  if (!star && !lamps) return;
+  s.folded = Math.max(0, s.folded - dt);
+  if (s.folded > 0) s.light = 0;
+  else if (lamps) s.light = lamps.reduce((sum, lamp) => sum + lampAt(lamp, s, rocks, s.t), 0);
+  else s.light = lightAt(star!, s, rocks, s.t);
+  s.charge += s.light * dt;
+}
+
+/** The light of a star at a place, as a share of a full charge a second. None behind a rock. */
+export function lightAt(star: Target, at: Readonly<Point>, rocks: readonly Rock[], t = 0): number {
+  return star.light ? shineFrom([star.x, star.y, star.z], star.light, at, rocks, t) : 0;
+}
+
+/** The same of a star that may move, and whose own body is a rock that shades nothing of it. */
+export function lampAt(lamp: Lamp, at: Readonly<Point>, rocks: readonly Rock[], t: number): number {
+  return shineFrom(placeAt(lamp, t, [0, 0, 0]), lamp.light, at, rocks, t, lamp.rock);
+}
+
+function shineFrom(
+  from: Dir,
+  light: Light,
+  at: Readonly<Point>,
+  rocks: readonly Rock[],
+  t: number,
+  own = -1,
+): number {
+  const way: Dir = [from[0] - at.x, from[1] - at.y, from[2] - at.z];
+  const far = way[0] * way[0] + way[1] * way[1] + way[2] * way[2];
+  if (far === 0) return 0;
+  const rock: Dir = [0, 0, 0];
+  for (let i = 0; i < rocks.length; i++) {
+    if (i === own) continue;
+    const r = rocks[i]!;
+    rockAt(r, t, rock);
+    const [x, y, z] = [rock[0] - at.x, rock[1] - at.y, rock[2] - at.z];
+    // How far along the way to the star the rock is. The star itself is a rock too, at the end of it.
+    const along = (x * way[0] + y * way[1] + z * way[2]) / far;
+    if (along <= 0 || along >= 1) continue;
+    const off = x * x + y * y + z * z - along * along * far;
+    if (off < r.radius * r.radius) return 0;
+  }
+  return (light.rate * light.at * light.at) / far;
 }
 
 /** Past the soft wall, or beyond either end, a current carries the ship back in, harmlessly. */
@@ -134,10 +205,11 @@ function current(past: number, outward: number, dt: number): number {
 function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   const { mist, pulls, surfaces } = s.leg;
   if (mist) soak(s, mist, dt, tell);
+  if (mist && s.sling) setAnchorGas(s, flowOf(gasAt(mist, s.sling)));
   if (pulls) {
-    const force: Dir = [0, 0, 0];
-    for (const pull of pulls) addPull(pull, s, force);
     pushShip(s, (v) => {
+      const force: Dir = [0, 0, 0];
+      for (const pull of pulls) addPull(pull, s, force, s.t, v);
       for (let i = 0; i < 3; i++) v[i] = v[i]! + force[i]! * dt;
     });
   }
@@ -153,21 +225,28 @@ function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent
     tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
   }
   if (!gas) {
-    setGas(s, [0, 0, 0]);
+    setGas(s, flowOf(null));
     return;
   }
-  // Where it thins out the ship is ever more in the gas of the stream, which rests.
-  const { flow, thick } = gas;
-  setGas(s, [flow[0] * thick, flow[1] * thick, flow[2] * thick]);
+  setGas(s, flowOf(gas));
   pushShip(s, (v) => dragToward(v, gas, dt));
   addFuel(s, gas.fuel * gas.thick * dt);
 }
 
+/** Where the mist thins out there is ever more of the gas of the stream, which rests. */
+function flowOf(gas: ReturnType<typeof gasAt>): Dir {
+  if (!gas) return [0, 0, 0];
+  const { flow, thick } = gas;
+  return [flow[0] * thick, flow[1] * thick, flow[2] * thick];
+}
+
 /** Where a rock is at a time. `out` is filled and returned. */
-export function rockAt({ x, y, z, vx, vy, vz, swing }: Rock, t: number, out: Dir): Dir {
+export function rockAt(rock: Rock, t: number, out: Dir): Dir {
+  const { x, y, z, vx, vy, vz, swing } = rock;
   out[0] = x + vx * t;
   out[1] = y + vy * t;
   out[2] = z + vz * t;
+  addMoves(rock, t, out);
   if (!swing) return out;
   const turn = (TAU * t) / swing.seconds;
   const a = sin(turn);
@@ -182,7 +261,12 @@ const was: Dir = [0, 0, 0];
 const is: Dir = [0, 0, 0];
 
 /** Swept over the step and relative to each rock, so nothing passes through anything. */
-function touchRocks(s: Visitor, [px, py, pz]: Dir, before: number, tell: Tell<MapEvent>): void {
+function touchRocks(
+  s: Visitor,
+  [px, py, pz]: Dir,
+  before: number,
+  tell: Tell<ShipEvent | MapEvent>,
+): void {
   const { rocks } = s.leg;
   const { skimMargin, skimSpeed } = s.tuning;
   const slowest = skimSpeed * (s.t - before);
@@ -208,7 +292,8 @@ function touchRocks(s: Visitor, [px, py, pz]: Dir, before: number, tell: Tell<Ma
     const gap = Math.sqrt(x * x + y * y + z * z) - reach;
     // A ship that a star has just thrown starts on its surface, on its way out.
     if (gap <= 0 && rock.shove !== undefined && along <= 0) continue;
-    if (gap <= 0) {
+    if (gap <= s.tuning.dodgeShell && isBreaking(s, rock)) burst(s, i, tell);
+    else if (gap <= 0) {
       touch(s, i, x, y, z, tell);
     } else if (
       gap <= skimMargin &&
@@ -247,14 +332,25 @@ function isBellyNear(s: Visitor): boolean {
   return false;
 }
 
-/** A rock shoves the ship off and gives way, a star throws it clear. (x, y, z) is the ship, seen from the rock. */
+/** A small rock bursts on the field that a dodge has wrapped round the hull. */
+function isBreaking({ dodgeSafe, tuning }: Visitor, { shove, radius }: Rock): boolean {
+  return dodgeSafe > 0 && shove === undefined && radius <= tuning.breakRadius;
+}
+
+function burst(s: Visitor, index: number, tell: Tell<MapEvent>): void {
+  s.rockHit[index] = 1;
+  addFuel(s, s.tuning.breakFuel);
+  tell({ type: 'break', index, x: s.x, y: s.y, z: s.z });
+}
+
+/** A rock shoves the ship off and gives way. A star throws it clear. (x, y, z) is the ship, seen from the rock. */
 function touch(
   s: Visitor,
   index: number,
   x: number,
   y: number,
   z: number,
-  tell: Tell<MapEvent>,
+  tell: Tell<ShipEvent | MapEvent>,
 ): void {
   const rock = s.leg.rocks[index]!;
   const off = Math.sqrt(x * x + y * y + z * z);
@@ -266,7 +362,7 @@ function touch(
     const surface = { x: rx + way[0] * reach, y: ry + way[1] * reach, z: rz + way[2] * reach };
     throwShip(s, surface, way, rock.shove);
   }
-  if (!strike(s)) return;
+  if (!strike(s, tell)) return;
   if (rock.shove === undefined) {
     s.rockHit[index] = 1;
     const { hitShove } = s.tuning;
@@ -276,14 +372,16 @@ function touch(
 }
 
 /** False while the ship is safe from harm. Afterwards it is so for a while. */
-function strike(s: Visitor): boolean {
-  if (s.invuln > 0 || s.dodgeSafe > 0) return false;
+function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
+  if (s.invuln > 0) return false;
   s.invuln = s.tuning.invulnSeconds;
+  s.folded = TUNING.foldSeconds;
+  endSling(s, 'hit', tell);
   return true;
 }
 
 /** The nearest surface that the ship is over, on either side of it. */
-function groundUnder(s: Visitor, surfaces: readonly Surface[]): Ground | null {
+export function groundUnder(s: Readonly<Visitor>, surfaces: readonly Surface[]): Ground | null {
   let ground: Ground | null = null;
   for (let i = 0; i < surfaces.length; i++) {
     const { height, normal: n, isOver } = spotOn(surfaces[i]!, s);
@@ -296,7 +394,7 @@ function groundUnder(s: Visitor, surfaces: readonly Surface[]): Ground | null {
 }
 
 /** A surface stops a ship from either side, swept over the step, and does not give way. */
-function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
+function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<ShipEvent | MapEvent>): void {
   const { radius, hitShove } = s.tuning;
   s.leg.surfaces?.forEach((hull, surface) => {
     const before = spotOn(hull, { x, y, z });
@@ -322,7 +420,7 @@ function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<MapEvent>): void {
       z: met.z + way[2] * out,
     };
     throwShip(s, place, way, hitShove);
-    if (strike(s)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
+    if (strike(s, tell)) tell({ type: 'crash', surface, x: s.x, y: s.y, z: s.z });
   });
 }
 
@@ -364,6 +462,11 @@ const ALONG: Readonly<Dir> = [0, 0, 1];
 
 /** The last step went through the disc of a ring, from either side. */
 export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): boolean {
+  return crossedAt(s, from, ring) <= ring.radius * ring.radius;
+}
+
+/** How far from its middle the last step crossed the plane of a ring, squared, cu². Infinite if it did not. */
+export function crossedAt(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): number {
   const [nx, ny, nz] = ring.normal ?? ALONG;
   const ax = from[0] - ring.x;
   const ay = from[1] - ring.y;
@@ -373,10 +476,10 @@ export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target)
   const bz = s.z - ring.z;
   const a = ax * nx + ay * ny + az * nz;
   const b = bx * nx + by * ny + bz * nz;
-  if (a < 0 === b < 0) return false;
+  if (a < 0 === b < 0) return Number.POSITIVE_INFINITY;
   const f = a / (a - b);
   const x = lerp(ax, bx, f);
   const y = lerp(ay, by, f);
   const z = lerp(az, bz, f);
-  return x * x + y * y + z * z <= ring.radius * ring.radius;
+  return x * x + y * y + z * z;
 }

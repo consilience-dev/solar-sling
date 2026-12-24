@@ -20,14 +20,16 @@ import mistVert from './glsl/mist.vert.glsl?raw';
  * The threads lie still, so the way they slide past shows the speed, and where they end the mist ends.
  */
 const TUNING = {
-  count: 230,
+  /** At `full` drag, 1/s, and their light then. Thinner mist has fewer of them, and those are fainter. */
+  count: 340,
+  full: 0.85,
   /** The threads fill a repeating box round the ship, cu. They fade toward its sides. */
   box: 760,
   fade: { from: 0.32, to: 0.48 },
   length: [34, 95] as const,
   bend: [0.1, 0.24] as const,
   light: [0.35, 1] as const,
-  gain: 0.3,
+  gain: 0.42,
   /** They thin out round the ship, cu. */
   clear: { gone: 30, full: 90 },
   color: new Color(0.25, 0.72, 1),
@@ -61,6 +63,19 @@ export function mistThere(
 ): number {
   let most = 0;
   for (const m of mist) most = Math.max(most, momentum.thicknessAt(m, { x, y, z }));
+  return most;
+}
+
+/** How much of the mist there is to be seen at a place, 0 to 1: the thicker it is, and the more it holds a ship back. */
+export function mistSeen(
+  mist: readonly momentum.FlightMist[],
+  x: number,
+  y: number,
+  z: number,
+): number {
+  let most = 0;
+  for (const m of mist)
+    most = Math.max(most, momentum.thicknessAt(m, { x, y, z }) * Math.min(1, m.drag / TUNING.full));
   return most;
 }
 
@@ -145,14 +160,17 @@ export class MistThreads {
     const { pool, place, mist } = this;
     const { box, fade, gain, clear, wide } = TUNING;
     pool.count = 0;
-    for (const { at, way, half, light, phase, bend } of this.threads) {
+    for (const [k, { at, way, half, light, phase, bend }] of this.threads.entries()) {
       // Each thread stands still. One that is left behind becomes a new one ahead.
       place.set(wrap(at.x - ship.x, box), wrap(at.y - ship.y, box), wrap(at.z - ship.z, box));
       const away = place.length();
       const near = Math.min(1, Math.max(0, (away - clear.gone) / (clear.full - clear.gone)));
       const far = Math.min(1, Math.max(0, (fade.to - away / box) / (fade.to - fade.from)));
       place.add(ship);
-      const seen = near * far > 0 ? near * far * mistThere(mist, place.x, place.y, -place.z) : 0;
+      if (near * far <= 0) continue;
+      const there = mistSeen(mist, place.x, place.y, -place.z);
+      // The first ones are there in the thinnest mist, the last ones only in the thickest.
+      const seen = near * far * there * Math.min(1, Math.max(0, there * this.threads.length - k));
       if (seen < 0.01) continue;
       const i = pool.next();
       pool.array(0).set([place.x, place.y, place.z, half], i * 4);

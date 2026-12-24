@@ -1,11 +1,12 @@
 import type { Dir, Point, Ship, ShipTuning } from '../flight/index';
+import type { Moves } from './orbit';
 
 /**
  * What is where, as plain data that can be written out and read back, and what it does to any ship. Nothing here
  * knows what a flight is for.
  */
 
-export interface Rock {
+export interface Rock extends Moves {
   /** Where it is at t = 0, but for its swing. It drifts in a straight line from there. `rockAt` follows it. */
   x: number;
   y: number;
@@ -48,6 +49,15 @@ export interface Target {
   radius: number;
   /** Unit vector square to its disc. Without one it faces along z. */
   normal?: Dir;
+  /** A star to charge at. It is not flown through: it is taken once the ship has gathered this much of its light. */
+  light?: Light;
+}
+
+/** The light of a star, which falls with the square of distance. Any rock in between shades it. */
+export interface Light {
+  /** So far from its middle, cu, a ship gathers this share of a full charge a second. */
+  at: number;
+  rate: number;
 }
 
 /**
@@ -91,13 +101,27 @@ export interface Disc extends Point {
   rounds: { at: number; round: number; inward: number }[];
 }
 
+/** A star that shines on a map without being its goal, or one that moves. */
+export interface Lamp extends Point, Moves {
+  light: Light;
+  /** The rock that is the star itself, which throws no shadow of its own light. */
+  rock?: number;
+}
+
 /** A heavy thing: it pulls every ship, falling with the square of distance. What is there to hit is a rock. */
-export interface Pull extends Point {
+export interface Pull extends Point, Moves {
   /** The pull out to `near`, cu/s². From `fade` to `reach` it goes to nothing. */
   pull: number;
   near: number;
   fade: number;
   reach: number;
+  /** Radius of the horizon of a black hole, cu. Near one the pull grows faster than with the square. */
+  horizon?: number;
+  /**
+   * How a spinning hole carries space round with it: along its axis, cu³/s. It turns the way of a ship and never changes
+   * its speed. Whoever passes with the spin is held off, and against it drawn in.
+   */
+  whirl?: Dir;
 }
 
 /**
@@ -128,6 +152,8 @@ export interface WorldMap {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: Mist[];
   pulls?: Pull[];
+  /** With them the ship charges in the light of them all. Without them, in that of the star among `gates`. */
+  lamps?: Lamp[];
   surfaces?: Surface[];
 }
 
@@ -141,9 +167,14 @@ export interface Visitor extends Ship {
   bellyNear: boolean;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
+  /** Of the light it has to gather: 1 is enough, and more goes on counting. And the share that comes in now, 1/s. */
+  charge: number;
+  light: number;
+  /** Seconds until the collector is out again after a hit. No light comes in before that. */
+  folded: number;
   /** Seconds without harm that are left after a hit. */
   invuln: number;
-  /** 1 once collected, flown through or hit. The index is the one in the leg. */
+  /** 1 once collected, flown through, hit or broken. The index is the one in the leg. */
   wispTaken: Uint8Array;
   orbTaken: Uint8Array;
   gateTaken: Uint8Array;
@@ -158,14 +189,15 @@ export interface Visitor extends Ship {
 }
 
 /**
- * What the world did. `crash`: the ship ran into a rock or a surface. `pass`: it passed one close by, `isBelly` with its
- * underside turned to it. `target`: it flew through one for the first time. `mistIn`, `mistOut`: it entered or
+ * What the world did. `crash`: the ship ran into a rock or a surface. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
+ * underside turned to it. `target`: it flew through one for the first time, or has gathered all of its light. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
 export type MapEvent = Point &
   (
     | { type: 'wisp' | 'orb'; index: number }
     | { type: 'crash'; index: number }
+    | { type: 'break'; index: number }
     | { type: 'crash'; surface: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
@@ -178,6 +210,9 @@ export interface MapTuning {
   /** The shove of a rock, cu/s, and for how many seconds after it no rock does anything. */
   hitShove: number;
   invulnSeconds: number;
+  /** A rock of this radius or less, cu, bursts on the field of a ship that has just dodged, and gives so much fuel. */
+  breakRadius: number;
+  breakFuel: number;
   /**
    * Passing a rock this close, cu from its surface, with the underside within `skimCone` degrees of facing it,
    * is a belly skim. Creeping past it slower than `skimSpeed`, cu/s, is not.

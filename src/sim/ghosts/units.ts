@@ -1,5 +1,5 @@
 import { TICK_HZ } from '@/contracts/units';
-import type { Setting, Track, Vec } from './types';
+import type { GhostRun, Setting, Track, Vec } from './types';
 
 /** Changing any of these changes what a run code means: raise `VERSION` in `code.ts` with it. */
 export const UNITS = {
@@ -42,7 +42,17 @@ export const ALL_FLAGS = 7;
 /** One at the start, one every few steps, and one at the end. */
 export const samplesIn = (steps: number): number => Math.ceil(steps / UNITS.stepsPerSample) + 1;
 
+/** How long a run takes to play. */
 export const secondsOf = (run: Readonly<Track>): number => run.steps / UNITS.stepsPerSecond;
+
+/** What the clock of a run showed at a step: the time flown, and what going back to a ring had cost by then. */
+export function clockAt(run: Readonly<GhostRun>, step = run.steps): number {
+  const returns = run.events.filter((e) => e.name === 'back' && e.step <= step).length;
+  const flown = step / UNITS.stepsPerSecond;
+  if (returns === 0) return flown;
+  const cost = run.rules.settings.find(([name]) => name === 'backCost')?.[1];
+  return flown + returns * Number(cost ?? 0);
+}
 
 /** To the nearest whole number of units, never -0, and 0 for what is not a number. */
 export const whole = (value: number, units: number): number => Math.round(value * units) || 0;

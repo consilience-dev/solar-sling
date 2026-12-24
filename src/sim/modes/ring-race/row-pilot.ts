@@ -1,4 +1,4 @@
-import type { Dir, ShipInput } from '../../flight/index';
+import { type Dir, dodged, type ShipInput } from '../../flight/index';
 import {
   at,
   dot,
@@ -52,6 +52,12 @@ interface Seen {
  * drift onto the row there: the nose alone would not do it. `late` is how long after the right moment it presses, s.
  */
 export function rowPilot(move: RowMove = 'dodge', late = 0): Pilot {
+  const fly = slidePilot(move, late);
+  return (s) => ({ ...fly(s), drift: true });
+}
+
+/** All of it is about the drift, so the keel, if the ship has one, stays folded. */
+function slidePilot(move: RowMove, late: number): Pilot {
   let isOn = false;
   let due: number | null = null;
   return (s) => {
@@ -121,7 +127,6 @@ function brakeOnto(s: Race, seen: Seen): ShipInput {
  * it is off, and the rest of the kick goes along.
  */
 function dodgeOnto(s: Race, { row, off }: Seen): Dir {
-  const { dodgeKick, dodgeCut } = s.tuning;
   const v = velocity(s);
   const back = times(off, isNear(s, row, off) ? -TUNING.back : 0);
   const across = minus(plus(v, row, -dot(v, row)), back);
@@ -131,8 +136,8 @@ function dodgeOnto(s: Race, { row, off }: Seen): Dir {
   for (let i = 0; i < TUNING.halvings; i++) {
     const share = (low + high) / 2;
     way = plus(times(against, share), row, Math.sqrt(1 - share * share));
-    const change = dodgeKick + Math.min(dodgeCut, Math.max(0, -dot(v, way)));
-    if (share * change < length(across)) low = share;
+    const { change } = dodged(s, way, s.tuning);
+    if (dot(change, against) < length(across)) low = share;
     else high = share;
   }
   return way;

@@ -12,6 +12,11 @@ const level: Pointing = {
 const keys = (...codes: string[]) => heldFromKeys(new Set(codes), DEFAULT_KEYS, nothingHeld());
 
 describe('keys', () => {
+  it('throw the sling while its key is held', () => {
+    expect(aim(keys('KeyV'), level, noHands()).sling).toBe(true);
+    expect(aim(keys(), level, noHands()).sling).toBe(false);
+  });
+
   it('reads W A S D and the arrows as the same directions', () => {
     expect(keys('KeyW')).toMatchObject({ x: 0, y: 1 });
     expect(keys('ArrowUp')).toMatchObject({ x: 0, y: 1 });

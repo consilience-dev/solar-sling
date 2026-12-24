@@ -3,6 +3,7 @@ dist/
 dist-proto/
 dist-worlds/
 dist-light/
+dist-bodies/
 dist-crossing/
 out/
 *.log
