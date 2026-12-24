@@ -51,11 +51,15 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
   while (s.outcome === null && s.seconds < most) {
     momentum.stepFlight(s, pilot(s), DT);
     if (s.gateTaken[0]) open = Math.min(open, s.seconds);
-    for (const i of [0, 1])
+    // The large star is drawn out toward the small one, and is made of several balls.
+    rocks.forEach((rock, k) => {
+      const i = rock.of ?? k;
+      if (i > 1) return;
       near[i] = Math.min(
         near[i]!,
-        size(plus(at(s), map.placeAt(rocks[i]!, s.t, star), -1)) - rocks[i]!.radius,
+        size(plus(at(s), map.placeAt(rock, s.t, star), -1)) - rock.radius,
       );
+    });
   }
   const time = s.outcome === 'arrived' ? s.seconds : most;
   return { s, near, time, open, aboard: time + crossing.secondsAboard(4, s.charge) };

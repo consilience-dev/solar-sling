@@ -231,9 +231,7 @@ export function makePair(): PairMap {
   const { start, aim, river, feeder, loop, bridge, gate, mouth, harbour, nets, net, room } = TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
-  // Version 1 of the two: a drawn-out star is hit as one ball. The road and the ghosts were laid out for that, and the tip
-  // of the drop reaches into them.
-  const system: bodies.BodySystem = { ...plain, version: 1, charge: TUNING.charge };
+  const system: bodies.BodySystem = { ...plain, charge: TUNING.charge };
   const seconds = bodies.layOut(system).couples[0]!.seconds;
   if ('pair' in system.bodies)
     system.bodies = {
@@ -241,11 +239,7 @@ export function makePair(): PairMap {
       start: 1 - TUNING.level / seconds + (90 - TUNING.turn) / 360 - 1,
     };
   const layout = bodies.layOut(system);
-  const { rocks, pulls, lamps } = bodies.effectsOf(system, {
-    at,
-    faintest: TUNING.faintest,
-    hasDrops: false,
-  });
+  const { rocks, pulls, lamps } = bodies.effectsOf(system, { at, faintest: TUNING.faintest });
   const shapes = TUNING.giants.map(({ kind, at: where, radius, along }): Giant => {
     const balls = giantRocks(kind, place(where), radius, unit(along));
     const first = rocks.length;
@@ -276,7 +270,7 @@ export function makePair(): PairMap {
   const ahead = (far: number) => gate.at.map((v, i) => v - unit(gate.along)[i]! * far) as Vec;
   return {
     id: 'pair',
-    version: 5,
+    version: 6,
     seed: 0,
     length: at.z,
     par: TUNING.par,
