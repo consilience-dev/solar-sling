@@ -88,7 +88,7 @@ describe('the depth ladder', () => {
     const rungs = [
       at(null, near),
       at(1.1, near),
-      at(1.3, near),
+      at(1.3, null),
       at(1.7, null),
       at(2.5, null),
       at(3.5, null),
