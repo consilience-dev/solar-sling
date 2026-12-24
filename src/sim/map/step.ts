@@ -311,7 +311,7 @@ function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
 }
 
 /** The nearest surface that the ship is over, on either side of it. */
-function groundUnder(s: Visitor, surfaces: readonly Surface[]): Ground | null {
+export function groundUnder(s: Readonly<Visitor>, surfaces: readonly Surface[]): Ground | null {
   let ground: Ground | null = null;
   for (let i = 0; i < surfaces.length; i++) {
     const { height, normal: n, isOver } = spotOn(surfaces[i]!, s);
