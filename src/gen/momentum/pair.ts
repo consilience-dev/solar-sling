@@ -69,13 +69,13 @@ const TUNING = {
     gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 },
   },
   net: {
-    outer: 1700,
+    outer: 2500,
     half: 330,
     rounds: [
       { at: 0, round: 0, inward: 0 },
       { at: 200, round: 0, inward: 120 },
       { at: 500, round: 0, inward: 260 },
-      { at: 1700, round: 0, inward: 300 },
+      { at: 2500, round: 0, inward: 330 },
     ],
     gas: { drag: 1.2, pull: 260, fuel: 2, edge: 80 },
   },
@@ -84,16 +84,26 @@ const TUNING = {
    * stars go round.
    */
   giants: [
-    { kind: 'rubble', at: [-1250, -500, 1700], radius: 230, along: [1, 0, 0] },
+    { kind: 'rubble', at: [-1250, -500, 2350], radius: 230, along: [1, 0, 0] },
     { kind: 'split', at: [200, 850, 2500], radius: 260, along: [0.7, 0.5, -0.5] },
     { kind: 'long', at: [2300, -350, 2600], radius: 300, along: [0.3, 0.9, 0.3] },
     { kind: 'long', at: [-1500, 800, -100], radius: 210, along: [0.8, 0.2, 0.55] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
-  /** How three of the game's own four round the large star, seen from the middle of the two, and the first goes from buoy to buoy. */
+  /**
+   * How the game's own four fly it: two close round the large star, one over the gas and round the small one on the sling,
+   * and the first from buoy to buoy.
+   */
   lines: {
-    legend: { by: [884, -27, -907] as Vec, speeds: [318, 607], delay: 0 },
-    ace: { by: [848, 67, -482] as Vec, speeds: [390, 577], delay: 0.1 },
-    pilot: { by: [712, 57, -725] as Vec, speeds: [409, 389], delay: 0.1 },
+    legend: { by: [{ to: [884, -27, -907] as Vec, speed: 318, sling: false }], out: 607, delay: 0 },
+    ace: {
+      by: [
+        { to: [77, 52, -422] as Vec, speed: 511, sling: false },
+        { to: [-426, 83, 322] as Vec, speed: 515, sling: true },
+      ],
+      out: 690,
+      delay: 0.05,
+    },
+    pilot: { by: [{ to: [712, 57, -725] as Vec, speed: 409, sling: false }], out: 389, delay: 0.1 },
     cadet: { speed: 240, delay: 0.25, room: 150 },
   },
   par: 34,
@@ -170,7 +180,7 @@ export function makePair(): PairMap {
   const middle = place([aim[0], aim[1], 0]);
   return {
     id: 'pair',
-    version: 1,
+    version: 2,
     seed: 0,
     length: at.z,
     par: TUNING.par,
@@ -245,9 +255,10 @@ export function makePair(): PairMap {
 export function pairLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
   const { guide, destination: gate } = makePair();
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { by, speeds, delay } = TUNING.lines[who];
+    const { by, out, delay } = TUNING.lines[who];
     const { x, y, z } = gate;
-    return { delay, stops: [place(by), { x, y, z }].map((p, i) => ({ ...p, speed: speeds[i]! })) };
+    const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
+    return { delay, stops: [...stops, { x, y, z, speed: out }] };
   };
   const { speed, delay, room } = TUNING.lines.cadet;
   return {

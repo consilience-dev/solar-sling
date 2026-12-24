@@ -1,5 +1,5 @@
 import { Color, Vector3 } from 'three';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 
 type Ring = momentum.FlightGate & {
@@ -36,6 +36,19 @@ export const ringAt = (leg: momentum.FlightLeg, lock: number): Ring =>
 /** The first ring in the order of the course that is still to be taken, or the destination. Bonus rings are extra. */
 export const firstRing = (leg: momentum.FlightLeg, s: momentum.FlightState): number =>
   leg.gates.findIndex((g, i) => !g.isBonus && !s.gateTaken[i]);
+
+/** A star to charge at that moves says which of the lamps it is. */
+type Moving = { lamp?: number };
+const place: momentum.Dir = [0, 0, 0];
+
+/** Where the middle of a ring, or of a star that moves, is at a time of the flight, in world axes. */
+export function middleAt(leg: momentum.FlightLeg, ring: Ring, t: number, out: Vector3): Vector3 {
+  const { lamp } = ring as Moving;
+  const star = lamp === undefined ? undefined : leg.lamps?.[lamp];
+  if (!star) return out.set(ring.x, ring.y, -ring.z);
+  const [x, y, z] = map.placeAt(star, t, place);
+  return out.set(x, y, -z);
+}
 
 /** Middle and facing of a ring in world axes. */
 export function placeOf(ring: Ring, middle: Vector3, normal: Vector3): void {

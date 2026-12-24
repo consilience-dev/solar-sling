@@ -14,8 +14,11 @@ const TUNING = {
    * drive cannot be aimed nearer to anything solid.
    */
   start: [-357, -130, -1440] as Vec,
-  /** A pilot who chooses may arrive so far to any side of the line through the star, cu. */
-  arrival: 400,
+  /**
+   * A pilot who chooses picks the side of the star on which to arrive, always so far from the line through its middle, cu.
+   * Nearer than 470 cu its pull takes a ship that nobody flies, and beyond 700 some of them never see the gate.
+   */
+  arrival: 650,
   /** A white dwarf at its true size and weight: the Earth's size and the Sun's mass. */
   star: {
     radius: 240,
@@ -29,18 +32,30 @@ const TUNING = {
    * The quickest way past gathers all that the gate asks for and hardly more. Who wants more goes closer, or stays.
    */
   light: { at: 300, rate: 0.53 },
-  /** The safe road, first part: in on the left and round behind the star, outside the whirlpool. */
-  river: {
+  /**
+   * The safe road, first part: in on the left, dead ahead, outside the whirlpool. Its hold is weaker than the engine. So it
+   * takes a ship that drifts, and one that flies goes through it.
+   */
+  mouth: {
     line: [
       [-357, -130, -900],
       [-357, -130, -770],
       [-470, -171, -640],
       [-540, -197, -232],
       [-579, -211, 65],
+    ] as Vec[],
+    flow: [120, 120, 150, 150, 150],
+    radius: 140,
+    gas: { drag: 2, pull: 110, fuel: 2, edge: 40 },
+  },
+  /** The second part, round behind the star, holds everybody. */
+  river: {
+    line: [
+      [-579, -211, 65],
       [-483, -176, 347],
       [-274, -100, 547],
     ] as Vec[],
-    flow: [120, 120, 150, 150, 150, 150, 150],
+    flow: [150, 150, 150],
     radius: 140,
     gas: { drag: 2, pull: 300, fuel: 2, edge: 70 },
   },
@@ -136,26 +151,32 @@ const TUNING = {
     [1012, 368, 180],
   ] as Vec[],
   /**
-   * How the game's own four fly it: under the star, twice over it, each with a surer hand than the one before, and the
-   * first from buoy to buoy. There are quicker ways, which are for people to find.
+   * How the game's own four fly it. The two quickest swing on the sling before the star and pass its near face, one goes
+   * over it with stick and thrust, and the first flies from buoy to buoy. There are quicker ways, for people to find.
    */
   lines: {
     legend: {
-      first: [-142, -330, -299] as Vec,
-      second: [213, -336, 26] as Vec,
-      speeds: [342, 268, 649],
+      by: [
+        { to: [-129, -42, -493] as Vec, speed: 539, sling: true },
+        { to: [218, 66, -285] as Vec, speed: 520, sling: false },
+      ],
+      out: 484,
       delay: 0,
     },
     ace: {
-      first: [-307, 191, -260] as Vec,
-      second: [-114, 283, -43] as Vec,
-      speeds: [303, 193, 511],
+      by: [
+        { to: [-126, -51, -570] as Vec, speed: 472, sling: true },
+        { to: [268, 95, -206] as Vec, speed: 448, sling: false },
+      ],
+      out: 438,
       delay: 0.1,
     },
     pilot: {
-      first: [-328, 131, -130] as Vec,
-      second: [-119, 244, 107] as Vec,
-      speeds: [260, 471, 452],
+      by: [
+        { to: [-307, 191, -260] as Vec, speed: 303, sling: false },
+        { to: [-114, 283, -43] as Vec, speed: 193, sling: false },
+      ],
+      out: 511,
       delay: 0.1,
     },
     cadet: { speed: 300, delay: 0.25, room: 150 },
@@ -168,8 +189,8 @@ type Ring = momentum.FlightGate & Required<Pick<momentum.FlightGate, 'normal'>>;
 type Point = momentum.FlightPickup;
 
 /**
- * A flat disc before the star, square to the way in, where a ship that comes out of a crossing arrives. The pilot picks a
- * place on it, and flies in along `course`.
+ * A flat disc before a star, square to the way in, where a ship that comes out of a crossing arrives. The pilot picks a
+ * place on it, no nearer to its middle than `least`, and flies in along `course`. The computer's own place may be nearer.
  */
 export interface ArrivalDisc {
   /** The middle of the star, and how far before it the disc is, cu. */
@@ -223,8 +244,21 @@ const still = { vx: 0, vy: 0, vz: 0 };
  * slow or close. It is a fixed place, so it takes no seed.
  */
 export function makeLighthouse(): LighthouseMap {
-  const { start, arrival, star, light, river, whirlpool, net, plume, harbour, gate, giants, room } =
-    TUNING;
+  const {
+    start,
+    arrival,
+    star,
+    light,
+    mouth,
+    river,
+    whirlpool,
+    net,
+    plume,
+    harbour,
+    gate,
+    giants,
+    room,
+  } = TUNING;
   const middle = place([0, 0, 0]);
   const normal = unit(gate.along);
   const end = place(gate.at);
@@ -252,7 +286,7 @@ export function makeLighthouse(): LighthouseMap {
   };
   return {
     id: 'lighthouse',
-    version: 3,
+    version: 4,
     seed: 0,
     length: middle.z,
     lineLength: length(start) + length(gate.at),
@@ -263,6 +297,7 @@ export function makeLighthouse(): LighthouseMap {
     arrival: {
       middle: [middle.x, middle.y, middle.z],
       before: -start[2],
+      least: arrival,
       radius: arrival,
       course: [0, 0, 1],
       up: [0, 1, 0],
@@ -277,11 +312,11 @@ export function makeLighthouse(): LighthouseMap {
     orbs: [],
     pulls: [{ ...middle, pull: star.pull, near: star.radius, fade: star.fade, reach: star.reach }],
     mist: [
-      {
-        ...river.gas,
-        tube: { line: river.line.map(place), radius: river.radius },
-        flow: [...river.flow],
-      },
+      ...[mouth, river].map(({ gas: own, line, radius, flow }) => ({
+        ...own,
+        tube: { line: line.map(place), radius },
+        flow: [...flow],
+      })),
       {
         ...gas,
         disc: {
@@ -328,9 +363,9 @@ export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', 
   const { guide, destination: gate } = makeLighthouse();
   const { x, y, z } = gate;
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { first, second, speeds, delay } = TUNING.lines[who];
-    const places = [place(first), place(second), { x, y, z }];
-    return { delay, stops: places.map((p, i) => ({ ...p, speed: speeds[i]! })) };
+    const { by, out, delay } = TUNING.lines[who];
+    const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
+    return { delay, stops: [...stops, { x, y, z, speed: out }] };
   };
   const { speed, delay, room } = TUNING.lines.cadet;
   return {

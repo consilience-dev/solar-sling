@@ -236,9 +236,15 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-const SYSTEM_LEAD =
-  'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
-  'More light makes the trip to the next star shorter. Which way round is up to you.';
+/** What the start card says of each system, by the name of its map. */
+const SYSTEM_LEADS: Readonly<Record<string, string>> = {
+  'The Lighthouse':
+    'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
+    'More light makes the trip to the next star shorter. Which way round is up to you.',
+  'The Pair':
+    'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
+    'opens, then fly through. More light makes the trip to the next star shorter.',
+};
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
 export class Hud {
@@ -685,7 +691,8 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine, isSystem: boolean): void {
+  showStart(engine: Engine, title: string): void {
+    const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
     const controls = el('div');
@@ -694,14 +701,14 @@ export class Hud {
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
-      el('h1', '', isSystem ? 'The Lighthouse' : 'Momentum flight'),
-      el('p', 'lead', isSystem ? SYSTEM_LEAD : RINGS_LEAD),
+      el('h1', '', system ? title : 'Momentum flight'),
+      el('p', 'lead', system ?? RINGS_LEAD),
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', ...[go, this.wayButton(isSystem), this.freeButton()]),
+      el('div', 'buttons main', ...[go, this.wayButton(system !== undefined), this.freeButton()]),
       this.ghostBox(0),
     );
     this.fillCard = () => {

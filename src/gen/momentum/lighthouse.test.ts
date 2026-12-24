@@ -100,7 +100,11 @@ describe('makeLighthouse', () => {
     expect(far - at).toBeGreaterThan(900);
     expect(far - at).toBeLessThan(1100);
     // Behind the star the gas flows to the side where the gate is.
-    const { flow } = momentum.gasAt([leg.mist![1]!], { x: star.x, y: star.y, z: star.z + 340 })!;
+    const { flow } = momentum.gasAt([leg.mist!.find((m) => m.disc)!], {
+      x: star.x,
+      y: star.y,
+      z: star.z + 340,
+    })!;
     expect(flow[0] * to[0]! + flow[1] * to[1]!).toBeGreaterThan(0);
   });
 

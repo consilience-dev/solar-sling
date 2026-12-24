@@ -4,12 +4,23 @@ import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
 import type { ApproachRim } from './approach';
+import { ChargeDial } from './charge-dial';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import { systemName } from './landmark-system';
 import { mistThere } from './mist';
 import type { FlightPose } from './pose';
-import { colorOf, crossing, DESTINATION, isFree, isLight, isShut, placeOf, ringAt } from './rings';
+import {
+  colorOf,
+  crossing,
+  DESTINATION,
+  isFree,
+  isLight,
+  isShut,
+  middleAt,
+  placeOf,
+  ringAt,
+} from './rings';
 import { turnRound } from './sling';
 
 type FlightLeg = momentum.FlightLeg;
@@ -433,6 +444,8 @@ export class FlightHud {
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
+  /** The charge of the ship in a system, round the ship. */
+  readonly dial = new ChargeDial();
   /** Shows where to push. Only a lesson does. */
   hasPushMark = false;
   /** The sling's line pays out, and that takes speed off the ship. */
@@ -494,6 +507,7 @@ export class FlightHud {
     lock: number,
     ahead: AheadRims,
     approach?: ApproachRim,
+    dt = 0,
   ): void {
     this.here.copy(pose.position);
     this.mist = leg.mist ?? [];
@@ -516,6 +530,7 @@ export class FlightHud {
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
+    this.dial.draw(leg, s, pose.position, camera, dt, this.own, this.labels);
     this.labels.end();
     this.marks.end();
     this.own.end();
@@ -569,6 +584,7 @@ export class FlightHud {
     const own = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
     const color = approach?.tint(own, this.hue) ?? own;
     placeOf(ring, middle, normal);
+    middleAt(leg, ring, pose.t, middle);
     const at = slideOffPlate(onScreen(middle, camera, TUNING.edge, this.other), camera.aspect);
     if (at.held) {
       const turn = Math.atan2(-at.x, at.y);

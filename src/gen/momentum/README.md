@@ -88,12 +88,14 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 
 - **The gate stands square to the way in**, a thousand cu from the light, on the side that the whirlpool turns to. A sling
   round the star throws the ship at it. Whoever flies straight at it stays too far from the star and finds it shut.
-- **The start is in clear space.** `arrival` is the disc on which a ship may come out of a crossing, and the computer's own
-  place on it, which is where the course begins. No place on it is nearer than 1,200 cu to anything solid.
-- **The road** begins ahead of that: gas that goes round behind the star and to the gate. A ship that does nothing after its
-  first push is carried through the open gate in 19 to 27 s. Whoever follows the buoys with the trigger held takes 19 s.
+- **The start is in clear space.** `arrival` is where a ship may come out of a crossing: on any side of the star, 650 cu from
+  the line through its middle. A ship that nobody flies then goes past the star and through the gate, from every side. The
+  computer's own place, where the course begins, is nearer, at 380 cu, because the road takes the ship there.
+- **The road** begins ahead of that: gas that goes round behind the star and to the gate. Its first part holds less than the
+  engine pushes, so it takes a ship that drifts and lets one that flies go through. A ship that does nothing after its first
+  push is carried through the open gate in 17 to 27 s. Whoever follows the buoys with the trigger held takes 17 s.
 - **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
-  In front of it with the sling takes 7 to 9 s.
+  In front of it with the sling takes 7 to 9 s, and so fly the ghosts of the Legend and the Ace.
 - **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
   shorter crossing, costs a lower or a slower pass.
 - **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to
@@ -115,8 +117,9 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **`gates[0]`** marks the small star where it is 4 s into the flight. Its `lamp` says which of `lamps` it is, for a camera
   or a mark that follows it.
 - **`arrival`** is a ring round the large star (`least` equals `radius`): the pilot chooses only the side. A ship that nobody
-  flies goes past the star and through the gate from every side.
+  flies goes past the star and through the gate from every side in 30 s or less.
 - **The road** of gas rises over the falling gas and comes down to the gate. It takes 20 s with no key held.
+- **The ghosts:** the Ace takes both stars, on the sling, and the other three go round the large one.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight
