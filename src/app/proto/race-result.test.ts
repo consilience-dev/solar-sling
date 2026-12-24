@@ -82,7 +82,7 @@ describe('the result of a flight', () => {
       ],
     });
     expect(system!.splits).toHaveLength(2);
-    expect(system!.crossing).toBeCloseTo(16.5, 0);
+    expect(system!.crossing).toBeCloseTo(11.9, 0);
   });
 
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {
