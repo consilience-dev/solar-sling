@@ -16,7 +16,8 @@ float mottles(vec2 at) {
   vec2 p = at * MOTTLE.x * exp2(f);
   float fine = fbm(p + 13.7 * step, 3);
   float wide = fbm(0.5 * p + 13.7 * (step + 1.0), 3);
-  return 2.0 * mix(fine, wide, f) - 1.0;
+  // Two sizes together are flatter than one, so the contrast is kept up between them.
+  return (2.0 * mix(fine, wide, f) - 1.0) / length(vec2(f, 1.0 - f));
 }
 
 // Even steps in temperature, because the light spans more than a screen or an eye can.
