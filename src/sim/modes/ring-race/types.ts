@@ -169,6 +169,8 @@ export interface RaceEvent {
   x?: number;
   y?: number;
   z?: number;
+  /** For a hit: how fast the ship came straight at the thing, cu/s. */
+  speed?: number;
   /** For a dodge: the speed against it that it took away, cu/s. */
   removed?: number;
   /** For a gate or a skim: the rapidity it gave. */

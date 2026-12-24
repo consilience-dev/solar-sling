@@ -1,5 +1,5 @@
 import { type CrossingSound, createAudio } from '@/audio';
-import type { GameEvent } from '@/contracts/events';
+import type { DamageCause, GameEvent } from '@/contracts/events';
 import type { momentum } from '@/sim';
 
 const TUNING = {
@@ -13,14 +13,33 @@ const TUNING = {
   openW: 0.3,
   /** The hum is full at this speed of the ship, cu/s, and rises quickly at first: 160 cu/s gives two thirds. */
   hum: { full: 400, power: 0.45 },
+  /** A hit this fast, cu/s, sounds in full, and the lightest at this share of it. */
+  hit: { full: 250, least: 0.35 },
+  /** A rock larger than this, cu, answers with a deep blow. */
+  bigRock: 60,
   /** The field under the belly sounds like the tether of the slingshot at this many turns when fully pressed, rad/s. */
   field: 3,
 };
 
+/** What a hit rings like: the metal of a hull or a station, the skin of a star, a big body or a small rock. */
+export function hitCause(leg: momentum.FlightLeg, { index }: momentum.FlightEvent): DamageCause {
+  const rock = index === undefined ? undefined : leg.rocks[index];
+  if (!rock) return 'debris';
+  const { landmark } = leg as { landmark?: { kind: string; rock: number } };
+  const kind = landmark?.rock === index ? landmark?.kind : undefined;
+  if (kind === 'station' || kind === 'wreck') return 'debris';
+  if (kind === 'star' || leg.lamps?.some((lamp) => lamp.rock === index)) return 'star';
+  return rock.radius > TUNING.bigRock ? 'planet' : 'asteroid';
+}
+
+/** How much of its sound a hit makes, 0 to 1. */
+const loudness = (speed: number = TUNING.hit.full): number =>
+  Math.min(1, Math.max(TUNING.hit.least, speed / TUNING.hit.full));
+
 /**
  * The prototype's events in the words of the game's sound, so that the page plays the sounds the game already
  * has. `streak` counts pickups in a row, which makes them climb the scale. A star that is taken has opened the last gate,
- * which is the largest thing that happens in a system.
+ * which is the largest thing that happens in a system. `causeOf` says what a hit was on.
  */
 export function toGameEvents(
   events: readonly momentum.FlightEvent[],
@@ -28,11 +47,13 @@ export function toGameEvents(
   streak: number,
   out: GameEvent[] = [],
   isStar: (gate: number) => boolean = () => false,
+  causeOf: (hit: momentum.FlightEvent) => DamageCause = () => 'debris',
 ): GameEvent[] {
   for (const e of events) {
     const at = { x: e.x ?? 0, y: e.y ?? 0, z: e.z ?? 0 };
     const id = e.index ?? 0;
-    if (e.type === 'hit') out.push({ type: 'damage', amount: 1, cause: 'debris', hull });
+    if (e.type === 'hit')
+      out.push({ type: 'damage', amount: loudness(e.speed), cause: causeOf(e), hull });
     // A broken rock gives fuel, and sounds like it.
     else if (e.type === 'wisp' || e.type === 'break') {
       out.push({
@@ -151,6 +172,7 @@ export class Sound {
       this.streak,
       this.out,
       (gate) => s.leg.gates[gate]?.light !== undefined,
+      (hit) => hitCause(s.leg, hit),
     );
     for (const e of this.out) if (e.type === 'pickup') this.streak = e.combo ?? this.streak;
     if (this.out.length > 0) this.audio.handleEvents(this.out);

@@ -11,14 +11,19 @@ type FlightState = momentum.FlightState;
 
 const SCENERY = cruise.fxFork;
 
+/** The rocks of a course that have a picture of their own. Any other is a plain rock, which is gone once it is hit. */
+export function drawnRocks(leg: FlightLeg): ReadonlySet<number> {
+  const own = new Set([...giantsOf(leg).flatMap((g) => g.rocks), ...systemRocks(leg)]);
+  const landmark = landmarkOf(leg);
+  if (landmark) own.add(landmark.rock);
+  return own;
+}
+
 /** Today's leg format, so that today's sky, nebulae and rocks can be drawn. */
 export function legFor(leg: FlightLeg): LegSpec {
   const first = SCENERY.destinations[0]!;
   const { x, y } = leg.destination;
-  // These have pictures of their own.
-  const own = new Set([...giantsOf(leg).flatMap((g) => g.rocks), ...systemRocks(leg)]);
-  const landmark = landmarkOf(leg);
-  if (landmark) own.add(landmark.rock);
+  const own = drawnRocks(leg);
   return {
     ...SCENERY,
     seed: leg.seed,
