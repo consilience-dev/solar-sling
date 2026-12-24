@@ -131,7 +131,7 @@ describe('the Pair', () => {
   it('carries a ship that nobody flies past the stars and through the gate, from every side', {
     timeout: SLOW,
   }, () => {
-    for (let turn = 0; turn < 360; turn += 30) {
+    for (let turn = 0; turn < 360; turn += 15) {
       const angle = (turn * Math.PI) / 180;
       const { s } = fly(
         () => idle(),
@@ -142,6 +142,7 @@ describe('the Pair', () => {
         60,
       );
       expect([turn, s.outcome, s.hits]).toEqual([turn, 'arrived', 0]);
+      expect(s.seconds).toBeLessThan(leg.par);
     }
     for (const x of ASIDE)
       for (const y of ASIDE) {
