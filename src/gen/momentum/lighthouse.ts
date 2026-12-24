@@ -158,10 +158,10 @@ const TUNING = {
   lines: {
     legend: {
       by: [
-        { to: [-313, 22, -383] as Vec, speed: 424, sling: false },
-        { to: [16, 127, 15] as Vec, speed: 550, sling: true },
+        { to: [-322, -101, -384] as Vec, speed: 519, sling: false },
+        { to: [-35, 21, 105] as Vec, speed: 505, sling: true },
       ],
-      out: 565,
+      out: 579,
       delay: 0,
     },
     ace: {
