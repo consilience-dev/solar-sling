@@ -78,6 +78,8 @@ const TUNING = {
   bar: { least: 0.0012, most: 0.05 },
   /** Between these levels the point opens into what is inside it, and this much of its glare goes. */
   open: { from: 6, to: 10.5, less: 0.45 },
+  /** Between these levels the point of the `dot` view loses the rays that a lens would add. */
+  dot: [2, 4.5] as const,
   kick: { ignite: 9, brake: 5, jolt: 0.35 },
   /** The flight's own light along the galaxy's band. It stands still in the view, so it is gone by this level. */
   band: 1.2,
@@ -98,6 +100,12 @@ export interface ArrivalStar {
   radius: number;
   look: StarVisual;
 }
+
+/**
+ * What the crew sees at speed. `sky`: the canopy magnifies the point ahead, so that the rings sweep past and the
+ * afterglow opens. `dot`: the bare eye, for which it is a black sky, quite still, with one point of light.
+ */
+export type CrossingLook = 'sky' | 'dot';
 
 export interface CrossingScene {
   /** Light-years. */
@@ -141,6 +149,8 @@ export interface CrossingView extends SceneSource {
   /** The right stick, each -1 to 1, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Partial<CameraValues>): void;
+  /** At any moment, also in the middle of a crossing. It stays until it is set again. `sky` at first. */
+  setLook(look: CrossingLook): void;
   /** How many times larger than life the canopy shows the view ahead now. 1 is not at all. */
   readonly magnification: number;
   dispose(): void;
@@ -221,6 +231,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
   };
   let parts: ReturnType<typeof build> | null = null;
   let level = 0;
+  let isDot = false;
   let last: number | null = null;
   let join: Join | null = null;
   const left = new LeftBehind(scene);
@@ -270,7 +281,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
     ctx.shared.uRelEye.value = 1;
   }
 
-  function placeStar(moment: CrossingMoment, frame: FrameInfo): number {
+  function placeStar(moment: CrossingMoment, frame: FrameInfo, painted: number): number {
     const { next, body } = parts!;
     const { cuPerLy, farStar, body: grown } = TUNING;
     offset.copy(next.offset).addScaledVector(course, Math.max(0, moment.leftLy) * cuPerLy);
@@ -290,7 +301,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
     body.update({ time: frame.time, dt: frame.dt, lights: [], camera, modeBlend: 1 }, next.radius);
     const light = pointStar(next.look.tempK, Math.PI * (next.radius / away) ** 2, shift);
     const isBody = smooth(grown[0], grown[1], tangent);
-    const glare = starGlare.update(seen, light, 1 - isBody);
+    const glare = starGlare.update(seen, light, 1 - isBody, 0, painted);
     return Math.max(glare, isBody);
   }
 
@@ -375,7 +386,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       const { seconds, total } = moment;
       level = Math.max(0, moment.level);
       boost.value = boostOf(level);
-      seenBoost.value = boostOf(seenLevel(level));
+      seenBoost.value = boostOf(isDot ? level : seenLevel(level));
       const half = total / 2;
       const isThere = seconds > half;
       // Around the ship lie only things of a system. It leaves one and comes to the other at the same 160 cu/s, and in
@@ -426,18 +437,22 @@ export function createCrossingView(host: ViewHost): CrossingView {
         .lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress)
         .multiplyScalar(skyLight(level));
 
-      const { knot, bar, open } = TUNING;
+      const { knot, bar, open, dot } = TUNING;
       const patch = Math.min(bar.most, 1 / boost.value);
+      const painted = isDot ? 1 - smooth(dot[0], dot[1], level) : 1;
       const glare = ahead.update(
         course,
         lights.at(level),
-        smooth(knot[0], knot[1], level) * (1 - open.less * smooth(open.from, open.to, level)),
+        smooth(knot[0], knot[1], level) *
+          (isDot ? 1 : 1 - open.less * smooth(open.from, open.to, level)),
         patch > bar.least ? patch : 0,
+        painted,
       );
       afterglow.update(course, roof, level);
       const done = 1 - Math.min(1, Math.max(0, moment.leftLy) / parts.distance);
       stream.update(course, roof, level, done, moment.coast);
-      const starShare = placeStar(moment, frame);
+      if (isDot) for (const part of [afterglow, stream]) part.object.visible = false;
+      const starShare = placeStar(moment, frame, painted);
       lightHull(glare, starShare, seen);
       const shine = left.lightOn(pose.position);
 
@@ -446,6 +461,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
       fire.copy(pose.nose).negate();
       drive.update(engine, fire, course, power, time);
       shield.update(pose.position, course, level);
+      // The shield's haze is an invention, and this view has none.
+      if (isDot) shield.object.visible = false;
       hold.update(join && seconds, TURN, pose, course);
       parts.state.thrusting = power > 0.5;
       const isShone = shine && shine.intensity > onHull.intensity;
@@ -502,7 +519,10 @@ export function createCrossingView(host: ViewHost): CrossingView {
       banks.contextRestored();
     },
     get magnification() {
-      return magnification(level);
+      return isDot ? 1 : magnification(level);
+    },
+    setLook(look) {
+      isDot = look === 'dot';
     },
     dispose() {
       unload();
