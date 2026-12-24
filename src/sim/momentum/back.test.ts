@@ -9,7 +9,6 @@ import {
   type FlightLeg,
   flightStars,
   idle,
-  LostWatch,
   pushWay,
   stepFlight,
 } from './index';
@@ -38,7 +37,11 @@ function hold(s: Flight, input: Partial<FlightInput>, seconds: number): FlightEv
   }
   return events;
 }
-const back = (s: Flight) => hold(s, { back: true }, backHold);
+/** The way back is offered, as it is after a miss, and the pilot takes it. */
+function back(s: Flight, input: Partial<FlightInput> = {}): FlightEvent[] {
+  s.offer = 'missed';
+  return hold(s, { ...input, back: true }, backHold);
+}
 
 describe('going back to the last ring', () => {
   it('sets the ship into the ring that it took last, on its way to the next', () => {
@@ -123,6 +126,7 @@ describe('going back to the last ring', () => {
     });
     back(s);
     // Held on, it counts once.
+    s.offer = 'missed';
     hold(s, { back: true }, 1);
     expect([s.returns, s.penalty]).toEqual([1, backCost]);
     hold(s, {}, DT);
@@ -137,6 +141,7 @@ describe('going back to the last ring', () => {
 
   it('needs the button held for all of its time', () => {
     const s = launch();
+    s.offer = 'missed';
     hold(s, { back: true }, backHold - 2 * DT);
     hold(s, {}, DT);
     hold(s, { back: true }, backHold - 2 * DT);
@@ -146,11 +151,12 @@ describe('going back to the last ring', () => {
   it('ends whatever the ship was in the middle of', () => {
     const swinging = launch();
     hold(swinging, { sling: true, yaw: 1 }, 0.5);
-    const events = hold(swinging, { sling: true, back: true }, backHold);
+    const events = back(swinging, { sling: true });
     expect(events.some((e) => e.type === 'slingEnd')).toBe(true);
     // The button has to be pressed again.
     expect(swinging.sling).toBeNull();
     const stalled = launch();
+    stalled.offer = 'missed';
     hold(stalled, { back: true }, backHold - 0.1);
     hold(stalled, { back: true, dodge: true }, 0.1);
     expect([stalled.returns, stalled.stall]).toEqual([1, 0]);
@@ -159,33 +165,64 @@ describe('going back to the last ring', () => {
   });
 });
 
-describe('LostWatch', () => {
-  const lost = (ship: Partial<Flight>, seconds: number) => {
+describe('the offer to go back', () => {
+  /** What is offered to a ship that starts out like this and keeps its hands off. */
+  const offered = (ship: Partial<Flight>, seconds: number) => {
     const s = Object.assign(launch(), ship);
-    const watch = new LostWatch();
-    let is = false;
-    for (let t = 0; t < seconds; t += DT) is = watch.update(s, DT);
-    return is;
+    hold(s, {}, seconds);
+    return s.offer;
   };
 
-  it('knows a pilot who flies away from the ring for two seconds and is far from it', () => {
-    const away = { z: -500, vz: -200 };
-    expect(lost(away, 2.1)).toBe(true);
-    expect(lost(away, 1.9)).toBe(false);
-    expect(lost({ z: -300, vz: -200 }, 5)).toBe(false);
-    expect(lost({ z: -500, vz: 200 }, 5)).toBe(false);
+  it('is there at once for a pilot who flies past the ring, and until the ring is taken', () => {
+    const s = Object.assign(launch(), { x: 60 });
+    hold(s, {}, 199 / entrySpeed);
+    expect(s.offer).toBeNull();
+    hold(s, {}, 2 / entrySpeed);
+    expect(s.offer).toBe('missed');
+    // Turning round does not end it. Taking the ring does.
+    Object.assign(s, { x: 0, vz: -entrySpeed });
+    hold(s, {}, DT);
+    expect(s.offer).toBe('missed');
+    hold(s, {}, 5 / entrySpeed);
+    expect([s.gates, s.offer]).toEqual([1, null]);
   });
 
-  it('leaves a pilot alone who swings round a star', () => {
+  it('is not there for one who crosses its plane far out', () => {
+    expect(offered({ x: 700, vx: -10 }, 1.5)).toBeNull();
+  });
+
+  it('is there for a pilot who flies away from the ring for two seconds and is far from it', () => {
+    const away = { z: -600, vz: -200 };
+    expect(offered(away, 2.1)).toBe('away');
+    expect(offered(away, 1.9)).toBeNull();
+    expect(offered({ z: 10, vz: -100 }, 3)).toBeNull();
+    expect(offered({ z: -900, vz: 200 }, 3)).toBeNull();
+  });
+
+  it('is there for one who crawls on an empty tank', () => {
+    expect(offered({ fuel: 0, vz: 50 }, 0.1)).toBe('empty');
+    expect(offered({ fuel: 0, vz: 70 }, 0.1)).toBeNull();
+    expect(offered({ fuel: 1, vz: 50 }, 0.1)).toBeNull();
+  });
+
+  it('leaves a pilot alone who swings round a star, but for the empty tank', () => {
     const light = { at: 200, rate: 1 };
     const leg = { ...LEG, gates: [{ x: 0, y: 0, z: 900, radius: 60, light }] };
-    expect(lost({ leg, z: -500, vz: -200 }, 5)).toBe(false);
+    expect(offered({ leg, z: -500, vz: -200 }, 3)).toBeNull();
+    expect(offered({ leg, x: 300, z: 890 }, 1)).toBeNull();
+    expect(offered({ leg, fuel: 0, vz: 50 }, 0.1)).toBe('empty');
   });
 
-  it('knows one who crawls on an empty tank', () => {
-    expect(lost({ fuel: 0, vz: 50 }, 0.1)).toBe(true);
-    expect(lost({ fuel: 0, vz: 70 }, 0.1)).toBe(false);
-    expect(lost({ fuel: 1, vz: 50 }, 0.1)).toBe(false);
+  it('is what the button waits for', () => {
+    const s = launch();
+    hold(s, { back: true }, backHold + 0.1);
+    expect(s.returns).toBe(0);
+    // Held on from before, it takes its full time from the offer.
+    s.offer = 'missed';
+    hold(s, { back: true }, backHold - 2 * DT);
+    expect(s.returns).toBe(0);
+    hold(s, { back: true }, 2 * DT);
+    expect([s.returns, s.offer]).toEqual([1, null]);
   });
 });
 

@@ -7,7 +7,6 @@ export { lightAt, MIST, rockAt } from '../map/index';
 export {
   clockOf,
   isOpen,
-  LostWatch,
   parOf,
   pushWay,
   RULES_VERSION,

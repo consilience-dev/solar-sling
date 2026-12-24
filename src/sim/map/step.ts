@@ -428,6 +428,11 @@ const ALONG: Readonly<Dir> = [0, 0, 1];
 
 /** The last step went through the disc of a ring, from either side. */
 export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): boolean {
+  return crossedAt(s, from, ring) <= ring.radius * ring.radius;
+}
+
+/** How far from its middle the last step crossed the plane of a ring, squared, cu². Infinite if it did not. */
+export function crossedAt(s: Readonly<Point>, from: Readonly<Dir>, ring: Target): number {
   const [nx, ny, nz] = ring.normal ?? ALONG;
   const ax = from[0] - ring.x;
   const ay = from[1] - ring.y;
@@ -437,10 +442,10 @@ export function isThrough(s: Readonly<Point>, from: Readonly<Dir>, ring: Target)
   const bz = s.z - ring.z;
   const a = ax * nx + ay * ny + az * nz;
   const b = bx * nx + by * ny + bz * nz;
-  if (a < 0 === b < 0) return false;
+  if (a < 0 === b < 0) return Number.POSITIVE_INFINITY;
   const f = a / (a - b);
   const x = lerp(ax, bx, f);
   const y = lerp(ay, by, f);
   const z = lerp(az, bz, f);
-  return x * x + y * y + z * z <= ring.radius * ring.radius;
+  return x * x + y * y + z * z;
 }
