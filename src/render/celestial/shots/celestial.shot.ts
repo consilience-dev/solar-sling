@@ -42,4 +42,13 @@ export default [
   shot('touching-stars', 'touching-stars', [0.2, 0.75, 1.5], [0.2, 0, 0]),
   shot('red-giant-and-dwarf', 'red-giant-and-dwarf', [0.4, 0.5, 1.4], [0.2, 0, 0]),
   shot('shared-skin', 'shared-skin', [0.3, 0.5, 1.4]),
+  // The rest of the catalogue, so that the inventory of assets has a picture of each.
+  shot('red-dwarf', 'red-dwarf', [-0.5, 0.35, 2.4]),
+  shot('white-star', 'white-star', [-0.5, 0.35, 2.4]),
+  shot('red-supergiant', 'red-supergiant', [-0.5, 0.35, 2.4]),
+  shot('magnetar', 'magnetar', [-0.8, 0.8, 4]),
+  shot('galactic-centre', 'galactic-centre', [-0.6, 0.45, 1.6]),
+  shot('gas-giant', 'gas-giant', [-0.5, 0.35, 2.4]),
+  shot('ocean-world', 'ocean-world', [-0.5, 0.35, 2.4]),
+  shot('bare-moon', 'bare-moon', [-0.5, 0.35, 2.4]),
 ];

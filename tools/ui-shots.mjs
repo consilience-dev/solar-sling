@@ -1,5 +1,5 @@
 /**
- * node tools/ui-shots.mjs [--filter <substr>] [--size 1280x720[,800x450]] [--out <dir>] [--scale <n>]
+ * node tools/ui-shots.mjs [--filter <substr>] [--only <id,id>] [--size 1280x720[,800x450]] [--out <dir>] [--scale <n>]
  * Screenshots the interface previews (src/ui/preview.html) from the Vite dev server.
  */
 import { mkdirSync } from 'node:fs';
@@ -11,12 +11,15 @@ import { launch, watchErrors } from './browser.mjs';
 const { values: args } = parseArgs({
   options: {
     filter: { type: 'string', default: '' },
+    only: { type: 'string', default: '' },
     size: { type: 'string', default: '1280x720,800x450' },
     out: { type: 'string', default: 'out/ui-shots' },
     scale: { type: 'string', default: '1' },
   },
 });
 
+/** Exactly these, by id. */
+const only = args.only ? new Set(args.only.split(',')) : null;
 mkdirSync(args.out, { recursive: true });
 const server = await createServer({
   root: join(import.meta.dirname, '..'),
@@ -40,7 +43,7 @@ try {
       // Numbers that count up show their final value.
       reducedMotion: 'reduce',
     });
-    for (const id of names.filter((p) => p.includes(args.filter))) {
+    for (const id of names.filter((p) => p.includes(args.filter) && (!only || only.has(p)))) {
       const page = await context.newPage();
       const errors = watchErrors(page);
       try {

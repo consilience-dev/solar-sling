@@ -1,5 +1,5 @@
 /**
- * npm run shots -- [--filter <substr>] [--scale <0.25..1>] [--out <dir>]
+ * npm run shots -- [--filter <substr>] [--only <id,id>] [--scale <0.25..1>] [--out <dir>]
  * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -15,10 +15,13 @@ const DEFAULT_SIZE = { width: 1280, height: 720 };
 const { values: args } = parseArgs({
   options: {
     filter: { type: 'string', default: '' },
+    only: { type: 'string', default: '' },
     scale: { type: 'string', default: '1' },
     out: { type: 'string', default: 'out/shots' },
   },
 });
+/** Exactly these, by id. */
+const only = args.only ? new Set(args.only.split(',')) : null;
 const scale = Number(args.scale);
 if (!(scale >= 0.25 && scale <= 1)) {
   console.error('--scale must be between 0.25 and 1');
@@ -95,9 +98,10 @@ const browser = await launch();
 const shots = [];
 try {
   const listed = await listShots(browser, server.url);
-  const ids = listed.ids.filter((id) => id.includes(args.filter));
-  const broken = listed.problems.filter((p) => basename(p.file).includes(args.filter));
-  if (ids.length + broken.length === 0) throw new Error(`no shot matches '${args.filter}'`);
+  const ids = listed.ids.filter((id) => id.includes(args.filter) && (!only || only.has(id)));
+  const broken = only ? [] : listed.problems.filter((p) => basename(p.file).includes(args.filter));
+  if (ids.length + broken.length === 0)
+    throw new Error(`no shot matches '${args.only || args.filter}'`);
   for (const { file, message } of broken) {
     shots.push({ id: file, ok: false, failures: [message], seconds: 0 });
     console.log(`FAIL ${file}\n       ${message}`);
