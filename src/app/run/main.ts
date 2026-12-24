@@ -356,7 +356,7 @@ async function start(): Promise<void> {
     follow();
     const waits = !isFlying || (section === 'system' && !isReady);
     if (!waits) {
-      session.steer(held, dt);
+      session.steer(held);
       session.advance(dt, fly);
       follow(dt);
     }

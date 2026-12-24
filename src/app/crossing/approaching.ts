@@ -17,6 +17,11 @@ interface Picture {
 
 const OTHER = '#9fe8ff';
 const STICK = 'left stick';
+const TUNING = {
+  /** The mark glides to the side that was picked, and the picture with it, s for most of the way. */
+  glide: 0.07,
+  back: 'D-pad down',
+};
 
 const movers = (
   controls: Readonly<{ device: Device }>,
@@ -35,6 +40,9 @@ export class Approaching {
   private readonly display: ApproachDisplay;
   private isUp = false;
   private others: readonly OtherMark[] = [];
+  /** The mark on its way to where the pilot has set it. */
+  private readonly shown = { right: 0, up: 0 };
+  private secondsLeft = Number.POSITIVE_INFINITY;
 
   constructor(
     mount: HTMLElement,
@@ -63,7 +71,8 @@ export class Approaching {
     picture: Picture,
   ): void {
     const { shell, mark } = approach;
-    picture.arriveAt(mark, shell);
+    this.glide(mark, now.secondsLeft);
+    picture.arriveAt(this.shown, shell);
     const isWanted = now.turned > 0 && now.part !== 'arrived';
     if (isWanted && !this.isUp) {
       const others = this.others.map(({ name }) => ({ name, color: OTHER }));
@@ -72,14 +81,25 @@ export class Approaching {
         others,
         own: shell.own,
         keys: movers(this.controls, keys),
+        back: this.controls.device === 'pad' ? TUNING.back : (capsOf(keys.back)[0]?.name ?? ''),
       });
     } else if (!isWanted && this.isUp) this.display.show(false);
     this.isUp = isWanted;
     if (!isWanted) return;
     this.display.update({
-      mark,
+      mark: this.shown,
       isLocked: !crossing.isChoosing(now),
       others: this.others.map((other) => (now.secondsLeft <= other.markAt ? other.mark : null)),
     });
+  }
+
+  private glide(mark: Readonly<crossing.Mark>, secondsLeft: number): void {
+    const { shown } = this;
+    const dt = this.secondsLeft - secondsLeft;
+    this.secondsLeft = secondsLeft;
+    // At first, and when a crossing begins again, it is where it belongs.
+    const share = dt >= 0 && Number.isFinite(dt) ? Math.exp(-dt / TUNING.glide) : 0;
+    shown.right = mark.right + (shown.right - mark.right) * share;
+    shown.up = mark.up + (shown.up - mark.up) * share;
   }
 }

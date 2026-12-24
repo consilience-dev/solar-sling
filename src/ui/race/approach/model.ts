@@ -26,6 +26,8 @@ export interface SystemChart {
   discs: readonly (Spot & { long: number; short: number; turned: number })[];
   /** Which way the gas goes. `turn` is up from the right, degrees. What is beyond the star is drawn behind it. */
   flows: readonly (Spot & { turn: number; isFar: boolean })[];
+  /** What the ship meets on each side of the star, three words at most. The places are unit steps from the star. */
+  sides: readonly (Spot & { text: string })[];
 }
 
 export interface ChartMark {
@@ -48,6 +50,7 @@ export interface ApproachPlan {
   others: readonly { name: string; color: string }[];
   /** The computer's own mark, which stays to be seen when the pilot's has moved away from it. */
   own: Readonly<ChartMark>;
-  /** What moves the mark, as printed on the keys or the controller. */
+  /** What picks the side, as printed on the keys or the controller, and what gives it back to the computer. */
   keys: readonly string[];
+  back: string;
 }

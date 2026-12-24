@@ -9,15 +9,18 @@ const DEGREES = 180 / Math.PI;
 const TUNING = {
   /** Arrows round a disc of gas, and how far out they are, shell radii. */
   round: 10,
-  out: 1.15,
+  out: 0.72,
   /**
    * A disc seen from its edge would be a line, and nobody could tell which way it turns. The chart tips it open, so that
    * it is at least so high for its width, with the near side low.
    */
   open: 0.36,
   /** Arrows along a road of gas are so far apart, shell radii. Gas that goes mostly toward the pilot gets none. */
-  apart: 0.6,
+  apart: 0.4,
   across: 0.45,
+  /** A disc lies across the way to the star, with clear space over and under it, if it is seen no more open than this. */
+  edgeOn: 0.4,
+  words: { along: 'with the gas', against: 'against the gas', clear: 'clear space' },
 };
 
 const dot = (a: Place, b: Place) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -101,6 +104,28 @@ export function chartOf(
     });
   };
 
+  /** In a disc the ship flies with the gas or against it. Which one goes by the limb where it passes the star. */
+  const sidesOf = (gas: Mist, disc: Disc) => {
+    const { edgeOn, words } = TUNING;
+    if (Math.abs(dot(disc.normal, course)) > edgeOn) return [];
+    const { away } = tipOf(disc);
+    const limb: Place = cross(disc.normal, course);
+    const long = Math.sqrt(dot(limb, limb));
+    const sides = [1, -1].map((sign) => {
+      const far = (sign * (disc.inner + disc.outer)) / 2 / long;
+      const at = {
+        x: disc.x + limb[0] * far,
+        y: disc.y + limb[1] * far,
+        z: disc.z + limb[2] * far,
+      };
+      const isAlong = dot(map.flowAt(gas, at, [0, 0, 0]), course) > 0;
+      const [x, y] = [(sign * dot(limb, right)) / long, (sign * dot(limb, up)) / long];
+      return { x, y, text: isAlong ? words.along : words.against };
+    });
+    const [x, y] = away;
+    return [...sides, { x, y, text: words.clear }, { x: -x, y: -y, text: words.clear }];
+  };
+
   // The shell stands before the star, which the map also has among its rocks.
   const isStar = (body: { x: number; y: number; z: number }) =>
     body.x === middle[0] && body.y === middle[1] && body.z === middle[2];
@@ -124,5 +149,6 @@ export function chartOf(
       if (gas.tube) return roadFlows(gas, gas.tube.line);
       return gas.disc ? discFlows(gas, gas.disc) : [];
     }),
+    sides: mist.flatMap((gas) => (gas.disc ? sidesOf(gas, gas.disc) : [])),
   };
 }

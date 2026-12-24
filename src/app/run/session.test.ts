@@ -116,17 +116,18 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
       const session = new RunSession(FIRST_RUN, runTuning());
       const pilot = momentum.linePilot(lines.legend);
       while (!starRun.isOver(session.run)) {
-        session.steer(stick, FRAME);
+        session.steer({ ...stick, back: false });
         session.advance(FRAME, pilot);
       }
       return session.run.results[1]!;
     };
     const own = fly({ x: 0, y: 0 });
-    expect(own.mark!.right).toBe(-0.8);
+    expect(own.mark!.right).toBe(-0.55);
     expect(own.markAt).toBe(0.5);
     const moved = fly({ x: 1, y: 0 });
-    expect(moved.mark!.right).toBeGreaterThan(0.9);
-    expect(moved.markAt).toBeLessThan(0.6);
+    expect(moved.mark).toEqual({ right: 1, up: 0 });
+    // At once, as the ship turned.
+    expect(moved.markAt).toBeGreaterThan(2);
     // Where it arrives changes neither clock.
     expect(moved.seconds).toBe(own.seconds);
     expect(JSON.parse(JSON.stringify(moved))).toEqual(moved);

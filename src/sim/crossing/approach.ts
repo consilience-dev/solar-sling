@@ -1,15 +1,18 @@
+import { atan2, cos, PI, sin } from '../../core/dmath';
 import type { CrossingState } from './index';
 
 /**
  * Where the ship arrives. Nothing can turn a ship at these speeds, but a drive can choose where it stops: in the last
- * seconds the pilot moves one mark over the arrival shell of the system ahead, and the brake sets the ship down on it.
+ * seconds the pilot picks a side of the star ahead, and the brake sets the ship down there.
  */
 
 export const APPROACH_TUNING = {
   /** The mark stands fast so long before the arrival, s on the ship's clock. */
   lock: 0.5,
-  /** With the stick held right over, shell radii a second. */
-  pace: 0.9,
+  /** The stick picks a side once it is pushed so far, 0 to 1. */
+  push: 0.5,
+  /** A push that has become smaller by more than this is a hand that lets go, and picks nothing. */
+  ease: 0.05,
   /** A mark is written down in whole steps of one part in so many of the shell's radius, 0.4 cu at 400. */
   steps: 1000,
   /** cu/s along the crossing's line at the arrival. */
@@ -25,27 +28,31 @@ export interface Mark {
 }
 
 /**
- * Where a system can be entered: a disc before its star, square to the way in. It is only wide enough to choose a side
- * of the star and how wide of it to pass. A pilot who could arrive anywhere round the star would arrive straight across
- * it from the gate, and nothing would be left of the turn. Data of the map.
+ * Where a system can be entered: on a ring before its star, square to the way in, or at the computer's own place. The
+ * pilot picks the side of the star and the map says how far out, because at the speed of an arrival the star pulls in
+ * every ship that comes too near and that nobody flies. Data of the map.
  */
 export interface ArrivalShell {
   /** The star's middle, in the map's own axes. */
   readonly middle: Vec;
   /** From the disc to the star's middle, cu. No point of it is nearer than 1,200 cu to a solid body: `nearestSolid`. */
   readonly before: number;
-  /** The farthest that a mark lies to the side of the line through the star's middle, cu. */
+  /** From the line through the star's middle to the ring, cu. */
   readonly radius: number;
   /** The way the ship comes in, and its roof. Units, and square to each other. */
   readonly course: Vec;
   readonly up: Vec;
-  /** The computer's own mark, which stands if the pilot does nothing. */
+  /** The computer's own mark, which stands if the pilot does nothing. It need not lie on the ring. */
   readonly own: Readonly<Mark>;
+  /** The parts of the ring that can be picked, degrees up from the right, `from` below `to`. All of it if left out. */
+  readonly sides?: readonly (readonly [from: number, to: number])[];
 }
 
 export interface Approach {
   readonly shell: ArrivalShell;
   mark: Mark;
+  /** The stick at the last look, to know a push from a hand that lets go. */
+  push: { x: number; y: number };
   /** s before the arrival when the mark was last moved. The computer's own is set as it locks. */
   setAt: number;
 }
@@ -53,6 +60,7 @@ export interface Approach {
 export const newApproach = (shell: ArrivalShell): Approach => ({
   shell,
   mark: { ...shell.own },
+  push: { x: 0, y: 0 },
   setAt: APPROACH_TUNING.lock,
 });
 
@@ -60,28 +68,55 @@ export const newApproach = (shell: ArrivalShell): Approach => ({
 export const isChoosing = ({ turned, secondsLeft }: Readonly<CrossingState>): boolean =>
   turned > 0 && secondsLeft > APPROACH_TUNING.lock;
 
-/** Moves the mark for `dt` seconds of the player's time: `x` to the right and `y` up, -1 to 1. The rim stops it. */
-export function moveMark(
+/** The nearest side that the map allows, both in degrees up from the right. */
+function allowed(wanted: number, sides: ArrivalShell['sides']): number {
+  if (!sides) return wanted;
+  /** Degrees from one direction to another, the short way round. */
+  const between = (a: number, b: number) => {
+    const turn = (((b - a) % 360) + 360) % 360;
+    return Math.min(turn, 360 - turn);
+  };
+  const isIn = ([from, to]: readonly [number, number]) =>
+    (((wanted - from) % 360) + 360) % 360 <= to - from;
+  if (sides.some(isIn)) return wanted;
+  const ends = sides.flat();
+  return ends.reduce(
+    (best, end) => (between(wanted, end) < between(wanted, best) ? end : best),
+    ends[0] ?? wanted,
+  );
+}
+
+/**
+ * One push of the stick, `x` to the right and `y` up, sets the mark on that side of the star, and there it stays when
+ * the hand lets go. `back` gives it to the computer again.
+ */
+export function pickSide(
   approach: Approach,
   now: Readonly<CrossingState>,
-  { x, y }: Readonly<{ x: number; y: number }>,
-  dt: number,
+  { x, y, back }: Readonly<{ x: number; y: number; back: boolean }>,
 ): void {
-  if (!isChoosing(now) || (x === 0 && y === 0)) return;
-  const { pace } = APPROACH_TUNING;
-  const { mark } = approach;
-  const right = mark.right + x * pace * dt;
-  const up = mark.up + y * pace * dt;
-  const wide = Math.max(1, Math.sqrt(right * right + up * up));
-  mark.right = right / wide;
-  mark.up = up / wide;
+  const { push: had, shell, mark } = approach;
+  const [far, before] = [Math.sqrt(x * x + y * y), Math.sqrt(had.x * had.x + had.y * had.y)];
+  const isNew = x !== had.x || y !== had.y;
+  // A push that is held already as the choice opens counts too.
+  if (!isChoosing(now)) return;
+  approach.push = { x, y };
+  let { right, up } = mark;
+  if (back) ({ right, up } = shell.own);
+  // Of two keys that are let go one after the other, the second would be a side of its own.
+  else if (isNew && far >= APPROACH_TUNING.push && far >= before - APPROACH_TUNING.ease) {
+    const side = (allowed((atan2(y, x) * 180) / PI, shell.sides) * PI) / 180;
+    [right, up] = [cos(side), sin(side)];
+  }
+  if (right === mark.right && up === mark.up) return;
+  approach.mark = { right, up };
   approach.setAt = now.secondsLeft;
 }
 
 /** The mark as it is flown and written down. */
 export function lockedMark({ mark: { right, up } }: Approach): Mark {
   const { steps } = APPROACH_TUNING;
-  // Toward the middle, so that a mark on the rim does not leave the shell.
+  // Toward the middle, so that a mark never lies beyond the ring.
   const whole = (v: number) => (Math.trunc(v * steps) + 0) / steps;
   return { right: whole(right), up: whole(up) };
 }

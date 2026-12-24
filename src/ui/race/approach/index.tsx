@@ -18,6 +18,10 @@ const TUNING = {
   aspect: 1.2,
   mark: { ring: 9, dot: 2.5, tick: 6 },
   other: 5,
+  /** The words for a side stand so far out, shell radii. Beside the star they take a line each for the first and the rest. */
+  side: { out: 1.28, line: 14, middle: 5, beside: 0.7 },
+  /** So near to the word for the gate, units, they go below it. */
+  clearOfGate: { x: 60, y: 44 },
   /** The computer's own mark shows once the pilot's is so far from it, shell radii. */
   moved: 0.04,
 };
@@ -48,13 +52,17 @@ const at = ({ x, y }: Spot) => ({ cx: x * unit, cy: -y * unit });
 const placed = (mark: Readonly<ChartMark> | null): string =>
   mark ? `translate(${(mark.right * unit).toFixed(1)} ${(-mark.up * unit).toFixed(1)})` : '';
 
-/** The gate where it is, or an arrow at the edge toward it. */
-const Gate = ({ gate }: { gate: Round }) => {
+/** Where the gate is drawn: at its place, or at the edge on the way to it. */
+function gatePlace(gate: Round) {
   const { inside } = TUNING;
   const { cx, cy } = at(gate);
   const over = Math.max(Math.abs(cx) / (width / 2 - inside), Math.abs(cy) / (high / 2 - inside));
   const isOut = over > 1;
-  const [x, y] = isOut ? [cx / over, cy / over] : [cx, cy];
+  return { cx, cy, isOut, x: isOut ? cx / over : cx, y: isOut ? cy / over : cy };
+}
+
+const Gate = ({ gate }: { gate: Round }) => {
+  const { cx, cy, isOut, x, y } = gatePlace(gate);
   return (
     <g class="chart-gate" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
       {isOut ? (
@@ -85,6 +93,36 @@ const Flows = ({ flows }: Pick<SystemChart, 'flows'>) => (
     })}
   </>
 );
+
+const Sides = ({ chart: { sides, gate } }: { chart: SystemChart }) => {
+  const { side, clearOfGate } = TUNING;
+  const { out, line, middle, beside } = side;
+  const taken = gate && gatePlace(gate);
+  return (
+    <>
+      {sides.map(({ x, y, text }, i) => {
+        const { cx, cy } = at({ x: x * out, y: y * out });
+        const isNear =
+          taken && Math.abs(cx - taken.x) < clearOfGate.x && Math.abs(cy - taken.y) < clearOfGate.y;
+        const [first, ...rest] = text.split(' ');
+        const lines = Math.abs(x) > beside ? [first, rest.join(' ')] : [text];
+        return (
+          <text
+            key={i}
+            class="chart-side"
+            transform={`translate(${cx.toFixed(1)} ${(isNear ? taken.y + clearOfGate.y : cy).toFixed(1)})`}
+          >
+            {lines.map((words, j) => (
+              <tspan key={words} x={0} y={middle + j * line}>
+                {words}
+              </tspan>
+            ))}
+          </text>
+        );
+      })}
+    </>
+  );
+};
 
 const Bodies = ({ chart }: { chart: SystemChart }) => (
   <>
@@ -132,10 +170,11 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
       <svg viewBox={BOX} aria-hidden="true">
         <Bodies chart={plan.chart} />
         <circle class="chart-shell" r={unit} />
+        <Sides chart={plan.chart} />
         {shows.hasMoved.value && (
           <g class="chart-own" transform={placed(plan.own)}>
             <circle r={ring} />
-            <text y={ring + 13}>computer</text>
+            <text y={-ring - 5}>{isLocked ? 'computer' : `computer (${plan.back})`}</text>
           </g>
         )}
         {plan.others.map(({ name, color }, i) => {
@@ -164,7 +203,7 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
             {plan.keys.map((key) => (
               <kbd key={key}>{key}</kbd>
             ))}
-            <span>move the mark</span>
+            <span>pick the side</span>
           </>
         )}
       </p>

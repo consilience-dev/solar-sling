@@ -6,9 +6,9 @@ import {
   crossingAt,
   isChoosing,
   lockedMark,
-  moveMark,
   nearestSolid,
   newApproach,
+  pickSide,
   planCrossing,
 } from './index';
 
@@ -22,7 +22,8 @@ const SHELL: ArrivalShell = {
 };
 const c = planCrossing(4.2, 1);
 const at = (left: number) => crossingAt(c, c.aboard - left);
-const DT = 1 / 60;
+const NONE = { x: 0, y: 0, back: false };
+const push = (x: number, y: number) => ({ x, y, back: false });
 
 describe('the approach', () => {
   it('is open from the flip until half a second before the arrival', () => {
@@ -35,31 +36,69 @@ describe('the approach', () => {
 
   it("keeps the computer's own mark for hands that do nothing", () => {
     const approach = newApproach(SHELL);
-    moveMark(approach, at(3), { x: 0, y: 0 }, DT);
+    pickSide(approach, at(3), NONE);
     expect(lockedMark(approach)).toEqual(SHELL.own);
     expect(approach.setAt).toBe(APPROACH_TUNING.lock);
   });
 
-  it('moves the mark while it is open, and remembers when', () => {
+  it('sets the mark on a side of the star with one push, where it stays', () => {
     const approach = newApproach(SHELL);
-    moveMark(approach, at(3), { x: 1, y: -0.5 }, 0.1);
-    expect(approach.mark.right).toBeCloseTo(-0.41, 9);
-    expect(approach.mark.up).toBeCloseTo(-0.245, 9);
+    pickSide(approach, at(3), push(1, 0));
+    expect(lockedMark(approach)).toEqual({ right: 1, up: 0 });
     expect(approach.setAt).toBeCloseTo(3, 9);
-    const { mark } = structuredClone(approach);
-    moveMark(approach, at(0.4), { x: 1, y: 1 }, 0.1);
-    expect(approach.mark).toEqual(mark);
+    // Neither holding it nor letting go moves it again.
+    pickSide(approach, at(2.9), push(1, 0));
+    pickSide(approach, at(2.8), NONE);
+    expect(lockedMark(approach)).toEqual({ right: 1, up: 0 });
+    expect(approach.setAt).toBeCloseTo(3, 9);
+    // Too late.
+    pickSide(approach, at(0.4), push(0, 1));
+    expect(lockedMark(approach)).toEqual({ right: 1, up: 0 });
     // The map's own mark is another pilot's too.
     expect(SHELL.own).toEqual({ right: -0.5, up: -0.2 });
   });
 
-  it('slides along the rim and never beyond it', () => {
+  it('keeps a slanting side when its two keys are let go one after the other', () => {
     const approach = newApproach(SHELL);
-    for (let i = 0; i < 300; i++) moveMark(approach, at(3), { x: 1, y: 0.6 }, DT);
-    const { right, up } = lockedMark(approach);
-    expect(Math.hypot(right, up)).toBeLessThanOrEqual(1);
-    expect(Math.hypot(right, up)).toBeGreaterThan(0.99);
-    expect(right).toBeGreaterThan(0.8);
+    for (const hands of [push(0, 1), push(1, 1), push(1, 0), push(1, 0), NONE])
+      pickSide(approach, at(3), hands);
+    expect(approach.mark.right).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(approach.mark.up).toBeCloseTo(Math.SQRT1_2, 9);
+  });
+
+  it('follows a stick that goes round at its rim, and not one that is hardly pushed or comes back', () => {
+    const approach = newApproach(SHELL);
+    pickSide(approach, at(3), push(0.3, 0));
+    expect(approach.mark).toEqual(SHELL.own);
+    for (let way = 0; way <= 90; way += 3) {
+      const angle = (way * Math.PI) / 180;
+      pickSide(approach, at(3), push(0.98 * Math.cos(angle), 0.98 * Math.sin(angle)));
+    }
+    expect(approach.mark.up).toBeCloseTo(1, 9);
+    pickSide(approach, at(3), push(0.3, 0.6));
+    expect(approach.mark.up).toBeCloseTo(1, 9);
+  });
+
+  it('gives the mark back to the computer', () => {
+    const approach = newApproach(SHELL);
+    pickSide(approach, at(3), push(0, 1));
+    pickSide(approach, at(2), { ...NONE, back: true });
+    expect(lockedMark(approach)).toEqual(SHELL.own);
+  });
+
+  it('goes to the nearest side that the map allows', () => {
+    const shell: ArrivalShell = { ...SHELL, sides: [[-30, 60] as const, [150, 200] as const] };
+    const side = (x: number, y: number) => {
+      const approach = newApproach(shell);
+      pickSide(approach, at(3), push(x, y));
+      const { right, up } = approach.mark;
+      return Math.round((Math.atan2(up, right) * 180) / Math.PI);
+    };
+    expect(side(1, 0)).toBe(0);
+    expect(side(-1, 0)).toBe(180);
+    expect(side(0, 1)).toBe(60);
+    expect(side(0, -1)).toBe(-30);
+    expect(side(-1, -1)).toBe(-160);
   });
 
   it('puts the ship on the mark, before the star, flying along the line whatever the mark', () => {

@@ -207,7 +207,7 @@ const card = make(
   make(
     'p',
     { className: 'keys' },
-    'Enter or A to go, again at any time with R. In the brake W, A, S and D or the left stick move the mark where you arrive. Drag or the right stick looks around. The ships on the two boards are examples.',
+    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. The ships on the two boards are examples.',
   ),
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),
@@ -323,7 +323,7 @@ function frame(dt: number, took = dt): void {
   if (isFlying || seconds > 0) seconds += dt;
   const aboard = crossing.aboardAfter(plan, showing, seconds);
   crossing.crossingAt(plan, aboard, state);
-  if (isFlying) crossing.moveMark(approach, state, held, dt);
+  if (isFlying) crossing.pickSide(approach, state, held);
   approaching.update(approach, state, DEFAULT_KEYS, picture);
   fillMoment(moment, showing, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);

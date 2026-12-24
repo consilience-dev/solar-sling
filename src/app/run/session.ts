@@ -97,10 +97,10 @@ export class RunSession {
     return crossing.shownAfter(this.run.crossing!, this.showing, this.run.crossed);
   }
 
-  /** The stick of the approach for the next `dt` seconds: right and up, -1 to 1. */
-  steer(stick: Readonly<{ x: number; y: number }>, dt: number): void {
+  /** The hands in the approach: the stick, right and up, -1 to 1, and the way back to the computer's own mark. */
+  steer(hands: Readonly<{ x: number; y: number; back: boolean }>): void {
     const { approach, moment } = this.run;
-    if (approach && !this.run.system) crossing.moveMark(approach, moment, stick, dt);
+    if (approach && !this.run.system) crossing.pickSide(approach, moment, hands);
   }
 
   private cross(dt: number): void {

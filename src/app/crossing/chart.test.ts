@@ -3,11 +3,11 @@ import { fetchNextStar, NEXT_SHELL } from './next-star';
 
 it('draws the Lighthouse as the incoming pilot sees it', async () => {
   const chart = await fetchNextStar();
-  expect(chart.star).toEqual({ x: 0, y: 0, radius: 240 / 400 });
-  expect(chart.light).toBeCloseTo(300 / 400, 9);
+  expect(chart.star).toEqual({ x: 0, y: 0, radius: 240 / 650 });
+  expect(chart.light).toBeCloseTo(300 / 650, 9);
   // The gate is to the right and high, and far beyond the disc.
-  expect(chart.gate!.x).toBeCloseTo(2050 / 400, 9);
-  expect(chart.gate!.y).toBeCloseTo(800 / 400, 9);
+  expect(chart.gate!.x).toBeCloseTo(2050 / 650, 9);
+  expect(chart.gate!.y).toBeCloseTo(800 / 650, 9);
   // The computer's own mark is on the side of the gas.
   const { own } = NEXT_SHELL;
   const { x, y } = chart.roads[0]!.line[0]!;
@@ -26,6 +26,19 @@ it('draws the Lighthouse as the incoming pilot sees it', async () => {
   expect(across(false).length).toBeGreaterThan(0);
   expect(new Set(across(false))).toEqual(new Set([-1]));
   expect(new Set(across(true))).toEqual(new Set([1]));
+  // The four sides are named: the gas comes toward the pilot on one limb and goes the ship's way on the other.
+  const named = Object.fromEntries(chart.sides.map(({ x, y, text }) => [text, [x, y]]));
+  expect(chart.sides.map(({ text }) => text).sort()).toEqual([
+    'against the gas',
+    'clear space',
+    'clear space',
+    'with the gas',
+  ]);
+  for (const { x, y } of chart.sides) expect(Math.hypot(x, y)).toBeCloseTo(1, 1);
+  expect(Math.sign(named['with the gas']![0]!)).toBe(Math.sign(own.right));
+  // Neither the ring nor the computer's own mark is within the star's bright line.
+  expect(chart.light).toBeLessThan(1);
+  expect(Math.hypot(own.right, own.up)).toBeGreaterThan(chart.light);
   // The plume goes to the gate.
   const toGate = Math.atan2(chart.gate!.y, chart.gate!.x) * (180 / Math.PI);
   expect(chart.flows.some((f) => f.x > 1.3 && Math.abs(f.turn - toGate) < 10)).toBe(true);
