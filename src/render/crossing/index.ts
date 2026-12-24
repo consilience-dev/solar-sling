@@ -1,0 +1,359 @@
+import { Color, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import type { BodySpec, FrameInfo, LegSpec, QualitySettings, StarVisual } from '@/contracts';
+import { momentum } from '@/sim';
+import { createStarView } from '../bodies/star';
+import { PALETTES } from '../core/palettes';
+import { createRenderer } from '../core/renderer';
+import type { LightInfo } from '../core/types';
+import {
+  type CruiseSceneView,
+  registerCruiseView,
+  type SceneSource,
+  type ViewHost,
+} from '../core/views';
+// Brings in the sky and nebula layers.
+import '../cruise';
+import { type CameraValues, FlightCamera } from '../momentum/camera';
+import { pointOn } from '../momentum/points';
+import { attitudeOf, createFlightPose } from '../momentum/pose';
+import { TumblingShip } from '../momentum/ship';
+import { legFor, StandIn } from '../momentum/stand-in';
+import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { boostOf, dopplerOf, seenDirection } from './boost';
+import { MainDrive } from './drive';
+import { Glare } from './glare';
+import { levelContext } from './level-context';
+import { LightAhead, pointStar } from './light';
+import { type CrossingMoment, driveAt, flipAt } from './moment';
+import { Shield } from './shield';
+import { LevelSky, skyLight } from './sky';
+
+export type { CrossingMoment } from './moment';
+
+const TUNING = {
+  /** The ship is never damaged here. Full marks out of this many. */
+  hull: 4,
+  near: 0.5,
+  far: 60_000,
+  /** Speed in a system, and so at both ends of a crossing, cu/s. */
+  speed: 160,
+  /** cu in a light-year, at 25 km to the cu. */
+  cuPerLy: 9.4607e12 / 25,
+  /** Without another place given: beyond this many light-years no constellation is left. */
+  newSkyLy: 100,
+  /** Without a star given: a white dwarf like the Lighthouse, so far from the place where the ship arrives, cu. */
+  star: { radius: 240, tempK: 25_000, at: 2600 },
+  starLook: {
+    ...{ type: 'star', tempK: 25_000, lumClass: 'whiteDwarf', activity: 0.2 },
+    ...{ coronaScale: 1.5, seed: 5 },
+  } satisfies StarVisual,
+  /** Farthest that the star's body is drawn, cu. Beyond it is drawn here, smaller. */
+  farStar: 30_000,
+  /** The star's glare gives way to its body while its radius grows between these tangents. */
+  body: [0.004, 0.03] as const,
+  /** Light from ahead on the hull, beside the ship's own lamp of 1. */
+  onHull: 5,
+  /** The knot takes over from the single stars between these levels. */
+  knot: [3, 5.5] as const,
+  /** The dust's bar is as long as the patch that holds the front half of the sky. Below this tangent it is a point. */
+  bar: { least: 0.0012, most: 0.05 },
+  kick: { ignite: 9, brake: 5, jolt: 0.35 },
+  bloom: { rest: 1, fast: 0.6, level: 3 },
+};
+
+const smooth = (from: number, to: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+/** The star of the system that the ship comes to. */
+export interface ArrivalStar {
+  /** From the ship to the star at the moment of arrival, world axes, cu. */
+  offset: Vector3;
+  radius: number;
+  look: StarVisual;
+}
+
+export interface CrossingScene {
+  /** Light-years. */
+  distance: number;
+  /** The course that the ship leaves, whose sky it takes along. Without it, one of the model's own. */
+  from?: momentum.FlightLeg;
+  /** The sky it comes to. Without it: the same constellations a little moved, or other ones after a long way. */
+  to?: LegSpec;
+  star?: ArrivalStar;
+  /** World axes: the ship at the gate, where it arrives in the next system, and the way it flies. */
+  start?: Vector3;
+  end?: Vector3;
+  course?: Vector3;
+  /** Its roof at the gate. */
+  up?: Vector3;
+}
+
+export interface CrossingView extends SceneSource {
+  load(scene: CrossingScene): Promise<void>;
+  update(moment: CrossingMoment, frame: FrameInfo): void;
+  /** The next `update` shows another moment: the camera and the ship begin anew. */
+  jump(): void;
+  /** The right stick, each -1 to 1, right and pulled back positive. */
+  look(x: number, y: number): void;
+  setCameraValues(values: Partial<CameraValues>): void;
+  dispose(): void;
+}
+
+/** Another sky of the same kind, for a ship that has come so far that no star is where it was. */
+function elsewhere(spec: LegSpec): LegSpec {
+  const { backdrop } = spec;
+  const seed = backdrop.seed + 7919;
+  return {
+    ...spec,
+    seed: spec.seed + 7919,
+    backdrop: {
+      ...backdrop,
+      seed,
+      paletteFrom: backdrop.paletteTo,
+      regionFrom: backdrop.regionTo,
+      radiusLyFrom: backdrop.radiusLyTo,
+      nebulae: backdrop.nebulae.map((n, i) => ({
+        ...n,
+        x: -n.x * 0.8,
+        y: -n.y * 0.7 + 200 * i,
+        seed: n.seed + 53,
+      })),
+    },
+  };
+}
+
+/**
+ * A crossing between two stars in one shot. The scene follows the ship's clock and its level and nothing else, so any
+ * moment of it can be drawn by itself.
+ */
+export function createCrossingView(host: ViewHost): CrossingView {
+  const { post } = host;
+  const { ctx, boost } = levelContext(host.ctx);
+  if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
+    installRelativityLUTs(ctx.shared);
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(70, host.aspect, TUNING.near, TUNING.far);
+  const chase = new FlightCamera(camera);
+  chase.mode = 'free';
+  chase.freeLooks = 'travel';
+  const pose = createFlightPose();
+  const base = momentum.makeLeg(1);
+  const lights = new LightAhead();
+  const drive = new MainDrive(ctx);
+  const shield = new Shield();
+  const ahead = new Glare(ctx, 'light-ahead');
+  const starGlare = new Glare(ctx, 'next-star-glare');
+  const ship = new TumblingShip(host.ctx, TUNING.hull);
+  scene.add(ship.object, drive.object, shield.object, ahead.object, starGlare.object);
+
+  const course = new Vector3(0, 0, -1);
+  const roof = new Vector3(0, 1, 0);
+  const start = new Vector3();
+  const end = new Vector3();
+  const offset = new Vector3();
+  const [rest, seen, engine, fire, side] = Array.from({ length: 5 }, () => new Vector3()) as [
+    ...[Vector3, Vector3, Vector3, Vector3, Vector3],
+  ];
+  const onHull: LightInfo = {
+    ...{ position: new Vector3(), color: new Color(), intensity: 0, radius: 1 },
+  };
+  let parts: ReturnType<typeof build> | null = null;
+  let level = 0;
+  let last: number | null = null;
+
+  function build(asked: CrossingScene) {
+    const leg = asked.from ?? base;
+    const spec = legFor(leg);
+    const from = new LevelSky(spec, ctx, camera);
+    const isFar = asked.distance >= TUNING.newSkyLy;
+    const to = asked.to || isFar ? new LevelSky(asked.to ?? elsewhere(spec), ctx, camera) : null;
+    if (!to) from.moveOn(asked.distance, course);
+    const { star } = TUNING;
+    const next: ArrivalStar = asked.star ?? {
+      offset: course.clone().multiplyScalar(star.at),
+      radius: star.radius,
+      look: TUNING.starLook,
+    };
+    // At the speed where its body shows, its colour hardly shifts. Its place is worked out here and not in its shader.
+    const shared = { ...host.ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
+    const body = createStarView({ id: -1, radius: next.radius } as BodySpec, next.look, {
+      ...host.ctx,
+      shared,
+    });
+    scene.add(from.object, body.object);
+    if (to) scene.add(to.object);
+    const { rocks: _, ...rocks } = leg;
+    const bare: momentum.FlightLeg = { ...rocks, rocks: [] };
+    return { leg: bare, from, to, next, body, state: momentum.createFlight(bare, 0) };
+  }
+  let standIn: StandIn | null = null;
+
+  function unload(): void {
+    parts?.from.dispose();
+    parts?.to?.dispose();
+    parts?.body.dispose();
+    parts = null;
+    ctx.shared.uRelEye.value = 1;
+  }
+
+  function placeStar(moment: CrossingMoment, frame: FrameInfo): number {
+    const { next, body } = parts!;
+    const { cuPerLy, farStar, body: grown } = TUNING;
+    offset.copy(next.offset).addScaledVector(course, Math.max(0, moment.leftLy) * cuPerLy);
+    const away = offset.length();
+    rest.copy(offset).divideScalar(away);
+    const shift = dopplerOf(rest, course, boost.value);
+    seenDirection(rest, course, boost.value, seen);
+    // Half the angle of its disc, made smaller by the shift.
+    const wide = Math.tan(Math.asin(Math.min(0.999, next.radius / away)) / 2) / shift;
+    const tangent = Math.tan(2 * Math.atan(wide));
+    const drawn = Math.min(away, farStar);
+    body.object.position.copy(pose.position).addScaledVector(seen, drawn);
+    const radius = Math.sin(2 * Math.atan(wide)) * drawn;
+    body.object.visible = tangent > grown[0] * 0.25;
+    body.object.scale.setScalar(radius / next.radius);
+    body.update({ time: frame.time, dt: frame.dt, lights: [], camera, modeBlend: 1 }, next.radius);
+    const light = pointStar(next.look.tempK, Math.PI * (next.radius / away) ** 2, shift);
+    const isBody = smooth(grown[0], grown[1], tangent);
+    const glare = starGlare.update(seen, light, 1 - isBody);
+    return Math.max(glare, isBody);
+  }
+
+  function lightHull(aheadGlare: number, starShare: number, starSeen: Vector3): void {
+    const isStar = starShare > aheadGlare;
+    const share = Math.max(aheadGlare, starShare);
+    onHull.position.copy(pose.position).addScaledVector(isStar ? starSeen : course, 1000);
+    if (isStar) onHull.color.set(0.72, 0.84, 1);
+    else onHull.color.fromArray(lights.at(level).color);
+    onHull.intensity = TUNING.onHull * share * share;
+  }
+
+  return {
+    scene,
+    camera,
+
+    async load(asked) {
+      unload();
+      course.copy(asked.course ?? course.set(0, 0, -1)).normalize();
+      roof.copy(asked.up ?? roof.set(0, 1, 0));
+      roof.addScaledVector(course, -roof.dot(course)).normalize();
+      start.copy(asked.start ?? start.set(0, 0, 0));
+      end.copy(asked.end ?? end.set(0, 0, 0));
+      parts = build(asked);
+      standIn = new StandIn(parts.from.spec);
+      ship.settle();
+      chase.reset();
+      last = null;
+    },
+
+    update(moment, frame) {
+      if (!parts || !standIn) return;
+      const { dt, time } = frame;
+      const { seconds, total } = moment;
+      level = Math.max(0, moment.level);
+      boost.value = boostOf(level);
+      const half = total / 2;
+      const isThere = seconds > half;
+      // Around the ship lie only things of a system. It leaves one and comes to the other at the same 160 cu/s, and in
+      // the middle, where nothing of either is seen, it changes from the one to the other.
+      pose.position
+        .copy(isThere ? end : start)
+        .addScaledVector(course, TUNING.speed * (isThere ? seconds - total : seconds));
+      pose.velocity.copy(course).multiplyScalar(TUNING.speed);
+      pose.course.copy(course);
+      const flip = flipAt(moment);
+      pose.nose.copy(course).applyAxisAngle(roof, flip.angle);
+      pose.up.copy(roof);
+      attitudeOf(pose.nose, pose.up, pose.attitude);
+      pose.turn.set(0, flip.rate, 0);
+      pose.w = 0;
+
+      const { kick } = TUNING;
+      const brakeAt = Math.max(total - moment.burn, half + 0.5);
+      if (last !== null && last < 0 && seconds >= 0) {
+        chase.punch(kick.ignite);
+        chase.jolt(kick.jolt);
+      }
+      if (last !== null && last < brakeAt && seconds >= brakeAt) chase.punch(kick.brake);
+      last = seconds;
+      chase.update(pose, end, dt, time, ctx.quality.shake);
+
+      const beta = Math.tanh(level * Math.LN2);
+      setRelativity(ctx.shared, side.copy(course).multiplyScalar(beta), camera.position, true);
+      post.aberration = beta * (1 - smooth(3, 7, level));
+      const { bloom } = TUNING;
+      post.bloom = bloom.rest + (bloom.fast - bloom.rest) * smooth(0, bloom.level, level);
+
+      const sky = isThere && parts.to ? parts.to : parts.from;
+      const other = sky === parts.from ? parts.to : parts.from;
+      const state = standIn.follow(parts.leg, pose, parts.state);
+      // The sky of the next system is painted strip by strip in the meantime.
+      other?.update(state, frame, level, false);
+      if (other) other.object.visible = false;
+      sky.update(state, frame, level, isThere);
+      const { paletteFrom } = sky.spec.backdrop;
+      post.lift.copy(PALETTES[paletteFrom][0]!).multiplyScalar(skyLight(level));
+
+      const { knot, bar } = TUNING;
+      const patch = Math.min(bar.most, 1 / boost.value);
+      const glare = ahead.update(
+        course,
+        lights.at(level),
+        smooth(knot[0], knot[1], level),
+        patch > bar.least ? patch : 0,
+      );
+      const starShare = placeStar(moment, frame);
+      lightHull(glare, starShare, seen);
+
+      const power = driveAt(moment);
+      pointOn(pose, 'engine', engine);
+      fire.copy(pose.nose).negate();
+      drive.update(engine, fire, power, time);
+      shield.update(pose.position, course, level);
+      parts.state.thrusting = power > 0.5;
+      ship.update(parts.state, pose, camera, time, dt, onHull);
+    },
+
+    jump() {
+      chase.reset();
+      ship.settle();
+      last = null;
+    },
+    look: (x, y) => chase.setLook(x, y),
+    setCameraValues(values) {
+      Object.assign(chase.values, values);
+    },
+    prepare(frame) {
+      const { from, to } = parts ?? {};
+      if (from?.object.visible) from.prepare(frame, level);
+      if (to?.object.visible) to.prepare(frame, level);
+    },
+    resize(aspect) {
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    },
+    contextRestored() {
+      parts?.from.contextRestored();
+      parts?.to?.contextRestored();
+    },
+    dispose() {
+      unload();
+      for (const part of [ship, drive, shield, ahead, starGlare]) part.dispose();
+    },
+  };
+}
+
+/** The game's renderer with a crossing in place of the flight. Call `game.render(frame)`. */
+export async function openCrossing(
+  canvas: HTMLCanvasElement,
+  quality: QualitySettings,
+  renderer?: WebGLRenderer,
+) {
+  registerCruiseView((host) => createCrossingView(host) as unknown as CruiseSceneView);
+  const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
+  await game.init(canvas, quality);
+  game.setMode('cruise');
+  return { game, view: game.cruise as unknown as CrossingView };
+}
