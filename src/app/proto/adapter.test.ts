@@ -28,6 +28,7 @@ import {
   LIGHTHOUSE_AT,
   nextCourse,
 } from './courses';
+import { defaultTuning } from './ghost-race';
 
 await fetchAllMaps();
 
@@ -59,6 +60,14 @@ describe('courses', () => {
       expect(sum).toBeGreaterThanOrEqual(0.45 - 1e-9);
       expect(sum).toBeLessThan(0.5);
     }
+  });
+
+  it('give the ship boosts, but none in a system, where the ghosts have none either', () => {
+    const chargesOf = (number: number) => {
+      const leg = courseFor(number, 1);
+      return momentum.createFlight(leg, 0.8, defaultTuning(leg, {})).boostCharges;
+    };
+    expect([1, LIGHTHOUSE_AT, 1].map(chargesOf)).toEqual([3, 0, 3]);
   });
 
   it('begin with the star, and then go on by number', () => {
