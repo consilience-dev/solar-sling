@@ -49,6 +49,7 @@ export class Glare {
           uGlare: { value: 0 },
           uReach: { value: 1 },
           uBar: { value: 0 },
+          uPainted: { value: 1 },
         },
         defines: {
           CORE: vec(TUNING.core),
@@ -67,8 +68,8 @@ export class Glare {
     this.object.renderOrder = -800;
   }
 
-  /** `show` 0 to 1 fades it. `bar` is half the length of the band that the light comes from, as a tangent. */
-  update(to: Vector3, light: Light, show = 1, bar = 0): number {
+  /** `painted` 0 leaves out the rays and the veil. `show` 0 to 1 fades it. `bar` is half the length of the band that the light comes from, as a tangent. */
+  update(to: Vector3, light: Light, show = 1, bar = 0, painted = 1): number {
     const { reach } = TUNING;
     const { uniforms } = this.object.material;
     const glare = glareOf(light.suns) * show;
@@ -76,6 +77,7 @@ export class Glare {
     this.color.fromArray(light.color);
     uniforms.uGlare!.value = glare;
     uniforms.uBar!.value = bar;
+    uniforms.uPainted!.value = painted;
     uniforms.uReach!.value = reach[0] + bar + reach[1] * glare * glare;
     this.object.visible = glare > 0;
     return glare;
