@@ -94,8 +94,11 @@ const TUNING = {
     [3, 0, 0],
   ] as Vec[],
   leastArc: 12,
-  /** Roads that turn round one star and then round another: heights, speeds round both, and charges. */
-  double: { heights: [60, 200], speeds: [280, 560], charges: [1, 4] },
+  /**
+   * Roads that turn round one star and then round another: heights and speeds, each round either. They leave with what
+   * two stars gave them: one that waits for more goes round again, and is no start for a quick road.
+   */
+  double: { heights: [100, 300], speeds: [300, 560] },
   /** For every plan that turns once and goes on to the next round, so many go on that turn twice. */
   doubles: 1,
   /** How often a change to a road that turns twice is one to its second turn. */
@@ -305,7 +308,7 @@ function sidesOf(back: Vec, star: Star): Vec[] {
 
 /** Round one star, then round another, then to the gate. */
 function* gridTwice(place: Place, star: number, other: number): Generator<Plan> {
-  const { heights, speeds, charges } = TUNING.double;
+  const { heights, speeds } = TUNING.double;
   const [a, b] = [place.stars[star]!, place.stars[other]!];
   const over = minus(b.middle, a.middle);
   const both = [false, true];
@@ -319,17 +322,17 @@ function* gridTwice(place: Place, star: number, other: number): Generator<Plan> 
         const mark = marksToward(place, aside).at(-1)!;
         for (const next of seconds)
           for (const speed of speeds)
-            for (const charge of charges)
+            for (const after of speeds)
               yield {
                 ...PLAIN,
                 ...way,
                 star,
                 mark,
                 speeds: [FLAT_OUT, speed, TUNING.speedOut],
-                charge,
-                isEarly: speed < FLAT_OUT,
+                charge: 0,
+                isEarly: true,
                 boosts: [0, 0, 0],
-                second: { ...next, star: other, speed, turns: ['engine', 'engine'] },
+                second: { ...next, star: other, speed: after, turns: ['engine', 'engine'] },
               };
       }
 }
