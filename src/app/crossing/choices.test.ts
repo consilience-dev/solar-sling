@@ -13,7 +13,7 @@ import {
   SLIDERS,
 } from './choices';
 
-const START: Choices = { lightYears: 4, charge: 1, k: 1 / 3, mark: 4, isCruise: true };
+const START: Choices = { lightYears: 4, charge: 1, k: 1 / 3, mark: 4, isCruise: true, look: 'sky' };
 const plan = (change: Partial<Choices> = {}) => planOf(crossing, { ...START, ...change });
 
 describe('the choices before a crossing', () => {

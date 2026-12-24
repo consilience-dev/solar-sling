@@ -9,16 +9,17 @@ import { createRaceDisplay, type FlightData } from '@/ui/race';
 import { createCrossingDisplay } from '@/ui/race/crossing';
 import { createTimeline } from '@/ui/race/timeline';
 import type { Commands } from '../controls/bindings';
-import { aim, Controls, noHands, nothingHeld } from '../controls/input';
+import { aim, Controls, isTouched, noHands, nothingHeld } from '../controls/input';
 import { Approaching } from '../crossing/approaching';
 import { displayNow, displayPlan } from '../crossing/choices';
+import { heardOf } from '../crossing/heard';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
 import { fetchNextStar } from '../crossing/next-star';
 import { HULL } from '../proto/adapter';
 import { crossingAhead } from '../proto/crossing';
 import { el } from '../proto/dom';
-import { keyboardRows, padRows } from '../proto/hud';
+import { keyboardRows, padRows, withoutBoosts } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
 import { Hints } from './hints';
@@ -32,8 +33,6 @@ const TUNING = {
   /** A longer frame than this is not caught up on, s. */
   longestFrame: 0.1,
   pixelRatio: 1.5,
-  /** The list of keys folds away after so long in flight, s. */
-  readKeys: 8,
   /** The flight's readouts fade for so long before the crossing's come, or its speed would seem to fall, s. */
   readoutsGo: 0.4,
   /** Full speed of the ship, cu/s, is so much of the speed of light. */
@@ -145,7 +144,11 @@ async function start(): Promise<void> {
       controls.device === 'pad'
         ? padRows(settings, controls.padStatus().names)
         : keyboardRows(settings);
-    return rows.map(([caps, does]) => ({ keys: caps.map(({ name }) => name), does }));
+    // Everybody comes into a system without boosts.
+    return withoutBoosts(rows).map(([caps, does]) => ({
+      keys: caps.map(({ name }) => name),
+      does,
+    }));
   };
   const go = button('Go', () => begin());
   go.className = 'go';
@@ -193,6 +196,7 @@ async function start(): Promise<void> {
       view.show('flight');
       cross.show(false);
       approaching.hide();
+      sound.crossing(null);
       leaving = 0;
       readouts.style.opacity = '';
       overlay.classList.remove('is-leaving');
@@ -300,7 +304,6 @@ async function start(): Promise<void> {
     race.update(shown);
     const hint = hints.see(flight, isOpen, shown.crossing?.rate ?? null, dt);
     race.prompt(hint ? [hint] : null);
-    if (flight.seconds > TUNING.readKeys) race.keys(null);
     if (draws) game.render(frame);
   }
 
@@ -316,8 +319,7 @@ async function start(): Promise<void> {
   }
 
   function drawCrossing(dt: number, took: number): void {
-    const { run, flight } = session;
-    const { showing } = session;
+    const { run, showing } = session;
     const isThere = starRun.isOver(run);
     if (isThere) since += dt;
     fillMoment(moment, showing, run.moment, isThere ? showing.total + since : session.shown);
@@ -327,8 +329,7 @@ async function start(): Promise<void> {
     view.crossing.look(...controls.look());
     if (approach) approaching.update(approach, run.moment, settings.keys, view.crossing);
     view.cross(moment, frame);
-    const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
-    sound.frame({ ...flight, thrusting: isBurning }, [], 0);
+    sound.crossing(heardOf(run.crossing!, run.moment));
     cross.update(displayNow(run.moment, starRun.shipClock(run)), dt);
     if (draws) game.render(frame);
     if (isThere && !cross.isTalking() && page.dataset.shows !== 'result') {
@@ -356,6 +357,8 @@ async function start(): Promise<void> {
     follow();
     const waits = !isFlying || (section === 'system' && !isReady);
     if (!waits) {
+      // The list of keys is for the start. What is seen on an arrival stands clear.
+      if (isTouched(held) || session.run.results.length > 0) race.keys(null);
       session.steer(held);
       session.advance(dt, fly);
       follow(dt);
