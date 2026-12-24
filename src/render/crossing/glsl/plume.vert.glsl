@@ -11,7 +11,7 @@ void main() {
   vec3 eye = cameraPosition - at;
   vec3 side = cross(uWay, eye);
   side = normalize(dot(side, side) > 1e-6 ? side : vec3(1.0, 0.0, 0.0));
-  float wide = uWide * (0.55 + 0.45 * smoothstep(0.0, 0.12, s) + 1.1 * s);
+  float wide = uWide * (0.55 + 0.45 * smoothstep(0.0, 0.12, s) + 0.5 * s);
   vAt = vec2(s, position.y);
   vNear = length(eye);
   gl_Position = projectionMatrix * viewMatrix * vec4(at + side * position.y * wide, 1.0);
