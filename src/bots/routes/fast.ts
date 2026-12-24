@@ -26,8 +26,8 @@ const TUNING = {
   share: 0.4,
 };
 
-/** The first is the planner's and is held. The second is only there to read: it leaves out a ship that dives in fast and then brakes in the light. */
-const PACES: readonly Pace[] = ['passing', 'inLight'];
+/** The first is held, as the planner ruled: it leaves out a ship that dives in fast and then brakes in the light. The second is only there to read. */
+const PACES: readonly Pace[] = ['inLight', 'passing'];
 const inWords: Record<Pace, string> = {
   passing: `that passes the last star at ${TUNING.speed} cu/s or more`,
   inLight: `that never falls below ${TUNING.speed} cu/s in the strong light`,
@@ -147,7 +147,7 @@ function fastCheck(pace: Pace, who: 'perfect' | 'steady', clock: Clock, all: Run
   const base = {
     id: 'Z24a',
     asks: `Is the ${who} pilot's best run ${inWords[pace]} within ${bar(TUNING.behind)} of their best of all, on the ${clockName[clock]}?`,
-    isHeld: pace === 'passing' && clock === 'ship',
+    isHeld: pace === 'inLight' && clock === 'ship',
   };
   if (all.length === 0) return { ...base, verdict: 'fail', says: 'no run arrives' };
   const told = (r: Run): string => `${secs(r[clock])} at ${r[pace].toFixed(0)} cu/s (${r.name})`;

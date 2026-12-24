@@ -73,12 +73,12 @@ describe('roads that keep full speed in the light', () => {
     expect(near.map((c) => c.verdict)).toEqual(Array(8).fill('pass'));
     const held = near.filter((c) => c.isHeld);
     expect(held).toHaveLength(2);
-    for (const { asks } of held) expect(asks).toMatch(/passes the last star.*ship's clock/);
-    // Fast at the nearest point, but slow in the light: enough for the check that is held, not for the other.
+    for (const { asks } of held) expect(asks).toMatch(/never falls below.*ship's clock/);
+    // Fast at the nearest point, but slow in the light: not enough for the check that is held, only for the other.
     const dive = asked(run(20, 510, 250));
     expect(dive.map((c) => c.verdict)).toEqual([
-      ...Array(4).fill('pass'),
       ...Array(4).fill('fail'),
+      ...Array(4).fill('pass'),
     ]);
     expect(asked(run(20, 300), run(20.5, 490), run(20.7, 510))[0]!.verdict).toBe('fail');
     expect(asked(run(20, 300))[0]!.says).toMatch(/^no fast run arrives/);
