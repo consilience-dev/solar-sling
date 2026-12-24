@@ -240,6 +240,10 @@ button.on {
   line-height: 1.45;
 }
 
+.card .tip {
+  color: #ffe96b;
+}
+
 .card .keys {
   margin-bottom: 10px;
   font-size: 14px;

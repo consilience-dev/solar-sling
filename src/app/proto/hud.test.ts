@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
-import { courseTitle, LIGHTHOUSE_AT, PAIR_AT } from './courses';
+import { courseTitle, LIGHTHOUSE_AT, PAIR_AT, tipOf } from './courses';
 import { Hud, type HudActions } from './hud';
 import { LessonDesk } from './lessons';
 import { DEFAULTS } from './tune';
@@ -95,6 +95,18 @@ it('ends a line that is no longer true, and leaves another one up', () => {
   expect(said()).toEqual(['The gas holds you']);
   hud.takeBack('The gas holds you');
   expect(said()).toBe(null);
+});
+
+it('shows the tip of a map that has one, with the key that the player has for the engine', () => {
+  const { root, hud } = page(false);
+  const tip = () => root.querySelector<HTMLElement>('.card .tip')!;
+  hud.showStart('rocket', 'The Lighthouse', 'left', tipOf(LIGHTHOUSE_AT));
+  expect(tip().hidden).toBe(false);
+  expect(tip().textContent).toContain('hold Space');
+  hud.showDevice('pad', { state: 'seen', name: 'A pad', names: 'xbox', standard: true });
+  expect(tip().textContent).toContain('hold RT');
+  hud.showStart('rocket', 'The Pair', 'left', tipOf(PAIR_AT));
+  expect(tip().hidden).toBe(true);
 });
 
 it('teaches the swing on the card of the Pair, with the keys or the buttons that the player has for it', () => {

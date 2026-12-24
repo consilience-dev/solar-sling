@@ -18,11 +18,16 @@ const MARKS = ['Quarter charge', 'Half charge', 'Three quarters', 'Gate open'];
 const settings = () => defaultTuning(LEG, MODEL);
 
 /** The player's flight round the star, on one of the ghosts' lines but at a pace of its own. */
-function fly(share: number, change: Partial<momentum.FlightTuning> = {}, each = noStep) {
+function fly(
+  share: number,
+  change: Partial<momentum.FlightTuning> = {},
+  each = noStep,
+  line = LINES.legend,
+) {
   const tuning = { ...settings(), ...change };
   const flight = momentum.createFlight(LEG, ENTRY_W, tuning);
   const recorder = new ghosts.FlightRecorder(flight, LIGHTHOUSE);
-  const stops = LINES.legend.stops.map((s) => ({ ...s, speed: s.speed * share }));
+  const stops = line.stops.map((s) => ({ ...s, speed: s.speed * share }));
   const pilot = momentum.linePilot({ stops });
   while (flight.outcome === null) {
     const input = ghosts.roundInput(pilot(flight), tuning);
@@ -161,8 +166,9 @@ describe('the best on this device', () => {
     const storage = box();
     const made = race(deviceHome(() => storage));
     // Later at the gate and with more light, the run is at the next star first.
-    const quick = fly(1);
+    const quick = fly(1.05, {}, noStep, LINES.ace);
     expect(ghosts.secondsOf(run)).toBeGreaterThan(ghosts.secondsOf(quick));
+    expect(arrival(run)).toBeLessThan(arrival(quick));
     expect(made.finish(quick).isBest).toBe(true);
     expect(made.finish(run).isBest).toBe(true);
     expect(made.finish(quick).isBest).toBe(false);

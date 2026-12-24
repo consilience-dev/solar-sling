@@ -55,6 +55,7 @@ import {
   nextCourse,
   PAIR_AT,
   ROW,
+  tipOf,
 } from './courses';
 import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
@@ -735,7 +736,7 @@ class Page {
   /** The card before the first flight. */
   private showStart(): void {
     const side = sideOfGate(this.flight.leg);
-    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side);
+    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side, tipOf(this.seed));
   }
 
   /** The ring that comes next, or the gate behind them all. */
