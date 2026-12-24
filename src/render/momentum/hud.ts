@@ -359,6 +359,13 @@ export function hiddenShare(
   return 1 - open / points.length;
 }
 
+/** What a pilot reads beside a thing that a ship can hit: the star of the course by its own name, and else a rock. */
+export function rockName(leg: FlightLeg, rock: number): string {
+  const big = landmarkOf(leg);
+  if (big?.rock === rock) return big.kind.toUpperCase();
+  return systemName(leg, rock) ?? 'ROCK';
+}
+
 /** Seconds until the present drift comes closest to a rock, and how far from its centre. */
 export function closestPass(
   rock: FlightLeg['rocks'][number],
@@ -440,8 +447,8 @@ export class FlightHud {
   private readonly ship: ScreenPoint = { x: 0, y: 0, held: false };
   private free = 0;
   private mist: readonly momentum.FlightMist[] = [];
-  /** A rock had the red ring in the last frame drawn. */
-  threatened = false;
+  /** What had the red ring in the last frame drawn, by the name beside it. Of several it is the nearest. */
+  threatName: string | null = null;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
   /** The charge of the ship in a system, round the ship. */
@@ -791,7 +798,7 @@ export class FlightHud {
     const { marks, a } = this;
     let named = false;
     this.danger = Infinity;
-    this.threatened = false;
+    this.threatName = null;
     leg.rocks.forEach((r, i) => {
       if (s.rockHit[i]) return;
       const [x, y, z] = momentum.rockAt(r, pose.t, this.rock);
@@ -800,8 +807,8 @@ export class FlightHud {
       const { seconds, distance } = closestPass(r, pose);
       const hits = distance < r.radius + threat.margin && seconds < threat.seconds;
       if (hits) {
+        if (seconds < this.danger) this.threatName = rockName(leg, i);
         this.danger = Math.min(this.danger, seconds);
-        this.threatened = true;
         const near = 1 - seconds / threat.seconds;
         const blink = seconds < threat.urgent ? 0.65 + 0.35 * Math.sin(time * threat.blink) : 1;
         marks.hoop(x, y, -z, r.radius * 1.25, GAME_COLORS.loss, 2.2, (0.5 + 0.5 * near) * blink, {
@@ -822,16 +829,7 @@ export class FlightHud {
       }
       if (named || i >= label.count || away > label.look) return;
       named = true;
-      const big = landmarkOf(leg);
-      this.sign(
-        r === leg.rocks[big?.rock ?? -1]
-          ? big!.kind.toUpperCase()
-          : (systemName(leg, leg.rocks.indexOf(r)) ?? 'ROCK'),
-        SIGN.rock,
-        x,
-        y - r.radius,
-        -z,
-      );
+      this.sign(rockName(leg, i), SIGN.rock, x, y - r.radius, -z);
     });
   }
 

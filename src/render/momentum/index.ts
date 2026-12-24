@@ -121,7 +121,7 @@ export interface FlightView extends SceneSource {
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
-  rockAhead(): boolean;
+  rockAhead(): string | null;
   dispose(): void;
 }
 
@@ -523,7 +523,7 @@ export function createFlightView(host: ViewHost): FlightView {
       edgeRush = on;
     },
     cameraAxes: () => chase.axes(),
-    rockAhead: () => parts?.hud.threatened ?? false,
+    rockAhead: () => parts?.hud.threatName ?? null,
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
       parts?.banks.prepare();

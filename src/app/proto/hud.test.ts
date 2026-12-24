@@ -48,6 +48,20 @@ it('lists the key for a boost only where the ship has one', () => {
   expect(wordsOf(false, false)).not.toContain('one hard kick');
 });
 
+it('names what the ship is about to hit', () => {
+  const { hud } = page(false);
+  const said = (danger: string | null) => {
+    hud.prompt('dodge', false, false, danger);
+    // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
+    return hud['promptOf'](0)?.[0];
+  };
+  expect(said('ROCK')).toBe('Rock ahead. Hold a side and ');
+  expect(said('STAR')).toBe('Star ahead. Hold a side and ');
+  // The words stay up a moment longer than the danger.
+  expect(said(null)).toBe('Star ahead. Hold a side and ');
+  expect(said('BLACK HOLE')).toBe('Black hole ahead. Hold a side and ');
+});
+
 it('says to turn the nose first where a swing would go away from the target', () => {
   const { hud } = page(false);
   const said = (isAstray: boolean) => {
