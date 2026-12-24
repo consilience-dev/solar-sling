@@ -20,14 +20,15 @@ import {
 } from './adapter';
 
 describe('courses', () => {
-  it('come as three maps with mist, the first two with the same rings, the belts, and then new ring maps', () => {
+  it('come as three maps with mist, the first two with the same rings, the belts, and then new ring maps, and only the first has mist for a free ship', () => {
     const courses = [1, 2, 3, 4, 5, 6].map((n) => courseFor(n, 1));
     expect(courses.map((leg) => leg.gates.filter((g) => !g.isBonus).length)).toEqual([
       6, 6, 6, 3, 6, 6,
     ]);
-    expect(courses.map((leg) => (leg.mist?.length ?? 0) > 0)).toEqual([
-      ...[true, true, true, false, false, false],
-    ]);
+    const mist = (hasKeel: boolean) =>
+      [1, 2, 3, 4, 5, 6].filter((n) => courseFor(n, 1, hasKeel).mist?.length);
+    expect(mist(true)).toEqual([1, 2, 3]);
+    expect(mist(false)).toEqual([1]);
     expect(courses[0]!.gates.slice(0, 6)).toEqual(courses[1]!.gates);
     expect(courses[4]!.gates[0]).not.toEqual(courses[5]!.gates[0]);
   });
@@ -165,9 +166,9 @@ describe('a recorded flight', () => {
       expect(keel.gates.map(({ x }) => x)).toEqual(free.gates.map(({ x }) => x));
     }
     const drags = (hasKeel: boolean) =>
-      [1, 2, 3].map((number) => courseFor(number, 1, hasKeel).mist![0]!.drag);
+      [1, 2, 3].map((number) => courseFor(number, 1, hasKeel).mist?.[0]?.drag);
     expect(drags(true)).toEqual([0.45, 0.36, 0.33]);
-    expect(drags(false)).toEqual([0.85, 0.8, 0.8]);
+    expect(drags(false)).toEqual([0.8, undefined, undefined]);
     expect(chooseCourse(1, 1).options).not.toHaveProperty('hasKeel');
   });
 

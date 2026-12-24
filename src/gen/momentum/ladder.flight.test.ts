@@ -56,10 +56,17 @@ function slowestCorner({ gates, destination }: ReturnType<typeof makeLadderMap>)
 
 describe('the first three courses', () => {
   it('are the maps they were but for the mist and par', () => {
+    // For a ship without a keel the other two have no mist, so that it flies what it always flew.
+    expect(makeLadderMap(2)).toEqual(makeRingMap(1, { isGentle: true }));
+    expect(makeLadderMap(3)).toEqual(makeRingMap(2, { hasHairpin: false }));
     const strip = ({ mist: _, par: __, ...rest }: ReturnType<typeof makeLadderMap>) => rest;
     expect(makeLadderMap(1)).toEqual(makeFirstMap(1));
-    expect(strip(makeLadderMap(2))).toEqual(strip(makeRingMap(1, { isGentle: true })));
-    expect(strip(makeLadderMap(3))).toEqual(strip(makeRingMap(2, { hasHairpin: false })));
+    expect(strip(makeLadderMap(2, { hasKeel: true }))).toEqual(
+      strip(makeRingMap(1, { isGentle: true, hasKeel: true })),
+    );
+    expect(strip(makeLadderMap(3, { hasKeel: true }))).toEqual(
+      strip(makeRingMap(2, { hasHairpin: false, hasKeel: true })),
+    );
     expect(JSON.parse(JSON.stringify(makeLadderMap(3)))).toEqual(makeLadderMap(3));
   });
 
@@ -93,7 +100,8 @@ describe('the first three courses', () => {
   });
 
   const ships = ([1, 2, 3] as const).flatMap((rung) =>
-    [true, false].map((hasKeel) => ({ rung, hasKeel })),
+    // Without a keel only the first is for a first-timer.
+    (rung === 1 ? [true, false] : [true]).map((hasKeel) => ({ rung, hasKeel })),
   );
   it.each(ships)(
     'bring a first-timer to the gate: course $rung, keel $hasKeel',
@@ -107,8 +115,7 @@ describe('the first three courses', () => {
         `course ${rung}, keel ${hasKeel}: ${good} of 25, ${hits.toFixed(2)} hits, ${seconds.toFixed(1)} s`,
       );
       expect(good / 25).toBeGreaterThanOrEqual(8 / 9);
-      // Course 1 without a keel keeps the thick mist it has, where this is a little over the floor.
-      expect(hits).toBeLessThanOrEqual(rung === 1 && !hasKeel ? 2.1 : 1.5);
+      expect(hits).toBeLessThanOrEqual(1.5);
     },
   );
 

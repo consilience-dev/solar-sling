@@ -64,6 +64,8 @@ const DRIFT = 'hold to slide free';
 
 const SWING = 'hold to swing round an anchor';
 
+/** Under the ships that do not have the gentle courses. */
+const KNOWN = 'For pilots who know the ship.';
 const SHIP_NAMES: Readonly<Record<Ship, string>> = {
   sling: 'Free flight with the sling',
   keel: 'With the keel',
@@ -687,9 +689,9 @@ export class Hud {
       return button;
     };
     const says = {
-      sling: `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`,
+      sling: `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on. ${KNOWN}`,
       keel: `The ship goes where its nose points, and a turn keeps your speed. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle.`,
-      free: 'The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it.',
+      free: `The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it. ${KNOWN}`,
       both: `The ship goes where its nose points. Hold ${isPad ? 'the stick' : 'a turn key'} where you want to go and hold ${this.nameOf('drift')} to swing round an anchor.`,
     }[ship];
     return [
