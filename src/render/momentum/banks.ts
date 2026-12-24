@@ -127,11 +127,14 @@ export class StreamBanks {
     this.object.renderOrder = -850;
   }
 
-  /** `eye` is how far the eye has opened for the dark, 1 and up. `speed` is the stream's, in shares of light. */
-  update(eye: number, speed: number): void {
+  /**
+   * `eye` is how far the eye has opened for the dark, 1 and up. `speed` is the stream's, in shares of light. `band` is
+   * how much of the galaxy's band is left.
+   */
+  update(eye: number, speed: number, band = 1): void {
     this.gain.value = TUNING.gain * eye * speed;
     const [least, most] = TUNING.band.light;
-    this.band.value = least + (most - least) * Math.min(1, (eye - 1) / 2);
+    this.band.value = band * (least + (most - least) * Math.min(1, (eye - 1) / 2));
   }
 
   /** Before the main pass. It has work only once, and again when the graphics card has lost its memory. */

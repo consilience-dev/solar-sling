@@ -18,6 +18,7 @@ import glareFrag from './glsl/glare.frag.glsl?raw';
 import glareVert from './glsl/glare.vert.glsl?raw';
 import hoopsFrag from './glsl/hoops.frag.glsl?raw';
 import hoopsVert from './glsl/hoops.vert.glsl?raw';
+import { bodyContext, type CourseBody } from './leaving';
 
 /** A small orange star, hot enough to light the gas round it and dim enough to be flown past closely. */
 const TUNING = {
@@ -126,12 +127,14 @@ function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
   return mesh;
 }
 
-export class LandmarkStar {
+export class LandmarkStar implements CourseBody {
   private readonly view: BodyView;
   readonly object: BodyView['object'];
   private readonly hoops: HoopMesh | null = null;
   private readonly glare: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
   private readonly isDwarf: boolean;
+  private readonly place: Vector3;
+  private readonly move: ReturnType<typeof bodyContext>['move'];
 
   constructor(
     ctx: RenderContext,
@@ -140,11 +143,13 @@ export class LandmarkStar {
   ) {
     this.isDwarf = at.look === 'dwarf';
     // It belongs to the course: it stands where it is hit, in its own colour, however fast the stream is.
-    const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
+    const own = bodyContext(ctx);
+    this.move = own.move;
+    this.place = new Vector3(at.x, at.y, -at.z);
     const body = { id: at.rock, radius: at.radius } as BodySpec;
-    this.view = createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, { ...ctx, shared });
+    this.view = createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, own.ctx);
     this.object = this.view.object;
-    this.object.position.set(at.x, at.y, -at.z);
+    this.object.position.copy(this.place);
     if (this.isDwarf) {
       const { wide, color } = TUNING.glare;
       const material = new ShaderMaterial({
@@ -168,6 +173,14 @@ export class LandmarkStar {
 
   update(camera: Parameters<BodyView['update']>[0]['camera'], time: number, dt = DT): void {
     this.view.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+  }
+
+  leave(back: Vector3 | null, beta = 0, beam = 1): void {
+    this.object.position.copy(this.place);
+    if (back) this.object.position.add(back);
+    this.move(beta, beam);
+    // The hoops are marks for whoever flies here.
+    if (this.hoops) this.hoops.visible = !back;
   }
 
   /** The star as a light on the ship. */

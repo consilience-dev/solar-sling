@@ -1,10 +1,13 @@
-import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Group, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import * as lorentz from '@/core/lorentz';
+import { FlightCamera } from '../momentum/camera';
+import type { CourseBody } from '../momentum/leaving';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
 import glsl from '../shaders/relativity.glsl?raw';
 import { boostOf, dopplerOf, seenDirection } from './boost';
 import { Join } from './depart';
+import { LeftBehind, wayGone } from './left-behind';
 import { afterglowAt, glareOf, LightAhead, lightAhead, starKnot } from './light';
 import { driveAt, flipAt } from './moment';
 import { moveStars } from './moved-stars';
@@ -220,6 +223,15 @@ describe('the join of a flight to the crossing', () => {
       expect(a.camera.quaternion.angleTo(b.camera.quaternion)).toBeLessThan(0.002);
     }
   });
+  it('goes on looking back when the pilot does', () => {
+    const camera = new PerspectiveCamera();
+    const chase = new FlightCamera(camera);
+    chase.mode = 'free';
+    chase.setLook(0, 1);
+    chase.snapLook();
+    chase.update(createFlightPose(), new Vector3(), 0, 0, 0);
+    expect(camera.getWorldDirection(new Vector3()).dot(COURSE)).toBeLessThan(-0.95);
+  });
   it('keeps what it was given when the flight goes on', () => {
     const camera = flown.clone();
     const given = { ...from, position: from.position.clone(), camera };
@@ -227,5 +239,59 @@ describe('the join of a flight to the crossing', () => {
     given.position.set(0, 0, 0);
     camera.position.set(0, 0, 0);
     expect(at(0, join).camera.position.distanceTo(flown.position)).toBeLessThan(1e-9);
+  });
+});
+
+describe('what the ship leaves behind', () => {
+  const frame = { alpha: 1, dt: 0.01, time: 1 };
+  const setup = () => {
+    const home = new Group();
+    const object = new Group();
+    home.add(object);
+    const told: { back: Vector3 | null; beta: number }[] = [];
+    const body: CourseBody = {
+      object,
+      leave: (back, beta = 0) => told.push({ back: back?.clone() ?? null, beta }),
+      update: () => {},
+    };
+    const scene = new Scene();
+    const left = new LeftBehind(scene);
+    left.take([body]);
+    return { home, object, told, scene, left };
+  };
+
+  it('falls back as far as an even push takes the ship', () => {
+    const c = 299_792.458 / 25;
+    const k = 1 / 3;
+    // Slowly, it is half the push times the time squared. The push is c / k.
+    expect(wayGone(0.003, 0.003 / k / Math.LN2) / (0.5 * (c / k) * 0.003 ** 2)).toBeCloseTo(1, 4);
+    expect(wayGone(1, 1 / k / Math.LN2)).toBeCloseTo(c * k * (Math.cosh(3) - 1), 6);
+    expect(wayGone(0, 0)).toBe(0);
+    // The sums of a whole crossing agree.
+    const crossing = sampleCrossing({ ly: 4.2, short: 4 });
+    const at = crossing.at(3);
+    const ly = 4.2 - at.leftLy;
+    expect(wayGone(3, at.level) / ((ly * 9.4607e12) / 25)).toBeCloseTo(1, 2);
+  });
+  it('stands at the gate where the flight had it, and is given back when it is out of sight', () => {
+    const { home, object, told, scene, left } = setup();
+    const { at } = sampleCrossing({ ly: 4.2, short: 4 });
+    const camera = new PerspectiveCamera();
+    left.update(at(0), COURSE, 0, camera, frame);
+    expect(object.parent).toBe(scene);
+    expect(told.at(-1)!.back!.length()).toBe(0);
+    expect(told.at(-1)!.beta).toBe(0);
+    left.update(at(0.5), COURSE, 0.9, camera, frame);
+    // Behind is against the course.
+    expect(told.at(-1)!.back!.z).toBeGreaterThan(1000);
+    left.update(at(1.5), COURSE, 0.999, camera, frame);
+    expect(object.parent).toBe(home);
+    expect(told.at(-1)!.back).toBeNull();
+  });
+  it('is given back at once on a restart', () => {
+    const { home, object, told, left } = setup();
+    left.giveBack();
+    expect(object.parent).toBe(home);
+    expect(told.at(-1)!.back).toBeNull();
   });
 });

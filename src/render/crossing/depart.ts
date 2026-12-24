@@ -1,4 +1,5 @@
 import { type PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import type { CourseBody } from '../momentum/leaving';
 import { attitudeOf, type FlightPose } from '../momentum/pose';
 import { ease, easeRate } from './moment';
 
@@ -18,6 +19,8 @@ export interface Departure {
   up: Vector3;
   /** The flight's camera as it stood. */
   camera: Pick<PerspectiveCamera, 'position' | 'quaternion' | 'fov'>;
+  /** What `FlightView.bodies()` gives: these fall behind and redden, and then go back to the flight. */
+  bodies?: readonly CourseBody[];
 }
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
