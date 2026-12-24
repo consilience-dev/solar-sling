@@ -1,0 +1,193 @@
+/* The crossing wears the race's look: its colours are the variables at the top of race.css. */
+.crossing {
+  --crossing-burn: var(--c-accent);
+  --crossing-coast: #8f86c9;
+  --crossing-brake: var(--c-fuel);
+}
+
+/* The arrival line, in the one place it has all race long. */
+.race-arrive {
+  position: absolute;
+  top: var(--edge-y);
+  left: 50%;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-5) var(--s-2);
+  font-size: var(--fs-20);
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  contain: layout paint;
+}
+.race-arrive .ui-bignum {
+  /* Two digits and a tenth, so that the line does not jump at ten seconds. */
+  min-width: 2.94em;
+  font-size: var(--fs-44);
+  text-align: right;
+}
+
+.crossing-outside {
+  display: grid;
+  width: max(160px, calc(210 * var(--u)));
+}
+.crossing-outside b {
+  font-size: var(--fs-28);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.crossing-ship {
+  width: max(150px, calc(214 * var(--u)));
+}
+.crossing-ladder {
+  display: grid;
+  grid-template-columns: 1.9em max(9px, calc(13 * var(--u))) 1fr;
+  gap: calc(6 * var(--u));
+  height: max(150px, calc(270 * var(--u)));
+  margin: 0.8em 0 var(--s-3);
+  font-size: var(--fs-12);
+  font-weight: 700;
+}
+.crossing-scale,
+.crossing-marks {
+  position: relative;
+}
+.crossing-scale span {
+  position: absolute;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  height: 0;
+  color: var(--c-text-2);
+  line-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.crossing-scale span::after {
+  content: "";
+  width: calc(4 * var(--u));
+  height: 1px;
+  background: var(--c-line);
+}
+.crossing-scale .is-numbered::after {
+  width: calc(7 * var(--u));
+  height: max(1px, calc(2 * var(--u)));
+  background: var(--c-text-2);
+}
+.crossing-well {
+  border-radius: calc(3 * var(--u));
+  background: var(--c-track);
+  overflow: hidden;
+}
+.crossing-fill {
+  display: block;
+  height: 100%;
+  background: var(--c-accent);
+  transform-origin: bottom;
+}
+.crossing-marks span {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  height: 0;
+  line-height: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* Two marks at nearly one height: the ghost's words step aside, its arrow stays. */
+.crossing-ghost b {
+  font-weight: inherit;
+}
+.is-over b {
+  transform: translateY(-0.95em);
+}
+.is-under b {
+  transform: translateY(0.95em);
+}
+.crossing-marks span::before {
+  content: "";
+  width: 0;
+  border: calc(5 * var(--u)) solid transparent;
+  border-right-color: currentColor;
+  border-left: 0;
+}
+
+/* The computer's line, under the ship like every other line for the pilot. */
+.crossing-line {
+  max-width: 48vw;
+}
+
+.crossing-over {
+  background: none;
+}
+.crossing-card {
+  gap: var(--s-4);
+  padding: var(--s-5) var(--s-6);
+}
+.crossing-card header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-5);
+}
+.crossing-card header p {
+  display: grid;
+}
+.crossing-card header b {
+  font-size: var(--fs-28);
+  font-weight: 800;
+  line-height: 1.2;
+}
+.crossing-bar {
+  display: flex;
+  gap: calc(3 * var(--u));
+}
+.crossing-bar i {
+  flex: 0 1 0;
+  height: max(18px, calc(26 * var(--u)));
+  border-radius: calc(3 * var(--u));
+  background: var(--part);
+}
+.crossing-card :is(i, li) {
+  --part: var(--crossing-burn);
+}
+.crossing-card .is-coast {
+  --part: var(--crossing-coast);
+}
+.crossing-card .is-brake {
+  --part: var(--crossing-brake);
+}
+.crossing-parts {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+.crossing-parts li {
+  display: grid;
+  line-height: 1.35;
+}
+.crossing-card .crossing-parts b {
+  color: var(--part);
+  font-size: var(--fs-16);
+}
+.crossing-parts span {
+  font-size: var(--fs-16);
+  font-weight: 750;
+}
+.crossing-parts small {
+  color: var(--c-text-2);
+}
+
+@media (max-width: 699px) {
+  .race-arrive {
+    top: calc(var(--edge-y) + 84px);
+  }
+  .crossing-line {
+    max-width: 88vw;
+    bottom: calc(var(--edge-y) + 300px);
+  }
+}
