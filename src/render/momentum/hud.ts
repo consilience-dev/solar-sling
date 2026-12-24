@@ -646,6 +646,8 @@ export class FlightHud {
   private course(leg: FlightLeg, camera: PerspectiveCamera): void {
     const { every, clear, look, size, minPx, maxPx, alpha } = TUNING.course;
     const { a, side, rise, marks } = this;
+    // In an open system the pilot finds the way, and the computer has a line of its own.
+    if (leg.gates.some(isLight)) return;
     const stops = [...leg.gates.filter((g) => !g.isBonus), leg.destination];
     for (let i = 0; i + 1 < stops.length; i++) {
       const from = stops[i]!;
