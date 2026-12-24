@@ -113,7 +113,7 @@ function Card({
           {system ? (
             <p class="race-stamp">
               charge {chargeText(system.charge)}
-              <small>next star in {clockText(system.crossing)} s</small>
+              <small>crossing {clockText(system.crossing)} s</small>
             </p>
           ) : (
             <p class={`race-stamp ${isFull ? '' : 'is-short'}`}>

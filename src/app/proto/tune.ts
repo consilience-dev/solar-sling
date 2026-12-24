@@ -113,6 +113,8 @@ export interface Settings extends CameraValues {
   worldIsDown: boolean;
   /** The saucer shows the wheels that it turns against. */
   wheels: boolean;
+  /** The computer's safe way through a system: until the first arrival, or as the player has chosen since. */
+  guide: 'first' | 'on' | 'off';
   /** The next ring says whether the ship comes too fast for it. */
   approach: boolean;
   invertPitch: boolean;
@@ -398,6 +400,7 @@ export const DEFAULTS: Readonly<Settings> = {
   edgeRush: true,
   worldIsDown: true,
   wheels: true,
+  guide: 'first',
   approach: true,
   ...CAMERA_VALUES,
   invertPitch: false,
@@ -437,6 +440,7 @@ export function cleanSettings(saved: unknown): Settings {
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
   if (typeof from.wheels === 'boolean') out.wheels = from.wheels;
+  if (from.guide === 'on' || from.guide === 'off') out.guide = from.guide;
   if (typeof from.approach === 'boolean') out.approach = from.approach;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)

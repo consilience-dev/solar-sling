@@ -911,6 +911,9 @@ export class Hud {
         this.tick('Show the turning wheels', this.settings.wheels, (wheels) =>
           this.change({ wheels }),
         ),
+        this.tick('Show a safe way round a star', this.settings.guide !== 'off', (isOn) =>
+          this.change({ guide: isOn ? 'on' : 'off' }),
+        ),
         this.tick('The stream rushes by at the edge', this.settings.edgeRush, (edgeRush) =>
           this.change({ edgeRush }),
         ),

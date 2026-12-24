@@ -41,6 +41,8 @@ export interface FlightView {
   setEdgeRush(on: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
+  /** The computer's safe way through a system, as arrows. */
+  setGuide(on: boolean): void;
   /** The saucer shows the wheels that it turns against. */
   setWheels(on: boolean): void;
   setPicture(picture: Picture): void;
