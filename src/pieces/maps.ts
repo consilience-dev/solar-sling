@@ -46,6 +46,7 @@ export const MAPS: readonly MapPiece[] = [
     version: 4,
     name: 'The Lighthouse',
     line: 'Gather the light of a white dwarf, then leave through the gate it opens.',
+    tip: "Before the star, turn the nose to the gate's side and hold the trigger. The engine pulls you round its back.",
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf'],

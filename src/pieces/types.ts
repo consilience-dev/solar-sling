@@ -36,6 +36,8 @@ export interface MapFile {
 export type BodyName = bodies.CatalogueId | keyof typeof bodies.SYSTEMS;
 
 export interface MapPiece extends Card {
+  /** How it is flown well, for its card: the one move that the crew shows. */
+  readonly tip?: string;
   /** How far one unit of it is, km. */
   readonly kmPerCu: number;
   readonly has: readonly MapHas[];
