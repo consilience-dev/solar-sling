@@ -455,6 +455,8 @@ export class FlightHud {
   private mist: readonly momentum.FlightMist[] = [];
   /** What had the red ring in the last frame drawn, by the name beside it. Of several it is the nearest. */
   threatName: string | null = null;
+  /** Seconds until the ship touches a part of a rock, by the index of the whole. */
+  private readonly parts = new Map<number, number>();
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
   /** The charge of the ship in a system, round the ship. */
@@ -805,12 +807,21 @@ export class FlightHud {
     let named = false;
     this.danger = Infinity;
     this.threatName = null;
+    // A drawn-out star is several balls. It has one ring, round the whole, when the ship is about to touch any of them.
+    const { parts } = this;
+    parts.clear();
     leg.rocks.forEach((r, i) => {
-      if (s.rockHit[i]) return;
+      if (r.of === undefined || s.rockHit[i]) return;
+      const { touch } = closestPass(r, pose, threat.margin);
+      parts.set(r.of, Math.min(touch, parts.get(r.of) ?? Infinity));
+    });
+    leg.rocks.forEach((r, i) => {
+      if (r.of !== undefined || s.rockHit[i]) return;
       const [x, y, z] = momentum.rockAt(r, pose.t, this.rock);
       const away = this.away({ x, y, z });
       if (away > label.look * 2) return;
-      const { touch: seconds } = closestPass(r, pose, threat.margin);
+      const { touch } = closestPass(r, pose, threat.margin);
+      const seconds = Math.min(touch, parts.get(i) ?? Infinity);
       const hits = seconds < threat.seconds;
       if (hits) {
         if (seconds < this.danger) this.threatName = rockName(leg, i);

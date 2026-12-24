@@ -22,6 +22,11 @@ export interface Rock extends Moves {
    * Any other rock shoves with `hitShove`, and lets the ship pass from then on.
    */
   shove?: number;
+  /**
+   * It is a part of another rock, the one with this index in `rocks`: a drawn-out star is made of several balls. Whatever
+   * a ship does to a part it does to the whole, and only the whole has a picture and a name.
+   */
+  of?: number;
 }
 
 export interface Swing {

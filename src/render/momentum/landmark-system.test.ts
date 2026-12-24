@@ -31,10 +31,13 @@ const leg = {
 
 describe('a course round a system of bodies', () => {
   it('does not draw the bodies as rocks a second time, and names them', () => {
-    expect(systemRocks(leg)).toEqual([1, 2]);
-    expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([20, 0, 0]);
-    expect([0, 1, 2].map((i) => systemName(leg, i))).toEqual([null, 'STAR', 'STAR']);
-    expect([0, 1, 2].map((i) => rockName(leg, i))).toEqual(['ROCK', 'STAR', 'STAR']);
+    // The large star is drawn out, and has more balls than one.
+    const all = rocks.map((_, i) => 1 + i);
+    expect(all.length).toBeGreaterThan(2);
+    expect(systemRocks(leg)).toEqual(all);
+    expect(legFor(leg).hazards.map((h) => h.radius)).toEqual([20, ...all.map(() => 0)]);
+    expect([0, ...all].map((i) => systemName(leg, i))).toEqual([null, ...all.map(() => 'STAR')]);
+    expect([0, ...all].map((i) => rockName(leg, i))).toEqual(['ROCK', ...all.map(() => 'STAR')]);
     expect(systemRocks({ ...plain, rocks: [] })).toEqual([]);
   });
 
@@ -45,7 +48,7 @@ describe('a course round a system of bodies', () => {
       view.update(camera, t, 1 / 60);
       const lights = view.lightsOn(new Vector3(at.x, at.y, -at.z));
       expect(lights).toHaveLength(2);
-      for (const r of rocks) {
+      for (const r of rocks.filter(({ of }) => of === undefined)) {
         const [x, y, z] = momentum.rockAt(r, t, [0, 0, 0]);
         const seen = lights.map((l) => l.position.distanceTo(new Vector3(x, y, -z)));
         expect(Math.min(...seen)).toBeLessThan(1);

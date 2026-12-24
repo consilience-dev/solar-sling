@@ -671,6 +671,28 @@ describe('the warning of a thing ahead', () => {
     expect(closestPass(wide, pose, 5).touch).toBeCloseTo(2.39, 6);
   });
 
+  it('puts one ring round the whole of a star that is made of several balls', () => {
+    const rings = (...rocks: momentum.FlightRock[]) => {
+      const seen: number[][] = [];
+      const quiet = new Proxy({}, { get: () => () => {} });
+      const hoop = (...at: number[]) => seen.push(at.slice(0, 4));
+      const marks = new Proxy({ hoop }, { get: (o, k) => (k === 'hoop' ? o.hoop : () => {}) });
+      const course = { ...leg, rocks, wisps: [], orbs: [] };
+      const s = momentum.createFlight(course, 0.8);
+      Object.assign(s, { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 500 });
+      const hud = new FlightHud(marks as unknown as Marks, quiet as Marks, quiet as Labels);
+      hud.draw(course, s, poseOf(s), camera(), 0, 0, new AheadRims());
+      return { name: hud.threatName, round: seen.filter(([, , , size]) => size === 1.25 * 400) };
+    };
+    // The drift goes by the main ball, and into the tip.
+    const whole = { ...wide, x: 900, z: 800, radius: 400 };
+    const tip = { ...whole, x: 300, radius: 320, of: 0 };
+    expect(rings(whole)).toEqual({ name: null, round: [] });
+    expect(rings(whole, tip)).toEqual({ name: 'ROCK', round: [[900, 0, -800, 500]] });
+    const near = { ...whole, x: 300 };
+    expect(rings(near, tip).round).toEqual([[300, 0, -800, 500]]);
+  });
+
   it('is none for a thing that the ship goes by, however close, or has behind it', () => {
     expect(closestPass({ ...wide, x: 806 }, pose, 5).touch).toBe(Infinity);
     expect(closestPass({ ...wide, z: -2000 }, pose).touch).toBe(Infinity);
