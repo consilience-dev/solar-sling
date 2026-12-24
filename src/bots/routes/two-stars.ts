@@ -1,6 +1,6 @@
 import type { Check } from './report';
 import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
-import { CLOCKS, type Clock } from './search';
+import { CLOCKS, type Clock, isSameTrack } from './search';
 import { inContention } from './surprise';
 
 /** The bars of FB4, Z18, for a system with two stars. */
@@ -49,10 +49,15 @@ function bothPays(runs: Runs, clock: Clock): Check {
 }
 
 function onePays(runs: Runs): Check {
-  const one = inContention(runs).filter(isRoundOne);
+  const ways = inContention(runs);
+  const round = ways.filter(isRoundBoth);
+  // A road that passes the other star only a little wider is the road round both.
+  const one = ways
+    .filter(isRoundOne)
+    .filter((r) => !round.some((b) => isSameTrack(r.shape, b.shape)));
   return {
     id: 'Z18b',
-    asks: 'Is a road round one star in contention on some clock?',
+    asks: 'Is a road round one star in contention on some clock, and not only the road round both, flown a little wider?',
     verdict: one.length > 0 ? 'pass' : 'fail',
     says: one.length > 0 ? `${one.length} of them: ${one.map((r) => r.name).join('; ')}` : 'none',
   };

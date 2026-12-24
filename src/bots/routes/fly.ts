@@ -21,7 +21,12 @@ export interface Shape {
   speed: number;
   /** Degrees that it went round the star in all, from the start to the gate. */
   swept: number;
+  /** The same of every star, where there are several, in the order of the place. */
+  past: Past[];
 }
+
+/** How a flight went past one of several stars. */
+export type Past = Pick<Shape, 'side' | 'height' | 'bright'>;
 
 export interface Flown {
   arrived: boolean;
@@ -200,6 +205,10 @@ function shapeOf(
   gaps: readonly Gap[],
 ): Shape {
   const all = passes.map((p) => p.tell());
+  const past =
+    stars.length > 1
+      ? stars.map(({ bright }, i) => ({ side: all[i]!.side, height: all[i]!.height, bright }))
+      : [];
   const star = all.reduce((best, p, i) => (p.height < all[best]!.height ? i : best), 0);
   const close = all.findIndex((p, i) => i !== star && p.height < TUNING.close);
   const isBefore = close >= 0 && passes[close]!.when() < passes[star]!.when();
@@ -210,10 +219,21 @@ function shapeOf(
     const { name, bright } = stars[through.star]!;
     const { swept } = all[through.star]!;
     const { height, speed } = through;
-    return { star: name, bright, other, isGap: true, hasMirror, side: 0, height, speed, swept };
+    return {
+      star: name,
+      bright,
+      other,
+      isGap: true,
+      hasMirror,
+      side: 0,
+      height,
+      speed,
+      swept,
+      past,
+    };
   }
   const { name, bright } = stars[star]!;
-  return { star: name, bright, other, isGap: false, hasMirror, ...all[star]! };
+  return { star: name, bright, other, isGap: false, hasMirror, ...all[star]!, past };
 }
 
 const sideOf = ({ inside, up }: Star, here: Vec): number =>

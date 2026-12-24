@@ -18,6 +18,7 @@ const run = (finish: number, ship: number, shape: Partial<Shape> = {}): Run => (
     height: 60,
     speed: 400,
     swept: 120,
+    past: [],
     ...shape,
   },
 });
@@ -52,6 +53,15 @@ describe('a system with two stars', () => {
     expect(asked([pair, run(11.2, 25)]).Z18b!.verdict).toBe('pass');
     expect(asked([pair, run(12, 25)]).Z18b!.verdict).toBe('fail');
     expect(asked([pair, run(11.2, 25, { isGap: true })]).Z18b!.verdict).toBe('fail');
+  });
+
+  it('does not take the road round both for one round a single star when it is flown a little wider', () => {
+    const at = (large: number, small: number) => ({
+      past: [large, small].map((height) => ({ side: 0, height, bright: 440 })),
+    });
+    const pair = run(11, 21, { ...both, ...at(294, 226) });
+    expect(asked([pair, run(11.1, 25, at(312, 215))]).Z18b!.verdict).toBe('fail');
+    expect(asked([pair, run(11.1, 25, at(600, 215))]).Z18b!.verdict).toBe('pass');
   });
 
   it('says for each clock whether its best flight lasts 10 to 14 s', () => {

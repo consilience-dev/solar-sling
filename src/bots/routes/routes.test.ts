@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { fly, nameOfSide, startAt } from './fly';
+import { fly, nameOfSide, type Shape, startAt } from './fly';
 import { length } from './maths';
 import { makeOneWay } from './one-way';
 import { PERFECT, type Plan, routePilot } from './pilot';
@@ -11,6 +11,7 @@ import {
   grid,
   isSameOrMirror,
   isSameRoute,
+  isSameTrack,
   mayBecome,
   obviousPlans,
   STEADY,
@@ -385,6 +386,7 @@ describe('two flights', () => {
     height: 60,
     speed: 400,
     swept: 220,
+    past: [],
   };
 
   it('are one route when they pass the star much alike, also across the back of it', () => {
@@ -397,4 +399,27 @@ describe('two flights', () => {
       expect(isSameRoute(shape, { ...shape, ...other })).toBe(false);
     },
   );
+
+  it('are one road past two stars when they are alike at both, whichever was the nearer', () => {
+    const at = (
+      large: number,
+      small: number,
+      side = 0,
+      other = 'none' as Shape['other'],
+    ): Shape => ({
+      ...shape,
+      other,
+      star: large < small ? 'the large star' : 'the small star',
+      past: [
+        { height: large, side: 0, bright: 440 },
+        { height: small, side, bright: 600 },
+      ],
+    });
+    expect(isSameTrack(at(294, 226, 0, 'before'), at(245, 302))).toBe(true);
+    expect(isSameTrack(at(294, 226), at(294, 600))).toBe(false);
+    expect(isSameTrack(at(294, 226), at(294, 226, 90))).toBe(false);
+    expect(isSameTrack(at(294, 226, 90), at(294, 226, -90))).toBe(true);
+    // Far out from a star, a little more or less is all one.
+    expect(isSameTrack(at(294, 1300, 90), at(294, 2500, 0))).toBe(true);
+  });
 });
