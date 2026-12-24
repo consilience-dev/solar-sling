@@ -6,6 +6,8 @@ import { type FlightReport, reportLine, uncounted } from './results';
 const TUNING = {
   /** A stretch that costs less than this, s, is not worth a word. */
   worth: 0.5,
+  /** On a course where the ship cannot be wrecked, the par is only beaten with so few hits. */
+  safeHits: 1,
 };
 
 /** Medals go to a flight with every ring that beats one of the simulated pilots, the best first. */
@@ -54,7 +56,7 @@ interface Ended {
 
 /** The end of a flight as the result card wants it. */
 export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
-  const { seconds, gates, gatesOf, hits } = report;
+  const { seconds, gates, gatesOf, hits, isSafe, par } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
   const mine = { arrived: outcome === 'arrived', seconds, missed };
@@ -71,6 +73,9 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     seconds,
     rings: { taken: gates, of: gatesOf },
     hits,
+    isSafe,
+    // Where hits end no flight, a time only counts when it was flown and not ploughed through.
+    par: { seconds: par, hits: isSafe ? TUNING.safeHits : null },
     medal: won ? { name: rivals.find(({ id }) => id === won[0])!.name, tone: won[1] } : null,
     best: race.before && { seconds: race.before.seconds, missed: race.before.missed },
     isBest: race.isBest,

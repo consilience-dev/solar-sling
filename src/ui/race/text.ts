@@ -60,10 +60,26 @@ export function noticeText(notice: Notice): string {
   return notice.kind === 'camera' ? notice.name : NOTICES[notice.kind];
 }
 
-export const TITLES: Record<ResultData['outcome'], string> = {
+const TITLES: Record<ResultData['outcome'], string> = {
   arrived: 'You arrived',
   wrecked: 'Wrecked',
 };
+
+/** Where a ship cannot be wrecked, its hits are the first thing that the result says. */
+export function titleOf({ outcome, isSafe, hits }: ResultData): string {
+  if (outcome === 'wrecked' || !isSafe) return TITLES[outcome];
+  return hits === 0 ? 'A clean flight' : `You arrived with ${count(hits, 'hit')}`;
+}
+
+/** The par, and whether this flight beat it. Every ring counts, and on some courses the hits. */
+export function parText({ outcome, par, seconds, rings, hits }: ResultData): string {
+  if (!par) return '';
+  const time = `Par ${clockText(par.seconds)} s`;
+  if (outcome === 'wrecked' || rings.taken < rings.of || seconds > par.seconds) return time;
+  if (par.hits !== null && hits > par.hits)
+    return `${time}: beaten only with ${count(par.hits, 'hit')} or none`;
+  return `${time}: beaten`;
+}
 
 /** A ghost is called "the Pilot", the pilot's own flights go by their name alone. */
 const called = (name: string): string =>

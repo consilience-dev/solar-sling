@@ -11,6 +11,9 @@ const TUNING = {
   /** Seconds without its reason after which a prompt goes, and after which it may come again as a new one. */
   gone: 0.3,
   gap: 0.6,
+  /** A new pilot who holds the engine on so long, s, and flies faster than this, cu/s, is told to let go. */
+  held: 3,
+  fast: 350,
   /** Drills: slower than this the ship has stopped, cu/s. */
   stopped: 30,
   /** A stall takes away only so much, so a fast ship has done it when it lost this, cu/s. */
@@ -19,20 +22,12 @@ const TUNING = {
   slide: 20,
   /** The nose is off to the side when at most this share of the travel is along it: 60 degrees and more. */
   aside: 0.5,
-  /** The ship has flown a circle when its way turned so far, rad, of which it forgets a share each second. */
-  circle: { turned: 4.2, forgets: 0.08 },
-  /** Held so long with the nose off to the side, a drift is one, s. */
-  drifted: 0.7,
-  /** And a swing on the sling, s. */
+  /** Held so long, a swing on the sling is one, s. */
   swung: 0.7,
 };
 
 type Event = Pick<momentum.FlightEvent, 'type' | 'removed' | 'cause'>;
-type Dir = momentum.Dir;
-type Ship = Pick<
-  momentum.FlightState,
-  'vx' | 'vy' | 'vz' | 'nose' | 'seconds' | 'driftSeconds' | 'slingSeconds'
->;
+type Ship = Pick<momentum.FlightState, 'vx' | 'vy' | 'vz' | 'nose' | 'slingSeconds'>;
 
 /** One prompt that comes up at the moment of need, for as long as the need lasts. */
 class Prompt {
@@ -74,6 +69,9 @@ export class Coach {
   private readonly dodge = new Prompt();
   private readonly stall = new Prompt();
   private readonly sling = new Prompt();
+  /** Seconds that the engine has been on without a break. */
+  private thrust = 0;
+  private hasSaidLetGo = false;
   private readonly told = {
     skim: 0,
     nearMiss: 0,
@@ -84,12 +82,16 @@ export class Coach {
     bounce: 0,
     break: 0,
     parted: 0,
+    landing: 0,
+    letGo: 0,
   };
   /** Hints of any kind given in this flight. */
   shown = 0;
 
   newFlight(): void {
     this.shown = 0;
+    this.thrust = 0;
+    this.hasSaidLetGo = false;
     this.dodge.newFlight();
     this.stall.newFlight();
     this.sling.newFlight();
@@ -115,6 +117,15 @@ export class Coach {
     return stall.isUp ? 'stall' : null;
   }
 
+  /** Whether to say now that the engine should go off: once in a flight, when it was on for long and the ship is fast. */
+  letGo(isThrusting: boolean, speed: number, dt: number, canShow = true): boolean {
+    this.thrust = isThrusting ? this.thrust + dt : 0;
+    if (this.hasSaidLetGo || this.thrust < TUNING.held || speed <= TUNING.fast || !canShow)
+      return false;
+    this.hasSaidLetGo = true;
+    return this.explain('letGo');
+  }
+
   /** The player has done one of the moves. */
   saw({ type }: Readonly<Event>): void {
     if (type === 'dodge') this.dodge.didIt();
@@ -122,8 +133,10 @@ export class Coach {
     if (type === 'sling') this.sling.didIt();
   }
 
-  /** Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, what gas
-   * does, what a broken rock gives, or why a line parted. */
+  /**
+   * Whether to say what a skim, a glide or a bounce did, that a close pass was not belly first, what gas does, what
+   * a broken rock gives, why a line parted, how to land on the surface ahead, or to let go of the engine.
+   */
   explain(what: keyof Coach['told']): boolean {
     if (this.told[what] >= TUNING.times) return false;
     this.told[what] += 1;
@@ -132,18 +145,15 @@ export class Coach {
   }
 }
 
-const MOVES = ['follow', 'drift', 'swing', 'stop', 'aside', 'slide', 'skim'] as const;
+const MOVES = ['swing', 'stop', 'aside', 'slide', 'skim'] as const;
 
 /** Moves to try in free flight. Each is ticked by doing it, in any order. */
 export class Drills {
   /**
-   * Fly a circle on the keel, slide free of it, swing on the sling, brake with a stall, do it again with the nose off to
-   * the side, cut a slide with a dodge, get the charge back with the belly, and take a whole row of pickups from the
+   * Swing on the sling, brake with a stall, do it again with the nose off to the side, cut a slide with a dodge, get the charge back with the belly, and take a whole row of pickups from the
    * side, which is a course of its own.
    */
   readonly done = {
-    follow: false,
-    drift: false,
     swing: false,
     stop: false,
     aside: false,
@@ -155,10 +165,6 @@ export class Drills {
   private before = 0;
   /** The nose was off to the side of the travel then. */
   private wasAside = false;
-  /** Where the ship was heading at the last look, and how far and about which axis its way has turned of late. */
-  private circle = { seconds: 0, way: [0, 0, 1] as Dir, turned: [0, 0, 0] as Dir };
-  /** When the last drift with the nose off to the side began to count. */
-  private slide = { from: 0 };
   /** Seconds on the sling as the last throw began. */
   private threw = 0;
 
@@ -170,11 +176,6 @@ export class Drills {
     const speed = Math.hypot(vx, vy, vz);
     const along = vx * nose[0] + vy * nose[1] + vz * nose[2];
     const isAside = Math.abs(along) < TUNING.aside * speed;
-    const { slide } = this;
-    if (this.turned(ship, speed) >= TUNING.circle.turned) done.follow = true;
-    const isAhead = along >= TUNING.aside * speed;
-    if (isAhead || ship.driftSeconds < slide.from) slide.from = ship.driftSeconds;
-    if (ship.driftSeconds - slide.from >= TUNING.drifted) done.drift = true;
     for (const { type, removed = 0, cause } of events) {
       if (type === 'stall') {
         this.before = speed;
@@ -191,23 +192,5 @@ export class Drills {
       done.stop = true;
     }
     return MOVES.some((move) => done[move] !== were[move]);
-  }
-
-  /** How far the way has turned round one axis, rad. Turning back takes it away again. */
-  private turned({ vx, vy, vz, seconds }: Readonly<Ship>, speed: number): number {
-    const { circle } = this;
-    const dt = seconds - circle.seconds;
-    circle.seconds = seconds;
-    if (dt < 0 || speed < TUNING.stopped) circle.turned = [0, 0, 0];
-    if (speed < TUNING.stopped) return 0;
-    const [ax, ay, az] = circle.way;
-    const [bx, by, bz] = [vx / speed, vy / speed, vz / speed];
-    circle.way = [bx, by, bz];
-    if (dt < 0) return 0;
-    // Between two steps the way turns so little that the sine is the angle.
-    const turn = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx] as const;
-    const keeps = 1 - TUNING.circle.forgets * Math.min(1, dt);
-    circle.turned = circle.turned.map((v, i) => v * keeps + turn[i]!) as Dir;
-    return Math.hypot(...circle.turned);
   }
 }
