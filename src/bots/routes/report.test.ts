@@ -105,6 +105,12 @@ describe('the route report', () => {
     expect(of('pass', 'pass', 'pass')).toContain('| K3a | NOT MEASURED |');
   });
 
+  it('names each road of the picture on a line of its own', () => {
+    const rows = [...drawMap(report).matchAll(/width="22" height="5" .*?<text x="\d+" y="(\d+)"/g)];
+    expect(rows.length).toBeGreaterThan(1);
+    expect(new Set(rows.map((r) => r[1])).size).toBe(rows.length);
+  });
+
   it('writes nothing that is not a number', () => {
     expect(writeReport(report, 'map.svg', RULES) + drawMap(report)).not.toMatch(
       /NaN|undefined|Infinity/,

@@ -106,7 +106,10 @@ function marksOf({ perfect, steady }: Report): Mark[] {
 /** From above the ship's right is down the page when it flies to the right. */
 export function drawMap(report: Report): string {
   const { place, perfect, obvious } = report;
-  const { width, gap, head, top, close, side, room, colours } = TUNING;
+  const { width, gap, head, close, side, room, colours } = TUNING;
+  // One line for each road: the names of two would not fit beside one another.
+  const marked = marksOf(report);
+  const top = TUNING.top + LEGEND_ROW * Math.max(0, marked.length - 2);
   const { stars, track } = place;
   const axes = { x: 0, y: 1, z: 2 } as const;
   const range = (axis: Axis): [number, number] => {
@@ -174,13 +177,11 @@ export function drawMap(report: Report): string {
         },
   ];
   const height = gap + Math.max(...views.map((v) => v.y + high(v)));
-  const marked = marksOf(report);
   const legend = marked.map(({ colour, text }, i) => {
-    const x = gap + (i % 2) * (whole / 2);
-    const y = 58 + LEGEND_ROW * Math.floor(i / 2);
+    const y = 58 + LEGEND_ROW * i;
     return (
-      `<rect x="${n(x)}" y="${y}" width="22" height="5" rx="2" fill="${colour}"/>` +
-      `<text x="${n(x + 30)}" y="${y + 7}" fill="${colours.text}">${plain(text)}</text>`
+      `<rect x="${gap}" y="${y}" width="22" height="5" rx="2" fill="${colour}"/>` +
+      `<text x="${gap + 30}" y="${y + 7}" fill="${colours.text}">${plain(text)}</text>`
     );
   });
   const others = perfect
