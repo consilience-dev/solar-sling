@@ -1,0 +1,154 @@
+// @vitest-environment happy-dom
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type CrossingDisplay, type CrossingNow, createCrossingDisplay } from './index';
+import { PLAN } from './previews';
+import { countText, oneDecimal, outsideText } from './text';
+
+const NOW: CrossingNow = {
+  part: 'burn',
+  isTurning: false,
+  level: 14.72,
+  yearsOutside: 0,
+  secondsLeft: 17.93,
+};
+
+describe('the words of a crossing', () => {
+  it('counts the time outside in the unit it has reached', () => {
+    const day = 1 / 365.25;
+    const times = [0, day / 86400, day / 24, 2.5 * day, 0.9999, 1, 4.2, 99.96, 1000, 27000];
+    expect(times.map(outsideText)).toEqual([
+      '0 seconds',
+      '1 second',
+      '1 hour',
+      '2 days',
+      '365 days',
+      '1.0 years',
+      '4.2 years',
+      '100 years',
+      '1,000 years',
+      '27,000 years',
+    ]);
+  });
+
+  it('gives tenths only where there are any', () => {
+    expect([4, 4.2, 30, 27000].map(countText)).toEqual(['4', '4.2', '30', '27,000']);
+    expect([-0.01, 24.57].map(oneDecimal)).toEqual(['0.0', '24.6']);
+  });
+});
+
+describe('the display of a crossing', () => {
+  let mount: HTMLElement;
+  let display: CrossingDisplay;
+  const text = (selector: string) =>
+    (mount.querySelector(selector)?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const line = () => text('.crossing-line');
+  const update = (now: Partial<CrossingNow> = {}) => act(() => display.update({ ...NOW, ...now }));
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    mount = document.createElement('div');
+    document.body.append(mount);
+    await act(() => {
+      display = createCrossingDisplay(mount);
+      display.start(PLAN);
+    });
+    await update();
+  });
+  afterEach(() => {
+    display.dispose();
+    mount.remove();
+    vi.useRealTimers();
+  });
+
+  it('shows the level, the time left and the time outside', async () => {
+    expect(text('.race-speed')).toBe('speed level14.7');
+    expect(text('.race-arrive')).toBe('Arrive in17.9s');
+    expect(text('.crossing-top')).toBe('top 24.6');
+    await update({ yearsOutside: 2.14 });
+    expect(text('.crossing-outside')).toBe('time passed outside2.1 years');
+    expect(mount.textContent).not.toContain('%');
+  });
+
+  it('marks a ghost on the ladder, and makes room for one that goes higher', async () => {
+    expect(mount.querySelector('.crossing-ghost')).toBeNull();
+    const ghost = { name: 'Ace', color: '#ff9a4d', topLevel: 31.2 };
+    await act(() => display.start({ ...PLAN, ghost }));
+    expect(text('.crossing-ghost')).toBe('Ace 31.2');
+    const { bottom } = mount.querySelector<HTMLElement>('.crossing-ghost')!.style;
+    expect(Number.parseFloat(bottom)).toBeLessThanOrEqual(100);
+  });
+
+  it('says each change once, for two seconds, and nothing between', async () => {
+    expect(line()).toBe('Drive charged. 4.2 light-years to the next star.');
+    await wait(2100);
+    expect(line()).toBe('');
+    await update({ part: 'coast' });
+    expect(line()).toBe('Energy spent. Coasting at level 24.6.');
+    await wait(2100);
+    await update({ part: 'coast' });
+    expect(line()).toBe('');
+    await update({ part: 'coast', isTurning: true });
+    expect(line()).toBe('Turning to brake.');
+    await wait(1000);
+    await update({ part: 'coast' });
+    expect(line()).toBe('Turning to brake.');
+    await update({ part: 'brake' });
+    expect(line()).toBe('Braking.');
+    await wait(2100);
+    await update({ part: 'arrived', secondsLeft: 0 });
+    expect(line()).toBe('Arrived. 21.4 seconds for us. 4.2 years outside.');
+    await wait(2100);
+    expect(line()).toBe('The drive is empty. This star will fill it.');
+    await wait(2100);
+    expect(line()).toBe('');
+  });
+
+  it('does not talk over itself in a coast that is over at once', async () => {
+    await update({ part: 'coast' });
+    await wait(200);
+    await update({ part: 'coast', isTurning: true });
+    expect(line()).toContain('Coasting at level');
+    await update({ part: 'brake' });
+    expect(line()).toBe('Braking.');
+  });
+
+  it('begins again at once, whatever was on the screen', async () => {
+    await update({ part: 'arrived' });
+    await act(() => display.card(true));
+    await act(() => display.start(PLAN));
+    await update();
+    expect(mount.querySelector('.crossing-card')).toBeNull();
+    expect(line()).toContain('Drive charged');
+    await wait(2100);
+    // The line that would have followed the arrival is gone with it.
+    expect(line()).toBe('');
+  });
+
+  it('cuts the timeline by the clock on board, and leaves out a coast there was not', async () => {
+    await act(() => display.card(true));
+    expect(mount.querySelector('.race-arrive')).toBeNull();
+    const parts = () =>
+      [...mount.querySelectorAll('.crossing-parts li')].map((li) => li.textContent);
+    expect(parts()).toEqual([
+      'Burn5.7 s aboard47 days outside',
+      'Coast10.0 s aboard3.9 years outside',
+      'Brake5.7 s aboard47 days outside',
+    ]);
+    const coast = { seconds: 0, years: 0 };
+    await act(() => display.start({ ...PLAN, sections: { ...PLAN.sections, coast } }));
+    await act(() => display.card(true));
+    expect(parts()).toHaveLength(2);
+  });
+
+  it('touches the page only when a shown value changes', async () => {
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver((records) => changes.push(...records));
+    watch.observe(mount, { subtree: true, childList: true, characterData: true, attributes: true });
+    await update({ level: 14.721, secondsLeft: 17.94, yearsOutside: 1e-9 });
+    changes.push(...watch.takeRecords());
+    expect(changes).toHaveLength(0);
+    watch.disconnect();
+  });
+});

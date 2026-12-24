@@ -30,6 +30,7 @@
     "vite.proto.config.ts",
     "vite.worlds.config.ts",
     "vite.light.config.ts",
+    "vite.crossing.config.ts",
     "vitest.config.ts"
   ],
   "exclude": ["tools/fixtures"]
