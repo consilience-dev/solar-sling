@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest';
-import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum, starRun } from '@/sim';
 import { flyCrew, racersOf } from './rivals';
-import { RACE, RunSession, runTuning } from './session';
+import { lineOf, RACE, RunSession, runTuning } from './session';
 
 await fetchAllMaps();
 
@@ -25,11 +24,19 @@ it('gives the crew the times that a player with their hands would get, in every 
       expect(starRun.shipClock(run)).toBeCloseTo(you!.arrival, 9);
       continue;
     }
-    const pilot = momentum.linePilot(fetchedMap(section.map)!.lines!().legend);
+    const pilot = momentum.linePilot(lineOf(section, 'legend')!);
     while (starRun.sectionOf(run) === section) session.advance(1 / 60, pilot);
   }
   for (const [i, result] of run.results.entries()) {
     const { mark: _, markAt: __, ...flown } = result;
     expect(crew[0]!.results[i]).toEqual(flown);
   }
+});
+
+it("ranks the crew by the whole race on the ship's clock, which the last board goes by", () => {
+  const totals = flyCrew(RACE, runTuning()).map(({ results }) =>
+    results.reduce((sum, { seconds }) => sum + seconds, 0),
+  );
+  expect(totals).toHaveLength(4);
+  expect(totals).toEqual([...totals].sort((a, b) => a - b));
 });

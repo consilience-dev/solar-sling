@@ -57,8 +57,8 @@ interface Shows {
 }
 
 export interface CrossingDisplay {
-  /** A crossing begins, for the first time or again. */
-  start(plan: CrossingPlan): void;
+  /** A crossing begins, for the first time or again. `isUnderway`: it is joined in the middle, and nobody saw it leave. */
+  start(plan: CrossingPlan, isUnderway?: boolean): void;
   /**
    * Call it on every frame with the time since the last one, s, by which the computer's lines come and go. It touches
    * the page only where a shown value has changed.
@@ -310,7 +310,8 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       // What was not said by now is over.
       if (part === 'coast') waiting = ['coasting'];
       else if (part === 'brake') waiting = ['braking'];
-      else if (part === 'arrived') waiting = ['arriving', 'there'];
+      else if (part === 'arrived')
+        waiting = shows.plan.value?.isLast ? ['arriving'] : ['arriving', 'there'];
     }
     // In a short coast the line before it is still being read, and "Braking" follows at once.
     if (part === 'coast' && isTurning && !last.isTurning && waiting.length === 0 && isRead())
@@ -319,14 +320,14 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
   };
 
   return {
-    start(plan) {
+    start(plan, isUnderway = false) {
       last = { part: 'burn', isTurning: false };
       shows.isCard.value = false;
       shows.plan.value = plan;
       waiting = [];
       braked = 0;
       shows.hasBoards.value = shows.isSorted.value = false;
-      say('leaving');
+      say(isUnderway ? null : 'leaving');
     },
     update(now, dt = 0) {
       shows.level.value = oneDecimal(now.level);

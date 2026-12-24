@@ -8,11 +8,17 @@ type Results = readonly starRun.SectionResult[];
 function stretchesOf(run: starRun.StarRun, result: starRun.SectionResult, i: number): Stretch[] {
   const section = run.plan.sections[i]!;
   if (section.type === 'system') return [{ doing: 'fly', seconds: result.seconds }];
-  const { burn, coast } = crossing.planCrossing(section.lightYears, result.charge, run.drive);
+  const { burn, coast, aboard } = crossing.planCrossing(
+    section.lightYears,
+    result.charge,
+    run.drive,
+  );
+  // The ship also turns to face the star before the pilot has it.
+  const turn = result.seconds - aboard;
   return [
     { doing: 'burn', seconds: burn },
     { doing: 'coast', seconds: coast },
-    { doing: 'brake', seconds: burn },
+    { doing: 'brake', seconds: burn + turn },
   ];
 }
 
@@ -54,7 +60,8 @@ function tipOf(run: starRun.StarRun): string {
   let tip = '';
   for (const [i, section] of plan.sections.entries()) {
     if (section.type !== 'crossing') continue;
-    const { seconds, charge } = results[i]!;
+    const { charge } = results[i]!;
+    const seconds = crossing.secondsAboard(section.lightYears, charge, drive);
     const withTwice = crossing.secondsAboard(section.lightYears, 2 * charge, drive);
     if (seconds - withTwice <= most) continue;
     most = seconds - withTwice;

@@ -86,6 +86,17 @@ describe('the display of a crossing', () => {
     expect(text('.crossing-ghost')).toBe('Last time 31.2');
   });
 
+  it('promises no star to fill the drive where the race is over', async () => {
+    await act(() => display.start({ ...PLAN, isLast: true }, true));
+    expect(line()).toBe('');
+    const there = { part: 'arrived', secondsLeft: 0 } as const;
+    await wait(2.9, there);
+    expect(line()).toContain('Arrived.');
+    await wait(0.2, there);
+    expect(line()).toBe('');
+    expect(display.isTalking()).toBe(false);
+  });
+
   it('says each change once, longer at the gate and at the arrival, and nothing between', async () => {
     expect(line()).toBe('The gate sets your course. 4.2 light-years to the next star.');
     await wait(2.9);

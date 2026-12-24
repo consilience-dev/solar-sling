@@ -20,6 +20,8 @@ export interface CrossingPlan {
   ghost: { name: string; color: string; topLevel: number; isOwn: boolean } | null;
   /** Everybody in the race, the pilot too, for the two boards of the coast. None: no boards. */
   racers?: readonly Racer[];
+  /** The race is over at this star, so the computer has nothing to say of filling the drive there. */
+  isLast?: boolean;
   /** Seconds that the coast is shown in, where that is less than it lasts aboard. */
   coastShown?: number;
 }

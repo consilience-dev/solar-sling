@@ -49,7 +49,7 @@ export interface ApproachPlan {
   canPick: boolean;
   /** The computer's own mark, which stays to be seen when the pilot's has moved away from it. */
   own: Readonly<ChartMark>;
-  /** What picks the side, as printed on the keys or the controller, and what gives it back to the computer. */
+  /** What picks the side, as printed on the keys or the controller, and what gives it back to the computer. None while nothing can be picked yet. */
   keys: readonly string[];
   back: string;
 }

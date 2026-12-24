@@ -55,11 +55,13 @@ try {
       const [flown, isThrough] = await page.evaluate(
         ([n, dt, stops]) => {
           let i = 0;
-          while (i < n && !(stops && !window.session.run.system)) {
+          // Only the opening comes before the first gate.
+          const isThrough = () => window.session.run.results.length > 0;
+          while (i < n && !(stops && isThrough())) {
             window.skip(dt);
             i++;
           }
-          return [i, !window.session.run.system];
+          return [i, isThrough()];
         },
         [Math.min(left, BATCH), FRAME, stopsAtGate],
       );
@@ -74,6 +76,9 @@ try {
     frames++;
     const now = await page.evaluate(() => {
       const { run, flight } = window.session;
+      const { part, level } = run.moment;
+      if (!run.system && run.results.length === 0)
+        return { section: 'opening', left: run.moment.secondsLeft, level };
       const { x, y, z, vx, vy, vz, nose, charge, leg } = flight;
       const { normal, ...gate } = leg.destination;
       const speed = Math.hypot(vx, vy, vz);
@@ -81,7 +86,6 @@ try {
         const dot = a.reduce((sum, v, i) => sum + v * normal[i], 0) / Math.hypot(...a);
         return (Math.acos(Math.min(1, Math.max(-1, dot))) * 180) / Math.PI;
       };
-      const { part, level } = run.moment;
       return {
         section: run.system ? 'system' : part === 'arrived' ? 'arrival' : 'crossing',
         clock: run.results.reduce((sum, r) => sum + r.seconds, 0),
@@ -93,6 +97,11 @@ try {
     });
     const file = join(args.out, `${name}.png`);
     await page.screenshot({ path: file });
+    if (now.section === 'opening') {
+      const { left, level } = now;
+      console.log(`${file}  opening · ${left.toFixed(2)} s to go · level ${level.toFixed(1)}`);
+      return;
+    }
     const { section, clock, inSection, speed, charge, level, toGate, askew } = now;
     const words = [`${(clock + inSection).toFixed(2)} s`, section];
     if (section === 'system') {

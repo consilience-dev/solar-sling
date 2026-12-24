@@ -5,6 +5,7 @@ import {
   createRun,
   enterSystem,
   galaxyClock,
+  isOpening,
   isOver,
   problemOf,
   type RunPlan,
@@ -163,4 +164,45 @@ it('counts what going back has cost, on both clocks and in the result', () => {
   stepRun(run, DT);
   expect(run.results[0]!.seconds).toBe(13);
   expect(shipClock(run)).toBe(13);
+});
+
+describe('an opening', () => {
+  const OPENED: RunPlan = { ...FIRST, opening: { lightYears: 4.2, charge: 1, seconds: 3 } };
+
+  it('comes before the first system and leaves both clocks at 0', () => {
+    const run = createRun(OPENED);
+    expect(run.moment.part).toBe('brake');
+    expect(run.moment.secondsLeft).toBeCloseTo(3, 12);
+    expect(awaitedSystem(run)).toMatchObject({ map: 'lighthouse' });
+    expect(() => enterSystem(run, { seconds: 0, charge: 0, outcome: null })).toThrow();
+    let steps = 0;
+    for (; isOpening(run); steps++) {
+      expect(shipClock(run)).toBe(0);
+      expect(galaxyClock(run)).toEqual({ years: 0, seconds: 0 });
+      stepRun(run, DT);
+    }
+    expect(Math.abs(steps * DT - 3)).toBeLessThan(2 * DT);
+    expect(run.results).toEqual([]);
+    fly(run, 600, 1);
+    cross(run);
+    expect(isOver(run)).toBe(true);
+    expect(shipClock(run)).toBeCloseTo(600 * DT + secondsAboard(4.2, 1), 9);
+  });
+
+  it('runs both clocks through the turn after a crossing, but not after the last one', () => {
+    const run = createRun({ ...LONGER, turnIn: 0.9 });
+    fly(run, 100, 1);
+    const before = shipClock(run);
+    cross(run);
+    expect(shipClock(run) - before).toBeCloseTo(secondsAboard(4.2, 1) + 0.9, 9);
+    expect(galaxyClock(run).seconds).toBeCloseTo(before + 2 * CROSSING_TUNING.k + 0.9, 3);
+    fly(run, 100, 2);
+    cross(run);
+    expect(run.results[3]!.seconds).toBe(secondsAboard(1_000, 2));
+  });
+
+  it('is refused without a distance, a charge or a time', () => {
+    for (const wrong of [{ lightYears: 0 }, { charge: 0 }, { seconds: 0 }])
+      expect(problemOf({ ...OPENED, opening: { ...OPENED.opening!, ...wrong } })).not.toBeNull();
+  });
 });

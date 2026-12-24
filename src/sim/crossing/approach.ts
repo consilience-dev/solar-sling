@@ -116,8 +116,9 @@ export function pickSide(
   approach.setAt = now.secondsLeft;
 }
 
-/** The mark as it is flown and written down. */
-export function lockedMark({ mark: { right, up } }: Approach): Mark {
+/** The mark as it is flown and written down. The computer's own is the map's start, to the last digit. */
+export function lockedMark({ mark: { right, up }, shell: { own } }: Approach): Mark {
+  if (right === own.right && up === own.up) return { right, up };
   const { steps } = APPROACH_TUNING;
   // Toward the middle, so that a mark never lies beyond the ring.
   const whole = (v: number) => (Math.trunc(v * steps) + 0) / steps;

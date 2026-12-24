@@ -1,8 +1,7 @@
-import { fetchedMap } from '@/pieces';
-import { crossing, ghosts, momentum, type starRun } from '@/sim';
+import { crossing, ghosts, momentum, starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
 import { arrivalOf } from '../crossing/next-star';
-import { afterTurn, buildSystem, setDown } from './session';
+import { buildSystem, lineOf, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -29,11 +28,11 @@ export interface CrewRun {
 export function flyCrew(plan: starRun.RunPlan, tuning: momentum.FlightTuning): CrewRun[] {
   return TUNING.crew.flatMap(({ rung, name }) => {
     const results: starRun.SectionResult[] = [];
-    for (const section of plan.sections) {
+    for (const [i, section] of plan.sections.entries()) {
       const result =
         section.type === 'system'
-          ? flySystem(section, rung, tuning, results.length > 0)
-          : cross(section, results.at(-1)!.charge);
+          ? flySystem(section, rung, tuning, results.length > 0 || plan.opening !== undefined)
+          : cross(section, results.at(-1)!.charge, plan.sections[i + 1] ? plan.turnIn : 0);
       if (!result) return [];
       results.push(result);
     }
@@ -47,14 +46,13 @@ function flySystem(
   tuning: momentum.FlightTuning,
   hasCrossed: boolean,
 ): starRun.SectionResult | null {
-  const line = fetchedMap(section.map)?.lines?.()[rung];
+  const line = lineOf(section, rung);
   if (!line) return null;
   const leg = buildSystem(section);
   const shell = hasCrossed && arrivalOf(leg);
   const mark = shell ? crossing.lockedMark(crossing.newApproach(shell)) : undefined;
   const flight = setDown(leg, tuning, mark);
-  const own = momentum.linePilot(line);
-  const pilot = hasCrossed ? afterTurn(own) : own;
+  const pilot = momentum.linePilot(line);
   while (flight.outcome === null && flight.seconds < TUNING.longest)
     momentum.stepFlight(flight, ghosts.roundInput(pilot(flight), tuning), TUNING.step);
   const { outcome, seconds, charge } = flight;
@@ -62,10 +60,14 @@ function flySystem(
   return { type: 'system', seconds, galaxy: { years: 0, seconds }, charge };
 }
 
-function cross({ lightYears }: starRun.CrossingSection, charge: number): starRun.SectionResult {
+function cross(
+  { lightYears }: starRun.CrossingSection,
+  charge: number,
+  turn = 0,
+): starRun.SectionResult {
   const { aboard, behindLight, topLevel } = crossing.planCrossing(lightYears, charge);
-  const galaxy = { years: lightYears, seconds: behindLight };
-  return { type: 'crossing', seconds: aboard, charge, topLevel, galaxy };
+  const galaxy = { years: lightYears, seconds: behindLight + turn };
+  return { type: 'crossing', seconds: aboard + turn, charge, topLevel, galaxy };
 }
 
 /**
@@ -85,7 +87,7 @@ export function racersOf(
   });
   const other = ({ name, results }: CrewRun) => racer(name, results, results[flown]!.seconds);
   return [
-    { ...racer('You', run.results, run.crossing!.aboard), isYou: true },
+    { ...racer('You', run.results, run.crossing!.aboard + starRun.turnAhead(run)), isYou: true },
     ...crew.map(other),
     ...(before ? [other({ name: 'Last time', results: [...before] })] : []),
   ];
