@@ -19,6 +19,7 @@ const display = createRaceDisplay(host, { again, next, watch }); // `host` cover
 | `show(false)`           | Behind the start card.                                                                                                                                                                      |
 
 - Values are plain numbers. `text.ts` words them, `model.ts` says what each one means.
+- `charge` is a course where the ship charges at a star: a bar in place of the rings. `hullOf: 0` shows no hull.
 - `rings: null` is free flight: no clock, no rings, no light speed.
 - The lists of rivals say `isBeaten` themselves, because missed rings count before time.
 - `gap` is the pilot's time less the other's: below zero the pilot is ahead.
