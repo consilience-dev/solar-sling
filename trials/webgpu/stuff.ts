@@ -4,13 +4,16 @@
  */
 export const STUFF = { size: 1024, layers: 4 };
 
+/** Dots along a side of the noise that dust takes its shape from. */
+export const DUST_NOISE = 64;
+
 const TUNING = {
   /** Heights are a share of the square's side. A slope of `steepest` fills the whole range of a byte. */
   steepest: [1.1, 0.8, 1.1, 1.2] as const,
   rock: { high: 0.055, warp: 0.05, cracks: 0.02 },
   sand: { high: 0.011, ripples: 23, bend: 0.045, waves: 0.03 },
   land: { high: 0.06, warp: 0.09 },
-  grit: { high: 0.012, stones: [9, 19, 41, 83] as const, share: 0.5 },
+  grit: { high: 0.012, stones: [17, 37, 71, 131] as const, share: 0.36 },
 };
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -177,5 +180,32 @@ export function makeStuff(): Uint8Array<ArrayBuffer> {
         out[at + 3] = byte(tones[n]!);
       }
   });
+  return out;
+}
+
+/** Soft noise in a box that repeats to all sides, 0 to 1. Dust banks take their shape from it. */
+export function makeNoise(n: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(n * n * n);
+  const heights = new Float32Array(n * n * n);
+  const ease = (f: number) => f * f * (3 - 2 * f);
+  for (let period = 4, high = 1, seed = 1; period <= 32; period *= 2, high *= 0.52, seed++)
+    for (let k = 0, m = 0; k < n; k++)
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++, m++) {
+          const [x, y, z] = [(i * period) / n, (j * period) / n, (k * period) / n];
+          const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+          const [fx, fy, fz] = [ease(x - ix), ease(y - iy), ease(z - iz)];
+          const at = (a: number, b: number, c: number) =>
+            lot(
+              round(ix + a, period) + 97 * round(iz + c, period),
+              round(iy + b, period),
+              400 + seed,
+            );
+          const level = (c: number) =>
+            mix(mix(at(0, 0, c), at(1, 0, c), fx), mix(at(0, 1, c), at(1, 1, c), fx), fy);
+          heights[m]! += high * (mix(level(0), level(1), fz) - 0.5);
+        }
+  for (let m = 0; m < out.length; m++)
+    out[m] = Math.max(0, Math.min(255, Math.round(255 * (0.5 + 0.62 * heights[m]!))));
   return out;
 }

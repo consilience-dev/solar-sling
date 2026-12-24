@@ -37,17 +37,19 @@ export class Final {
     ...{ minFilter: LinearFilter, magFilter: LinearFilter },
   });
   readonly exposure = uniform(0.62);
-  private readonly quad: QuadMesh;
+  private quad: QuadMesh | null = null;
 
   /** `over` puts what floats in the air over the picture. */
-  constructor(over: ((scene: Any) => Any) | null) {
+  constructor(private readonly over: (scene: Any) => Any) {}
+
+  build(): void {
     const scene = texture(this.target.texture);
     const material = new NodeMaterial();
     material.name = 'final';
     const { strength, radius, from } = TUNING.bloom;
     const glow = bloom(scene, strength, radius, from);
     material.fragmentNode = Fn(() => {
-      const light = over ? over(scene) : scene.sample(uv());
+      const light = this.over(scene);
       return finish({
         ...{ light: light.rgb, glow: vec4(glow).rgb, open: this.exposure, uv: uv() },
         spot: screenCoordinate.xy,
@@ -62,6 +64,6 @@ export class Final {
 
   show(renderer: WebGPURenderer): void {
     renderer.setRenderTarget(null);
-    this.quad.render(renderer);
+    this.quad?.render(renderer);
   }
 }

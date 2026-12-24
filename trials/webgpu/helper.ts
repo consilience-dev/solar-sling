@@ -1,6 +1,6 @@
 import { buildTile, Ground, type GroundSpec, type PaintSpec, type TileId } from '@/sim/ground';
 import { heightPatch } from './place';
-import { makeStuff } from './stuff';
+import { DUST_NOISE, makeNoise, makeStuff } from './stuff';
 
 /** Works in the background, so that no frame waits: pieces of ground, the materials and the height picture. */
 export type ToHelper =
@@ -20,7 +20,8 @@ scope.onmessage = ({ data }) => {
     known = { ground: new Ground(data.spec), paint: data.paint, sun: data.sun };
   else if (data.type === 'stuff') {
     const stuff = makeStuff();
-    scope.postMessage({ stuff }, [stuff.buffer]);
+    const noise = makeNoise(DUST_NOISE);
+    scope.postMessage({ stuff, noise }, [stuff.buffer, noise.buffer]);
   } else if (data.type === 'patch') {
     const patch = heightPatch(known!.ground);
     scope.postMessage({ patch }, [patch.buffer]);

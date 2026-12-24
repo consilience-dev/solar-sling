@@ -115,6 +115,8 @@ export class Flight {
   thrust = 0.5;
   private readonly hand = { heading: 0, pitch: 0, roll: 0, speed: 0 };
   private camera: Vec | null = null;
+  /** For checks: the eye stands at m east, m south, m over the ground, and looks so many degrees round and up. */
+  stand: number[] | null = null;
 
   constructor(private readonly ground: Ground) {}
 
@@ -231,6 +233,15 @@ export class Flight {
 
   /** The camera behind the ship. It comes round a little late. */
   private follow(dt: number): void {
+    if (this.stand) {
+      const [x, z, over, turn, tilt] = this.stand as [number, number, number, number, number];
+      const [a, b] = [(turn * Math.PI) / 180, (tilt * Math.PI) / 180];
+      [this.eye[0], this.eye[1], this.eye[2]] = [x, groundAt(this.ground, x, z).y + over, z];
+      this.look.back = [-Math.sin(a) * Math.cos(b), -Math.sin(b), Math.cos(a) * Math.cos(b)];
+      this.look.right = norm(cross([0, 1, 0], this.look.back));
+      this.look.up = cross(this.look.back, this.look.right);
+      return;
+    }
     const { back, up: rise, aim, lag } = TUNING.camera;
     const up = upAt(this.at);
     if (!this.camera || dt === 0) this.camera = [...this.back];

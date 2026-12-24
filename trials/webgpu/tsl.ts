@@ -14,6 +14,7 @@ export const {
   float,
   floatBitsToUint,
   Fn,
+  globalId,
   If,
   instanceIndex,
   int,

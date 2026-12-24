@@ -6,7 +6,7 @@ const AIR_HIGH: f32 = 11.1;
 const AIR_TOP: f32 = 3484.52;
 const AIR_GAS: vec3f = vec3f(0.00006, 0.00014, 0.0003);
 const AIR_DUST: vec3f = vec3f(0.0088, 0.009, 0.0092);
-const AIR_KEPT: vec3f = vec3f(0.97, 0.8, 0.55);
+const AIR_KEPT: vec3f = vec3f(0.97, 0.74, 0.46);
 const AIR_THROW: vec3f = vec3f(0.63, 0.66, 0.74);
 const AIR_TAKE: vec3f = vec3f(0.00886, 0.00914, 0.0095);
 // The deepest basins lie so far below the mean radius.
@@ -56,7 +56,7 @@ fn airAlong(eye: vec3f, sun: vec3f, dir: vec3f, a: f32, b: f32, steps: i32) -> m
       // Light that was scattered before gets round more easily, and comes from everywhere.
       let again = exp(-0.28 * AIR_TAKE * way) * smoothstep(-0.16, 0.2, rise);
       let here = exp(-AIR_TAKE * thick * wide);
-      sum += left * (1.0 - here) / AIR_TAKE * ((gas + dust) * lit + often * again * 0.3);
+      sum += left * (1.0 - here) / AIR_TAKE * ((gas + dust) * lit + often * again * 0.55);
       left *= here;
     }
   }
@@ -79,5 +79,5 @@ fn airSunAt(p: vec3f, sun: vec3f) -> vec3f {
 // Light of the whole sky on level ground.
 fn airSky(rise: f32) -> vec3f {
   let kept = (AIR_GAS + AIR_DUST * AIR_KEPT) / AIR_TAKE;
-  return kept * (1.0 - exp(-AIR_TAKE * AIR_HIGH * 1.3)) * smoothstep(-0.14, 0.9, rise) * 0.62;
+  return kept * (1.0 - exp(-AIR_TAKE * AIR_HIGH * 1.3)) * smoothstep(-0.14, 0.9, rise) * 0.8;
 }

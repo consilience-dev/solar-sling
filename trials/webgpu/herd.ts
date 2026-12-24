@@ -18,6 +18,7 @@ import {
 } from 'three/webgpu';
 import { derive, makeRng } from '@/core/prng';
 import { shared } from './common';
+import { cutter } from './cut';
 import { airOf, smooth } from './ground';
 import { PLACE } from './place';
 import {
@@ -37,8 +38,6 @@ import {
   varyingProperty,
   vec3,
   vec4,
-  wgsl,
-  wgslFn,
 } from './tsl';
 import herdText from './wgsl/herd.wgsl?raw';
 
@@ -70,20 +69,12 @@ const TUNING = {
   ] as const,
 };
 
-/** Splits the text into its functions, since each is handed over by name. */
-const cut = (name: string): string => {
-  const from = herdText.indexOf(`fn ${name}(`);
-  const end = herdText.indexOf('\n}', from);
-  const line = herdText.indexOf('\n', from);
-  return herdText.slice(from, herdText.slice(from, line).endsWith('}') ? line : end + 2);
-};
-const patchAt = wgsl(cut('patchAt'));
-const herdMiddle = wgsl(cut('herdMiddle'));
-const step2 = wgsl(cut('step2'));
-const herdStep = wgslFn(cut('herdStep'), [herdMiddle]);
-const herdKind = wgslFn(cut('herdKind'), [patchAt]);
-const herdPoint = wgslFn(cut('herdPoint'), [patchAt, step2]);
-const herdSkin = wgslFn(cut('herdSkin'));
+const { part: piece, call } = cutter(herdText);
+const patchAt = piece('patchAt');
+const herdStep = call('herdStep', [piece('herdMiddle')]);
+const herdKind = call('herdKind', [patchAt]);
+const herdPoint = call('herdPoint', [patchAt, piece('step2')]);
+const herdSkin = call('herdSkin');
 
 type P3 = [number, number, number];
 

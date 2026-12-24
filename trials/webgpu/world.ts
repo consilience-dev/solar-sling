@@ -10,13 +10,14 @@ import {
 } from 'three/webgpu';
 import { Ground, type GroundSpec } from '@/sim/ground';
 import { shared } from './common';
+import { Dust } from './dust';
 import { Final } from './final';
 import { Flight, type Hand, upAt } from './flight';
 import { GroundDraw, stuffTexture } from './ground';
 import type { Helpers } from './helpers';
 import { Herd, patchTexture } from './herd';
 import { PIECES, Pieces } from './pieces';
-import { PLACE, SUN, toPlanet, type Vec } from './place';
+import { groundAt, PLACE, SUN, toPlanet, type Vec } from './place';
 import { Rocks } from './rocks';
 import { Ship } from './ship';
 import { Sky } from './sky';
@@ -39,10 +40,12 @@ export class World {
   readonly camera = new PerspectiveCamera(TUNING.fov, 1, TUNING.near, TUNING.far);
   readonly sun = new DirectionalLight('#ffffff', 1);
   readonly pieces = new Pieces();
+  readonly ground: Ground;
   readonly flight: Flight;
   readonly final: Final;
   readonly draw: GroundDraw;
   readonly herd: Herd;
+  readonly dust: Dust;
   private readonly rocks: Rocks;
   private readonly ship: Ship;
   private readonly patch: DataTexture;
@@ -58,7 +61,8 @@ export class World {
     colors: Texture,
     private readonly helpers: Helpers,
   ) {
-    this.flight = new Flight(new Ground(spec));
+    this.ground = new Ground(spec);
+    this.flight = new Flight(this.ground);
     const { half, size, far, bias } = TUNING.shadow;
     const { shadow } = this.sun;
     this.sun.castShadow = true;
@@ -81,16 +85,20 @@ export class World {
     this.ship = new Ship(this.scene);
     this.scene.add(this.draw.mesh, this.rocks.object, this.herd.object, this.sky.mesh);
     this.ready = Promise.all([
-      helpers.stuff.then((bytes) => {
-        stuff.image.data = bytes;
+      helpers.stuff.then((made) => {
+        stuff.image.data = made.stuff;
         stuff.needsUpdate = true;
+        this.dust.noise.image.data = made.noise;
+        this.dust.noise.needsUpdate = true;
       }),
       helpers.patch.then((heights) => {
         this.patch.image.data = heights;
         this.patch.needsUpdate = true;
       }),
     ]);
-    this.final = new Final(null);
+    this.final = new Final((scene) => this.dust.over(scene));
+    this.dust = new Dust(this.final.target, this.patch, this.sky.half, this.sky.axes);
+    this.final.build();
   }
 
   resize(width: number, height: number, sharp: number): void {
@@ -101,6 +109,7 @@ export class World {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h, false);
     this.final.resize(w, h);
+    this.dust.resize(w, h);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     shared.pixel.value = (2 * Math.tan((TUNING.fov * Math.PI) / 360)) / h;
@@ -161,6 +170,10 @@ export class World {
   compute(): void {
     const { at, high } = this.flight;
     this.herd.update(this.renderer, this.camera, at, high, this.past);
+    const y = (dx: number, dz: number) => groundAt(this.ground, at[0] + dx, at[2] + dz, 8).y;
+    const [here, d] = [y(0, 0), 14];
+    const slope = [(y(d, 0) - y(-d, 0)) / (2 * d), (y(0, d) - y(0, -d)) / (2 * d)] as const;
+    this.dust.update(this.renderer, this.flight, [here, ...slope], this.past);
   }
 
   /** What the sun and the sky send to the ship's place: the same sums as in air.wgsl. */
@@ -190,6 +203,7 @@ export class World {
     const { renderer, final } = this;
     renderer.setRenderTarget(final.target);
     renderer.render(this.scene, this.camera);
+    this.dust.render(renderer);
     final.show(renderer);
   }
 }

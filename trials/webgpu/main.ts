@@ -13,6 +13,7 @@ async function still(world: World): Promise<string> {
   world.resize(Number(query.get('w') ?? 960), Number(query.get('h') ?? 540), 1);
   await world.ready;
   world.flight.setRound(at - run);
+  world.flight.stand = query.get('stand')?.split(',').map(Number) ?? null;
   for (let i = 0; i < 4000; i++) {
     world.step(0, null);
     world.feed(64);

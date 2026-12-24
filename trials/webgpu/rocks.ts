@@ -79,8 +79,8 @@ const stoneSkin =
   let t = a * w.x + b * w.y + c * w.z;
   let bump = vec3f(0.0, a.y * 2.0 - 1.0, a.x * 2.0 - 1.0) * w.x + vec3f(b.x * 2.0 - 1.0, 0.0, b.y * 2.0 - 1.0) * w.y + vec3f(c.xy * 2.0 - 1.0, 0.0) * w.z;
   n = normalize(n - 0.75 * bump);
-  var tone = mix(vec3f(0.19, 0.115, 0.08), vec3f(0.3, 0.2, 0.145), more.y) * (0.6 + 0.8 * t.w);
-  tone = mix(tone, base, 0.65 * smoothstep(0.35, 0.95, n.y));
+  var tone = mix(vec3f(0.11, 0.062, 0.042), vec3f(0.2, 0.115, 0.075), more.y) * (0.6 + 0.8 * t.w);
+  tone = mix(tone, base, 0.5 * smoothstep(0.55, 1.0, n.y));
   let low = smoothstep(-0.3, 0.45, more.z);
   let open = 0.5 + 0.5 * n.y;
   let bounce = sunLight * vec3f(0.36, 0.2, 0.115) * (1.0 - open) * 0.3;
@@ -98,7 +98,7 @@ function shape(detail: number): BufferGeometry {
     const rng = makeRng(derive(0, name));
     const planes = Array.from({ length: 13 }, () => ({
       n: new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize(),
-      d: rng.range(0.55, 0.88),
+      d: rng.range(0.42, 0.78),
     }));
     const out = new Float32Array(points.count * 3);
     const p = new Vector3();
@@ -227,7 +227,7 @@ export class Rocks {
           sunLight: shared.sunHere,
           skyLight: shared.skyHere,
           more: v.more,
-          base: vec3(0.33, 0.18, 0.1),
+          base: vec3(0.34, 0.175, 0.085),
         },
       });
       return vec4(vec3(color).mul(v.left).add(v.air), far);

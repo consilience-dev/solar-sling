@@ -128,10 +128,10 @@ fn groundLight(
   let bent = normalize(n - slope);
 
   // Dust is bright and ochre, sand blown together is dark and nearly grey, and rock lies between them.
-  var tone = base.rgb;
+  var tone = base.rgb * vec3f(1.12, 0.98, 0.8);
   let dark = smoothstep(0.0, 0.2, 0.8 * (vast.tone - 0.5) + (broad.tone - 0.5) + 0.6 * (middle.tone - 0.5)) * (1.0 - rocky) * smoothstep(0.34, 0.1, steep);
-  tone = mix(tone, vec3f(0.115, 0.078, 0.06), 0.62 * dark);
-  let stone = mix(vec3f(0.225, 0.13, 0.085), vec3f(0.36, 0.245, 0.17), clamp(0.5 + 1.5 * beds, 0.0, 1.0)) * exp(1.15 * beds);
+  tone = mix(tone, vec3f(0.1, 0.062, 0.045), 0.62 * dark);
+  let stone = mix(vec3f(0.215, 0.105, 0.055), vec3f(0.38, 0.225, 0.13), clamp(0.5 + 1.5 * beds, 0.0, 1.0)) * exp(1.15 * beds);
   tone = mix(tone, stone, 0.85 * bare);
   // Dust lies on every ledge that faces the sky.
   let lies = smoothstep(0.62, 0.93, dot(bent, up)) * bare * 0.6;

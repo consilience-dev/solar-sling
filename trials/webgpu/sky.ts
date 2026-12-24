@@ -15,8 +15,8 @@ const skyLight = wgslFn(skyText, [airChunk]);
 /** The sky, wherever nothing stands before it. */
 export class Sky {
   readonly mesh: Mesh<PlaneGeometry, NodeMaterial>;
-  private readonly half = uniform(new Vector2());
-  private readonly axes = uniform(new Matrix3());
+  readonly half = uniform(new Vector2());
+  readonly axes = uniform(new Matrix3());
 
   constructor() {
     const material = new NodeMaterial();
