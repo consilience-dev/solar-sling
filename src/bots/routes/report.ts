@@ -194,14 +194,16 @@ export async function makeReport(
   const clear = await clearRoads(crew, effort, { perfect: ladder.all, steady: all.steady });
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
+  const free = {
+    perfect: runsOf(CLOCKS.flatMap((c) => clear.perfect[c].slice(0, effort.climbs))),
+    steady: runsOf(clear.steady),
+  };
   const runs: Runs = {
-    perfect: runsOf(all.perfect),
-    steady: runsOf(all.steady),
+    // A road that grazes nothing is open to every pilot, so what was found there counts here too.
+    perfect: [...runsOf(all.perfect), ...free.perfect],
+    steady: [...runsOf(all.steady), ...free.steady],
     obvious: runsOf(CLOCKS.map((c) => best[c])),
-    clear: {
-      perfect: runsOf(CLOCKS.flatMap((c) => clear.perfect[c].slice(0, effort.climbs))),
-      steady: runsOf(clear.steady),
-    },
+    clear: free,
   };
   return {
     place,
