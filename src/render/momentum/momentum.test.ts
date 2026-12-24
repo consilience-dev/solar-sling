@@ -28,10 +28,13 @@ import { FlightFx } from './fx';
 import { Haze, hazeIsOn } from './haze';
 import {
   asideBy,
+  bellyTurn,
   closestPass,
   FlightHud,
   hiddenShare,
   inCorner,
+  LANDING,
+  type Landing,
   onScreen,
   type ScreenPoint,
   secondsTo,
@@ -1894,6 +1897,86 @@ describe('the keel in a circle', () => {
     for (const seen of [lights, wakes])
       for (let i = 1; i < seen.length; i++)
         expect(Math.abs(seen[i]! - seen[i - 1]!)).toBeLessThan(0.02);
+  });
+});
+
+describe('the arc of the landing', () => {
+  /** What is drawn under the ship, in the order of drawing. */
+  const drawn = (landing: Landing | null, up: momentum.Dir = [0, 1, 0]) => {
+    const seen: { id: number; x: number; y: number; color: string; param: number; turn: number }[] =
+      [];
+    const words: string[] = [];
+    const own = new Proxy(
+      {},
+      {
+        get: (_, key) =>
+          key === 'screenText'
+            ? (text: string) => words.push(text)
+            : (id: number, x: number, y: number, ...rest: unknown[]) => {
+                if (key !== 'screenGlyph') return;
+                const color = (rest[1] as Color).getHexString();
+                seen.push({
+                  ...{ id, x, y, color },
+                  ...{ param: Number(rest[4] ?? 0), turn: Number(rest[5] ?? 0) },
+                });
+              },
+      },
+    ) as Marks;
+    const quiet = new Proxy({}, { get: () => () => 50 });
+    const bare = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
+    const s = Object.assign(momentum.createFlight(bare, 0.8), { vz: 300, up });
+    const now = interpolateFlight(s, s, 1, createFlightPose());
+    const cam = camera();
+    new FlightCamera(cam).update(now, new Vector3(0, 0, -900), DT, 0, 0);
+    const hud = new FlightHud(quiet as Marks, own, quiet as Labels);
+    hud.landing = landing;
+    hud.draw(bare, s, now, cam, 0, 0, new AheadRims());
+    return { seen, words };
+  };
+  const to = (kind: Landing['kind'], seconds = 1): Landing => ({
+    ...{ kind, seconds, closing: 37.6, normal: [0, 1, 0] },
+  });
+  const arc = (landing: Landing) =>
+    drawn(landing).seen.filter(
+      (g) => g.id === Glyph.Arc && g.color === LANDING[landing.kind].getHexString(),
+    );
+
+  it('has a color for each end, the speed onto the surface, and closes as it comes near', () => {
+    expect(drawn(null).words).toEqual([]);
+    const kinds = ['glide', 'bounce', 'hit', 'aside'] as const;
+    expect(new Set(kinds.map((k) => LANDING[k].getHexString())).size).toBe(4);
+    for (const kind of kinds) {
+      expect(arc(to(kind))).toHaveLength(1);
+      expect(drawn(to(kind)).words).toEqual(['38']);
+    }
+    const shares = [2, 1, 0].map((t) => arc(to('glide', t))[0]!.param);
+    expect(shares[0]).toBeLessThan(shares[1]!);
+    expect(shares[1]).toBeLessThan(shares[2]!);
+    expect(shares[2]).toBe(1);
+  });
+
+  it('points an arrow down on the side of the wing that has to go down', () => {
+    const arrow = (up: momentum.Dir, kind: Landing['kind'] = 'aside') => {
+      const { seen } = drawn(to(kind), up);
+      const grey = LANDING.aside.getHexString();
+      return seen.find((g) => g.id === Glyph.Arrow && g.color === grey);
+    };
+    // The roof leans to the left, so the right wing is up and has to go down.
+    const right = arrow([-1, 0, 0])!;
+    expect(right.x).toBeGreaterThan(50);
+    // An arrow that points up, turned counterclockwise.
+    expect(Math.cos(right.turn)).toBeLessThan(-0.5);
+    const left = arrow([1, 0, 0])!;
+    expect(left.x).toBeCloseTo(-right.x, 6);
+    expect(left.turn).toBeCloseTo(-right.turn, 6);
+    expect(arrow([1, 0, 0], 'glide')).toBeUndefined();
+  });
+
+  it('asks for the nose where a roll does not help', () => {
+    const [nose, up] = [new Vector3(0, 0, -1), new Vector3(0, 1, 0)];
+    // Head on, and with the surface behind the ship.
+    expect(bellyTurn({ nose, up }, [0, 0, -1])).toEqual({ side: 0, turn: 0 });
+    expect(bellyTurn({ nose, up }, [0, 0, 1])).toEqual({ side: 0, turn: Math.PI });
   });
 });
 

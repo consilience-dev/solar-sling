@@ -1,4 +1,5 @@
 import { momentum } from '@/sim';
+import type { Landing } from '..';
 import { placeOn } from '../hulls';
 import { flight, type Take } from './fly';
 
@@ -35,7 +36,32 @@ const over = (hull: momentum.FlightSurface, far: number, high: number, press = 0
   },
 });
 
+/** On the way down to a hull at 300 cu/s, so fast onto it and rolled so far, 0.6 s before its field. */
+const down = (kind: Landing['kind'], closing: number, rolled = 0): Take => {
+  const seconds = 0.6;
+  return {
+    ...{ leg: course(slab), seconds: 1.2, camera: 'free' },
+    landing: { kind, seconds, closing, normal: [0, 1, 0] },
+    pose: (s) => {
+      const y = slab.y + momentum.FLIGHT_TUNING.fieldReach + closing * seconds;
+      const [c, k] = [Math.cos(rolled), Math.sin(rolled)];
+      const vz = Math.sqrt(300 ** 2 - closing ** 2);
+      Object.assign(s, { ...{ x: 0, y, z: 500, vx: 0, vy: -closing, vz, nose: [0, 0, 1] } });
+      Object.assign(s, { up: [k, c, 0], right: [c, -k, 0] });
+    },
+  };
+};
+
 export default [
+  flight('landing-glide', down('glide', 28)),
+  flight('landing-bounce', down('bounce', 66)),
+  flight('landing-hit', down('hit', 124)),
+  flight('landing-aside', down('aside', 28, 1.2)),
+  flight('landing-aside-left', down('aside', 66, -2)),
+  flight('landing-aside-nose', {
+    ...down('aside', 180),
+    landing: { ...down('aside', 180).landing!, normal: [0, 0, -1] },
+  }),
   flight('hull-far', { leg: course(slab), seconds: 0.5, camera: 'free' }),
   flight('hull-approach', over(slab, -300, 90)),
   flight('hull-glide', over(slab, -100, 14, 0.55)),
