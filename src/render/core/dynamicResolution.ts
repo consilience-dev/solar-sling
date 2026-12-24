@@ -14,6 +14,8 @@ const TUNING = {
   hurryBy: 1.5,
   /** With GPU timing, step up only when this much of the budget is unused. */
   gpuHeadroom: 0.75,
+  /** Then go at once to where the GPU would use this much of the budget, if its work followed the pixels alone. */
+  gpuAim: 0.65,
   /** Without GPU timing, a display faster than 60 Hz shows headroom directly. */
   frameHeadroom: 0.8,
   /** After a change, wait for the average to reflect the new size: this long, but at least some frames. */
@@ -76,12 +78,19 @@ export class DynamicResolution {
     }
     this.slowMs = 0;
     const headroom = gpuMs === null ? TUNING.frameHeadroom : TUNING.gpuHeadroom;
-    if (this.average < targetMs * headroom) return this.move(TUNING.step);
+    if (this.average < targetMs * headroom) return this.move(this.room(gpuMs));
     if (gpuMs !== null) return false;
     this.steadyMs += frameMs;
     if (this.steadyMs < this.probeMs) return false;
     this.probing = true;
     return this.move(TUNING.step);
+  }
+
+  /** How far up to go. Every change makes all targets anew, so one long way beats many short ones. */
+  private room(gpuMs: number | null): number {
+    if (gpuMs === null) return TUNING.step;
+    const next = this.scale * Math.sqrt((TUNING.targetMs * TUNING.gpuAim) / this.average);
+    return Math.max(1, Math.floor((next - this.scale) / TUNING.step)) * TUNING.step;
   }
 
   private move(delta: number): boolean {

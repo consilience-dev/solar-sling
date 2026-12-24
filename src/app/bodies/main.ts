@@ -5,6 +5,7 @@ import { EXHIBITS, type Exhibit, exhibit } from '@/render/celestial/exhibits';
 import { openStage, type Spot } from '@/render/celestial/stage';
 import { defaultQuality } from '@/render/core/quality';
 import { makeFlyby } from '@/render/worlds/flyby';
+import { showPictureSign } from '../debug/picture-sign';
 
 /** A page to look at every star, black hole, planet and pair: pick one, fly past it, or drag to look round it. */
 
@@ -179,6 +180,7 @@ async function start(): Promise<void> {
   const fit = () => game.resize(innerWidth, innerHeight, devicePixelRatio);
   addEventListener('resize', fit);
   fit();
+  showPictureSign(game);
 
   const spot: Spot = {
     ...{ position: new Vector3(), nose: new Vector3(), up: new Vector3(0, 1, 0) },

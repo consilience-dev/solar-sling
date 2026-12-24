@@ -17,6 +17,7 @@ import { heardOf } from '../crossing/heard';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
 import { arrivalOf, nextStarOf, starBeside } from '../crossing/next-star';
+import { showPictureSign } from '../debug/picture-sign';
 import { HULL } from '../proto/adapter';
 import { crossingAhead } from '../proto/crossing';
 import { el } from '../proto/dom';
@@ -44,7 +45,6 @@ import { type OtherRun, timelineOf } from './timeline';
 const TUNING = {
   /** A longer frame than this is not caught up on, s. */
   longestFrame: 0.1,
-  pixelRatio: 1.5,
   /** The flight's readouts fade for so long before the crossing's come, or its speed would seem to fall, s. */
   readoutsGo: 0.4,
   /** How long the display says how the rival stands. The ship turns meanwhile, and holds the eye at first, s. */
@@ -483,10 +483,11 @@ async function start(): Promise<void> {
     game.resize(
       Math.max(1, host.clientWidth),
       Math.max(1, host.clientHeight),
-      Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
+      devicePixelRatio || 1,
     );
   addEventListener('resize', fit);
   fit();
+  showPictureSign(game);
   race.show(false);
   cross.show(false);
   show('choices');

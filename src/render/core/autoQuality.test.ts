@@ -72,6 +72,32 @@ describe('AutoQuality', () => {
     play(auto, 20, pixels(60), gpu);
     expect(play(auto, 30, pixels(4), gpu)).toEqual(['medium']);
   });
+  it('gives a fine display more pixels than a plain one only when the machine has room for them', () => {
+    // Work follows the pixels that are really drawn.
+    const work = (full: number) => (a: AutoQuality) => full * WEIGHT[a.tier] * a.density ** 2;
+    const onRetina = () => {
+      const auto = chosen();
+      auto.setDisplay(2);
+      return auto;
+    };
+    const strong = onRetina();
+    expect(strong.density).toBeCloseTo(1);
+    play(strong, 6, work(4), { hasGpuTime: true });
+    expect(strong.density).toBeCloseTo(TIERS.high.maxWorldDpr);
+    // Where one pixel for each CSS pixel is all that it can do, it stays there.
+    const busy = onRetina();
+    expect(play(busy, 60, work(14), { hasGpuTime: true })).toEqual(['high']);
+    expect(busy.density).toBeCloseTo(1);
+    // A slow one goes as low as on a plain display, and no lower, before the tier drops.
+    const slow = onRetina();
+    let least = 9;
+    play(slow, 60, (a) => {
+      if (a.tier === 'high') least = Math.min(least, a.density);
+      return work(60)(a);
+    });
+    expect(least).toBeCloseTo(TIERS.high.resolution.min);
+    expect(slow.tier).not.toBe('high');
+  });
   it('starts over when the player chooses a tier', () => {
     const auto = chosen();
     play(auto, 60, pixels(220));

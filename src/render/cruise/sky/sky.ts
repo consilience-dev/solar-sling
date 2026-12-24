@@ -27,7 +27,7 @@ import { SkyStars } from './stars';
 
 const TUNING = {
   /** Size of the finished picture for lensing and reflections, pixels per face. */
-  cubeMapSize: 256,
+  cubeMapSize: 512,
   /** Redraw that picture after this much progress along the leg. */
   cubeMapStep: 0.2,
   /** Exponent that deepens the pale accent colours for use in gas. */
@@ -156,6 +156,7 @@ export function createCruiseSky(
       uRelGamma: { value: 1 },
       uPaint: { value: TUNING.paint },
       uFace: face,
+      uWide: { value: 1 },
     },
     defines: { ...defines, AT_REST: '' },
   });

@@ -8,6 +8,7 @@ import { openPass, type PassMoment } from '@/render/light/hole';
 import { light } from '@/sim';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
+import { showPictureSign } from '../debug/picture-sign';
 import { make } from '../light/dom';
 import { endText, shareText } from './words';
 
@@ -20,7 +21,6 @@ const TUNING = {
   /** A longer frame than this is a page that was out of sight: the flight waits for it, s. */
   longestFrame: 0.25,
   mostPerFrame: 0.1,
-  pixelRatio: 1.5,
   scale: 5,
 };
 const LEVELS = [1, 2, 3, 5];
@@ -164,13 +164,10 @@ page.append(display, card, result);
 
 const { game, view } = await openPass(canvas, defaultQuality('high'));
 const resize = () =>
-  game.resize(
-    Math.max(1, host.clientWidth),
-    Math.max(1, host.clientHeight),
-    Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
-  );
+  game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), devicePixelRatio || 1);
 resize();
 addEventListener('resize', resize);
+showPictureSign(game);
 view.load(TUNING.horizon);
 
 function show(next: typeof state): void {
