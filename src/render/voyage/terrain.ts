@@ -24,6 +24,7 @@ import type { GroundLook } from './looks';
 import { RELIEF, type Relief, type ReliefSpot } from './relief';
 import { METRES } from './scale';
 import type { Wish } from './source';
+import { TREES } from './trees';
 
 const { TILE } = ground;
 
@@ -110,6 +111,7 @@ export class Terrain {
     starK: number,
     depth: { value: Vector4 },
     private readonly relief: Relief | null = null,
+    forest: ground.ForestSpec | null = null,
   ) {
     const { finest, period, steps } = TUNING;
     this.finest = Math.max(0, Math.ceil(Math.log2(ground.tileCell(body.radius, 0) / finest)));
@@ -125,6 +127,8 @@ export class Terrain {
         uTileAt: { value: new Vector3() },
         uAnchor: { value: new Vector3() },
         uCell: { value: 1 },
+        uTreesEnd: { value: new Vector2(TREES.fade * TREES.reach, TREES.reach) },
+        uLitter: { value: new Vector3(...(look.litter ?? [0, 0, 0])) },
         uHeight: { value: 0 },
         uWall: { value: new Vector3(...look.wall) },
         ...relief?.uniforms,
@@ -143,6 +147,7 @@ export class Terrain {
         GROUND_STEPS: `${steps}`,
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
+        ...(forest && { FOREST: '' }),
         ...(relief && { RELIEF: `${relief.count}`, RELIEF_BLUR: RELIEF.blur.toFixed(2) }),
       },
       // Not see-through, but drawn after the sky and the air, which the renderer takes for see-through.
@@ -175,10 +180,17 @@ export class Terrain {
     if (this.pieces.has(key)) return;
     const mesh = this.spare.pop() ?? this.makeMesh();
     const { geometry } = mesh;
-    const lists = [tile.place, tile.toParent, tile.normal, tile.parentNormal, tile.tone];
+    const lists = [
+      tile.place,
+      tile.toParent,
+      tile.normal,
+      tile.parentNormal,
+      tile.tone,
+      tile.parentTone,
+    ];
     NAMES.forEach((name, i) => {
       const attribute = geometry.getAttribute(name) as BufferAttribute;
-      attribute.array = lists[i] ?? tile.parentTone;
+      attribute.array = lists[i] ?? tile.cover;
       attribute.needsUpdate = true;
     });
     mesh.visible = false;
@@ -465,4 +477,12 @@ export class Terrain {
   }
 }
 
-const NAMES = ['position', 'aToParent', 'aNormal', 'aParentNormal', 'aTone', 'aParentTone'];
+const NAMES = [
+  'position',
+  'aToParent',
+  'aNormal',
+  'aParentNormal',
+  'aTone',
+  'aParentTone',
+  'aCover',
+];

@@ -1,5 +1,4 @@
-import type { Planetary, TileSource, Wish } from '@/render/voyage';
-import type { ground } from '@/sim';
+import type { Built, Planetary, TileSource, Wish } from '@/render/voyage';
 import type { ToHelper } from './helper';
 
 const TUNING = {
@@ -8,8 +7,6 @@ const TUNING = {
   /** Pieces that a helper has at once: the one it builds and the next, so that it never waits for the page. */
   ahead: 2,
 };
-
-type Built = { body: string; key: string; tile: ground.TileData };
 
 /** Pieces from helpers in the background. */
 export class HelperTiles implements TileSource {
@@ -54,13 +51,13 @@ export class HelperTiles implements TileSource {
     for (const wish of this.list) {
       const helper = this.helpers.reduce((a, b) => (b.has < a.has ? b : a));
       if (helper.has >= TUNING.ahead) return;
-      const { body, key, id } = wish;
+      const { body, key, id, isGrove = false } = wish;
       const name = `${body}/${key}`;
       if (this.asked.has(name) || this.built.some((b) => b.key === key && b.body === body))
         continue;
       this.asked.add(name);
       helper.has++;
-      helper.worker.postMessage({ type: 'build', body, key, id } satisfies ToHelper);
+      helper.worker.postMessage({ type: 'build', body, key, id, isGrove } satisfies ToHelper);
     }
   }
 }

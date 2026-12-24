@@ -1,4 +1,5 @@
 import { tan } from '@/core/dmath';
+import { forestAt } from './forest';
 import type { Ground } from './ground';
 import { type PaintSpec, paint } from './paint';
 
@@ -55,6 +56,8 @@ export interface TileData extends TileId {
   /** Roots of the linear colour, and the share of the sky that the place sees. */
   tone: Uint8Array;
   parentTone: Uint8Array;
+  /** How much of the place is under trees, here and on the parent, and two numbers without a meaning. */
+  cover: Uint8Array;
 }
 
 /** The three axes of each side of the box: to the right, up, and out. */
@@ -68,7 +71,7 @@ const FACES: readonly (readonly number[])[] = [
 ];
 
 const QUARTER = Math.PI / 4;
-const pow2 = (n: number): number => (n < 31 ? 1 << n : 2 * pow2(n - 1));
+export const pow2 = (n: number): number => (n < 31 ? 1 << n : 2 * pow2(n - 1));
 
 /** The unit direction of a place on a side of the box, `u` and `v` from -1 to 1. */
 export function directionOf(
@@ -97,6 +100,7 @@ class Sheet {
   readonly height: Float64Array;
   readonly tone: Float32Array;
   readonly normal: Float32Array;
+  readonly cover: Float32Array;
 
   constructor(readonly steps: number) {
     this.side = steps + 3;
@@ -105,6 +109,7 @@ class Sheet {
     this.height = new Float64Array(count);
     this.tone = new Float32Array(4 * count);
     this.normal = new Float32Array(3 * count);
+    this.cover = new Float32Array(count);
   }
 
   /** Index of a point: -1 to `steps` + 1 along both sides. */
@@ -135,6 +140,10 @@ class Sheet {
         lie.gully = ground.gully;
         lie.noon = x * sun[0]! + y * sun[1]! + z * sun[2]!;
         paint(look, lie, x, y, z, radius, cell, color);
+        const { forest } = look;
+        const cover = forest ? forestAt(forest, lie, x, y, z, radius, cell) : 0;
+        this.cover[n] = cover;
+        if (forest) for (let k = 0; k < 3; k++) color[k]! += (forest.roof[k]! - color[k]!) * cover;
         tone.set(color, 4 * n);
       }
     // Straight up, square to the lines between the neighbours, and how deep a point lies among them.
@@ -281,6 +290,7 @@ export function buildTile(
     parentNormal: new Int8Array(4 * count),
     tone: new Uint8Array(4 * count),
     parentTone: new Uint8Array(4 * count),
+    cover: new Uint8Array(4 * count),
   };
   const { middle, place } = out;
   const center = own.at(steps / 2, steps / 2);
@@ -318,6 +328,8 @@ export function buildTile(
         out.tone[4 * n + k] = byte(k < 3 ? Math.sqrt(mine) : mine);
         out.parentTone[4 * n + k] = byte(k < 3 ? Math.sqrt(color[k]!) : color[k]!);
       }
+      out.cover[4 * n] = byte(own.cover[m]!);
+      out.cover[4 * n + 1] = byte(0.5 * (parents.cover[p]! + parents.cover[q]!));
       const l = 1 / Math.sqrt(up[0]! * up[0]! + up[1]! * up[1]! + up[2]! * up[2]!);
       for (let k = 0; k < 3; k++) out.parentNormal[4 * n + k] = signed(up[k]! * l);
       const light = signed(sunAt(i, j, cell, sun));
@@ -338,7 +350,7 @@ function hangSkirts(out: TileData, deep: number): void {
     for (let i = 0; i < side; i++, n++) {
       const m = rim(edge, i);
       for (const list of [out.place, out.toParent]) list.copyWithin(3 * n, 3 * m, 3 * m + 3);
-      for (const list of [out.normal, out.parentNormal, out.tone, out.parentTone])
+      for (const list of [out.normal, out.parentNormal, out.tone, out.parentTone, out.cover])
         list.copyWithin(4 * n, 4 * m, 4 * m + 4);
       for (let k = 0; k < 3; k++) out.place[3 * n + k]! -= (middle[k]! / l) * deep;
     }

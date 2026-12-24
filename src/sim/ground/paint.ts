@@ -1,4 +1,5 @@
 import { smoothstep } from '@/core/dmath';
+import type { ForestSpec } from './forest';
 import { newSlope, noise } from './noise';
 
 /** What the ground is made of, as the light it gives back: linear red, green and blue, 0 to 1. */
@@ -18,6 +19,8 @@ export interface PaintSpec {
   lands?: number;
   /** Ice from this angle from the star on, as the cosine between the two, for a planet that always shows it one side. */
   ice?: { tone: Tone; from: number; full: number };
+  /** Trees, on a planet that has any. */
+  forest?: ForestSpec;
 }
 
 const TUNING = {

@@ -25,6 +25,10 @@ in vec4 aNormal;
 in vec4 aParentNormal;
 in vec4 aTone;
 in vec4 aParentTone;
+#ifdef FOREST
+in vec4 aCover;
+centroid out float vCover;
+#endif
 // Taken inside the triangle: from afar many are smaller than a pixel, and their edges would run off to wild colours.
 centroid out vec3 vNormal;
 centroid out vec3 vTone;
@@ -50,6 +54,9 @@ void main() {
   vNormal = mix(aNormal.xyz, aParentNormal.xyz, glide);
   vec4 tone = mix(aTone, aParentTone, glide);
   vTone = tone.rgb * tone.rgb;
+#ifdef FOREST
+  vCover = mix(aCover.x, aCover.y, glide);
+#endif
   vPattern = uAnchor + own;
   vCell = uCell * (1.0 + glide);
   // Of the ground over the planet's radius, by a difference that stays exact.
