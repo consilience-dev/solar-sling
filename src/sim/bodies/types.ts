@@ -28,6 +28,9 @@ export interface Body {
   beams?: Beams;
   /** How restless its surface is, 0 to 1: spots, arches of fire. */
   activity?: number;
+  /** Of a planet or a moon, shares of its mass from 0 to 1: water in any form, and the light gas it kept from its birth. */
+  water?: number;
+  gas?: number;
   /** Which of the looks of its kind, where there are several: `giant`, `ocean`. */
   look?: string;
   /** Two bodies alike but for this look different. */

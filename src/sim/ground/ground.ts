@@ -1,4 +1,4 @@
-import { asin, atan2, cos, PI, sin, smoothstep } from '@/core/dmath';
+import { asin, atan2, cos, exp, PI, sin, smoothstep } from '@/core/dmath';
 import { type HeightMap, halved, heightOn, insideBy } from './grid';
 import { craters, gullies, newSlope, noise } from './noise';
 
@@ -12,6 +12,10 @@ export interface GroundSpec {
   lands: { wide: number; high: number; crags: number } | null;
   /** Mountain ranges on such a planet: the widest ridge and its height, m, and the share of the planet they cover. */
   ranges?: { wide: number; high: number; share: number };
+  /** Water stands up to this height over the radius, m. */
+  sea?: number;
+  /** Cracks in a shell of ice, each with a ridge along both its sides: the widest net of them and the height of a ridge, m. */
+  cracks?: { wide: number; high: number; share: number };
   /** How rough the ground is below the finest measured size: on plains and on slopes, as a share of the width. */
   plains: number;
   slopes: number;
@@ -45,6 +49,8 @@ const TUNING = {
   layers: { every: [310, 83, 19] as const, bite: 0.72, steep: [0.22, 0.6] as const },
   /** Narrowest hills of a planet without a map, and the share of the height from one size to the next. */
   lands: { to: 9000, step: 0.5, gain: 0.5 },
+  /** A ridge is so wide as a share of its net, and the narrowest net, m. */
+  cracks: { ridge: 0.012, to: 9000, step: 0.42, gain: 0.62, stain: 1.7 },
   maps: {
     /** A finer map fades in over so many of its steps, if it does not say so itself. */
     edge: 14,
@@ -68,11 +74,17 @@ export class Ground {
   private readonly place = { h: 0, east: 0, north: 0 };
   private readonly fine = { h: 0, east: 0, north: 0 };
   private readonly bit = newSlope();
+  private readonly lie = newSlope();
   private readonly up: [number, number, number] = [0, 1, 0];
   /** The slope at the last place asked about, without the smallest things on it: m to the m. */
   slope = 0;
   /** How far down a gully the last place is, -1 to 1 on a spur, 0 on flat ground. */
   gully = 0;
+
+  /** How deep the last place is under water, m, and less than 0 on land. */
+  depth = Number.NEGATIVE_INFINITY;
+  /** How much of what wells up through cracks lies on the last place, 0 to 1. */
+  crack = 0;
 
   constructor(readonly spec: GroundSpec) {
     this.sizes = spec.maps.map((map, i) => {
@@ -175,15 +187,24 @@ export class Ground {
       let tall = 1.5 * high * on;
       let i = 0;
       for (let w = wide; on > 0 && w > 7000; w *= 0.47, tall *= 0.44, i++) {
+        // A range too narrow to show still lifts the land it stands on, or coasts would move as one comes nearer.
+        h += 0.35 * tall;
         const share = smoothstep(TUNING.seen[0], TUNING.seen[1], w / cell);
-        if (share <= 0) break;
+        if (share <= 0) continue;
         noise(px / w, py / w, pz / w, seed + 4100 + i, bit);
         const k = tall * share;
-        h += k * (bit.h + 0.35);
+        h += k * bit.h;
         sx += (bit.x * k) / w;
         sy += (bit.y * k) / w;
         sz += (bit.z * k) / w;
       }
+    }
+    this.crack = 0;
+    if (spec.cracks) {
+      h += this.cracked(px, py, pz, cell);
+      sx += this.lie.x;
+      sy += this.lie.y;
+      sz += this.lie.z;
     }
     const lean = sx * x + sy * y + sz * z;
     sx -= lean * x;
@@ -272,6 +293,54 @@ export class Ground {
       }
     }
     this.slope = slope;
+    if (spec.sea === undefined) return h;
+    this.depth = spec.sea - h;
+    if (this.depth <= 0) return h;
+    this.slope = 0;
+    this.gully = 0;
+    return spec.sea;
+  }
+
+  /** Double ridges along a net of lines, as on Europa. Returns their height, and leaves their slope in `lie`. */
+  private cracked(px: number, py: number, pz: number, cell: number): number {
+    const { cracks, seed } = this.spec;
+    const { bit, lie } = this;
+    const t = TUNING.cracks;
+    lie.x = 0;
+    lie.y = 0;
+    lie.z = 0;
+    let h = 0;
+    let high = cracks!.high;
+    let i = 0;
+    for (let w = cracks!.wide; w > t.to; w *= t.step, high *= t.gain, i++) {
+      const ridge = w * t.ridge;
+      // Its colour is seen from much farther than its height.
+      const clear = Math.min(1, (3 * ridge) / cell);
+      if (clear < 0.04) break;
+      // No line goes on for ever.
+      noise(px / w / 1.7, py / w / 1.7, pz / w / 1.7, seed + 6301 + i, bit);
+      const on = smoothstep(0.45 - 0.9 * cracks!.share, 0.75 - 0.9 * cracks!.share, bit.h);
+      if (on <= 0) continue;
+      noise(px / w, py / w, pz / w, seed + 6001 + i, bit);
+      const steep = Math.max(0.35, Math.sqrt(bit.x * bit.x + bit.y * bit.y + bit.z * bit.z));
+      const off = (Math.abs(bit.h) / steep) * w;
+      const stain = off / Math.max(t.stain * ridge, cell);
+      if (stain < 3) this.crack = Math.max(this.crack, on * clear * exp(-stain * stain));
+      const share = on * smoothstep(1, 2.5, ridge / cell);
+      const d = off / ridge;
+      if (share <= 0 || d > 2) continue;
+      const side = (d - 0.6) / 0.26;
+      const up = exp(-side * side);
+      const cut = 0.4 * exp(-(d * d) / 0.06);
+      h += high * share * (up - cut);
+      const k =
+        ((high * share) / ridge / steep) *
+        (bit.h < 0 ? -1 : 1) *
+        ((-2 * side * up) / 0.26 + (2 * d * cut) / 0.06);
+      lie.x += bit.x * k;
+      lie.y += bit.y * k;
+      lie.z += bit.z * k;
+    }
     return h;
   }
 }

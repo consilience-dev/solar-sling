@@ -13,6 +13,8 @@ export const TILE = {
   steps: 64,
   /** How deep the skirts round a piece hang down, in its own steps. They hide the seams between neighbours. */
   skirt: 3,
+  /** Water this deep, in steps, counts as wholly water between two points: the shore line is drawn from it. */
+  shore: 0.25,
   sun: {
     /** The way to the sun is asked at this many places along a side for far shadows, and at every point for near ones. */
     places: 16,
@@ -101,6 +103,7 @@ class Sheet {
   readonly tone: Float32Array;
   readonly normal: Float32Array;
   readonly cover: Float32Array;
+  readonly water: Float32Array;
 
   constructor(readonly steps: number) {
     this.side = steps + 3;
@@ -110,6 +113,7 @@ class Sheet {
     this.tone = new Float32Array(4 * count);
     this.normal = new Float32Array(3 * count);
     this.cover = new Float32Array(count);
+    this.water = new Float32Array(count);
   }
 
   /** Index of a point: -1 to `steps` + 1 along both sides. */
@@ -126,7 +130,7 @@ class Sheet {
     const a = Array.from({ length: side }, (_, i) => along(id.x, i - 1));
     const b = Array.from({ length: side }, (_, j) => along(id.y, j - 1));
     const color: [number, number, number] = [0, 0, 0];
-    const lie = { height: 0, slope: 0, gully: 0, noon: 0 };
+    const lie = { height: 0, slope: 0, gully: 0, noon: 0, depth: 0, crack: 0 };
     for (let j = 0, n = 0; j < side; j++)
       for (let i = 0; i < side; i++, n++) {
         onFace(id.face, a[i]!, b[j]!, dir, 3 * n);
@@ -139,7 +143,11 @@ class Sheet {
         lie.slope = ground.slope;
         lie.gully = ground.gully;
         lie.noon = x * sun[0]! + y * sun[1]! + z * sun[2]!;
-        paint(look, lie, x, y, z, radius, cell, color);
+        lie.depth = ground.depth;
+        lie.crack = ground.crack;
+        const ice = paint(look, lie, x, y, z, radius, cell, color);
+        // The shore is where this crosses a half, so a line between two points finds it.
+        this.water[n] = Math.min(0.5 + (0.5 * lie.depth) / (cell * TILE.shore), 1 - ice);
         const { forest } = look;
         const cover = forest ? forestAt(forest, lie, x, y, z, radius, cell) : 0;
         this.cover[n] = cover;
@@ -330,6 +338,8 @@ export function buildTile(
       }
       out.cover[4 * n] = byte(own.cover[m]!);
       out.cover[4 * n + 1] = byte(0.5 * (parents.cover[p]! + parents.cover[q]!));
+      out.cover[4 * n + 2] = byte(own.water[m]!);
+      out.cover[4 * n + 3] = byte(0.5 * (parents.water[p]! + parents.water[q]!));
       const l = 1 / Math.sqrt(up[0]! * up[0]! + up[1]! * up[1]! + up[2]! * up[2]!);
       for (let k = 0; k < 3; k++) out.parentNormal[4 * n + k] = signed(up[k]! * l);
       const light = signed(sunAt(i, j, cell, sun));
