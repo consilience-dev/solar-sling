@@ -8,6 +8,7 @@ const FLIGHT: FlightData = {
   isReserve: false,
   hull: 3,
   hullOf: 4,
+  hits: 1,
   lightShare: 0.78,
 };
 
@@ -89,10 +90,13 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       d.prompt(['Too fast for this ring. ', { key: 'Space' }, ' to stall']);
     },
   ),
-  'race-charge': fly({ charge: { level: 0.62, light: 0.08 }, hullOf: 0 }, (d) =>
+  'race-charge': fly({ charge: { level: 0.62, light: 0.08, isFolded: false }, hullOf: 0 }, (d) =>
     d.prompt(['Fly close to the star to charge. Then the gate opens']),
   ),
-  'race-charged': fly({ charge: { level: 1, light: 0 }, hullOf: 0 }, (d) =>
+  'race-folded': fly({ charge: { level: 0.62, light: 0, isFolded: true }, hullOf: 0 }, (d) =>
+    d.notice({ kind: 'hit' }),
+  ),
+  'race-charged': fly({ charge: { level: 1, light: 0, isFolded: false }, hullOf: 0 }, (d) =>
     d.notice({ kind: 'note', text: 'The gate is open' }),
   ),
   'race-free': fly({ rings: null, seconds: null }, (d) =>

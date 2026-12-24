@@ -19,9 +19,10 @@ export interface FlightData {
   rings: { taken: number; of: number } | null;
   /**
    * On a course where the ship charges at a star: how much of what the gate asks for it has, 0 to 1, and what comes
-   * in now, as a share a second. It is shown in place of the rings.
+   * in now, as a share a second. After a hit nothing comes in while the collector is folded. It is shown in place
+   * of the rings.
    */
-  charge?: { level: number; light: number } | null;
+  charge?: { level: number; light: number; isFolded: boolean } | null;
   /** Race time. Null in free flight. */
   seconds: number | null;
   /** Share of the tank that is full, 0 to 1. */
@@ -29,8 +30,9 @@ export interface FlightData {
   /** The tank is empty and the engine runs on its reserve. */
   isReserve: boolean;
   hull: number;
-  /** 0 where a ship cannot be wrecked: then no hull is shown. */
+  /** 0 where a ship cannot be wrecked: then the hits are shown in place of the hull. */
   hullOf: number;
+  hits: number;
   /** Share of light speed, 0 to 1. */
   lightShare: number;
 }

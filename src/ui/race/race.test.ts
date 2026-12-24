@@ -23,6 +23,7 @@ const FLIGHT: FlightData = {
   isReserve: false,
   hull: 3,
   hullOf: 4,
+  hits: 0,
   lightShare: 0.78,
 };
 const PILOT = {
@@ -185,15 +186,25 @@ describe('the display of a race', () => {
     expect(text('.race-fuel')).toBe('reserve');
   });
 
+  it('counts the hits in place of a hull that cannot break', async () => {
+    await update({ hits: 2 });
+    expect(mount.querySelector('.race-hits')).toBeNull();
+    await update({ hullOf: 0, hits: 2 });
+    expect(text('.race-hits')).toBe('hits2');
+    expect(mount.querySelector('.race-hull')).toBeNull();
+  });
+
   it('shows the charge in place of the rings where the ship charges at a star, and no hull that cannot break', async () => {
-    await update({ charge: { level: 0.999, light: 0.1 }, hullOf: 0 });
+    await update({ charge: { level: 0.999, light: 0.1, isFolded: false }, hullOf: 0 });
     expect(mount.querySelector('.race-rings, .race-hull')).toBeNull();
     expect(text('.race-charge')).toBe('charge99%');
     expect(mount.querySelector('.race-charge.is-lit')).not.toBeNull();
-    await update({ charge: { level: 0.5, light: 0 } });
+    await update({ charge: { level: 0.5, light: 0, isFolded: false } });
     expect(mount.querySelector('.race-charge.is-lit')).toBeNull();
-    await update({ charge: { level: 1, light: 0.1 } });
+    await update({ charge: { level: 1, light: 0.1, isFolded: false } });
     expect(text('.race-charge')).toBe('gate open');
+    await update({ charge: { level: 0.5, light: 0, isFolded: true } });
+    expect(text('.race-charge')).toBe('collector folded50%');
     await update({ charge: null });
     expect(mount.querySelector('.race-rings')).not.toBeNull();
   });

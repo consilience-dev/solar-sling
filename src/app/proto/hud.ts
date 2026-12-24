@@ -1,6 +1,13 @@
 import type { CameraMode, FreeLooks, UpRule } from '@/render/momentum/camera';
 import { ghosts } from '@/sim';
-import { createRaceDisplay, type Gap, type Notice, type Prompt, type ResultData } from '@/ui/race';
+import {
+  createRaceDisplay,
+  type FlightData,
+  type Gap,
+  type Notice,
+  type Prompt,
+  type ResultData,
+} from '@/ui/race';
 import {
   bindKey,
   bindPad,
@@ -200,7 +207,11 @@ export interface Readout {
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
+  /** 0 where a ship cannot be wrecked. */
   hullOf: number;
+  hits: number;
+  /** Where the ship charges at a star. */
+  charge: FlightData['charge'];
   gates: number;
   gatesOf: number;
   /** Share of the tank that is full. */
@@ -501,6 +512,8 @@ export class Hud {
       isReserve: r.isDry,
       hull: r.hull,
       hullOf: r.hullOf,
+      hits: r.hits,
+      charge: r.charge,
       lightShare: r.speed,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {

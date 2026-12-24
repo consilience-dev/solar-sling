@@ -182,11 +182,18 @@ function copyState(into: Flight, from: Readonly<Flight>): void {
   into.sling = from.sling && { ...from.sling };
 }
 
+const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
+  s.leg.gates.some((g) => g.light)
+    ? { level: s.charge, light: s.light, isFolded: s.folded > 0 }
+    : null;
+
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>): Readout => ({
   speed: share(s.w),
   hull: s.hull,
-  hullOf: HULL,
+  hullOf: s.leg.isSafe ? 0 : HULL,
+  hits: s.hits,
+  charge: chargeOf(s),
   ...ringsOf(s),
   ownSpeed: Math.hypot(s.vx, s.vy, s.vz),
   seconds: s.seconds,
@@ -841,7 +848,7 @@ class Page {
       hits: s.hits,
       hull: s.hull,
       hullOf: HULL,
-      isSafe: false,
+      isSafe: s.leg.isSafe ?? false,
       ...ringsOf(s),
       goneBackFor: this.lock.goneBackFor,
       longestChain: s.longestChain,
