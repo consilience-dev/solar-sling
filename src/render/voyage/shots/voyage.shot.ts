@@ -71,6 +71,20 @@ const sunny = (body: string): [number, number] => {
   const [x, , z] = sunOf(voyage.findBody(body).body);
   return [(Math.atan2(x, z) * 180) / Math.PI + BALL.aside, BALL.latitude];
 };
+/** One of each kind of world that the generator makes, by its place in the made system. */
+const KINDS = { bare: '0', smallGas: '2', desert: '3', living: '4', giant: '5', icy: '5-0' };
+const kinds = Object.entries(KINDS).map(([kind, place]): ShotDef => {
+  const id = `${MADE}-${place}`;
+  return {
+    ...take(`kind-${kind}`, { body: id, height: 0 }),
+    setup: (shot) => {
+      voyage.openSystem(MADE);
+      const { radius } = voyage.findBody(id).body;
+      const height = BALL.radii * radius;
+      return shoot(shot, { ...{ body: id, height, down: BALL.down }, place: sunny(id) });
+    },
+  };
+});
 const balls = voyage.SYSTEMS.flatMap((system) => system.bodies).map((body) =>
   take(`world-${body.id}`, {
     ...{ body: body.id, height: BALL.radii * body.radius, down: BALL.down },
@@ -80,6 +94,7 @@ const balls = voyage.SYSTEMS.flatMap((system) => system.bodies).map((body) =>
 
 export default [
   ...balls,
+  ...kinds,
   take('proxima-low', { body: 'proxima-b', height: 2500, down: 8 }),
   take('proxima-air', { body: 'proxima-b', height: 90_000, down: 25 }),
   take('proxima-ball', { body: 'proxima-b', height: 9e6, down: 70 }),
@@ -89,7 +104,6 @@ export default [
   take('jupiter-inside', { body: 'jupiter', height: -60_000, place: [-60, 20] }),
   take('saturn', { body: 'saturn', height: 2.6e8, down: 80, place: [-20, 12] }),
   take('europa', { body: 'europa', height: 40_000, down: 25, place: [-150, 10] }),
-  take('living-ball', { body: `${MADE}-4`, height: 9e6, down: 70 }),
   take('living-low', { body: `${MADE}-4`, height: 1200, down: 10 }),
   take('fast', { body: 'mars', height: 3e8, speed: 5e8 }),
 ] satisfies ShotDef[];

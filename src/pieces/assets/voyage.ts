@@ -46,7 +46,35 @@ const BALL: Answers = {
   },
 };
 
-const isGround = (id: string) => id in ground.WORLD_GROUNDS;
+/** Deep gas with clouds in it, and no ground. */
+const GIANT: Answers = {
+  ...GROUND,
+  blocks: 'no: A ship flies into it, sinks, and floats where the gas is as heavy as itself.',
+  carries: 'part: Its gas slows the ship, and carries it deep down. It has no wind.',
+  touched: 'never: It has nothing solid. See "Entered".',
+  broken: 'no: Nothing breaks it up or blows it away.',
+  moved: 'no: Its clouds stand still, and a ship leaves no trail in them.',
+  heated: 'no: Its gas gets hot far down, and that harms no ship.',
+  entered: {
+    rule: 'yes: It slows the ship and holds it up in the end.',
+    look: 'yes: Clouds to fly between, and it gets redder and darker all the way down.',
+    sound: PAGE,
+  },
+};
+const SOFT: Answers = {
+  ...GIANT,
+  pulls: 'never: It is far too light.',
+  blocks: 'never: It is a cloud.',
+  carries: 'no: It neither slows nor shakes the ship.',
+  heated: 'no: They do not boil away.',
+  entered: {
+    rule: 'no: They do nothing to a ship.',
+    look: 'yes: They close round it, and open again.',
+    sound: PAGE,
+  },
+};
+
+const isGround = (body: voyage.Body) => ground.groundFor(body) !== undefined;
 
 /** Every body of the systems that the long flight knows. */
 export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
@@ -54,7 +82,7 @@ export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
     const name = body.name.replace(/^the /, 'The ');
     const common = {
       ...{ id: `voyage/${body.id}`, name, places: ['voyage'] as const },
-      about: `At its true size and distance, in the system of ${system.name}.${body.id === 'saturn' ? ' It has no rings yet.' : ''}`,
+      about: `At its true size and distance, in the system of ${system.name}.`,
     };
     if (body.kind === 'star')
       return {
@@ -75,24 +103,80 @@ export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
           lit: 'never: Its own light drowns any other.',
         },
       };
-    const has = isGround(body.id);
+    const has = isGround(body);
+    const isDeep = body.world?.gas !== undefined && body.world.gas !== null;
+    const { world } = body;
     return {
       ...common,
       still: `voyage-world-${body.id}`,
       kind: 'world',
-      files: has
-        ? ['sim/ground/worlds.ts', `${IN}/bodies.ts`, `${IN}/looks.ts`, `${IN}/terrain.ts`]
-        : [`${IN}/bodies.ts`, `${IN}/looks.ts`, 'render/worlds/world.ts', 'render/worlds/looks/'],
+      files: isDeep
+        ? ['sim/planets/', `${IN}/bodies.ts`, `${IN}/made.ts`, `${IN}/clouds.ts`]
+        : has
+          ? [
+              ...[world ? 'sim/planets/' : 'sim/ground/worlds.ts', `${IN}/bodies.ts`],
+              ...[world ? `${IN}/made.ts` : `${IN}/looks.ts`, `${IN}/terrain.ts`],
+            ]
+          : [`${IN}/bodies.ts`, `${IN}/looks.ts`, 'render/worlds/world.ts', 'render/worlds/looks/'],
       variety: 'never: It is one real world.',
       answers: {
-        ...(has ? GROUND : BALL),
-        ...(body.air && { carries: 'part: Its air slows the ship. It has no wind.' as const }),
+        ...(isDeep ? GIANT : has ? GROUND : BALL),
+        ...(body.air &&
+          !isDeep && { carries: 'part: Its air slows the ship. It has no wind.' as const }),
       },
     };
   }),
 );
 
+/** What the generator makes, by the address of a star. Nobody draws any of them. */
+const KINDS = {
+  living: ['Living world', 'Seas, clouds, forests and a place to land in the open.', GROUND],
+  desert: ['Desert world', 'Thin air, dust, craters and dry valleys.', GROUND],
+  bare: ['Bare world', 'No air at all, and craters on craters.', GROUND],
+  icy: ['Icy moon', 'A shell of ice, cracked by the pull of its planet.', GROUND],
+  giant: ['Gas giant', 'Belts and clouds, coloured by how warm it is.', GIANT],
+  smallGas: ['Small gas world', 'The commonest kind near other stars: a deep mild haze.', GIANT],
+} as const;
+export const MADE_WORLDS: readonly Thing[] = Object.entries(KINDS).map(
+  ([kind, [name, about, answers]]) => ({
+    ...{ id: `voyage/kind-${kind}`, kind: 'world', name, about, places: ['voyage'] },
+    files: ['sim/planets/', 'sim/voyage/made.ts', `${IN}/made.ts`],
+    still: `voyage-kind-${kind}`,
+    variety: 'yes: Its size, warmth, air, sea, land and colours follow from its numbers.',
+    answers:
+      answers === GIANT || kind === 'bare' || kind === 'icy'
+        ? answers
+        : { ...answers, carries: 'part: Its air slows the ship. It has no wind.' },
+  }),
+);
+
 export const VOYAGE_THINGS: readonly Thing[] = [
+  ...MADE_WORLDS,
+  {
+    ...{ id: 'voyage/clouds', kind: 'gas', name: 'Clouds of a planet', places: ['voyage'] },
+    about: 'One set of clouds from a ball in the distance to the inside of one.',
+    files: [`${IN}/clouds.ts`, 'sim/planets/clouds.ts'],
+    still: 'voyage-jupiter-clouds',
+    variety: 'yes: Height, thickness, colour, belts and storms are data of each planet.',
+    answers: SOFT,
+  },
+  {
+    ...{ id: 'voyage/rings', kind: 'gas', name: 'Rings of Saturn', places: ['voyage'] },
+    about: 'A sheet of ice as wide and as thick as it was measured, with its gaps.',
+    files: [`${IN}/rings.ts`],
+    still: 'voyage-saturn',
+    variety: 'part: Any rings from a list of edges, but only Saturn has them.',
+    answers: {
+      ...SOFT,
+      blocks: 'no: A ship flies through. Really there is a lump of ice every few metres.',
+      carries: 'no: They do nothing to a ship.',
+      entered: {
+        rule: 'no: They do nothing to a ship.',
+        look: 'part: A sheet without thickness, and no single lumps of ice.',
+        sound: PAGE,
+      },
+    },
+  },
   {
     ...{ id: 'voyage/trees', kind: 'world', name: 'Forest', places: ['voyage'] },
     about: 'Black-leaved trees on Proxima b, a dark land from orbit and single trees on landing.',
