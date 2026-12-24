@@ -30,6 +30,8 @@ export interface MapFile {
   build(seed: number, options: MapOptions): momentum.FlightLeg;
   /** The ways that the game's own ghosts fly it, where the map has its own. */
   lines?(): Readonly<Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>>;
+  /** The ways that they fly it in a race of systems, where the light they leave with counts too. Without them: `lines`. */
+  raceLines?(): Readonly<Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>>;
 }
 
 export interface MapPiece extends Card {

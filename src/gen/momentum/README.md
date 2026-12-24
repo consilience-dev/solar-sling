@@ -114,8 +114,8 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   right, the small one behind it on the left, the gas between them, and the gate from behind, shut. A ship that flies
   straight at the gate finds it shut. So the way leads along the large star, close to the small one, and back.
 - **The choice is how close, and how far round.** The quickest turn back before the small star, on the sling, with light that
-  just opens the gate. Closer in and farther round takes 1 to 2 s longer and brings twice the light, and that makes the
-  voyage after it about 4 s shorter.
+  just opens the gate. Closer in and farther round takes 1 to 2 s longer and brings 1.7 times the light or more, and that makes
+  the voyage after it about 4 s shorter.
 - **Both stars pull truly** (`pulls`), without fading, wherever it is more than 0.1 cu/s².
 - **Both stars shine** (`lamps`), and both move. The gas, the gate and the big rocks stand still. After a minute the large
   star comes to where the gate is, so whoever dawdles that long is hit.
@@ -127,9 +127,11 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   seconds. Turning aside with the engine on gets it out.
 - **The road** of gas is in two parts. The first, to the small star, is too thin to hold a ship that burns: with the trigger
   alone it passes the large star above 400 cu/s. The second, over the small star and round behind it, holds everybody. The
-  road takes 40 s with no key held.
+  road takes 40 s with no key held. Two thin feeders beside its beginning lead whoever arrives above or below it onto it:
+  without them a drifting ship from one side in five falls onto the small star and is lost.
 - **Two nets** of gas bring back whoever misses the gate or flies past everything.
 - **The ghosts:** the Legend and the Ace turn on the sling, the Pilot on the engine alone, and the Cadet flies along the buoys.
+  `pairLines()` has their quickest ways to the gate, and `pairRaceLines()` their best in a race of systems.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight

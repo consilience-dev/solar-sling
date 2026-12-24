@@ -67,8 +67,8 @@ export const MAPS: readonly MapPiece[] = [
     seeds: [1],
     options: {},
     async load() {
-      const { makePair, pairLines } = await import('../gen/momentum/pair');
-      return { build: () => makePair(), lines: pairLines };
+      const { makePair, pairLines, pairRaceLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines, raceLines: pairRaceLines };
     },
   },
   {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts/units';
 import { crossing, map, momentum } from '@/sim';
-import { makePair, pairLines } from './pair';
+import { makePair, pairLines, pairRaceLines } from './pair';
 
 const SLOW = 120_000;
 /** The ship as everybody flies it: it keeps its drift, and has no keel. It arrives without boosts. */
@@ -110,12 +110,14 @@ describe('the Pair', () => {
     expect(s.hits).toBe(0);
   });
 
-  it('carries a ship that nobody flies past the stars and through the gate, from the usual place and from nearly every side', {
+  it('carries a ship that nobody flies past the stars and through the gate, from every side', {
     timeout: SLOW,
   }, () => {
-    for (let turn = 0; turn < 360; turn += 15) {
-      // From these two it drifts straight onto the small star, just off the road, and is thrown too far aside.
-      if (turn === 165 || turn === 195) continue;
+    // Every side in big steps, and in small ones those that a pilot can choose: the lost ones lie close together.
+    const [from, to] = arrival.sides![0]!;
+    const turns = Array.from({ length: 24 }, (_, i) => i * 15);
+    for (let turn = from; turn <= to; turn += 3) turns.push(turn);
+    for (const turn of turns) {
       const angle = (turn * Math.PI) / 180;
       const { s } = fly(
         () => idle(),
@@ -208,6 +210,23 @@ describe('the Pair', () => {
     for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
     flights.slice(1).forEach(({ time }, i) => {
       expect(time).toBeLessThan(0.93 * flights[i]!.time);
+    });
+  });
+
+  it('is flown by the same four for the voyage in a race of systems: later at the gate, and sooner at the next one', {
+    timeout: SLOW,
+  }, () => {
+    const race = pairRaceLines();
+    const flights = [race.cadet, race.pilot, race.ace, race.legend].map((l) => fly(linePilot(l)));
+    for (const { s } of flights) expect(s).toMatchObject({ outcome: 'arrived', hits: 0 });
+    flights.slice(1).forEach(({ aboard }, i) => {
+      expect(aboard).toBeLessThan(flights[i]!.aboard - 0.5);
+    });
+    const { pilot, ace, legend } = pairLines();
+    [pilot, ace, legend].forEach((l, i) => {
+      const toGate = fly(linePilot(l));
+      expect(flights[i + 1]!.time).toBeGreaterThan(toGate.time);
+      expect(flights[i + 1]!.aboard).toBeLessThan(toGate.aboard - 1);
     });
   });
 });

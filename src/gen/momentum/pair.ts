@@ -41,6 +41,22 @@ const TUNING = {
     radius: 140,
     gas: { drag: 0.5, pull: 160, fuel: 2, edge: 60 },
   },
+  /** Two thin streams that lead whoever drifts in above or below the road onto it, before the small star is in the way. */
+  feeders: {
+    lines: [
+      [
+        [-285, 340, -3350],
+        [-440, 100, -1900],
+      ],
+      [
+        [-285, -420, -3350],
+        [-440, 100, -1900],
+      ],
+    ] as Vec[][],
+    flow: 185,
+    radius: 340,
+    gas: { drag: 0.5, pull: 30, fuel: 2, edge: 60 },
+  },
   /** Its second part, over the small star and round behind it, turns too hard to drift along, and holds everybody. */
   loop: {
     line: [
@@ -121,27 +137,60 @@ const TUNING = {
     { kind: 'long', at: [-2800, -450, -500], radius: 300, along: [0.3, 0.9, 0.3] },
     { kind: 'long', at: [-1500, 700, -2600], radius: 210, along: [0.8, 0.2, 0.55] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
-  /** How the game's own four fly it: two turn on the sling, the third on the engine alone, and the first flies from buoy to buoy. */
+  /**
+   * How the game's own four fly it: two turn on the sling, the third on the engine alone, and the first flies from buoy
+   * to buoy. These are their quickest ways to the gate.
+   */
   lines: {
     legend: {
       by: [
-        { to: [-216, 104, -1443] as Vec, speed: 623, sling: false },
-        { to: [-471, 201, 37] as Vec, speed: 517, sling: true },
+        { to: [-228, -51, -508] as Vec, speed: 616, sling: false },
+        { to: [-289, 10, -46] as Vec, speed: 437, sling: true },
       ],
-      out: 509,
+      out: 465,
       delay: 0,
     },
-    ace: { by: [{ to: [-249, 211, 60] as Vec, speed: 450, sling: true }], out: 450, delay: 0.05 },
+    ace: {
+      by: [
+        { to: [-337, 3, -1057] as Vec, speed: 450, sling: false },
+        { to: [-458, -16, 131] as Vec, speed: 350, sling: true },
+      ],
+      out: 450,
+      delay: 0.05,
+    },
     pilot: {
       by: [
-        { to: [-232, -14, -973] as Vec, speed: 380, sling: false },
-        { to: [-981, 221, -186] as Vec, speed: 328, sling: false },
-        { to: [-922, 347, 1183] as Vec, speed: 140, sling: false },
+        { to: [-181, -43, -1088] as Vec, speed: 380, sling: false },
+        { to: [-716, 74, -97] as Vec, speed: 243, sling: false },
       ],
-      out: 238,
+      out: 329,
       delay: 0.1,
     },
     cadet: { speed: 240, delay: 0.25, room: 150 },
+  },
+  /** And in a race of systems, where more light makes the next crossing shorter: closer to the small star, and for longer. */
+  raceLines: {
+    legend: {
+      by: [{ to: [-202, 17, 297] as Vec, speed: 608, sling: true }],
+      out: 642,
+      delay: 0,
+    },
+    ace: {
+      by: [
+        { to: [-338, 37, -799] as Vec, speed: 450, sling: false },
+        { to: [-240, -15, 299] as Vec, speed: 450, sling: true },
+      ],
+      out: 436,
+      delay: 0.05,
+    },
+    pilot: {
+      by: [
+        { to: [-291, -47, -1073] as Vec, speed: 380, sling: false },
+        { to: [-48, 44, -364] as Vec, speed: 380, sling: false },
+      ],
+      out: 376,
+      delay: 0.1,
+    },
   },
   par: 55,
   room: 1000,
@@ -186,7 +235,8 @@ const turned = ([x, y, z]: Vec): Vec => {
 };
 
 export function makePair(): PairMap {
-  const { start, aim, river, loop, bridge, whirl, gate, harbour, nets, net, room } = TUNING;
+  const { start, aim, river, feeders, loop, bridge, whirl, gate, harbour, nets, net, room } =
+    TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
   const system: bodies.BodySystem = { ...plain, charge: TUNING.charge };
@@ -276,6 +326,14 @@ export function makePair(): PairMap {
         river.line.map(() => river.flow),
         river.gas,
       ),
+      ...feeders.lines.map((line) =>
+        tube(
+          line,
+          feeders.radius,
+          line.map(() => feeders.flow),
+          feeders.gas,
+        ),
+      ),
       tube(
         last,
         loop.radius,
@@ -313,11 +371,12 @@ export function makePair(): PairMap {
   } as PairMap;
 }
 
-/** What `momentum.linePilot` flies for each of the four ghosts, from the slowest to the quickest. */
-export function pairLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
+type Lines = Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line>;
+
+function linesOf(all: typeof TUNING.lines | typeof TUNING.raceLines): Lines {
   const { guide, destination: gate } = makePair();
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { by, out, delay } = TUNING.lines[who];
+    const { by, out, delay } = all[who];
     const { x, y, z } = gate;
     const stops = by.map(({ to, speed, sling }) => ({ ...place(to), speed, sling }));
     return { delay, stops: [...stops, { x, y, z, speed: out }] };
@@ -330,3 +389,9 @@ export function pairLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', moment
     legend: line('legend'),
   };
 }
+
+/** The quickest ways to the gate of the game's own four, each as well as it flies. */
+export const pairLines = (): Lines => linesOf(TUNING.lines);
+
+/** Their best ways in a race of systems, by the ship's clock over the system and the crossing after it. */
+export const pairRaceLines = (): Lines => linesOf(TUNING.raceLines);
