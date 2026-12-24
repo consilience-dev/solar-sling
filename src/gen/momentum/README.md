@@ -92,7 +92,7 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
 - **The ways of somebody who knows it** are in clear space: in front of the star, over it, under it and behind it. Flown by
   `lighthouse.flight.test.ts` with stick and thrust alone they take 11 to 13 s and lie within 10% of each other.
 - **Two streams** (`arch`, over the star, and `tail`, for the long way round) are faster than the engine. They end above the
-  gate: a pilot who does not turn in time shoots past it and loses about 6 s.
+  gate: a pilot who does not turn in time shoots past it and loses some seconds. The road itself carries a ship that only drifts through the gate.
 - The ship is meant to arrive without boosts (`startCharges: 0`). The tests and the route report fly it so.
 - **`guide`** has the places for the buoys of the ship's computer: safe, and never the quickest.
 - **`giants`** are a few very large rocks to find the way by, made of solid balls (`giants.ts`). There are no small ones.

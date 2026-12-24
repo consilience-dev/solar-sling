@@ -84,19 +84,27 @@ const TUNING = {
   plume: {
     from: [260, 97, 540] as Vec,
     flow: [100, 130],
-    radius: 230,
+    radius: 200,
+    /** It goes on so far past the gate, so that a ship which only drifts is carried through, cu. */
+    past: 70,
     gas: { drag: 1.2, pull: 200, fuel: 2, edge: 90 },
   },
   /**
-   * Gas behind the gate, which drifts back to it. It returns whoever shot past, and costs nobody anything who went
+   * Gas behind the gate, which drifts back to it. It begins `from` cu behind it and returns whoever shot past, and costs nobody anything who went
    * through.
    */
-  harbour: { long: 380, flow: 70, radius: 420, gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 } },
+  harbour: {
+    from: 90,
+    long: 380,
+    flow: 70,
+    radius: 420,
+    gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 },
+  },
   /**
    * It faces the next star, and stands beyond this one, so that nobody sees it from the start and every way bends round
    * the star.
    */
-  gate: { at: [2350, 930, 1720] as Vec, along: [0.76, 0.3, 0.57] as Vec, radius: 160 },
+  gate: { at: [2350, 930, 1720] as Vec, along: [0.76, 0.3, 0.57] as Vec, radius: 190 },
   /**
    * The big rocks to find the way by. They stand still, off the gas, each where the way bends or a short cut would be,
    * and what lies behind one gets no light.
@@ -144,15 +152,15 @@ const TUNING = {
       delay: 0,
     },
     ace: {
-      first: [-300, 40, -60] as Vec,
-      second: [-100, 180, 360] as Vec,
-      speeds: [475, 361, 570],
+      first: [-330, 120, 100] as Vec,
+      second: [-60, 220, 380] as Vec,
+      speeds: [260, 210, 300],
       delay: 0.1,
     },
     pilot: {
       first: [-300, 40, -60] as Vec,
       second: [-100, 180, 360] as Vec,
-      speeds: [350, 266, 420],
+      speeds: [225, 171, 270],
       delay: 0.1,
     },
     cadet: { speed: 300, delay: 0.25, room: 150 },
@@ -264,13 +272,19 @@ export function makeLighthouse(): LighthouseMap {
       })),
       {
         ...plume.gas,
-        tube: { line: [place(plume.from), beyond(-plume.radius)], radius: plume.radius },
+        tube: {
+          line: [place(plume.from), beyond(plume.past - plume.radius)],
+          radius: plume.radius,
+        },
         flow: [...plume.flow],
       },
       {
         ...harbour.gas,
         tube: {
-          line: [beyond(harbour.radius + harbour.long), beyond(harbour.radius)],
+          line: [
+            beyond(harbour.from + harbour.radius + harbour.long),
+            beyond(harbour.from + harbour.radius),
+          ],
           radius: harbour.radius,
         },
         flow: [harbour.flow, harbour.flow],

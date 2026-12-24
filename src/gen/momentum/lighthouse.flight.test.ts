@@ -118,6 +118,29 @@ describe('the Lighthouse', () => {
     }
   });
 
+  it('carries a ship that only drifts down the last of the road through the gate', () => {
+    const [nx, ny, nz] = gate.normal;
+    const [right, up]: Vec[] = [unit([nz, 0, -nx]), unit([-nx * ny, nx * nx + nz * nz, -nz * ny])];
+    for (const speed of [60, 130])
+      for (const [x, y] of [0, 60, 120].flatMap(
+        (a) =>
+          [
+            [a, 0],
+            [-a, 0],
+            [0, a],
+            [0, -a],
+          ] as const,
+      )) {
+        const from = plus(plus(plus(at(gate), gate.normal as Vec, -380), right!, x), up!, y);
+        const s = momentum.createFlight(leg, ENTRY_W, { ...FREE });
+        Object.assign(s, { x: from[0], y: from[1], z: from[2], charge: 2 });
+        Object.assign(s, { vx: speed * nx, vy: speed * ny, vz: speed * nz });
+        s.gateTaken.fill(1);
+        while (s.outcome === null && s.seconds < 10) momentum.stepFlight(s, idle(), DT);
+        expect([speed, x, y, s.outcome]).toEqual([speed, x, y, 'arrived']);
+      }
+  });
+
   it('has the star in the way of whoever flies straight at the gate', { timeout: SLOW }, () => {
     const best = Math.min(...Object.values(WAYS).map((line) => fly(along(line)).time));
     const straight = () => (state: Flight) => push(state, plus(at(gate), at(state), -1), true);
