@@ -196,6 +196,8 @@ export class Clouds {
     depth: { value: Vector4 },
     hasAir: boolean,
     rings: Rings['shade'] | null = null,
+    /** Turns a direction so that the planet's axis points along y. */
+    private readonly toAxis: Matrix3 = new Matrix3(),
   ) {
     const { ctx } = kit;
     const { clouds, zone, belt, spot, under, gas, shell, tile } = look;
@@ -210,6 +212,7 @@ export class Clouds {
       ...ctx.shared,
       ...air,
       ...rings,
+      uToAxis: { value: toAxis },
       uWeather: { value: texture },
       uCloudNoise: kit.noise,
       uEyeUp: { value: new Vector3() },
@@ -353,7 +356,7 @@ export class Clouds {
         // They turn against the way that a storm turns on the same side of the equator.
         uTurns: { value: spots.map((s) => Math.sign(s.y) * (isBands ? 2.4 : -2.6)) },
         uBelts: { value: clouds.belts },
-        uSun: { value: this.air.uAirSun.value },
+        uSun: { value: this.air.uAirSun.value.clone().applyMatrix3(this.toAxis) },
         uLocked: { value: clouds.isLocked ? 1 : 0 },
         uCover: { value: clouds.layers[0]!.cover },
         uLift: { value: lift },

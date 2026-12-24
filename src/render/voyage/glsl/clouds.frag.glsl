@@ -7,6 +7,8 @@ precision highp sampler3D;
 #include <voyage-depth>
 #ifdef RINGS
 #include <voyage-rings>
+#else
+uniform mat3 uToAxis;       // turns a direction so that the planet's axis points along y
 #endif
 uniform sampler2D uWeather;
 uniform sampler3D uCloudNoise;
@@ -196,7 +198,7 @@ void main() {
     vec3 up = normalize(place);
     float foot = max((start + t) * uPixel, wide * 0.35);
     vec3 at = uCloudAt + dir * (start + t);
-    vec4 weather = textureLod(uWeather, mapAt(up), log2(max(1.0, foot / MAP_KM)));
+    vec4 weather = textureLod(uWeather, mapAt(uToAxis * up), log2(max(1.0, foot / MAP_KM)));
     Cloud cloud = cloudAt(at, high, weather, foot, false);
     vec3 dim = gloom(high);
     float sunUp = dot(up, uAirSun);

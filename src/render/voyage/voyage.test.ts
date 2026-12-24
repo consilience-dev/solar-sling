@@ -6,7 +6,7 @@ import { depthNumbers, groundDepth } from './depth';
 import { GROUND_LOOKS } from './looks';
 import { airLookOf, brightnessOf, cloudLookOf, groundLookOf } from './made';
 import { Relief, slopesOf } from './relief';
-import { profileOf, RINGS } from './rings';
+import { profileOf, RINGS, toAxisOf } from './rings';
 
 describe('one depth for all sizes', () => {
   const near = 0.5;
@@ -144,8 +144,18 @@ describe('the rings of Saturn', () => {
   });
 
   it('are lit: the Sun does not stand in their plane', () => {
-    const at = voyage.findBody('saturn').body.at;
-    const lean = (Math.asin(-at[1] / Math.hypot(...at)) * 180) / Math.PI;
-    expect(lean).toBeCloseTo(-8.6, 1);
+    const { at, axis } = voyage.findBody('saturn').body;
+    const far = Math.hypot(...at);
+    const high = -at.reduce((sum, x, k) => sum + (x / far) * axis![k]!, 0);
+    expect((Math.asin(high) * 180) / Math.PI).toBeCloseTo(-8.6, 1);
+    // It is the axis that leans. The planet goes round in the plane of the others.
+    expect((Math.acos(axis![1]) * 180) / Math.PI).toBeCloseTo(26.7, 6);
+    expect(at[1]).toBe(0);
+  });
+
+  it('turn with the axis', () => {
+    const { axis } = voyage.findBody('saturn').body;
+    const up = new Vector3(...axis!).applyMatrix3(toAxisOf(axis));
+    expect(up.y).toBeCloseTo(1, 6);
   });
 });

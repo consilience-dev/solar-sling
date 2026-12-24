@@ -5,11 +5,13 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix3,
+  Matrix4,
   Mesh,
   OneFactor,
   OneMinusSrcAlphaFactor,
   type PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   RGFormat,
   ShaderMaterial,
   Vector2,
@@ -17,6 +19,7 @@ import {
   type Vector4,
 } from 'three';
 import { makeRng } from '@/core/prng';
+import type { voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
 import ringsFrag from './glsl/rings.frag.glsl?raw';
@@ -102,6 +105,12 @@ export function profileOf(look: RingLook, columns: number = TUNING.columns): Flo
   return out;
 }
 
+/** Turns a direction so that this axis points along y. */
+export function toAxisOf(axis: Readonly<voyage.Vec> = [0, 1, 0]): Matrix3 {
+  const turn = new Quaternion().setFromUnitVectors(new Vector3(...axis), new Vector3(0, 1, 0));
+  return new Matrix3().setFromMatrix4(new Matrix4().makeRotationFromQuaternion(turn));
+}
+
 /** The rings of one planet over the picture, in the plane of its equator. */
 export class Rings {
   readonly object: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -119,6 +128,7 @@ export class Rings {
     air: AirUniforms,
     starK: number,
     depth: { value: Vector4 },
+    toAxis: Matrix3,
   ) {
     // A square root, so that thin rings keep their steps in a byte.
     const profile = Uint8Array.from(profileOf(look), (x, i) =>
@@ -131,6 +141,7 @@ export class Rings {
     this.profile.needsUpdate = true;
     this.shade = {
       uRings: { value: this.profile },
+      uToAxis: { value: toAxis },
       uRingsAt: { value: new Vector2(look.from, look.parts.at(-1)![0]) },
     };
     this.object = new Mesh(

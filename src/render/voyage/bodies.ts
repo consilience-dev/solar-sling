@@ -13,7 +13,7 @@ import { type CloudKit, Clouds } from './clouds';
 import { BALL_LOOKS, GROUND_LOOKS, type GroundLook } from './looks';
 import { airLookOf, brightnessOf, type CloudLook, cloudLookOf, groundLookOf } from './made';
 import { Relief } from './relief';
-import { RINGS, Rings } from './rings';
+import { RINGS, Rings, toAxisOf } from './rings';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
 import { Trees } from './trees';
@@ -190,8 +190,9 @@ export class Planet {
     this.air.uAirLight.value.copy(this.light);
     this.glare = new Glare(ctx, `glare-${id}`);
     this.parts = [this.glare.object as Glare['object'] | World['object']];
+    const toAxis = toAxisOf(body.axis);
     if (RINGS[id]) {
-      this.rings = new Rings(ctx, id, RINGS[id], this.air, starK, depth);
+      this.rings = new Rings(ctx, id, RINGS[id], this.air, starK, depth, toAxis);
       this.parts.push(this.rings.object as never);
     }
     if (this.cloudLook && kit) {
@@ -206,6 +207,7 @@ export class Planet {
         depth,
         hasAir,
         this.rings?.shade,
+        toAxis,
       );
       this.parts.push(this.clouds.object as never, this.clouds.join as never);
     }

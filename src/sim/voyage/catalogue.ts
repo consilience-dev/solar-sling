@@ -27,6 +27,8 @@ export interface Body {
   readonly air?: Air;
   /** What its numbers make of it: its ground, its sea, its clouds. Without it the page has its own list. */
   readonly world?: World;
+  /** Unit direction of the north end of its axis, of a body whose belts and rings show it. Without it, straight up. */
+  readonly axis?: Readonly<Vec>;
   /** Where the computer sets a ship down, degrees east and north. */
   readonly site?: readonly [longitude: number, latitude: number];
 }
@@ -76,8 +78,13 @@ const near = (of: Readonly<Vec>, distance: number, angle: number, high = 0): Vec
 const MARS = litAt(-13, 9, 1.524 * AU);
 const EARTH = orbit(1, 118);
 const JUPITER = orbit(5.2, 72);
-/** The Sun stands 8.6 degrees south of its rings in the last days of 2026. */
-const SATURN = litAt(30, -8.6, 9.54 * AU);
+const SATURN = orbit(9.54, -150);
+
+/** An axis that leans so many degrees from upright, toward that longitude. */
+export const leaning = (lean: number, toward: number): Vec => directionAt(toward, 90 - lean);
+/** Saturn leans that way in space for good. So the Sun stands 8.6 degrees south of its rings here, as in late 2026. */
+const SATURN_AXIS = leaning(26.7, 139.4);
+const JUPITER_AXIS = leaning(3.1, 20);
 
 const SOLAR = { id: 'sun', ...CATALOGUE['yellow-star'].body };
 const PROXIMA = CATALOGUE['red-dwarf'].body;
@@ -102,6 +109,7 @@ function measured(numbers: PlanetBody, au: number, name: string, at: Vec): Body 
       world,
     },
     ...(air && { air: { density: air.density, height: air.height } }),
+    ...(numbers.spin && { axis: numbers.spin.axis }),
   };
 }
 
@@ -142,7 +150,15 @@ const sun: StarSystem = {
       at: near(MARS, 9.376e6, 40, 4),
     },
     measured(
-      { id: 'jupiter', kind: 'planet', mass: 9.543e-4, radius: 69_911, gas: 0.92, seed: 4 },
+      {
+        id: 'jupiter',
+        kind: 'planet',
+        mass: 9.543e-4,
+        radius: 69_911,
+        gas: 0.92,
+        seed: 4,
+        spin: { axis: JUPITER_AXIS, seconds: 35_730 },
+      },
       5.2,
       'Jupiter',
       JUPITER,
@@ -157,7 +173,15 @@ const sun: StarSystem = {
       near(JUPITER, 6.711e8, 10),
     ),
     measured(
-      { id: 'saturn', kind: 'planet', mass: 2.857e-4, radius: 58_232, gas: 0.8, seed: 6 },
+      {
+        id: 'saturn',
+        kind: 'planet',
+        mass: 2.857e-4,
+        radius: 58_232,
+        gas: 0.8,
+        seed: 6,
+        spin: { axis: SATURN_AXIS, seconds: 38_360 },
+      },
       9.54,
       'Saturn',
       SATURN,

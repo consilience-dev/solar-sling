@@ -10,7 +10,15 @@ import {
   type World,
   worldOf,
 } from '../planets';
-import { type Body, directionAt, placeAt, type StarSystem, SYSTEMS, type Vec } from './catalogue';
+import {
+  type Body,
+  directionAt,
+  leaning,
+  placeAt,
+  type StarSystem,
+  SYSTEMS,
+  type Vec,
+} from './catalogue';
 
 /** Star systems that nobody drew: their address gives every world in them, and the flight takes them like the real ones. */
 
@@ -18,6 +26,8 @@ const TUNING = {
   /** Light-years to a made star, and degrees off the disc of the galaxy. */
   away: [8, 13] as const,
   off: 24,
+  /** Most giants stand nearly upright, and a few lie on their side like Uranus: the most degrees, and how rare the most is. */
+  lean: { most: 100, rare: 3 },
   site: {
     /** Places that are looked at for a landing, on how much of the day side, as the least cosine to the star. */
     places: 500,
@@ -83,6 +93,16 @@ function cleared(world: World, site: Place | undefined): World {
   return { ...world, ground: { ...ground, paint: { ...ground.paint, forest } } };
 }
 
+/** How the axis of a giant leans. One that always shows its star the same side has long been pulled upright. */
+function axisOf(world: World): Vec {
+  if (world.isLocked) return [0, 1, 0];
+  const rng = makeRng(derive(world.seed, 'lean'));
+  const { most, rare } = TUNING.lean;
+  let lean = most;
+  for (let i = 0; i < rare; i++) lean *= rng.float();
+  return leaning(lean, rng.range(-180, 180));
+}
+
 function bodyOf(
   orbiting: Orbiting,
   name: string,
@@ -99,6 +119,7 @@ function bodyOf(
     ...{ pull: pullOf(orbiting.body), at, world: cleared(world, site) },
     ...(air && { air: { density: air.density, height: air.height } }),
     ...(site && { site }),
+    ...(gas && { axis: axisOf(world) }),
   };
 }
 
