@@ -1,5 +1,6 @@
 import '@/ui/fonts';
 import '../crossing/crossing.css';
+import './run.css';
 import { fetchedMap } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
 import { openRun, wayOut } from '@/render/run';
@@ -17,6 +18,7 @@ import { el } from '../proto/dom';
 import { keyboardRows, padRows } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
+import { Hints } from './hints';
 import { FIRST_RUN, fetchSystems, RunSession, runLine, runTuning } from './session';
 
 /** The first run as one flight: a system, its gate, a crossing and the arrival, with no cut and no loading between. */
@@ -25,11 +27,9 @@ const TUNING = {
   /** A longer frame than this is not caught up on, s. */
   longestFrame: 0.1,
   pixelRatio: 1.5,
-  /** The computer's last words stand for a moment before the timeline covers the picture, s. */
-  cardAfter: 1.2,
   /** The list of keys folds away after so long in flight, s. */
   readKeys: 8,
-  /** The flight's readouts give way to the crossing's over so long, s. */
+  /** The flight's readouts fade for so long before the crossing's come, or its speed would seem to fall, s. */
   readoutsGo: 0.4,
   /** Full speed of the ship, cu/s, is so much of the speed of light. */
   lightAt: { speed: 600, share: 0.05 },
@@ -67,6 +67,7 @@ async function start(): Promise<void> {
   const hands = noHands();
   const moment = newMoment();
   const joins = new Joins();
+  const hints = new Hints();
   let pilot: momentum.Pilot | null = null;
   let isFlying = false;
   let isReady = false;
@@ -169,7 +170,9 @@ async function start(): Promise<void> {
     leaving -= dt;
     const isGone = leaving <= 0;
     readouts.style.opacity = isGone ? '' : `${leaving / TUNING.readoutsGo}`;
-    if (isGone) race.show(false);
+    if (!isGone) return;
+    overlay.classList.remove('is-leaving');
+    race.show(false);
   }
 
   /** The picture and the display follow the section being flown. `dt` is the frame in which it may have changed, s. */
@@ -183,6 +186,9 @@ async function start(): Promise<void> {
       cross.show(false);
       leaving = 0;
       readouts.style.opacity = '';
+      overlay.classList.remove('is-leaving');
+      hints.reset();
+      race.prompt(null);
       race.show(isFlying);
       const done = () => {
         if (flown === flight) isReady = true;
@@ -210,8 +216,10 @@ async function start(): Promise<void> {
     since = 0;
     joins.start();
     leaving = TUNING.readoutsGo;
+    overlay.classList.add('is-leaving');
     cross.show(true);
-    cross.start(displayPlan(crossing, run.crossing, null));
+    const before = starRun.shipClock(run) - run.crossed;
+    cross.start({ ...displayPlan(crossing, run.crossing, null), before });
   }
 
   function begin(): void {
@@ -272,7 +280,10 @@ async function start(): Promise<void> {
     sound.frame(flight, events, 0);
     for (const { type } of events) if (type === 'hit') race.notice({ kind: 'hit' });
     events.length = 0;
-    race.update(data(flight));
+    const shown = data(flight);
+    race.update(shown);
+    const hint = hints.see(flight, isOpen, shown.crossing?.rate ?? null, dt);
+    race.prompt(hint ? [hint] : null);
     if (flight.seconds > TUNING.readKeys) race.keys(null);
     if (draws) game.render(frame);
   }
@@ -289,9 +300,9 @@ async function start(): Promise<void> {
     view.cross(moment, frame);
     const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';
     sound.frame({ ...flight, thrusting: isBurning }, [], 0);
-    cross.update(displayNow(run.moment));
+    cross.update(displayNow(run.moment), dt);
     if (draws) game.render(frame);
-    if (isThere && since > TUNING.cardAfter && page.dataset.shows !== 'result') {
+    if (isThere && !cross.isTalking() && page.dataset.shows !== 'result') {
       line.textContent = `${runLine(run)} · ${joins}`;
       copy.textContent = 'Copy';
       cross.card(true);

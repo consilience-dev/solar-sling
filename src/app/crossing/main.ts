@@ -24,8 +24,6 @@ import { openPicture } from './view';
 const TUNING = {
   /** A longer frame than this is a page that was out of sight: the clock waits for it, s. */
   longestFrame: 0.25,
-  /** The computer's last words stand for a moment before the timeline covers the picture, s. */
-  cardAfter: 1.2,
   /** The ship waits so long before the drive lights: one frame, so that the picture sees it light, s. */
   wait: -0.001,
   /** Dragging this share of the picture's height looks as far as the stick held right over. */
@@ -80,7 +78,6 @@ let isFlying = false;
 let built = { lightYears: 0, isDone: Promise.resolve() };
 let isReady = false;
 let hasFlown = false;
-let sinceArrival = 0;
 
 /** One choice out of a few, as a row of buttons that a keyboard can walk through. */
 function row<T extends string | number>(
@@ -237,7 +234,6 @@ async function go(): Promise<void> {
   if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
   plan = next;
   seconds = TUNING.wait;
-  sinceArrival = 0;
   joins.start();
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
@@ -284,10 +280,10 @@ function frame(dt: number, took = dt): void {
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
   joins.see(plan, seconds, took);
-  display.update(displayNow(state));
+  display.update(displayNow(state), dt);
   if (state.part !== 'arrived') return;
-  sinceArrival += dt;
-  if (sinceArrival < TUNING.cardAfter) return;
+  // The computer's last words are read before the timeline comes.
+  if (display.isTalking()) return;
   isFlying = false;
   line.textContent = `${resultLine(plan, choices.charge)} · ${joins}`;
   copy.textContent = 'Copy';

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as crossing from '@/sim/crossing';
 import { type CrossingDisplay, createCrossingDisplay } from '@/ui/race/crossing';
 import { displayPlan } from './crossing/choices';
@@ -24,7 +24,6 @@ describe('the display of a crossing, fed by its sums', () => {
     );
 
   beforeEach(async () => {
-    vi.useFakeTimers();
     mount = document.createElement('div');
     document.body.append(mount);
     await act(() => {
@@ -34,16 +33,17 @@ describe('the display of a crossing, fed by its sums', () => {
   afterEach(() => {
     display.dispose();
     mount.remove();
-    vi.useRealTimers();
   });
 
   /** Flies one crossing and gives back every line of the computer, in order. */
   async function fly(c: Crossing): Promise<string[]> {
     const lines: string[] = [];
     await act(() => display.start(planOf(c)));
-    for (let t = 0; t < c.aboard + 5; t += FRAME) {
+    for (let t = 0; t < c.aboard + 7; t += FRAME) {
       const now = crossingAt(c, t);
-      await act(() => display.update({ ...now, isTurning: now.turned > 0 && now.turned < 1 }));
+      await act(() =>
+        display.update({ ...now, isTurning: now.turned > 0 && now.turned < 1 }, FRAME),
+      );
       const line = text('.crossing-line');
       if (line && line !== lines.at(-1)) lines.push(line);
       // Half of the last digit shown, and a hair for the rounding of the number itself.
@@ -54,7 +54,6 @@ describe('the display of a crossing, fed by its sums', () => {
         expect(text('.crossing-outside')).toContain('years');
         expect(Math.abs(number('.crossing-outside b') - now.yearsOutside)).toBeLessThan(half);
       }
-      await act(() => void vi.advanceTimersByTime(FRAME * 1000));
     }
     return lines;
   }

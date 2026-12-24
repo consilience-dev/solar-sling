@@ -13,6 +13,8 @@ export interface CrossingPlan {
   sections: Readonly<Record<Section, { seconds: number; years: number }>>;
   /** Seconds aboard with twice the charge, or null after a full burn, which more charge would not shorten. */
   withTwice: number | null;
+  /** In a run, the seconds aboard before this crossing. The timeline then leads with the clock of the whole run. */
+  before?: number;
   /**
    * Another crossing, marked on the ladder. `color` is CSS. One of the pilot's own, such as "Last time", goes by its
    * name alone; any other is called a ghost.

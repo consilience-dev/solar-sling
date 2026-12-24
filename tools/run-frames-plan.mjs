@@ -4,6 +4,8 @@ const TUNING = {
   /** The finer steps begin so long before the gate and the arrival, and end so long after them, s. */
   before: 3,
   after: 4,
+  /** The computer has the last word before the result comes up, so the pictures go on for so long, s. */
+  result: 8,
 };
 
 const NAMES = {
@@ -34,13 +36,14 @@ export function stepsOf(text) {
 /** When to take a picture, s: every `every`, and every `close` round the gate and round the arrival. */
 export function momentsOf({ gate, aboard, every, close }) {
   if (!(every > 0 && close > 0)) throw new Error('--every and --close are seconds, above 0.');
-  const { before, after } = TUNING;
-  const end = gate + aboard + after;
+  const { before, after, result } = TUNING;
+  const end = gate + aboard + result;
   const times = new Set();
   const add = (seconds) => times.add(Number(seconds.toFixed(3)));
-  for (let i = 1; i * every < end; i++) add(i * every);
+  for (let i = 1; i * every <= end; i++) add(i * every);
   for (const join of [gate, gate + aboard])
     for (let i = -Math.floor(before / close); i * close <= after + 1e-9; i++)
       if (join + i * close > 0) add(join + i * close);
+  add(end);
   return [...times].sort((a, b) => a - b);
 }

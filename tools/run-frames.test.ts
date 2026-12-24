@@ -20,7 +20,7 @@ it('reads the steps of a hand at the keys', () => {
 it('takes pictures closer together round the gate and the arrival, in order and none twice', () => {
   const times = momentsOf({ gate: 10, aboard: 20, every: 2, close: 0.5 });
   expect(times).toEqual([...new Set(times)].sort((a, b) => a - b));
-  for (const t of [2, 7, 7.5, 9.5, 10, 14, 16, 27, 30.5, 34]) expect(times).toContain(t);
-  for (const t of [6.5, 14.5, 26.5, 34.5]) expect(times).not.toContain(t);
+  for (const t of [2, 7, 7.5, 9.5, 10, 14, 16, 27, 30.5, 34, 38]) expect(times).toContain(t);
+  for (const t of [6.5, 14.5, 26.5, 34.5, 39]) expect(times).not.toContain(t);
   expect(() => momentsOf({ gate: 10, aboard: 20, every: 0, close: 1 })).toThrow();
 });
