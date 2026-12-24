@@ -2,8 +2,9 @@ import '@/ui/fonts';
 import './crossing.css';
 import { crossing } from '@/sim';
 import { createCrossingDisplay } from '@/ui/race/crossing';
-import type { Commands } from '../controls/bindings';
+import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { Controls, nothingHeld } from '../controls/input';
+import { Approaching, type OtherMark } from './approaching';
 import {
   CHARGES,
   type Choices,
@@ -11,12 +12,15 @@ import {
   displayNow,
   displayPlan,
   markFor,
+  PUSHES,
   planOf,
+  racersOf,
   resultLine,
   SLIDERS,
 } from './choices';
 import { Joins } from './joins';
 import { fillMoment, newMoment } from './moment';
+import { fetchNextStar, NEXT_SHELL } from './next-star';
 import { openPicture } from './view';
 
 /** A page to fly one crossing after another between two stars, second for second on the ship's own clock. */
@@ -24,8 +28,6 @@ import { openPicture } from './view';
 const TUNING = {
   /** A longer frame than this is a page that was out of sight: the clock waits for it, s. */
   longestFrame: 0.25,
-  /** The computer's last words stand for a moment before the timeline covers the picture, s. */
-  cardAfter: 1.2,
   /** The ship waits so long before the drive lights: one frame, so that the picture sees it light, s. */
   wait: -0.001,
   /** Dragging this share of the picture's height looks as far as the stick held right over. */
@@ -40,10 +42,11 @@ const COMMANDS: Commands<Command> = {
 };
 
 const QUESTIONS = [
-  'How many seconds should a crossing last? Try the slider.',
+  'Fly it with the harder push and with the softer one. Which feels right?',
+  'Is the coast better in two seconds, or as long as it is aboard?',
   'After three crossings: what is a level?',
-  'Fly one at charge 1 and one at charge 4. Does the long coast feel like “I should have charged more”, or like waiting?',
-  'Do you want something to do in a crossing?',
+  'Fly one at charge 1 and one at charge 4. Do the two boards say why more charge was worth it?',
+  'Is it good to pick where you arrive while you brake?',
 ];
 
 const make = <K extends keyof HTMLElementTagNameMap>(
@@ -61,38 +64,54 @@ const choices: Choices = {
   charge: CHARGES[0],
   k: crossing.CROSSING_TUNING.k,
   mark: crossing.CROSSING_TUNING.mark,
+  isCruise: true,
 };
 
 const page = document.getElementById('page')!;
 const host = document.getElementById('view')!;
 const display = createCrossingDisplay(document.getElementById('display')!);
 const controls = new Controls<Command>(COMMANDS);
-const picture = await openPicture(host);
+const [picture, chart] = await Promise.all([openPicture(host), fetchNextStar()]);
+const approaching = new Approaching(document.getElementById('display')!, chart, controls);
 const held = nothingHeld();
 const state = crossing.newCrossingState();
 
 let plan = planOf(crossing, choices);
+let showing = crossing.showingOf(plan);
+let approach = crossing.newApproach(NEXT_SHELL);
+/** Where the last crossing arrived. */
+let lastMark: OtherMark | null = null;
 /** The last one flown that was another crossing than this, to compare with. */
 let before: crossing.Crossing | null = null;
 let seconds = TUNING.wait;
 let isFlying = false;
+let racers = racersOf(crossing, plan);
 /** The distance that the picture was built for, and the building of it. */
 let built = { lightYears: 0, isDone: Promise.resolve() };
 let isReady = false;
 let hasFlown = false;
-let sinceArrival = 0;
 
+/** Ticks every button that says what is chosen, after a slider moved. */
+const reticks: (() => void)[] = [];
 /** One choice out of a few, as a row of buttons that a keyboard can walk through. */
-function row<T extends string | number>(
+function row<T extends string | number | boolean>(
   legend: string,
-  name: 'lightYears' | 'charge',
+  name: keyof Choices,
   options: readonly T[],
   text: (option: T) => string,
+  pick = (option: T): void => {
+    Object.assign(choices, { [name]: option });
+  },
 ): HTMLElement {
   const buttons = options.map((option) => {
-    const input = make('input', { type: 'radio', name, checked: choices[name] === option });
+    const input = make('input', { type: 'radio', name });
+    const retick = () => {
+      input.checked = choices[name] === option;
+    };
+    retick();
+    reticks.push(retick);
     input.onchange = () => {
-      Object.assign(choices, { [name]: option });
+      pick(option);
       tellAhead();
       void build();
     };
@@ -135,17 +154,21 @@ function slider(label: string, name: SliderName, unit: string, digits: number): 
     if (name === 'mark') tie.checked = false;
     else follow();
     redraw[name]();
+    for (const retick of reticks) retick();
     tellAhead();
   };
   return make('label', { className: 'slider' }, make('span', {}, label), input, value);
 }
 
+const showingFor = (c: crossing.Crossing) =>
+  crossing.showingOf(c, choices.isCruise ? undefined : Number.POSITIVE_INFINITY);
 const ahead = make('p', { className: 'ahead' });
 function tellAhead(): void {
   const next = planOf(crossing, choices);
   ahead.replaceChildren(
     make('b', {}, `${next.aboard.toFixed(1)} s`),
-    ` for you, ${next.coast.toFixed(1)} s of it coasting`,
+    ` on the ship's clock, ${next.coast.toFixed(1)} s of it coasting. You watch for `,
+    make('b', {}, `${showingFor(next).total.toFixed(1)} s`),
   );
 }
 
@@ -156,6 +179,21 @@ const card = make(
   make('h1', {}, 'Cross to another star'),
   row('Light-years', 'lightYears', DISTANCES, count),
   row('Charge held at the gate', 'charge', CHARGES, (c) => (c === 'full' ? 'Full burn' : `${c}`)),
+  row(
+    'Push of the main drive',
+    'k',
+    PUSHES.map(({ k }) => k),
+    (k) => `${PUSHES.find((push) => push.k === k)!.name}: k ${k.toFixed(2)} s`,
+    (k) => {
+      choices.k = k;
+      redraw.k();
+      tie.checked = true;
+      follow();
+    },
+  ),
+  row('The coast on the screen', 'isCruise', [true, false], (isCruise) =>
+    isCruise ? 'In 2 seconds' : 'As long as aboard',
+  ),
   make(
     'details',
     {},
@@ -169,7 +207,7 @@ const card = make(
   make(
     'p',
     { className: 'keys' },
-    'Enter or A to go, again at any time with R. Drag or the right stick looks around.',
+    'Enter or A to go, again at any time with R. In the brake one push of W, A, S, D or the left stick picks the side of the star where you arrive, and B or the D-pad down gives it back to the computer. The crossing ends there for now: what the side does is flown when the run has a second system. Drag or the right stick looks around. The ships on the two boards are examples.',
   ),
   make('h2', {}, 'To tell us'),
   make('ol', {}, ...QUESTIONS.map((q) => make('li', {}, q))),
@@ -226,6 +264,7 @@ function build(): Promise<void> {
 function choose(): void {
   isFlying = false;
   seconds = TUNING.wait;
+  approaching.hide();
   picture.restart();
   tellAhead();
   show('choices');
@@ -236,13 +275,16 @@ async function go(): Promise<void> {
   const next = planOf(crossing, choices);
   if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
   plan = next;
+  showing = showingFor(plan);
+  approach = crossing.newApproach(NEXT_SHELL);
+  approaching.start(lastMark ? [lastMark] : []);
   seconds = TUNING.wait;
-  sinceArrival = 0;
   joins.start();
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
-  display.start(displayPlan(crossing, plan, before));
+  racers = racersOf(crossing, plan);
+  display.start(displayPlan(crossing, plan, { before, racers, showing }));
   hasFlown = true;
   show('crossing');
 }
@@ -279,16 +321,21 @@ function frame(dt: number, took = dt): void {
   }
   if (!isReady) return;
   if (isFlying || seconds > 0) seconds += dt;
-  crossing.crossingAt(plan, seconds, state);
-  fillMoment(moment, plan, state, seconds);
+  const aboard = crossing.aboardAfter(plan, showing, seconds);
+  crossing.crossingAt(plan, aboard, state);
+  if (isFlying) crossing.pickSide(approach, state, held);
+  approaching.update(approach, state, DEFAULT_KEYS, picture);
+  fillMoment(moment, showing, state, seconds);
   picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
-  joins.see(plan, seconds, took);
-  display.update(displayNow(state));
+  joins.see(showing, seconds, took);
+  const [you] = racers;
+  display.update(displayNow(state, you!.gate + Math.max(0, Math.min(aboard, plan.aboard))), dt);
   if (state.part !== 'arrived') return;
-  sinceArrival += dt;
-  if (sinceArrival < TUNING.cardAfter) return;
+  // The computer's last words are read before the timeline comes.
+  if (display.isTalking()) return;
   isFlying = false;
+  lastMark = { name: 'Last time', mark: crossing.lockedMark(approach), markAt: approach.setAt };
   line.textContent = `${resultLine(plan, choices.charge)} · ${joins}`;
   copy.textContent = 'Copy';
   show('result');

@@ -1,0 +1,102 @@
+/* The timeline of a run, in the colours of the race and of its crossings. */
+.timeline-over {
+  --doing-fly: var(--paper-2);
+  --doing-burn: var(--c-accent);
+  --doing-coast: #8f86c9;
+  --doing-brake: var(--c-fuel);
+  background: none;
+}
+.timeline-over .race-result {
+  width: min(100%, max(360px, calc(460 * var(--u))));
+}
+.timeline-over .race-scroll > p {
+  text-wrap: balance;
+}
+.timeline-over .is-fly {
+  background: var(--doing-fly);
+}
+.timeline-over .is-burn {
+  background: var(--doing-burn);
+}
+.timeline-over .is-coast {
+  background: var(--doing-coast);
+}
+.timeline-over .is-brake {
+  background: var(--doing-brake);
+}
+.timeline-over .race-time small {
+  font-family: var(--font-text);
+  font-size: var(--fs-16);
+}
+.timeline-bars {
+  display: grid;
+  gap: var(--s-1);
+  margin: var(--s-1) 0;
+}
+.timeline-run {
+  display: grid;
+  grid-template-columns: 5.2em 1fr 3.6em;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.timeline-run b {
+  text-align: right;
+}
+.timeline-bar {
+  display: flex;
+  height: max(16px, calc(22 * var(--u)));
+}
+.timeline-bar i {
+  border-right: max(1px, calc(2 * var(--u))) solid rgb(16 11 52);
+  border-radius: calc(3 * var(--u));
+}
+.timeline-key {
+  display: flex;
+  gap: var(--s-3);
+  padding-left: calc(5.2em + var(--s-2));
+  color: var(--c-text-2);
+}
+.timeline-key span {
+  font-size: var(--fs-12);
+}
+.timeline-key i {
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-right: 0.4em;
+  border-radius: 2px;
+}
+.timeline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.timeline-table :is(th, td) {
+  padding: var(--s-1) 0 var(--s-1) var(--s-3);
+  text-align: right;
+  vertical-align: top;
+}
+.timeline-table th[scope="row"] {
+  padding-left: 0;
+  text-align: left;
+}
+.timeline-table thead th {
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+}
+.timeline-table :is(tbody, tfoot) tr {
+  border-top: max(1px, calc(1.5 * var(--u))) solid var(--c-line-soft);
+}
+.timeline-table tfoot tr {
+  border-color: var(--c-line);
+}
+.timeline-table small {
+  display: block;
+}
+.timeline-table th small,
+.race-same {
+  color: var(--c-text-2);
+}
