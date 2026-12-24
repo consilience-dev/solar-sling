@@ -156,6 +156,7 @@ export default [
   gate('02', 0.2),
   gate('05', 0.5),
   gate('09', 0.9),
+  gate('10', 1),
   gate('star-flight', null, 'star'),
   gate('star-00', 0, 'star'),
   gate('star-02', 0.2, 'star'),

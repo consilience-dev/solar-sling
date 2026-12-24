@@ -23,6 +23,9 @@ export interface Departure {
   bodies?: readonly CourseBody[];
 }
 
+/** Nose, roof and camera have come round this long after the gate, s. */
+export const TURN = TUNING.turn;
+
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
