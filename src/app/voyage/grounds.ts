@@ -28,7 +28,12 @@ export interface Loaded {
  * hears the share that is there, 0 to 1.
  */
 export async function loadGrounds(tell: (share: number) => void): Promise<Loaded> {
-  const worlds = Object.entries(ground.WORLD_GROUNDS);
+  const worlds = voyage.SYSTEMS.flatMap((s) =>
+    s.bodies.flatMap((b) => {
+      const own = ground.groundFor(b);
+      return own ? [[b, own] as const] : [];
+    }),
+  );
   const urls = Object.values(GROUND_MAPS);
   const whole = worlds.reduce((n, [, w]) => n + w.files.length, urls.length);
   let there = 0;
@@ -43,7 +48,7 @@ export async function loadGrounds(tell: (share: number) => void): Promise<Loaded
           step(ground.unpackHeights(await inflate(`./ground/${file}`), head)),
         ),
       );
-      return { body, paint, spec: { ...rest, maps }, sun: sunOf(voyage.findBody(body).body) };
+      return { body: body.id, paint, spec: { ...rest, maps }, sun: sunOf(body) };
     }),
   );
   const maps: Record<string, Texture> = {};

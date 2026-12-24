@@ -22,6 +22,8 @@ const TUNING = {
   /** The ship looks at the wall of the canyon. */
   toward: [-0.2, -0.8, -0.8] as voyage.Vec,
   target: 'proxima-b',
+  /** The made star that is there without being asked for: a living world with seas, and a giant with moons of ice. */
+  system: '1-1597',
   /** The hands take over from the computer when they push further than this. */
   hands: 0.35,
   /** Seconds that a note stays. */
@@ -68,7 +70,10 @@ host.append(canvas);
 const bar = make('i');
 const loading = make('div', { className: 'loading' }, 'Fetching Mars', make('b', {}, bar));
 page.append(loading);
-const isStepped = location.hash.startsWith('#step');
+/** `#1-abc` in the address of the page is another star to fly to. Every one that anybody can write down is there. */
+const wanted = /#(1-[0-9a-z]{1,7})/.exec(location.hash)?.[1] ?? TUNING.system;
+voyage.openSystem(wanted);
+const isStepped = location.hash.includes('step');
 
 const { game, view } = await openVoyage(canvas, defaultQuality('high'));
 const loaded = await loadGrounds((share) => {
@@ -235,20 +240,34 @@ function run(command: Command): void {
     if (state.near.id === target && state.height < 3 * state.near.radius)
       say(`You are at ${nameOf(target)} already. T chooses another place, G lands.`);
     else order('drive', target);
-  } else if (state.near.kind !== 'rock') say(`${nameOf(state.near.id)} has no ground to land on.`);
+  } else if (state.near.kind !== 'rock' && voyage.floatsAt(state.near) === null)
+    say(`${nameOf(state.near.id)} has no ground to land on.`);
   else if (state.height > 12 * state.near.radius) say('Too far from the ground to land.');
   else order('land', state.near.id);
 }
 
 function hear(event: voyage.VoyageEvent): void {
   if (event.type === 'landed') {
-    say(`Landed on ${nameOf(event.body)}. ${tallied()}`);
+    const gauge = gaugeWords();
+    say(
+      gauge
+        ? `The gas is as heavy as the ship here, and carries it: ${gauge}. ${tallied()}`
+        : `Landed on ${nameOf(event.body)}. ${tallied()}`,
+    );
     isWatching = false;
   } else if (event.type === 'hit') {
     view.jolt(Math.min(1, event.speed / 60));
-  } else if (event.type === 'arrived') say(`${nameOf(event.body)}. The ship is yours. G lands it.`);
+  } else if (event.type === 'arrived')
+    say(`${nameOf(event.body)}. The ship is yours. G takes it down.`);
   else if (event.type === 'system')
     say(`Half way. ${voyage.SYSTEMS[state.system]!.name} is the nearer star now.`);
+}
+/** In deep gas: pressure and warmth outside. */
+function gaugeWords(): string {
+  const gauge = voyage.gaugeAt(state.near, state.height + state.ground);
+  if (!gauge || gauge.bar < 0.01) return '';
+  const { bar, kelvin } = gauge;
+  return `${bar < 10 ? bar.toFixed(bar < 1 ? 2 : 1) : Math.round(bar)} bar, ${Math.round(kelvin - 273)} °C`;
 }
 const tallied = () =>
   `${timeWords(state.seconds)} on your clock, ${timeWords(state.outside)} on the clocks at home.`;
@@ -329,8 +348,13 @@ function display(dt: number, took: number): void {
     if (took > TUNING.wait) waits++;
   }
   const speed = voyage.lengthOf(state.v);
-  speedLine.textContent = state.landed ? 'Landed' : speedWords(speed);
-  placeLine.textContent = `${lengthWords(state.height)} over ${nameOf(state.near.id)}`;
+  const isDeep = voyage.floatsAt(state.near) !== null;
+  speedLine.textContent = state.landed ? (isDeep ? 'Floating' : 'Landed') : speedWords(speed);
+  // Over deep gas heights count from where the pressure is that of the air at home.
+  const over = isDeep ? state.height + state.ground : state.height;
+  const where = `${lengthWords(Math.abs(over))} ${isDeep && over < 0 ? 'down in' : 'over'} ${nameOf(state.near.id)}`;
+  const gauge = gaugeWords();
+  placeLine.textContent = gauge ? `${where} · ${gauge}` : where;
   clockLine.textContent = `Your clock ${timeWords(state.seconds)} · at home ${timeWords(state.outside)}`;
   const way = voyage.lengthOf(voyage.wayTo(state, target)) - voyage.findBody(target).body.radius;
   const doing = state.order?.kind === 'land' ? 'Landing' : state.order ? 'Main drive' : 'Next';

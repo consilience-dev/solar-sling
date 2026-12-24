@@ -15,9 +15,10 @@ import {
   Vector4,
   ZeroFactor,
 } from 'three';
-import { ground, type voyage } from '@/sim';
+import { ground, planets, type voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
+import type { Clouds } from './clouds';
 import groundFrag from './glsl/ground.frag.glsl?raw';
 import groundVert from './glsl/ground.vert.glsl?raw';
 import type { GroundLook } from './looks';
@@ -81,6 +82,15 @@ const triangles = { list: null as Uint16Array | null };
 
 const nextDirection: [number, number, number] = [0, 0, 0];
 
+/** What only some planets have. */
+export interface TerrainParts {
+  relief: Relief | null;
+  forest: ground.ForestSpec | null;
+  hasSea: boolean;
+  /** Where clouds stand, for their shadows. */
+  shade: Clouds['shade'] | null;
+}
+
 /** The ground of one planet, drawn from pieces that fit each other at every distance. */
 export class Terrain {
   readonly object = new Group();
@@ -88,6 +98,7 @@ export class Terrain {
   private readonly spare: Mesh<BufferGeometry, ShaderMaterial>[] = [];
   private readonly material: ShaderMaterial;
   private readonly finest: number;
+  private readonly relief: Relief | null;
   private frame = 0;
   private time = 0;
   /** The eye from the planet's middle, m, and its distance. */
@@ -110,9 +121,10 @@ export class Terrain {
     map: Texture | null,
     starK: number,
     depth: { value: Vector4 },
-    private readonly relief: Relief | null = null,
-    forest: ground.ForestSpec | null = null,
+    parts: TerrainParts,
   ) {
+    const { relief, forest, hasSea, shade } = parts;
+    this.relief = relief;
     const { finest, period, steps } = TUNING;
     this.finest = Math.max(0, Math.ceil(Math.log2(ground.tileCell(body.radius, 0) / finest)));
     this.material = new ShaderMaterial({
@@ -132,6 +144,7 @@ export class Terrain {
         uHeight: { value: 0 },
         uWall: { value: new Vector3(...look.wall) },
         ...relief?.uniforms,
+        ...shade,
         uMetres: { value: METRES },
         uDepth: depth,
         uGrain: { value: new Vector2(...look.grain) },
@@ -148,6 +161,8 @@ export class Terrain {
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
         ...(forest && { FOREST: '' }),
+        ...(hasSea && { SEA: '' }),
+        ...(shade && { SHADE: '', LIFT: planets.MOST_LIFT.toFixed(1) }),
         ...(relief && { RELIEF: `${relief.count}`, RELIEF_BLUR: RELIEF.blur.toFixed(2) }),
       },
       // Not see-through, but drawn after the sky and the air, which the renderer takes for see-through.

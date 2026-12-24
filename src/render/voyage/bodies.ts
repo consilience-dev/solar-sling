@@ -9,7 +9,9 @@ import { pointStar } from '../crossing/light';
 import { blackbodyLinearRGB } from '../luts/blackbody';
 import { World } from '../worlds/world';
 import { AirSky, type AirUniforms, airUniforms, sunThrough } from './air';
+import { type CloudKit, Clouds } from './clouds';
 import { BALL_LOOKS, GROUND_LOOKS, type GroundLook } from './looks';
+import { airLookOf, brightnessOf, type CloudLook, cloudLookOf, groundLookOf } from './made';
 import { Relief } from './relief';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
@@ -87,6 +89,10 @@ export class Star {
     this.view = createStarView({ id: -1, radius: 1000 } as BodySpec, look, { ...ctx, shared });
     this.glare = new Glare(ctx, `glare-${body.id}`);
     this.glare.object.renderOrder = TUNING.order - 1;
+    // Its rim is see-through, and would shine through a planet in front of it if it came later.
+    this.view.object.traverse((o) => {
+      o.renderOrder = TUNING.order - 2;
+    });
     this.parts = [this.view.object, this.glare.object];
   }
 
@@ -130,6 +136,11 @@ export class Planet {
   readonly trees: Trees | null = null;
   readonly air: AirUniforms;
   private readonly sky: AirSky | null = null;
+  /** The light that the sky gets. Deep in gas it is less than what falls on the clouds above. */
+  private readonly skyLight = new Color();
+  private readonly clouds: Clouds | null = null;
+  private readonly cloudLook: CloudLook | null;
+  private readonly hasAir: boolean;
   private readonly ball: World | null = null;
   private readonly glare: Glare;
   private readonly look: GroundLook | null;
@@ -152,36 +163,52 @@ export class Planet {
     depth: { value: Vector4 },
     heights: readonly ground.HeightMap[] = [],
     forest: ground.ForestSpec | null = null,
+    kit: CloudKit | null = null,
   ) {
     const { at, id, radius } = body;
     this.sun.set(-at[0], -at[1], -at[2]);
     this.fromStar = this.sun.length();
     this.sun.normalize();
-    this.look = GROUND_LOOKS[id] ?? null;
-    const ball = BALL_LOOKS[id];
-    this.albedo = this.look?.albedo ?? ball?.albedo ?? 0.3;
+    const { world } = body;
+    this.look = GROUND_LOOKS[id] ?? (world && groundLookOf(world)) ?? null;
+    this.cloudLook = (world && cloudLookOf(world)) ?? null;
+    const airLook = this.look?.air ?? (world?.gas ? airLookOf(world) : null);
+    this.hasAir = airLook !== null;
+    const ball = world ? undefined : BALL_LOOKS[id];
+    const bright = this.cloudLook && world?.gas ? brightnessOf(this.cloudLook) : undefined;
+    this.albedo = this.look?.albedo ?? bright ?? ball?.albedo ?? 0.3;
     const starK = star.tempK ?? 5772;
     const color = blackbodyLinearRGB(starK);
     const { tint, light } = TUNING;
     this.light = new Color(...color.map((c) => light * (1 + (c - 1) * tint)));
     this.tint = [this.light.r / light, this.light.g / light, this.light.b / light];
-    this.air = airUniforms(this.look?.air ?? null, radius, this.sun);
+    this.air = airUniforms(airLook, radius, this.sun);
     this.air.uAirLight.value.copy(this.light);
     this.glare = new Glare(ctx, `glare-${id}`);
     this.parts = [this.glare.object as Glare['object'] | World['object']];
+    if (this.cloudLook && kit) {
+      const { air, cloudLook, hasAir } = this;
+      this.clouds = new Clouds(kit, id, cloudLook, air, radius, starK, depth, hasAir);
+      this.parts.push(this.clouds.object as never, this.clouds.join as never);
+    }
     if (this.look) {
       const relief = heights.length > 0 ? new Relief(heights, radius) : null;
-      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, relief, forest);
+      this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, {
+        ...{ relief, forest, hasSea: (world?.sea ?? 0) > 0, shade: this.clouds?.shade ?? null },
+      });
       this.parts.push(this.terrain.object as never);
       if (forest) {
         this.trees = new Trees(ctx, body, this.air, starK, depth);
         this.parts.push(this.trees.object as never);
       }
-      if (this.look.air) {
-        this.sky = new AirSky(ctx, id, this.air);
-        this.parts.push(this.sky.object as never);
-      }
-    } else if (ball) {
+    }
+    if (this.hasAir) {
+      const deep = this.cloudLook && world?.gas ? this.cloudLook.clouds.layers[0]!.top : 0;
+      const lit = { ...this.air, uAirLight: { value: this.skyLight } };
+      this.sky = new AirSky(ctx, id, lit, Math.max(0, -deep));
+      this.parts.push(this.sky.object as never);
+    }
+    if (ball) {
       const reach = { exact: 1e12, double: 1, power: 0 };
       const position = new Vector3();
       this.ball = new World(ctx, { position, radius: 1, look: ball.look, seed: 7, reach });
@@ -205,7 +232,18 @@ export class Planet {
     const isDisc = smooth(TUNING.disc[0], TUNING.disc[1], wide);
     const order = TUNING.order + TUNING.each * rank;
 
-    const { terrain, sky, ball } = this;
+    const { terrain, sky, ball, clouds } = this;
+    const at = this.air.uAirEye.value.copy(camera.position).multiplyScalar(METRES / 1000);
+    at.x += ship[0] / 1000;
+    at.y += ship[1] / 1000;
+    at.z += ship[2] / 1000;
+    if (sky) {
+      sky.object.visible = isDisc > 0;
+      sky.object.renderOrder = order - 0.5;
+      sky.update(camera);
+      this.failing(this.skyLight.copy(this.light));
+    }
+    clouds?.update({ camera, ship, half: this.half, pixel }, isDisc > 0, order + 0.55);
     // Where the ship will be soon, but no lower than the ground lets it.
     const soon = Math.hypot(...next);
     const least = body.radius + Math.max(30, (this.away - body.radius) * 0.45);
@@ -214,18 +252,10 @@ export class Planet {
     if (terrain) {
       const isOn = isNear || wants || isDisc > 0;
       terrain.object.visible = isDisc > 0 && terrain.isReady;
-      const at = this.air.uAirEye.value.copy(camera.position).multiplyScalar(METRES / 1000);
-      at.x += ship[0] / 1000;
-      at.y += ship[1] / 1000;
-      at.z += ship[2] / 1000;
       if (isOn) terrain.update(ship, speed2 > 100 ? next : null, camera, frame.time, pixel, order);
+      else terrain.rest();
       if (isOn) this.trees?.update(ship, s.ground, camera, pixel, order);
       else this.trees?.rest();
-      if (sky) {
-        sky.object.visible = isDisc > 0;
-        sky.object.renderOrder = order - 0.5;
-        sky.update(camera);
-      }
     }
     if (ball) {
       ball.object.visible = isDisc > 0;
@@ -252,6 +282,28 @@ export class Planet {
   rest(): void {
     this.terrain?.rest();
     this.trees?.rest();
+    this.clouds?.rest();
+  }
+
+  /** The half-size picture of its clouds, before the picture itself. */
+  prepareClouds(): void {
+    this.clouds?.prepare();
+  }
+  /** Everything that is drawn once for its clouds, and once more when the graphics card lost it. */
+  readyClouds(isLost = false): void {
+    if (isLost) this.clouds?.lost();
+    this.clouds?.make();
+  }
+
+  /** Takes from a light what deep gas over the ship has taken from it. The same rule is in the shader of the clouds. */
+  private failing(light: Color): Color {
+    if (!this.cloudLook || !this.body.world?.gas) return light;
+    const [, , from, over] = this.cloudLook.gas;
+    const deep = Math.max(0, from - (this.away - this.body.radius) / 1000) / over;
+    light.r *= Math.exp(-0.72 * deep);
+    light.g *= Math.exp(-deep);
+    light.b *= Math.exp(-1.55 * deep);
+    return light;
   }
 
   /** The light of the whole body, as a point. */
@@ -273,8 +325,8 @@ export class Planet {
 
   /** What the air leaves of the star's light at the eye. */
   through(out: Color): Color {
-    if (!this.look?.air) return out.set(1, 1, 1);
-    return sunThrough(this.air, out);
+    if (!this.hasAir) return out.set(1, 1, 1);
+    return this.failing(sunThrough(this.air, out));
   }
 
   /** Unit direction from the ground to the star. */
@@ -290,6 +342,7 @@ export class Planet {
     this.terrain?.dispose();
     this.trees?.dispose();
     this.sky?.dispose();
+    this.clouds?.dispose();
     this.ball?.dispose();
     this.glare.dispose();
     for (const part of this.parts) part.removeFromParent();

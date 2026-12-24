@@ -248,6 +248,20 @@ export function airAt({ air, world }: Pick<Body, 'air' | 'world'>, height: numbe
   return air.density * pow(warmer, 1 / LAWS.warms - 1);
 }
 
+/** What a gauge on the hull shows in deep gas, so high over the level of 1 bar, m: bar and K. Null over a ground. */
+export function gaugeAt(body: Body, height: number): { bar: number; kelvin: number } | null {
+  const gas = body.world?.gas;
+  if (!gas || !body.air) return null;
+  // Over a tenth of a bar the gas gets no colder.
+  const least = gas.kelvin * pow(0.1, LAWS.warms);
+  if (height > 0) {
+    const kelvin = Math.max(least, gas.kelvin - (gas.rise * height) / 1000);
+    return { bar: exp(-height / body.air.height), kelvin };
+  }
+  const kelvin = gas.kelvin - (gas.rise * height) / 1000;
+  return { bar: pow(kelvin / gas.kelvin, 1 / LAWS.warms), kelvin };
+}
+
 /** One step of the whole. */
 export function stepVoyage(
   s: Voyage,

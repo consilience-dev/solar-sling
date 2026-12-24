@@ -21,6 +21,10 @@ const TUNING = {
   site: {
     /** Places that are looked at for a landing, on how much of the day side, as the least cosine to the star. */
     places: 500,
+    /** The best few are looked at closer: so many of them, so many spots round each, and how far, degrees. */
+    ...{ few: 6, spots: 40, round: 0.25 },
+    /** Trees keep this far off it, m. */
+    glade: 210,
     day: [0.35, 0.9] as const,
     /** m between the points asked about, and the steepest ground, m to the m. */
     cell: 60,
@@ -30,31 +34,52 @@ const TUNING = {
   },
 };
 
+type Place = readonly [longitude: number, latitude: number];
+
 const LETTERS = 'bcdefghijklmnop';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 /** Where a ship can set down by day: flat, dry, and not far from the shore if there is one. */
-export function siteOf(world: World, toStar: Readonly<Vec>): readonly [number, number] | undefined {
+export function siteOf(world: World, toStar: Readonly<Vec>): Place | undefined {
   if (!world.ground) return undefined;
   const ground = new Ground({ ...world.ground, maps: [] });
-  const { places, day, cell, steep, shore } = TUNING.site;
+  const { places, few, spots, round, day, cell, steep, shore } = TUNING.site;
   const rng = makeRng(derive(world.seed, 'site'));
-  let best: readonly [number, number] | undefined;
-  let least = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < places; i++) {
-    const place = [rng.range(-180, 180), rng.range(-50, 50)] as const;
+  const costOf = (place: Place): number => {
     const [x, y, z] = directionAt(...place);
     const sun = x * toStar[0] + y * toStar[1] + z * toStar[2];
-    if (sun < day[0] || sun > day[1]) continue;
+    if (sun < day[0] || sun > day[1]) return Number.POSITIVE_INFINITY;
     const height = ground.height(x, y, z, cell);
-    if (world.sea > 0 && ground.depth > -3) continue;
-    const dry = world.sea > 0 ? Math.abs(-ground.depth - shore) / 400 : 0;
-    const cost = (ground.slope / steep) ** 2 + dry + Math.max(0, height) / 9000;
-    if (cost >= least) continue;
-    least = cost;
-    best = place;
-  }
-  return best;
+    if (world.sea > 0 && ground.depth > -8) return Number.POSITIVE_INFINITY;
+    const dry = world.sea > 0 ? Math.abs(height - shore) / 150 : 0;
+    return (ground.slope / steep) ** 2 + dry + Math.max(0, height) / 9000;
+  };
+  const found = Array.from(
+    { length: places },
+    (): Place => [rng.range(-180, 180), rng.range(-50, 50)],
+  )
+    .map((place) => ({ place, cost: costOf(place) }))
+    .filter(({ cost }) => cost < Number.POSITIVE_INFINITY)
+    .sort((a, b) => a.cost - b.cost);
+  let best = found[0];
+  for (const { place } of found.slice(0, few))
+    for (let i = 0; i < spots; i++) {
+      const near: Place = [
+        place[0] + rng.range(-round, round),
+        place[1] + rng.range(-round, round),
+      ];
+      const cost = costOf(near);
+      if (cost < best!.cost) best = { place: near, cost };
+    }
+  return best?.place;
+}
+
+/** The same world with no trees on its landing place. */
+function cleared(world: World, site: Place | undefined): World {
+  const { ground } = world;
+  if (!site || !ground?.paint.forest) return world;
+  const forest = { ...ground.paint.forest, glades: [[...site, TUNING.site.glade] as const] };
+  return { ...world, ground: { ...ground, paint: { ...ground.paint, forest } } };
 }
 
 function bodyOf(
@@ -70,7 +95,7 @@ function bodyOf(
   const site = hasSite ? siteOf(world, [-at[0] / far, -at[1] / far, -at[2] / far]) : undefined;
   return {
     ...{ id, name, kind: gas ? 'gas' : 'rock', radius: world.radius },
-    ...{ pull: pullOf(orbiting.body), at, world },
+    ...{ pull: pullOf(orbiting.body), at, world: cleared(world, site) },
     ...(air && { air: { density: air.density, height: air.height } }),
     ...(site && { site }),
   };

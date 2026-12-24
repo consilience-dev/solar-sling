@@ -40,6 +40,7 @@ import { legFor, StandIn } from '../momentum/stand-in';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { registerAir } from './air';
 import { Planet, type Sight, Star } from './bodies';
+import { CloudKit } from './clouds';
 import { depthNumbers } from './depth';
 import { GROUND_LOOKS } from './looks';
 import { METRES } from './scale';
@@ -125,6 +126,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
   const drive = new MainDrive(ctx);
   const shield = new Shield();
   const ahead = new Glare(ctx, 'light-ahead');
+  const kit = new CloudKit(ctx);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
   ship.hasJet = false;
   scene.add(ship.object, drive.object, shield.object, ahead.object);
@@ -245,9 +247,10 @@ export function createVoyageView(host: ViewHost): VoyageView {
         for (const body of system.bodies) {
           if (body === star) continue;
           const url = GROUND_LOOKS[body.id]?.map?.url;
-          const forest = ground.WORLD_GROUNDS[body.id]?.paint.forest;
+          const forest = ground.groundFor(body)?.paint.forest;
           const map = (url && parts.maps[url]) || null;
-          planets.push(new Planet(ctx, body, star, map, depth, parts.heights?.[body.id], forest));
+          const heights = parts.heights?.[body.id];
+          planets.push(new Planet(ctx, body, star, map, depth, heights, forest, kit));
         }
       }
       for (const body of [...stars, ...planets]) scene.add(...(body.parts as Object3D[]));
@@ -384,6 +387,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
       ship.settle();
     },
     warm() {
+      for (const planet of planets) planet.readyClouds();
       const { renderer, quality } = host.ctx;
       const samples = TIERS[quality.tier].msaaSamples;
       const target = new WebGLRenderTarget(TUNING.warm, TUNING.warm, {
@@ -422,6 +426,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
     },
     prepare(frame) {
       sky.prepare(frame, level);
+      for (const planet of planets) planet.prepareClouds();
     },
     resize(aspect) {
       camera.aspect = aspect;
@@ -429,10 +434,12 @@ export function createVoyageView(host: ViewHost): VoyageView {
     },
     contextRestored() {
       sky.contextRestored();
+      kit.lost();
+      for (const planet of planets) planet.readyClouds(true);
     },
     dispose() {
       for (const body of [...stars, ...planets]) body.dispose();
-      for (const part of [sky, ship, drive, shield, ahead]) part.dispose();
+      for (const part of [sky, ship, drive, shield, ahead, kit]) part.dispose();
     },
   };
 

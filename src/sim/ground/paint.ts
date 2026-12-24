@@ -124,7 +124,7 @@ export function paint(
     : 0;
   const light = 1 - 0.35 * Math.max(-1, Math.min(1, patch)) - 0.12 * Math.max(0, gully);
   // Wet sand is darker already at the edge.
-  const deep = depth > 0 && spec.water ? 1 - 0.6 * exp(-depth * spec.water.dims) : 0;
+  const deep = depth > 0 && spec.water ? 1 - 0.45 * exp(-depth * spec.water.dims) : 0;
   for (let k = 0; k < 3; k++) {
     const flat = spec.dust[k]! + (spec.sand[k]! - spec.dust[k]!) * isSand;
     const stone = spec.rock[k]! + (spec.rock2[k]! - spec.rock[k]!) * second;

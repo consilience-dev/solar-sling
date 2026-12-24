@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { findBody } from '../voyage';
 import {
   buildTile,
   directionOf,
   Ground,
+  groundFor,
   heightOn,
   TILE,
   type TileId,
@@ -152,5 +154,45 @@ describe('a measured mountain', () => {
       last = h;
     }
     expect(last).toBeCloseTo(0, 3);
+  });
+});
+
+describe('the ridges of a cracked moon', () => {
+  it('have slopes that loose ice can hold, and no cliff where two meet or where one ends', () => {
+    // They once cut each other off, and a bent one lost a side at the edge of its cell: walls of up to 90 m.
+    const spec = groundFor(findBody('europa').body)!;
+    const moon = new Ground({ ...spec, maps: [], craters: 0, gullies: 0, layers: 0 });
+    let steepest = 0;
+    for (let row = 0; row < 12; row++) {
+      const y = 0.17 + row * 1.3e-3;
+      const flat = Math.sqrt(1 - y * y);
+      const at = (turn: number) => moon.height(flat * Math.sin(turn), y, flat * Math.cos(turn), 4);
+      let last = at(0);
+      for (let i = 1; i < 4000; i++) {
+        const h = at((i * 12) / spec.radius);
+        steepest = Math.max(steepest, Math.abs(h - last) / 12);
+        last = h;
+      }
+    }
+    expect(steepest).toBeLessThan(1);
+  });
+});
+
+describe('small things on wide ones', () => {
+  it('a crater or a gully never lifts the hill it lies on', () => {
+    // The hills of kilometres once shrank on the rim of every small crater, which left towers of up to 58 m there.
+    for (const id of ['mars', 'proxima-b', 'moon']) {
+      const spec = WORLD_GROUNDS[id]!;
+      const planet = new Ground({ ...spec, maps: [] });
+      let steepest = 0;
+      for (let i = 0; i < 30_000; i++) {
+        const a = i * 5.4e-5;
+        const [y, flat] = [Math.sin(0.053), Math.cos(0.053)];
+        const at = (turn: number) =>
+          planet.height(flat * Math.sin(turn), y, flat * Math.cos(turn), 0.6);
+        steepest = Math.max(steepest, Math.abs(at(a) - at(a + 2 / spec.radius)) / 2);
+      }
+      expect(steepest, id).toBeLessThan(4);
+    }
   });
 });

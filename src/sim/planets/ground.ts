@@ -39,7 +39,7 @@ const ROCKS = {
   grey: [0.15, 0.143, 0.132],
   pale: [0.3, 0.27, 0.225],
   rust: [0.34, 0.185, 0.1],
-  ice: [0.66, 0.68, 0.7],
+  ice: [0.52, 0.54, 0.55],
   // Salt and sulphur that the rays of a giant's magnet have browned.
   stain: [0.3, 0.17, 0.095],
 } as const satisfies Record<string, Tone>;
@@ -65,9 +65,11 @@ export function groundOf(world: World, body: PlanetBody): Omit<WorldGround, 'fil
   const spec: Omit<GroundSpec, 'maps'> = {
     ...{ radius, seed: seed & 0xffff },
     lands: { wide, high, crags: isIce ? 0.5 : rng.range(0.15, 0.4) },
-    ...(lives && { ranges: { wide: 80_000, high: tall, share: rng.range(0.3, 0.6) } }),
+    ...(lives && {
+      ranges: { wide: 80_000, high: tall, share: rng.range(0.3, 0.6), isOnLand: true },
+    }),
     ...(isIce && {
-      cracks: { wide: 210_000, high: 320 * kneaded + 60, share: 0.35 + 0.65 * kneaded },
+      cracks: { wide: 0.14 * radius, high: 320 * kneaded + 60, share: 0.35 + 0.65 * kneaded },
     }),
     plains: isIce ? 0.012 : 0.007,
     slopes: isIce ? 0.04 : 0.085,
@@ -104,25 +106,34 @@ function paintOf(world: World, kneaded: number): PaintSpec {
   if (kind === 'icy') {
     const ice = times(ROCKS.ice, rng.range(0.85, 1.05));
     return {
-      ...{ dust: ice, sand: mix(ice, ROCKS.stain, 0.25), scree: times(ice, 0.85) },
-      ...{ rock: times(ice, 0.9), rock2: mix(ice, ROCKS.grey, 0.4), lands: 0.35 },
+      ...{ dust: ice, sand: mix(ice, ROCKS.stain, 0.2 + 0.4 * kneaded), scree: times(ice, 0.85) },
+      ...{ rock: times(ice, 0.9), rock2: mix(ice, ROCKS.grey, 0.4), lands: 0.8 },
       stain: mix(ROCKS.stain, ROCKS.grey, 0.7 * (1 - kneaded)),
     };
   }
   // Air with a little oxygen or water in it rusts the iron in the dust.
+  const soil: Tone = [0.2, 0.15, 0.095];
+  const meadow: Tone = [0.105, 0.115, 0.045];
   const rust = air && kind !== 'cloudy' ? rng.range(0.15, 1) : 0;
   const rock = mix(ROCKS.grey, rng.chance(0.4) ? ROCKS.pale : ROCKS.lava, rng.range(0, 0.7));
-  const dust = mix(times(ROCKS.pale, 0.9), ROCKS.rust, rust);
+  const dry = mix(times(ROCKS.pale, 0.9), ROCKS.rust, rust);
+  // Where plants grow the ground is their own dead leaves, and grass where no trees stand.
+  const dust = world.hasLife ? mix(mix(dry, soil, 0.6), meadow, rng.range(0.6, 0.95)) : dry;
   const isBare = kind === 'bare' || kind === 'lava';
   return {
     dust: times(isBare ? mix(rock, ROCKS.pale, 0.12) : dust, light),
-    sand: times(mix(ROCKS.lava, dust, isBare ? 0 : 0.3), light),
+    sand: times(
+      world.hasLife
+        ? mix(mix(dry, soil, 0.75), meadow, 0.3)
+        : mix(ROCKS.lava, dust, isBare ? 0 : 0.3),
+      light,
+    ),
     scree: times(mix(rock, dust, 0.4), light),
     rock: times(rock, light),
     rock2: times(mix(rock, ROCKS.lava, 0.6), light),
     lands: 0.9,
     ...(world.ice > 0 && { ice: iceOf(world) }),
-    ...(world.sea > 0 && { water: { tone: [0.004, 0.016, 0.026] as const, dims: 0.09 } }),
+    ...(world.sea > 0 && { water: { tone: [0.004, 0.018, 0.027] as const, dims: 0.3 } }),
     ...(world.hasLife && {
       forest: {
         ...{ share: rng.range(0.5, 0.7), isPolar: !world.isLocked, above: 3 },

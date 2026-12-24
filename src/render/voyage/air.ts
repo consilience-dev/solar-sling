@@ -78,7 +78,8 @@ export class AirSky {
   private readonly half = { value: new Vector2() };
   private readonly axes = { value: new Matrix3() };
 
-  constructor(ctx: RenderContext, name: string, uniforms: AirUniforms) {
+  /** `below` is how far under the radius the air goes on before anything hides it, km: deep gas has its clouds there. */
+  constructor(ctx: RenderContext, name: string, uniforms: AirUniforms, below = 0) {
     this.object = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
@@ -87,7 +88,7 @@ export class AirSky {
         vertexShader: skyVert,
         fragmentShader: ctx.glsl(skyFrag),
         uniforms: { ...ctx.shared, ...uniforms, uHalf: this.half, uEyeAxes: this.axes },
-        defines: { SKY_STEPS: TUNING.steps, BASIN: TUNING.basin.toFixed(1) },
+        defines: { SKY_STEPS: TUNING.steps, BASIN: (TUNING.basin + below).toFixed(1) },
         transparent: true,
         blending: CustomBlending,
         blendSrc: OneFactor,
