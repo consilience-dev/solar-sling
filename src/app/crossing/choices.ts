@@ -25,7 +25,7 @@ export const planOf = (sums: Sums, { lightYears, charge, k, mark }: Choices): Cr
 
 const LAST = { name: 'Last time', color: '#9fe8ff' };
 
-/** The plan as the display wants it. The crossing before this one, over the same distance, is its ghost. */
+/** The plan as the display wants it. The one flown before it is its ghost, if it had the same distance. */
 export function displayPlan(c: Crossing, before: Crossing | null): CrossingPlan {
   const burn = { seconds: c.burn, years: c.yearsPerBurn };
   const isGhost = before?.lightYears === c.lightYears && before.topLevel !== c.topLevel;

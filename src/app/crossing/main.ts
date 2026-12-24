@@ -71,6 +71,7 @@ const held = nothingHeld();
 const state = crossing.newCrossingState();
 
 let plan = planOf(crossing, choices);
+/** The last one flown that was another crossing than this, to compare with. */
 let before: crossing.Crossing | null = null;
 let seconds = TUNING.wait;
 let isFlying = false;
@@ -202,14 +203,15 @@ function choose(): void {
 
 async function go(): Promise<void> {
   await build();
-  before = plan;
-  plan = planOf(crossing, choices);
+  const next = planOf(crossing, choices);
+  if (hasFlown && next.topLevel !== plan.topLevel) before = plan;
+  plan = next;
   seconds = TUNING.wait;
   sinceArrival = 0;
   isFlying = true;
   (document.activeElement as HTMLElement | null)?.blur();
   picture.restart();
-  display.start(displayPlan(plan, hasFlown ? before : null));
+  display.start(displayPlan(plan, before));
   hasFlown = true;
   show('crossing');
 }
