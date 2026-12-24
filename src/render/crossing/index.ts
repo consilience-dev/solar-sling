@@ -31,7 +31,9 @@ import { attitudeOf, createFlightPose } from '../momentum/pose';
 import { TumblingShip } from '../momentum/ship';
 import { legFor, StandIn } from '../momentum/stand-in';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { Afterglow } from './afterglow';
 import { boostOf, dopplerOf, seenDirection } from './boost';
+import { magnification, seenLevel } from './canopy';
 import { type Departure, Join, TURN } from './depart';
 import { MainDrive } from './drive';
 import { Glare } from './glare';
@@ -42,6 +44,7 @@ import { LightAhead, pointStar } from './light';
 import { type CrossingMoment, driveAt, flipAt } from './moment';
 import { Shield } from './shield';
 import { LevelSky, skyLight } from './sky';
+import { Stream } from './stream';
 
 export type { Departure } from './depart';
 export type { CrossingMoment } from './moment';
@@ -73,6 +76,8 @@ const TUNING = {
   knot: [3, 5.5] as const,
   /** The dust's bar is as long as the patch that holds the front half of the sky. Below this tangent it is a point. */
   bar: { least: 0.0012, most: 0.05 },
+  /** Between these levels the point opens into what is inside it, and this much of its glare goes. */
+  open: { from: 6, to: 10.5, less: 0.45 },
   kick: { ignite: 9, brake: 5, jolt: 0.35 },
   /** The flight's own light along the galaxy's band. It stands still in the view, so it is gone by this level. */
   band: 1.2,
@@ -128,6 +133,8 @@ export interface CrossingView extends SceneSource {
   /** The right stick, each -1 to 1, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Partial<CameraValues>): void;
+  /** How many times larger than life the canopy shows the view ahead now. 1 is not at all. */
+  readonly magnification: number;
   dispose(): void;
 }
 
@@ -160,7 +167,7 @@ function elsewhere(spec: LegSpec): LegSpec {
  */
 export function createCrossingView(host: ViewHost): CrossingView {
   const { post } = host;
-  const { ctx, boost } = levelContext(host.ctx);
+  const { ctx, boost, seen: seenBoost } = levelContext(host.ctx);
   if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
     installRelativityLUTs(ctx.shared);
   const scene = new Scene();
@@ -175,6 +182,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const shield = new Shield();
   const hold = new GateHold();
   const ahead = new Glare(ctx, 'light-ahead');
+  const afterglow = new Afterglow(ctx);
+  const stream = new Stream();
   const starGlare = new Glare(ctx, 'next-star-glare');
   const banks = new StreamBanks(host.ctx, 0);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
@@ -186,6 +195,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
     shield.object,
     hold.object,
     ahead.object,
+    afterglow.object,
+    stream.object,
     starGlare.object,
   );
 
@@ -230,7 +241,15 @@ export function createCrossingView(host: ViewHost): CrossingView {
     if (to) scene.add(to.object);
     const { rocks: _, ...rocks } = leg;
     const bare: momentum.FlightLeg = { ...rocks, rocks: [] };
-    return { leg: bare, from, to, next, body, state: momentum.createFlight(bare, 0) };
+    return {
+      distance: asked.distance,
+      leg: bare,
+      from,
+      to,
+      next,
+      body,
+      state: momentum.createFlight(bare, 0),
+    };
   }
   let standIn: StandIn | null = null;
 
@@ -250,9 +269,10 @@ export function createCrossingView(host: ViewHost): CrossingView {
     const away = offset.length();
     rest.copy(offset).divideScalar(away);
     const shift = dopplerOf(rest, course, boost.value);
-    seenDirection(rest, course, boost.value, seen);
-    // Half the angle of its disc, made smaller by the shift.
-    const wide = Math.tan(Math.asin(Math.min(0.999, next.radius / away)) / 2) / shift;
+    seenDirection(rest, course, seenBoost.value, seen);
+    // Half the angle of its disc, made smaller by the shift and larger by the canopy.
+    const smaller = dopplerOf(rest, course, seenBoost.value);
+    const wide = Math.tan(Math.asin(Math.min(0.999, next.radius / away)) / 2) / smaller;
     const tangent = Math.tan(2 * Math.atan(wide));
     const drawn = Math.min(away, farStar);
     body.object.position.copy(pose.position).addScaledVector(seen, drawn);
@@ -297,7 +317,18 @@ export function createCrossingView(host: ViewHost): CrossingView {
       for (const sky of [from, to]) sky?.prepare(frame, 0);
       banks.prepare();
       const hidden: Object3D[] = [];
-      for (const root of [from, to, drive, shield, hold, ahead, starGlare, parts!.body])
+      for (const root of [
+        from,
+        to,
+        drive,
+        shield,
+        hold,
+        ahead,
+        afterglow,
+        stream,
+        starGlare,
+        parts!.body,
+      ])
         root?.object.traverse((o) => {
           if (o.visible) return;
           o.visible = true;
@@ -336,6 +367,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       const { seconds, total } = moment;
       level = Math.max(0, moment.level);
       boost.value = boostOf(level);
+      seenBoost.value = boostOf(seenLevel(level));
       const half = total / 2;
       const isThere = seconds > half;
       // Around the ship lie only things of a system. It leaves one and comes to the other at the same 160 cu/s, and in
@@ -386,14 +418,17 @@ export function createCrossingView(host: ViewHost): CrossingView {
         .lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress)
         .multiplyScalar(skyLight(level));
 
-      const { knot, bar } = TUNING;
+      const { knot, bar, open } = TUNING;
       const patch = Math.min(bar.most, 1 / boost.value);
       const glare = ahead.update(
         course,
         lights.at(level),
-        smooth(knot[0], knot[1], level),
+        smooth(knot[0], knot[1], level) * (1 - open.less * smooth(open.from, open.to, level)),
         patch > bar.least ? patch : 0,
       );
+      afterglow.update(course, roof, level);
+      const done = 1 - Math.min(1, Math.max(0, moment.leftLy) / parts.distance);
+      stream.update(course, roof, level, done, moment.coast);
       const starShare = placeStar(moment, frame);
       lightHull(glare, starShare, seen);
       const shine = left.lightOn(pose.position);
@@ -450,9 +485,13 @@ export function createCrossingView(host: ViewHost): CrossingView {
       parts?.to?.contextRestored();
       banks.contextRestored();
     },
+    get magnification() {
+      return magnification(level);
+    },
     dispose() {
       unload();
-      for (const part of [banks, ship, drive, shield, hold, ahead, starGlare]) part.dispose();
+      for (const part of [banks, ship, drive, shield, hold, ahead, afterglow, stream, starGlare])
+        part.dispose();
     },
   };
   return view;
