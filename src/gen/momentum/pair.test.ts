@@ -55,7 +55,13 @@ describe('makePair', () => {
   });
 
   it('lets a ship arrive on every side of the large star, far from everything solid', () => {
-    expect(apart(placeAt(180), { ...START, y: placeAt(180).y })).toBeLessThan(60);
+    // The computer's own place is among those that a pilot can choose, well inside the ends.
+    const [[from, to]] = arrival.sides as [[number, number]];
+    const { right, up } = arrival.own!;
+    const own = (Math.atan2(up, right) * 180) / Math.PI;
+    expect(own).toBeGreaterThan(from + 15);
+    expect(own).toBeLessThan(to - 15);
+    expect(apart(placeAt(own), START)).toBeLessThan(60);
     for (let turn = 0; turn < 360; turn += 5)
       for (const rock of rocks)
         expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1200);
@@ -85,7 +91,7 @@ describe('makePair', () => {
     const { guide } = leg;
     expect(guide.at(-1)).toEqual({ x: gate.x, y: gate.y, z: gate.z });
     guide.forEach((buoy, i) => {
-      expect(apart(buoy, guide[i - 1] ?? START)).toBeLessThan(500);
+      expect(apart(buoy, guide[i - 1] ?? START)).toBeLessThan(560);
       if (i < guide.length - 1)
         expect(momentum.gasAt(leg.mist!, buoy)?.thick ?? 0).toBeGreaterThan(0.4);
       // The stars go round. The first half of the road is flown early, and the second late.

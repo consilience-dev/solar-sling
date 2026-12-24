@@ -17,60 +17,56 @@ const TUNING = {
   faintest: 0.1,
   /** So many seconds into the flight the small star stands so many degrees to the left of straight on, seen from the large one. */
   level: 5,
-  turn: 28,
+  turn: 32.7,
   /** Where the ship arrives when the pilot leaves it to the computer. The course is moved so that this is its origin. */
-  start: [-328, -60, -3470] as Vec,
+  start: [-98, 600, -3470] as Vec,
   /** The pilot chooses the side of the large star on which to arrive, and always as far from the line through its middle, cu. */
   aim: [720, 0] as [x: number, y: number],
   arrival: 1050,
-  sides: [90, 270] as [from: number, to: number],
+  sides: [120, 180] as [from: number, to: number],
   /**
    * The safe road: wide of the large star, over the bridge of gas, round behind the small one and back to the gate. It
    * carries a ship that drifts, and is too thin to hold one that burns.
    */
   river: {
     line: [
-      [-328, -60, -3120],
-      [-370, -40, -2750],
-      [-460, 60, -2150],
-      [-440, 200, -1500],
-      [-330, 330, -800],
-      [-210, 480, -100],
+      [-98, 600, -3120],
+      [-111, 631, -2070],
+      [-122, 733, -1219],
+      [-167, 863, -133],
     ] as Vec[],
     flow: 185,
-    radius: 140,
-    gas: { drag: 0.5, pull: 160, fuel: 2, edge: 60 },
+    radius: 120,
+    gas: { drag: 0.5, pull: 53, fuel: 2, edge: 60 },
   },
   /** Two thin streams that lead whoever drifts in above or below the road onto it, before the small star is in the way. */
   feeders: {
     lines: [
       [
-        [-285, 340, -3350],
-        [-440, 100, -1900],
+        [-496, 8, -3299],
+        [-173, 595, -1669],
       ],
       [
-        [-285, -420, -3350],
-        [-440, 100, -1900],
+        [228, 683, -3569],
+        [-151, 683, -1721],
       ],
     ] as Vec[][],
     flow: 185,
-    radius: 340,
-    gas: { drag: 0.5, pull: 30, fuel: 2, edge: 60 },
+    radius: 297,
+    gas: { drag: 0.5, pull: 35, fuel: 2, edge: 60 },
   },
   /** Its second part, over the small star and round behind it, turns too hard to drift along, and holds everybody. */
   loop: {
     line: [
-      [-210, 480, -100],
-      [-130, 520, 450],
-      [-140, 480, 1020],
-      [-390, 370, 1400],
-      [-740, 290, 1290],
-      [-960, 220, 900],
-      [-960, 150, 380],
+      [-167, 863, -133],
+      [-98, 940, 300],
+      [-71, 890, 657],
+      [-382, 955, 794],
+      [-639, 706, 690],
     ] as Vec[],
     flow: 180,
     radius: 200,
-    gas: { drag: 2.5, pull: 180, fuel: 2, edge: 60 },
+    gas: { drag: 2.7, pull: 211, fuel: 2, edge: 60 },
   },
   /** What the large star loses falls on the small one, and bends aside on its way because the two go round. As `turn` 90. */
   bridge: {
@@ -95,27 +91,40 @@ const TUNING = {
     ],
     gas: { drag: 0.3, pull: 220, fuel: 2, edge: 40 },
   },
-  gate: { at: [-923, 80, -206] as Vec, along: [-0.469, 0, -0.883] as Vec, radius: 190 },
+  gate: { at: [-1234, 707, 215] as Vec, along: [-0.266, 0, -0.964] as Vec, radius: 190 },
+  /**
+   * Four streams run together before the gate, as a funnel. Where they overlap the gas moves straight on, and toward the
+   * edge it moves inward. So it gathers whoever comes out of the swing a little off, and brings the ship in.
+   */
+  mouth: {
+    long: 620,
+    wide: 405,
+    // It ends before the gate: where it met the gas from behind, a slow ship came to rest between the two.
+    near: 252,
+    radius: 250,
+    flow: 350,
+    gas: { drag: 3, pull: 316, fuel: 2, edge: 80 },
+  },
   /** Whoever misses the gate is caught here, and led back: past the gate, and far behind the small star. */
   nets: [
     {
-      at: [-1357, 80, -383],
-      normal: [-0.469, 0, -0.883],
+      at: [-1362, 707, -248],
+      normal: [-0.266, 0, -0.964],
       outer: 1000,
       ways: [
-        [-1560, 80, -466],
-        [-1163, 80, -304],
+        [-1420, 707, -460],
+        [-1300, 707, -26],
       ],
     },
     {
-      at: [-300, 200, 2250],
+      at: [-100, 600, 1833],
       normal: [0, 0, 1],
       outer: 2600,
       ways: [
-        [-300, 200, 2450],
-        [-420, 230, 1950],
-        [-760, 270, 1500],
-        [-960, 220, 900],
+        [-177, 697, 1915],
+        [-250, 600, 1483],
+        [-600, 590, 1100],
+        [-1170, 707, 446],
       ],
     },
   ] as { at: Vec; normal: Vec; outer: number; ways: Vec[] }[],
@@ -127,9 +136,9 @@ const TUNING = {
       [500, 260],
       [2500, 330],
     ] as [at: number, inward: number][],
-    gas: { drag: 1.2, pull: 260, fuel: 2, edge: 80 },
+    gas: { drag: 1.2, pull: 231, fuel: 2, edge: 80 },
   },
-  harbour: { flow: 160, radius: 260, gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 } },
+  harbour: { flow: 360, radius: 338, gas: { drag: 3, pull: 400, fuel: 2, edge: 120 } },
   /** The big rocks to find the way by. Like the gate they stand still, while the stars go round. */
   giants: [
     { kind: 'rubble', at: [2300, -650, 900], radius: 230, along: [1, 0, 0] },
@@ -144,26 +153,26 @@ const TUNING = {
   lines: {
     legend: {
       by: [
-        { to: [-228, -51, -508] as Vec, speed: 616, sling: false },
-        { to: [-289, 10, -46] as Vec, speed: 437, sling: true },
+        { to: [-68, 548, -1564] as Vec, speed: 635, sling: false },
+        { to: [-478, 453, 423] as Vec, speed: 553, sling: true },
       ],
-      out: 465,
+      out: 508,
       delay: 0,
     },
     ace: {
       by: [
-        { to: [-337, 3, -1057] as Vec, speed: 450, sling: false },
-        { to: [-458, -16, 131] as Vec, speed: 350, sling: true },
+        { to: [-253, 612, -209] as Vec, speed: 469, sling: false },
+        { to: [-376, 611, 356] as Vec, speed: 284, sling: true },
       ],
-      out: 450,
+      out: 429,
       delay: 0.05,
     },
     pilot: {
       by: [
-        { to: [-181, -43, -1088] as Vec, speed: 380, sling: false },
-        { to: [-716, 74, -97] as Vec, speed: 243, sling: false },
+        { to: [-66, 495, -956] as Vec, speed: 380, sling: false },
+        { to: [-673, 599, 267] as Vec, speed: 365, sling: false },
       ],
-      out: 329,
+      out: 352,
       delay: 0.1,
     },
     cadet: { speed: 240, delay: 0.25, room: 150 },
@@ -171,24 +180,24 @@ const TUNING = {
   /** And in a race of systems, where more light makes the next crossing shorter: closer to the small star, and for longer. */
   raceLines: {
     legend: {
-      by: [{ to: [-202, 17, 297] as Vec, speed: 608, sling: true }],
-      out: 642,
+      by: [
+        { to: [-55, 552, -944] as Vec, speed: 625, sling: false },
+        { to: [-477, 427, 468] as Vec, speed: 640, sling: true },
+      ],
+      out: 635,
       delay: 0,
     },
     ace: {
       by: [
-        { to: [-338, 37, -799] as Vec, speed: 450, sling: false },
-        { to: [-240, -15, 299] as Vec, speed: 450, sling: true },
+        { to: [-181, 442, -1384] as Vec, speed: 470, sling: false },
+        { to: [-485, 438, 944] as Vec, speed: 470, sling: true },
       ],
       out: 436,
       delay: 0.05,
     },
     pilot: {
-      by: [
-        { to: [-291, -47, -1073] as Vec, speed: 380, sling: false },
-        { to: [-48, 44, -364] as Vec, speed: 380, sling: false },
-      ],
-      out: 376,
+      by: [{ to: [-362, 438, 199] as Vec, speed: 380, sling: false }],
+      out: 380,
       delay: 0.1,
     },
   },
@@ -235,7 +244,7 @@ const turned = ([x, y, z]: Vec): Vec => {
 };
 
 export function makePair(): PairMap {
-  const { start, aim, river, feeders, loop, bridge, whirl, gate, harbour, nets, net, room } =
+  const { start, aim, river, feeders, loop, bridge, whirl, gate, mouth, harbour, nets, net, room } =
     TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
@@ -275,9 +284,10 @@ export function makePair(): PairMap {
   // The round end of the gas reaches just up to the gate.
   const before = gate.at.map((v, i) => v - unit(gate.along)[i]! * loop.radius) as Vec;
   const last = [...loop.line, before];
+  const ahead = (far: number) => gate.at.map((v, i) => v - unit(gate.along)[i]! * far) as Vec;
   return {
     id: 'pair',
-    version: 4,
+    version: 5,
     seed: 0,
     length: at.z,
     par: TUNING.par,
@@ -340,6 +350,23 @@ export function makePair(): PairMap {
         last.map(() => loop.flow),
         loop.gas,
       ),
+      ...[0, 1, 2, 3].map((quarter) => {
+        const [x, y, z] = ahead(mouth.long);
+        const [ux, , uz] = unit(gate.along);
+        // To the four sides of the way in, which lies flat.
+        const [aside, up] = [
+          [1, 0],
+          [0, 1],
+          [-1, 0],
+          [0, -1],
+        ][quarter]!;
+        const far: Vec = [
+          x - uz * aside! * mouth.wide,
+          y + up! * mouth.wide,
+          z + ux * aside! * mouth.wide,
+        ];
+        return tube([far, ahead(mouth.near)], mouth.radius, [mouth.flow, mouth.flow], mouth.gas);
+      }),
       {
         ...whirl.gas,
         disc: {
