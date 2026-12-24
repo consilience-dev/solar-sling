@@ -45,6 +45,16 @@ export function slingOffer(s: Readonly<Flight>): SlingOffer {
   return line === 'holds' || line === 'pays' ? line : null;
 }
 
+/** Whether the line of a sling thrown now would bring the ship round toward a place, and not away from it. */
+export function swingsToward(
+  s: Readonly<Flight>,
+  hands: Readonly<Hands>,
+  to: Readonly<{ x: number; y: number; z: number }>,
+): boolean {
+  const side = momentum.slingSide(s, toModel(hands));
+  return side[0] * (to.x - s.x) + side[1] * (to.y - s.y) + side[2] * (to.z - s.z) > 0;
+}
+
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {
   s.fuel = s.tuning.maxFuel;
@@ -89,6 +99,13 @@ export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
   const dust = all.filter(({ look }) => look === 'dust');
   return map.gasAt(dust, s) ? 'dust' : 'mist';
 }
+/** Which of the course's bodies of gas the ship is deepest in, by its number, or -1. */
+export function thickestGas(s: Readonly<Flight>): number {
+  const thick = (s.leg.mist ?? []).map((m) => momentum.thicknessAt(m, s));
+  const most = Math.max(0, ...thick);
+  return most > 0 ? thick.indexOf(most) : -1;
+}
+
 /** Slower gas than this is mist, cu/s. */
 const STREAM = 10;
 

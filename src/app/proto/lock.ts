@@ -1,6 +1,6 @@
 /** Which ring the camera is locked on, as Rocket League's ball cam is on the ball, and what Y does. */
 
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 
 const TUNING = {
   /** Below this speed the ship's motion says little, so the nose stands for it, cu/s. */
@@ -18,9 +18,10 @@ export const GATE = -1;
 
 type Flight = Pick<
   momentum.FlightState,
-  'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 'nose' | 'gateTaken' | 'returns'
+  'x' | 'y' | 'z' | 'vx' | 'vy' | 'vz' | 't' | 'nose' | 'gateTaken' | 'returns'
 >;
-type Course = Pick<momentum.FlightLeg, 'gates' | 'destination'>;
+type Course = Pick<momentum.FlightLeg, 'gates' | 'destination' | 'lamps'>;
+type Place = { x: number; y: number; z: number };
 
 /** `ring` counts from 1, as the player does. */
 export interface Miss {
@@ -107,9 +108,19 @@ export class RingLock {
     return best;
   }
 
+  /** Where it is now. A star to charge at that moves says which of the lamps it is. */
+  private placeOf(index: number, t: number): Place {
+    const { gates, destination, lamps } = this.course;
+    const ring: Place & { lamp?: number } = index === GATE ? destination : gates[index]!;
+    const star = ring.lamp === undefined ? undefined : lamps?.[ring.lamp];
+    if (!star) return ring;
+    const [x, y, z] = map.placeAt(star, t, [0, 0, 0]);
+    return { x, y, z };
+  }
+
   /** How far a ring is, and the cosine of the angle between the way to it and the ship's motion. */
   private toward(s: Readonly<Flight>, index: number): { cos: number; distance: number } {
-    const ring = index === GATE ? this.course.destination : this.course.gates[index]!;
+    const ring = this.placeOf(index, s.t);
     const to = [ring.x - s.x, ring.y - s.y, ring.z - s.z] as const;
     const distance = Math.hypot(...to);
     const speed = Math.hypot(s.vx, s.vy, s.vz);

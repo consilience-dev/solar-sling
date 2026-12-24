@@ -13,7 +13,7 @@ export {
   throwShip,
 } from './doors';
 export { type Ground, isBelly, landingAt, pressField } from './field';
-export { endSling, slingAt } from './sling';
+export { endSling, slingAt, slingSide } from './sling';
 export {
   createShip,
   dodged,

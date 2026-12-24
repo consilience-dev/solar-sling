@@ -16,6 +16,7 @@ export {
 export { type LighthouseMap, lighthouseLines, makeLighthouse } from './lighthouse';
 export { makeOpenSpace, type OpenSpace } from './open-space';
 export type { TrackOptions } from './options';
+export { makePair, type PairMap, pairLines } from './pair';
 export { makeFirstMap, makeLadderMap, makeRingMap, type RingMap } from './rings';
 export { makeRow, ROWS, type RowMap, type RowOptions } from './row';
 export { makeStraight, type StraightMap } from './straight';

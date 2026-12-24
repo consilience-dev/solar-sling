@@ -48,7 +48,7 @@ import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
-import { firstRing, isFree, isLight, ringAt } from './rings';
+import { firstRing, isFree, isLight, middleAt, ringAt } from './rings';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
@@ -115,6 +115,8 @@ export interface FlightView extends SceneSource {
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
   setPushMark(on: boolean): void;
+  /** In a system: seconds of the crossing that one more second in this light saves, or null. */
+  setLightWorth(saves: number | null): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -152,6 +154,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
+  let lightWorth: number | null = null;
   let landing: Landing | null = null;
   let edgeRush = true;
   let hasWheels = true;
@@ -361,8 +364,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const wanted = asked ?? firstRing(leg, curr);
       if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
-      const ring = ringAt(leg, lock);
-      target.set(ring.x, ring.y, -ring.z);
+      middleAt(leg, ringAt(leg, lock), pose.t, target);
       chase.floor =
         parts.canyon?.floorAt() ?? ((worldIsDown && parts.world?.floorAt(pose.position)) || null);
       chase.isSwinging = curr.sling !== null && hasKeel(curr);
@@ -447,12 +449,14 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt);
-      hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
+      hud.dial.saves = lightWorth;
+      hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
     },
 
     jump() {
       chase.reset();
       parts?.trail.clear();
+      parts?.hud.dial.reset();
       parts?.fx.clear();
       ghosts.reset();
       haze.clear();
@@ -506,6 +510,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setWorldIsDown(on) {
       worldIsDown = on;
+    },
+    setLightWorth(saves) {
+      lightWorth = saves;
     },
     setPushMark(on) {
       hasPushMark = on;

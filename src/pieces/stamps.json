@@ -111,9 +111,9 @@
     }
   },
   "lighthouse": {
-    "version": 2,
+    "version": 3,
     "stamps": {
-      "1": 2186515360
+      "1": 1359681093
     }
   },
   "mist": {
@@ -129,6 +129,12 @@
     "version": 2,
     "stamps": {
       "1": 3519798645
+    }
+  },
+  "pair": {
+    "version": 1,
+    "stamps": {
+      "1": 1142379986
     }
   },
   "rings": {

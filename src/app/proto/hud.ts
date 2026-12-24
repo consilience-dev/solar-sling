@@ -238,9 +238,15 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-const SYSTEM_LEAD =
-  'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
-  'More light makes the trip to the next star shorter. Which way round is up to you.';
+/** What the start card says of each system, by the name of its map. */
+const SYSTEM_LEADS: Readonly<Record<string, string>> = {
+  'The Lighthouse':
+    'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
+    'More light makes the trip to the next star shorter. Which way round is up to you.',
+  'The Pair':
+    'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
+    'opens, then fly through. More light makes the trip to the next star shorter.',
+};
 
 /** The words of a page that is about one map alone. From there no button leads to the other maps. */
 export interface Home {
@@ -391,9 +397,13 @@ export class Hud {
   private said: string | null = null;
   private lost: Parameters<typeof backPrompt>[0] | null = null;
 
+  /** The line of a sling goes where the nose leans, and now that is away from the target. */
+  private isAstray = false;
+
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null, isGate = false): void {
+  prompt(move: Move | null, isGate = false, isAstray = false): void {
     this.prompted = move;
+    this.isAstray = isAstray;
     this.target = isGate ? 'the gate' : 'this ring';
   }
 
@@ -420,7 +430,7 @@ export class Hud {
       ];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
-        `Too fast for ${this.target}. Hold `,
+        `Too fast for ${this.target}. ${this.isAstray ? 'Nose toward it, then hold ' : 'Hold '}`,
         { key: this.nameOf('drift') },
         this.prompted === 'sling' ? ' to swing round' : ' to swing, costs speed',
       ];
@@ -692,7 +702,8 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine, isSystem: boolean): void {
+  showStart(engine: Engine, title: string): void {
+    const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
     const controls = el('div');
@@ -701,8 +712,8 @@ export class Hud {
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
-      el('h1', '', this.home?.title ?? (isSystem ? 'The Lighthouse' : 'Momentum flight')),
-      el('p', 'lead', this.home?.lead ?? (isSystem ? SYSTEM_LEAD : RINGS_LEAD)),
+      el('h1', '', this.home?.title ?? (system ? title : 'Momentum flight')),
+      el('p', 'lead', this.home?.lead ?? system ?? RINGS_LEAD),
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
@@ -711,7 +722,7 @@ export class Hud {
       el(
         'div',
         'buttons main',
-        ...[go, ...(this.home ? [] : [this.wayButton(isSystem)]), this.freeButton()],
+        ...[go, ...(this.home ? [] : [this.wayButton(system !== undefined)]), this.freeButton()],
       ),
       this.ghostBox(0),
     );

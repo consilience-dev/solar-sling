@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { map, momentum } from '@/sim';
+import { makePair } from './pair';
+
+const leg = makePair();
+const { destination: gate, rocks, giants, arrival } = leg;
+const [small, large] = rocks as [momentum.FlightRock, momentum.FlightRock];
+type Place = momentum.FlightPickup;
+const START: Place = { x: 0, y: 0, z: 0 };
+const apart = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const where = (rock: momentum.FlightRock, t: number): Place => {
+  const [x, y, z] = map.placeAt(rock, t, [0, 0, 0]);
+  return { x, y, z };
+};
+/** A place to arrive: so far round the large star, degrees. */
+const placeAt = (turn: number): Place => {
+  const angle = (turn * Math.PI) / 180;
+  const [x, y, z] = arrival.middle;
+  return {
+    x: x + arrival.radius * Math.cos(angle),
+    y: y + arrival.radius * Math.sin(angle),
+    z: z - arrival.before,
+  };
+};
+
+describe('makePair', () => {
+  it('is plain data, the same every time', () => {
+    expect(makePair()).toEqual(leg);
+    expect(JSON.parse(JSON.stringify(leg))).toEqual(leg);
+  });
+
+  it('has two stars that shine and go round each other, the small one by far the brighter close by', () => {
+    expect(leg.lamps).toHaveLength(2);
+    expect(leg.system.firstRock).toBe(0);
+    expect(large.radius).toBeGreaterThan(2 * small.radius);
+    const skim = [small, large].map((rock, i) => {
+      const { x, y, z } = where(rock, 5);
+      return map.lampAt(leg.lamps![i]!, { x, y: y + rock.radius + 60, z }, rocks, 5);
+    });
+    expect(skim[0]!).toBeGreaterThan(5 * skim[1]!);
+    expect(apart(where(small, 0), where(small, 10))).toBeGreaterThan(100);
+    expect(apart(where(small, 0), where(large, 0))).toBeCloseTo(
+      apart(where(small, 20), where(large, 20)),
+      3,
+    );
+  });
+
+  it('marks the small star where it stands as the first ships pass, and names its lamp', () => {
+    const [only] = leg.gates as [momentum.FlightGate & { lamp: number }];
+    expect(leg.gates).toHaveLength(1);
+    expect(only.lamp).toBe(0);
+    expect(leg.lamps![only.lamp]!.rock).toBe(0);
+    expect(apart(only, where(small, 4))).toBeLessThan(1);
+    expect(gate.isShut).toBe(true);
+  });
+
+  it('lets a ship arrive on every side of the large star, far from everything solid', () => {
+    expect(apart(placeAt(180), { ...START, y: placeAt(180).y })).toBeLessThan(60);
+    for (let turn = 0; turn < 360; turn += 5)
+      for (const rock of rocks)
+        expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1200);
+    // And the ship flies past the star, not at it.
+    expect(arrival.radius).toBeGreaterThan(large.radius + 80);
+  });
+
+  it('has its gate behind the large star, seen from the small one and from the way in', () => {
+    const star = where(large, 5);
+    expect(gate.z - star.z).toBeGreaterThan(large.radius + 200);
+    expect(apart(gate, where(large, 30))).toBeGreaterThan(large.radius + gate.radius + 100);
+    expect(apart(gate, where(small, 5))).toBeGreaterThan(1.3 * apart(gate, star));
+  });
+
+  it('has buoys along a road of gas, clear of everything solid as long as anybody needs', () => {
+    const { guide } = leg;
+    expect(guide.at(-1)).toEqual({ x: gate.x, y: gate.y, z: gate.z });
+    guide.forEach((buoy, i) => {
+      expect(apart(buoy, guide[i - 1] ?? START)).toBeLessThan(450);
+      if (i < guide.length - 1)
+        expect(momentum.gasAt(leg.mist!, buoy)?.thick ?? 0).toBeGreaterThan(0.4);
+      for (const t of [0, 10, 20])
+        for (const rock of rocks)
+          expect(apart(buoy, where(rock, t))).toBeGreaterThan(rock.radius + 80);
+    });
+  });
+
+  it('has a few big rocks to find the way by, off the road and clear of each other', () => {
+    expect(new Set(giants.map((g) => g.kind)).size).toBe(3);
+    expect(giants.flatMap((g) => g.rocks)).toEqual(rocks.map((_, i) => i).slice(2));
+    for (const { rocks: own } of giants)
+      for (const i of own) {
+        const rock = rocks[i]!;
+        expect(momentum.gasAt(leg.mist!, rock)).toBeNull();
+        expect(apart(rock, gate)).toBeGreaterThan(rock.radius + gate.radius + 100);
+        rocks.forEach((other, k) => {
+          for (const t of [0, 30, 60])
+            if (!own.includes(k))
+              expect(apart(rock, where(other, t))).toBeGreaterThan(rock.radius + other.radius + 50);
+        });
+      }
+  });
+});
