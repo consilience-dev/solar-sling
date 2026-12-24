@@ -11,6 +11,8 @@ const TUNING = {
 export interface PathPoint extends Point {
   seconds: number;
   pull?: number;
+  /** The last place, where it runs into something. */
+  isHit?: boolean;
 }
 
 const HANDS_OFF: Omit<ShipInput, 'engine'> = {
@@ -72,12 +74,14 @@ export function* flyAhead(
   const hands = { ...handsOff(s), ...held };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
+  let isHit = false;
   for (let i = 1; i <= steps && !isOver; i++) {
     const from = flyMap(ahead, hands, ({ type }) => {
-      if (type === 'crash') isOver = true;
+      if (type === 'crash') isOver = isHit = true;
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
-    if (isOver || i === steps || i % TUNING.every === 0) yield place(i);
+    if (isOver || i === steps || i % TUNING.every === 0)
+      yield isHit ? { ...place(i), isHit } : place(i);
   }
 }
 

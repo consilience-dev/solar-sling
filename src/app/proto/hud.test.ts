@@ -68,12 +68,25 @@ it('says to turn the nose first where a swing would go away from the target', ()
     hud.prompt('costlySling', true, isAstray);
     // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
     const line = hud['promptOf'](0) ?? [];
-    return line.map((part) => (typeof part === 'string' ? part : part.key)).join('');
+    return line
+      .map((part) => (typeof part === 'string' ? part : 'key' in part ? part.key : part.alarm))
+      .join('');
   };
   expect(said(false)).toBe('Too fast for the gate. Hold V to swing, costs speed');
   expect(said(true)).toBe(
     'Too fast for the gate. Nose toward it, then hold V to swing, costs speed',
   );
+});
+
+it('says an alarm before all else, and on the start card that it is a test page', () => {
+  const { hud, root } = page(true);
+  hud.prompt('dodge', false, false, 'STAR');
+  hud.say('You hit the star in 0.6 s. Let go', true);
+  // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
+  expect(hud['promptOf'](0)).toEqual([{ alarm: 'You hit the star in 0.6 s. Let go' }]);
+  hud.testLine = 'Test page: hold SLING.';
+  hud.showStart('rocket', 'The Lighthouse', PAIR_AT, 'left');
+  expect(root.textContent).toContain('Test page: hold V.');
 });
 
 it('says on the start card which system it is, and what there is to do', () => {

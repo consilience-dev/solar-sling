@@ -204,6 +204,12 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
 const [LOOP, HOLD] = [loopOf(ENDINGS), holdOf(ENDINGS)];
+/** On the start card of a test page. SLING is the button. */
+const TEST_LINE =
+  (HOLD
+    ? 'Test page: beside the star, hold SLING and the sling takes hold of the star itself.'
+    : 'Test page: here the sling holds at full speed, and swings you round in half a second.') +
+  ' No medals or crew times here.';
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
@@ -803,6 +809,7 @@ class Page {
   private showStart(): void {
     const side = sideOfGate(this.flight.leg);
     const { seed } = this;
+    this.hud.testLine = this.isTest ? TEST_LINE : null;
     this.hud.showStart(
       ...([this.settings.engine, courseTitle(seed)] as const),
       ...([otherSystem(seed), side, tipOf(seed)] as const),
@@ -838,16 +845,31 @@ class Page {
     this.view.setHeld(this.heldAhead.way);
   }
 
-  /** Before the sling of the test page lets the ship go wide. */
-  private gripLine(): string | null {
-    const { way, isStar } = this.heldAhead;
-    const { hold, sling, outcome } = this.flight;
-    if (this.flying && outcome === null && !sling && !hold)
-      return isStarAhead(this.flight) ? `The star is in reach. Hold ${this.hud.slingName()}` : null;
+  /** What a pilot has to know while the line is out on the test page, or null. A hit comes before all else. */
+  private gripLine(): { words: string; isAlarm: boolean } | null {
+    const { way, met, isStar } = this.heldAhead;
+    const { hold, sling, outcome, t, mist } = this.flight;
+    if (!this.flying || outcome !== null) return null;
+    const calm = (words: string) => ({ words, isAlarm: false });
+    if (!sling && !hold)
+      return isStarAhead(this.flight)
+        ? calm(`The star is in reach. Hold ${this.hud.slingName()}`)
+        : null;
+    if (met && met.t - t < TUNING.gripTold) {
+      const left = Math.max(0, met.t - t).toFixed(1);
+      return {
+        words: `You hit ${met.isStar ? 'the star' : 'a rock'} in ${left} s. Let go`,
+        isAlarm: true,
+      };
+    }
     const ends = way?.endsIn ?? null;
     if (ends === null || ends > TUNING.gripTold) return null;
-    if (isStar) return `The hold ends in ${ends.toFixed(1)} s`;
-    return ends > 0.1 ? `The grip ends in ${ends.toFixed(1)} s` : 'The gas has given way. Let go';
+    if (isStar) return calm(`The hold ends in ${ends.toFixed(1)} s`);
+    // It is the gas that takes the speed, and with it the turn.
+    if (mist > 0) return calm("The star's gas is slowing you. Let go");
+    return calm(
+      ends > 0.1 ? `The swing ends in ${ends.toFixed(1)} s` : 'The swing is over. Let go',
+    );
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -1001,9 +1023,14 @@ class Page {
     this.failedFor = Math.max(0, this.failedFor - dt);
     const { isWaiting, wanted } = this.picker;
     const failed = this.failedFor > 0 ? NO_COURSE : null;
-    this.hud.say(
-      isWaiting ? `Loading ${courseTitle(wanted)}` : (failed ?? this.hold.line ?? this.gripLine()),
-    );
+    const grip = this.gripLine();
+    if (grip?.isAlarm) this.hud.say(grip.words, true);
+    else
+      this.hud.say(
+        isWaiting
+          ? `Loading ${courseTitle(wanted)}`
+          : (failed ?? this.hold.line ?? grip?.words ?? null),
+      );
     if (watching) {
       this.controls.settle();
       this.frameWatch(watching, dt, now, draw);

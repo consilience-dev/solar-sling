@@ -64,6 +64,30 @@ describe('the test page with a sling that holds at full speed', () => {
       expect(Math.abs(pass.room + s.tuning.radius - nearest)).toBeLessThan(3);
   });
 
+  it('says what the held way runs into, and when', () => {
+    // Thrown toward the star from close by.
+    const leg = courseFor(LIGHTHOUSE_AT, 1);
+    const tuning = { ...momentum.FLIGHT_TUNING };
+    fitTuning(tuning, leg);
+    const s = momentum.createFlight(leg, 0.8, Object.assign(tuning, LOOP));
+    const star = leg.gates.find((gate) => gate.light)!;
+    Object.assign(s, { x: star.x - 380, y: star.y, z: star.z - 100, vx: 0, vy: 0, vz: 500 });
+    const hands = { ...momentum.idle(), sling: true };
+    const ahead = new HeldAhead();
+    let told: number | null = null;
+    for (let i = 0; i < 2 / DT && s.hits === 0; i++) {
+      momentum.stepFlight(s, hands, DT);
+      ahead.update(s, DT);
+      if (ahead.met) {
+        expect(ahead.met.isStar).toBe(true);
+        expect(ahead.way!.pass!.room).toBe(0);
+        told ??= ahead.met.t;
+      }
+    }
+    if (s.hits > 0) expect(Math.abs(told! - s.t)).toBeLessThan(0.15);
+    expect(told).not.toBeNull();
+  });
+
   it('says when the grip ends before it does, and is silent without a sling', () => {
     const { s, hands } = slung(450, 460);
     const ahead = new HeldAhead();
@@ -111,8 +135,8 @@ describe('the test page with a star to hold', () => {
   it('is only there by its address, which can move what it takes', () => {
     expect(holdOf(['manual', 'loop'])).toBeNull();
     expect(loopOf(['hold'])).toBeNull();
-    expect(HOLD).toEqual({ starField: 10, starPrice: 0.09 });
-    expect(holdOf(['hold', 'price20'])).toEqual({ starField: 10, starPrice: 0.2 });
+    expect(HOLD).toEqual({ starField: 10, starPrice: 0.18 });
+    expect(holdOf(['hold', 'cost200'])).toEqual({ starField: 10, starPrice: 0.36 });
   });
 
   it('leads a ship at 500 cu/s half round the Lighthouse, and tells the way', () => {

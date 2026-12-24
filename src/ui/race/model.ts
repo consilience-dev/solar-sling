@@ -69,8 +69,8 @@ export type Notice =
   /** Anything else, in a few words, and how long it stays where two seconds are too short. */
   | { kind: 'note'; text: string; seconds?: number };
 
-/** One line for the pilot's hands: words, and keys as they are printed on what the pilot holds. */
-export type Prompt = ReadonlyArray<string | { key: string }>;
+/** One line for the pilot's hands: words, keys as they are printed on what the pilot holds, and words in red. */
+export type Prompt = ReadonlyArray<string | { key: string } | { alarm: string }>;
 
 /** One row of the list of keys, with the names as they are printed on what the pilot holds. */
 export interface KeyRow {

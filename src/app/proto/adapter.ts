@@ -57,20 +57,43 @@ export function swingsToward(
 }
 
 /** cu from the middle of the ship to the nearest skin of anything solid, as far as it is hit: below 0 it is inside. */
-export function roomOf({
+export const roomOf = (s: Parameters<typeof nearestTo>[0]): number => nearestTo(s).room;
+
+/** The nearest solid body, by its index, how far its skin is, cu, and the place on the skin that is nearest. */
+export function nearestTo({
   x,
   y,
   z,
   t,
   leg,
-}: Readonly<Pick<Flight, 'x' | 'y' | 'z' | 't' | 'leg'>>): number {
+}: Readonly<Pick<Flight, 'x' | 'y' | 'z' | 't' | 'leg'>>): {
+  index: number;
+  room: number;
+  skin: momentum.Dir;
+} {
   const at: momentum.Dir = [0, 0, 0];
-  let least = Number.POSITIVE_INFINITY;
-  for (const rock of leg.rocks) {
+  const near = { index: -1, room: Number.POSITIVE_INFINITY, skin: [x, y, z] as momentum.Dir };
+  leg.rocks.forEach((rock, index) => {
     momentum.rockAt(rock, t, at);
-    least = Math.min(least, Math.hypot(x - at[0], y - at[1], z - at[2]) - rock.radius);
-  }
-  return least;
+    const out = [x - at[0], y - at[1], z - at[2]] as const;
+    const far = Math.hypot(...out);
+    if (far - rock.radius >= near.room) return;
+    const share = rock.radius / Math.max(far, 1e-9);
+    near.index = index;
+    near.room = far - rock.radius;
+    near.skin = [at[0] + out[0] * share, at[1] + out[1] * share, at[2] + out[2] * share];
+  });
+  return near;
+}
+
+/** Whether a body of the course is a star: one that gives light. */
+export function isStar(
+  { gates, lamps, rocks }: Readonly<momentum.FlightLeg>,
+  index: number,
+): boolean {
+  if (lamps?.some(({ rock }) => rock === index)) return true;
+  const body = rocks[index];
+  return gates.some((g) => g.light && g.x === body?.x && g.y === body.y && g.z === body.z);
 }
 
 export type Side = 'left' | 'right';

@@ -248,8 +248,9 @@ const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
   a[0] * b[1] - a[1] * b[0],
 ];
 
-/** The hold as the test page flies it. `starPrice` is set by flights: a hold at the far limit costs what its light gives. */
+/** The hold as the test page flies it. With this `starPrice` a hold at
+ * the Lighthouse's far limit, 600 cu/s at 300 cu from its face, costs the 0.16 of a charge a second that its light gives there. */
 export const STAR_HOLD: Readonly<Required<Pick<MapTuning, 'starField' | 'starPrice'>>> = {
   starField: 10,
-  starPrice: 0.09,
+  starPrice: 0.18,
 };

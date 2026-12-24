@@ -400,7 +400,9 @@ export class Hud {
     el('span', 'cap on', this.nameOf(action));
 
   private target = 'this ring';
-  private said: string | null = null;
+  private said: Prompt | null = null;
+  /** What is other on a test page, for its start card. */
+  testLine: string | null = null;
   private lost: Parameters<typeof backPrompt>[0] | null = null;
 
   /** The line of a sling goes where the nose leans, and now that is away from the target. */
@@ -428,12 +430,12 @@ export class Hud {
   }
 
   /** What the page itself has to say, before any other line, until it is null again. */
-  say(line: string | null): void {
-    this.said = line;
+  say(line: string | null, isAlarm = false): void {
+    this.said = line === null ? null : [isAlarm ? { alarm: line } : line];
   }
 
   private promptOf(now: number): Prompt | null {
-    if (this.said) return [this.said];
+    if (this.said) return this.said;
     if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
@@ -750,10 +752,13 @@ export class Hud {
     const move = el('p', 'lead tip');
     move.hidden = !tip;
     const says = el('p', 'small');
+    const test = el('p', 'test');
+    test.hidden = !this.testLine;
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
       el('h1', '', system ? title : 'Momentum flight'),
+      test,
       lead,
       move,
       says,
@@ -767,6 +772,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
+      test.textContent = this.testLine?.replace('SLING', this.nameOf('drift')) ?? '';
       lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust'), side) ?? RINGS_LEAD;
       move.textContent = tip?.replace('the trigger', this.nameOf('thrust')) ?? '';
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;

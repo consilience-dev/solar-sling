@@ -8,8 +8,8 @@ export interface HeldWay {
   places: readonly map.PathPoint[];
   /** When the line no longer turns the ship hard, s from now, or null while it holds for as long as is looked ahead. */
   endsIn: number | null;
-  /** The nearest that the way brings the hull to anything solid, and how near, cu. At 0 it hits. */
-  pass: (map.PathPoint & { room: number }) | null;
+  /** The nearest that the way brings the hull to anything solid, how near, cu, and where its skin is. At 0 it hits. */
+  pass: (map.PathPoint & { room: number; skin: momentum.Dir }) | null;
 }
 
 const TUNING = {
@@ -17,8 +17,8 @@ const TUNING = {
   way: { cu: 7, most: 6, px: 5, tickPx: 11, every: 10, gain: 1.8, left: 0.5 },
   /** Where the grip ends: a broken circle, px. */
   end: { px: 22, dashes: 6, fill: 0.6, widthPx: 4, gain: 2.4 },
-  /** The nearest pass: a circle and the room in cu, so many px beside it. Under `tight` cu it warns. */
-  pass: { px: 26, widthPx: 4, gain: 2.6, tight: 30, digitPx: 14, beside: 46 },
+  /** The nearest pass: its room in words at the skin of the body, and a circle only where it hits. */
+  pass: { px: 30, widthPx: 5, gain: 2.6, digitPx: 16 },
   /** The way that the knot drifts, for so many seconds, in so many dots. Slower than `least`, cu/s, it stands. */
   knot: { seconds: 1, dots: 7, px: 4, arrowPx: 22, gain: 1.8, least: 15 },
 };
@@ -84,13 +84,14 @@ export function drawHeld(
     hoop(last, end.px, colors.warns, { widthPx, dashes, fill }, end.gain);
   }
   if (pass) {
-    const { px, widthPx, gain, tight, digitPx, beside } = TUNING.pass;
-    const color =
-      pass.room <= 0 ? GAME_COLORS.loss : pass.room < tight ? colors.warns : GAME_COLORS.gain;
-    hoop(pass, px, color, { widthPx }, gain);
-    const seen = screen(at.set(pass.x, pass.y, -pass.z));
-    const room = String(Math.max(0, Math.round(pass.room)));
-    if (seen) marks.screenText(room, seen.x + beside, seen.y, digitPx, color, gain, 1);
+    const { px, widthPx, gain, digitPx } = TUNING.pass;
+    const isHit = pass.room <= 0;
+    if (isHit) hoop(pass, px, GAME_COLORS.loss, { widthPx }, gain);
+    const [x, y, z] = pass.skin;
+    const seen = isHit ? null : screen(at.set(x, y, -z));
+    const color = GAME_COLORS.gain;
+    if (seen)
+      marks.screenText(`${Math.round(pass.room)} cu`, seen.x, seen.y, digitPx, color, gain, 1);
   }
 
   // A star that is held does not drift.

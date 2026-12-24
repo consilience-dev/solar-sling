@@ -240,6 +240,7 @@ button.on {
   line-height: 1.45;
 }
 
+.card .test,
 .card .tip {
   color: #ffe96b;
 }

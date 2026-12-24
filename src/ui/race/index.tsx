@@ -208,9 +208,11 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
   <p class="race-prompt" role="status">
     {prompt.value && (
       <span class="race-plate">
-        {prompt.value.map((part, i) =>
-          typeof part === 'string' ? part : <kbd key={i}>{part.key}</kbd>,
-        )}
+        {prompt.value.map((part, i) => {
+          if (typeof part === 'string') return part;
+          if ('alarm' in part) return <strong key={i}>{part.alarm}</strong>;
+          return <kbd key={i}>{part.key}</kbd>;
+        })}
       </span>
     )}
   </p>

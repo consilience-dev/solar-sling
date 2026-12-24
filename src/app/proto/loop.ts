@@ -7,7 +7,7 @@
 import type { HeldWay } from '@/render/momentum/held-way';
 import type { momentum } from '@/sim';
 import { flyAhead, type PathPoint, STAR_HOLD } from '@/sim/map';
-import { type Flight, roomOf } from './adapter';
+import { type Flight, isStar, nearestTo } from './adapter';
 
 const TUNING = {
   /** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
@@ -39,15 +39,16 @@ export function loopOf(
 }
 
 /**
- * `hold` is the second test: beside the star the sling takes hold of the star itself. `price12` sets what that takes, in
- * hundredths of a charge. Null without it.
+ * `hold` is the second test: beside the star the sling takes hold of the star itself. `cost200` sets what that takes, in
+ * hundredths of the usual. Null without it.
  */
 export function holdOf(
   endings: readonly string[],
 ): Pick<momentum.FlightTuning, 'starField' | 'starPrice'> | null {
   if (!endings.includes('hold')) return null;
-  const price = endings.find((ending) => /^price\d+$/.test(ending));
-  return price ? { ...STAR_HOLD, starPrice: Number(price.slice(5)) / 100 } : STAR_HOLD;
+  const cost = endings.find((ending) => /^cost\d+$/.test(ending));
+  const share = cost ? Number(cost.slice(4)) / 100 : 1;
+  return { ...STAR_HOLD, starPrice: STAR_HOLD.starPrice * share };
 }
 
 /** Works out the held way over a few frames, again and again while the sling is out. */
@@ -55,6 +56,8 @@ export class HeldAhead {
   way: HeldWay | null = null;
   /** What is held is a star, also just after the hold has ended. */
   isStar = false;
+  /** What the held way runs into, and when by the clock of the map. */
+  met: { t: number; isStar: boolean } | null = null;
   private work: Generator<PathPoint> | null = null;
   private places: PathPoint[] = [];
   private from: { t: number; leg: Flight['leg']; hull: number } | null = null;
@@ -64,7 +67,7 @@ export class HeldAhead {
   update(s: Flight | null, dt: number): void {
     const line = s?.sling ?? s?.hold;
     if (!s || !line) {
-      this.way = this.work = null;
+      this.way = this.work = this.met = null;
       this.most = 0;
       return;
     }
@@ -99,18 +102,21 @@ export class HeldAhead {
       this.isStar ? pull === undefined : (pull ?? 0) < TUNING.slack * most,
     );
     const { t, leg, hull } = from!;
-    const rooms = places.map(({ x, y, z, seconds }) =>
-      Math.max(0, roomOf({ x, y, z, leg, t: t + seconds }) - hull),
-    );
-    let pass: HeldWay['pass'] = null;
-    places.forEach((place, i) => {
-      const [before, room, after] = [rooms[i - 1] ?? 0, rooms[i]!, rooms[i + 1] ?? 0];
-      // Where it comes no nearer. The way out of the last pass is not one.
-      const isPass = room <= before && room <= after;
-      if (isPass && room < (pass?.room ?? TUNING.near)) pass = { ...place, room };
+    const nears = places.map(({ x, y, z, seconds }) => {
+      const { index, room, skin } = nearestTo({ x, y, z, leg, t: t + seconds });
+      return { index, room: Math.max(0, room - hull), skin };
     });
-    // It ended before its time, so it met something there.
-    if (last.seconds < TUNING.horizon - 1e-6) pass = { ...last, room: 0 };
+    const isHit = last.isHit === true;
+    const met = nears.at(-1)!;
+    this.met = isHit ? { t: t + last.seconds, isStar: isStar(leg, met.index) } : null;
+    let pass: HeldWay['pass'] = null;
+    nears.forEach(({ room, skin }, i) => {
+      const [before, after] = [nears[i - 1]?.room ?? 0, nears[i + 1]?.room ?? 0];
+      // Where it comes no nearer. The way out of the last pass is not one, and round a star it is as near all the way.
+      const isPass = !this.isStar && room <= before && room <= after;
+      if (isPass && room < (pass?.room ?? TUNING.near)) pass = { ...places[i]!, room, skin };
+    });
+    if (isHit) pass = { ...last, room: 0, skin: met.skin };
     const shown = this.isStar ? places.filter(({ seconds }) => seconds <= TUNING.round) : places;
     return { places: shown, endsIn: end?.seconds ?? null, pass };
   }

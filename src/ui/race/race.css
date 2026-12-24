@@ -363,6 +363,10 @@
   font-weight: 700;
   line-height: 1.35;
 }
+.race-prompt strong {
+  color: var(--c-loss);
+  font-size: max(16px, calc(24 * var(--u)));
+}
 .race-keys {
   position: absolute;
   right: var(--edge-x);
