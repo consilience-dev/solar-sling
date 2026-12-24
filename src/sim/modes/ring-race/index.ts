@@ -1,6 +1,8 @@
+export { LostWatch, pushWay } from './back';
 export {
   carefulPilot,
   casualPilot,
+  cheatingPilot,
   enginePilot,
   type FirstTool,
   firstTimer,
@@ -10,12 +12,16 @@ export {
   menderPilot,
   neverLiftsPilot,
   type Pilot,
+  pushingPilot,
   racerPilot,
+  returningFirstTimer,
+  returningRacer,
   slingerPilot,
   straightPilot,
 } from './pilots';
 export { type RowMove, rowPilot } from './row-pilot';
 export {
+  clockOf,
   createRace,
   isOpen,
   parOf,

@@ -4,7 +4,6 @@ export type {
   DodgeFrame,
   FlightEngine,
   Point as FlightPickup,
-  ShipInput as FlightInput,
 } from '../flight/index';
 export type {
   Bounds as FlightBounds,
@@ -19,6 +18,7 @@ export type {
   Race as Flight,
   RaceCourse as FlightLeg,
   RaceEvent as FlightEvent,
+  RaceInput as FlightInput,
   RaceOutcome as FlightOutcome,
   RaceState as FlightState,
   RaceTuning as FlightTuning,

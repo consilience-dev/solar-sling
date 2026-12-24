@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { makeRingMap } from './index';
+import { makeLadderMap, makeRingMap } from './index';
 
 const DT = 1 / 120;
 const LONG = 120;
@@ -98,5 +98,61 @@ describe('the pilot who listens', () => {
     // It is past 350 by then, so the three seconds decide.
     expect(off).toBeGreaterThan(3.4);
     expect(off).toBeLessThan(3.7);
+  });
+});
+
+describe('going back to the last ring', () => {
+  const { backCost } = momentum.FLIGHT_TUNING;
+  // The ring maps that the page has as courses.
+  const courses = [
+    makeLadderMap(2),
+    makeLadderMap(3),
+    makeRingMap(4, { hasHairpin: true }),
+    makeRingMap(5, { hasHairpin: true }),
+  ];
+  const all = (pilot: () => momentum.Pilot) =>
+    courses.map((leg) => {
+      const s = momentum.createFlight(leg, 0.8, { ...FREE });
+      const flies = pilot();
+      while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, flies(s), DT);
+      expect(s.outcome).toBe('arrived');
+      return s;
+    });
+
+  it('costs so much that nobody gains by doing it at every ring', () => {
+    // Nine starts beside each other, as one flight may go wrong for an honest pilot.
+    const starts = [-40, 0, 40].flatMap((x) => [-40, 0, 40].map((y) => [x, y] as const));
+    const middle = (leg: momentum.FlightLeg, pilot: () => momentum.Pilot): number => {
+      const clocks = starts.map(([x, y]) => {
+        const s = momentum.createFlight(leg, 0.8, { ...FREE });
+        Object.assign(s, { x, y });
+        const flies = pilot();
+        while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, flies(s), DT);
+        return s.outcome === 'arrived' ? momentum.clockOf(s) : LONG;
+      });
+      return clocks.sort((p, q) => p - q)[4]!;
+    };
+    for (const leg of courses) {
+      const cheat = middle(leg, momentum.cheatingPilot);
+      const slinger = middle(leg, momentum.slingerPilot);
+      console.log(`cheat ${cheat.toFixed(1)} s, slinger ${slinger.toFixed(1)} s, at ${backCost} s`);
+      expect(cheat).toBeLessThan(LONG);
+      expect(cheat).toBeGreaterThan(1.1 * slinger);
+    }
+  });
+
+  it('brings somebody home who holds the trigger and always points at the ring', () => {
+    const safe = courses.map((course) => {
+      const leg = { ...course, isSafe: true };
+      const s = momentum.createFlight(leg, 0.8, { ...FREE });
+      const pilot = momentum.returningFirstTimer();
+      while (s.outcome === null && s.seconds < LONG) momentum.stepFlight(s, pilot(s), DT);
+      return s;
+    });
+    expect(safe.map((s) => s.outcome)).toEqual(courses.map(() => 'arrived'));
+  });
+
+  it('is not needed by somebody as slow to react who pushes against the drift', () => {
+    expect(all(momentum.pushingPilot).every((s) => s.returns === 0)).toBe(true);
   });
 });

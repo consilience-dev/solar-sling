@@ -33,12 +33,21 @@ export interface RunResult {
   missed: number;
 }
 
+/** What the clock of a run showed at a step: the time flown, and what going back to a ring had cost by then. */
+function clockAt({ events, rules }: Readonly<GhostRun>, step: number): number {
+  const returns = events.filter((e) => e.name === 'back' && e.step <= step).length;
+  const flown = step / UNITS.stepsPerSecond;
+  if (returns === 0) return flown;
+  const cost = rules.settings.find(([name]) => name === 'backCost')?.[1];
+  return flown + returns * Number(cost ?? 0);
+}
+
 export function resultOf(run: Readonly<GhostRun>, { gates }: Readonly<FlightLeg>): RunResult {
   const taken = new Set<number>();
   for (const { name, index } of run.events) if (name === 'ring') taken.add(index);
   return {
     arrived: run.events.some(({ name }) => name === 'arrive'),
-    seconds: secondsOf(run),
+    seconds: clockAt(run, run.steps),
     missed: gates.filter(({ isBonus }, i) => !isBonus && !taken.has(i)).length,
   };
 }
@@ -155,12 +164,12 @@ export function defaultRivals(rivals: readonly Rival[]): string[] {
 }
 
 /**
- * Seconds that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
+ * Seconds on the clock that the player is behind a ghost at a ring just taken, below 0 when ahead. Null when the ghost never
  * took that ring.
  */
 export function gapAt(run: Readonly<GhostRun>, ring: number, seconds: number): number | null {
   const taken = run.events.find(({ name, index }) => name === 'ring' && index === ring);
-  return taken ? seconds - taken.step / UNITS.stepsPerSecond : null;
+  return taken ? seconds - clockAt(run, taken.step) : null;
 }
 
 const tenths = (seconds: number): string => Math.abs(seconds).toFixed(1);

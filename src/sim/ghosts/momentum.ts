@@ -28,6 +28,7 @@ export type Move =
   | 'mistIn'
   | 'mistOut'
   | 'ring'
+  | 'back'
   | 'hit'
   | 'chain'
   | 'chainLost'
@@ -55,6 +56,7 @@ export interface FlightHands {
   drive: boolean;
   drift: boolean;
   sling: boolean;
+  back: boolean;
 }
 const AXES = [
   'pitch',
@@ -68,7 +70,7 @@ const AXES = [
   'thrust',
   'reverse',
 ] as const;
-const BUTTONS = ['boost', 'dodge', 'brake', 'drive', 'drift', 'sling'] as const;
+const BUTTONS = ['boost', 'dodge', 'brake', 'drive', 'drift', 'sling', 'back'] as const;
 const NAMES: HandNames = { axes: [...AXES], buttons: [...BUTTONS] };
 
 /** The camera of the pilot. It is not part of the flight, but watching a ghost needs it. */
@@ -173,6 +175,7 @@ export class FlightRecorder {
     else if (type === 'hit') say('hit', surface ?? index);
     else if (type === 'chainGrow') say('chain', chain);
     else if (type === 'chainBreak') say('chainLost', chain);
+    else if (type === 'back') say('back');
     else if (type === 'arrive') say('arrive');
     else if (type === 'wreck') say('wreck');
   }
@@ -193,12 +196,13 @@ function heldIn(input: Readonly<FlightInput>, view?: Readonly<PilotView>): Held 
     brake = false,
     drift = false,
     sling = false,
+    back = false,
     engine,
   } = input;
   const { lookX, lookY } = view ?? { lookX: 0, lookY: 0 };
   return {
     axes: [pitch, yaw, roll, dirX, dirY, dirZ, lookX, lookY, Number(thrust), Number(reverse)],
-    buttons: [boost, dodge, brake, engine === 'drive', drift, sling],
+    buttons: [boost, dodge, brake, engine === 'drive', drift, sling, back],
   };
 }
 
@@ -219,6 +223,7 @@ export const newHands = (): FlightHands => ({
   drive: false,
   drift: false,
   sling: false,
+  back: false,
 });
 
 /** What the pilot held at a moment, to light up the controls with. `out` is filled and returned. */
@@ -381,6 +386,7 @@ function toInput(hands: Readonly<FlightHands>): FlightInput {
     drive,
     drift,
     sling,
+    back,
   } = hands;
   const engine = drive ? 'drive' : 'rocket';
   return {
@@ -398,6 +404,7 @@ function toInput(hands: Readonly<FlightHands>): FlightInput {
     brake,
     drift,
     sling,
+    back,
   };
 }
 
