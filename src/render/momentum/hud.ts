@@ -13,6 +13,18 @@ import { turnRound } from './sling';
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
 
+/** The surface that the ship is about to meet, as the model foretells it. */
+export interface Landing {
+  /** What the field will do there. `aside`: nothing, for the belly is turned away. */
+  kind: 'glide' | 'bounce' | 'hit' | 'aside';
+  /** Until the ship is within reach of its field, s. */
+  seconds: number;
+  /** The speed onto the surface, cu/s. */
+  closing: number;
+  /** Straight out of the surface where the ship will meet it, in leg axes. */
+  normal: Readonly<momentum.Dir>;
+}
+
 const TUNING = {
   /** Markers stay inside this share of the screen and turn into arrows at its edge. */
   edge: 0.86,
@@ -132,6 +144,23 @@ const TUNING = {
     below: 7,
   },
   /**
+   * The landing: an arc outside the others while the ship's way leads onto a surface, in the color of what the field
+   * will do there. It closes as the surface comes near. Beside it stands the speed onto the surface. With the belly
+   * turned away an arrow shows how to turn it there: at that side of the arc for a roll, in its middle for the nose.
+   */
+  landing: {
+    px: 132,
+    gain: 1.7,
+    alpha: 0.95,
+    /** The share of the arc that is there from the start, and how long before the surface that is, s. */
+    least: 0.35,
+    seconds: 2,
+    digits: { px: 13, x: -168, y: -78 },
+    arrow: { px: 50, away: 128, at: 1.05, gain: 5, below: 170 },
+    /** With less than this to roll it is the nose that must turn, rad. */
+    roll: 0.35,
+  },
+  /**
    * The nearest thing of a kind carries its name, for the first few of the kind. A name that would
    * touch another one is left out. `gap` is the room it needs to each side, px.
    */
@@ -156,6 +185,13 @@ export const GATE = GAME_COLORS.gain;
 /** Same colour as the lamp on the hull, see `fx.ts`. */
 export const NOSE = new Color('#ffb84d');
 const WHITE = new Color(1, 1, 1);
+/** What the field will do on the surface ahead. */
+export const LANDING: Readonly<Record<Landing['kind'], Color>> = {
+  glide: GATE,
+  bounce: NOSE,
+  hit: GAME_COLORS.loss,
+  aside: new Color(0.24, 0.27, 0.32),
+};
 /** The pale light of the ship's own field. */
 const KNOT = new Color(0.72, 1, 1);
 
@@ -313,6 +349,29 @@ export function secondsTo(middle: Vector3, { position, velocity }: FlightPose): 
 }
 
 /** Everything the ship's computer draws over the flight. */
+/**
+ * How to turn the belly toward a surface with this normal, in leg axes: `side` is the wing that has to go down, 1 for
+ * the right one, or 0 where the nose has to go up or down instead. `turn` is how an arrow for that lies on the
+ * screen, from pointing up, counterclockwise.
+ */
+export function bellyTurn(
+  { nose, up }: Pick<FlightPose, 'nose' | 'up'>,
+  normal: Readonly<momentum.Dir>,
+): { side: number; turn: number } {
+  const down = new Vector3(-normal[0], -normal[1], normal[2]);
+  const right = new Vector3().crossVectors(nose, up);
+  // The belly swings away from the wing that goes down, so that is the one on the far side of the surface.
+  const roll = Math.atan2(-down.dot(right), -down.dot(up));
+  const { roll: least, arrow } = TUNING.landing;
+  // The wing goes down along the arc: clockwise for the right one.
+  const across = Math.hypot(down.dot(right), down.dot(up));
+  if (Math.abs(roll) > least && across > Math.sin(least)) {
+    const side = Math.sign(roll);
+    return { side, turn: side * (Math.PI / 2 + arrow.at) };
+  }
+  return { side: 0, turn: down.dot(nose) > 0 ? 0 : Math.PI };
+}
+
 export class FlightHud {
   private readonly a = new Vector3();
   private readonly hue = new Color();
@@ -348,6 +407,8 @@ export class FlightHud {
   isLate = false;
   /** The sling's line pays out, and that takes speed off the ship. */
   isPaying = false;
+  /** The surface that the ship is about to meet. */
+  landing: Landing | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -853,12 +914,31 @@ export class FlightHud {
     const shown = left > 0 ? 1 : 0.6 + 0.4 * Math.sin(time * fuel.blink);
     marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px * k, color, gain, shown, left);
     this.dodge(s, pose, at.x, at.y, k);
+    if (this.landing) this.land(this.landing, pose, at.x, at.y, k);
     for (let i = 0; i < maxCharges; i++) {
       const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap * k;
       marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop * k, pips.ringPx, BOOST, 1.2, 0.6);
       if (i < s.boostCharges)
         marks.screenGlyph(Glyph.Dot, x, at.y - pips.drop * k, pips.px, BOOST, 2, 1);
     }
+  }
+
+  private land(to: Landing, pose: FlightPose, x: number, y: number, k: number): void {
+    const { landing, fuel } = TUNING;
+    const { px, gain, alpha, least, seconds, digits, arrow } = landing;
+    const { own: marks } = this;
+    const color = LANDING[to.kind];
+    const midY = y - fuel.drop * k;
+    const near = 1 - Math.min(1, Math.max(0, to.seconds / seconds));
+    marks.screenGlyph(Glyph.Arc, x, midY, px * k, color, gain, alpha, least + (1 - least) * near);
+    const speed = String(Math.round(to.closing));
+    marks.screenText(speed, x + digits.x * k, midY + digits.y * k, digits.px, color, gain, alpha);
+    if (to.kind !== 'aside') return;
+    const { side, turn } = bellyTurn(pose, to.normal);
+    const at = side * arrow.at;
+    const ax = side === 0 ? x : x + Math.sin(at) * arrow.away * k;
+    const ay = midY - (side === 0 ? arrow.below : Math.cos(at) * arrow.away) * k;
+    marks.screenGlyph(Glyph.Arrow, ax, ay, arrow.px, color, arrow.gain, 1, 0, turn);
   }
 
   private dodge(s: FlightState, pose: FlightPose, x: number, y: number, k: number): void {
