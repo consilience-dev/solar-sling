@@ -39,10 +39,11 @@ const TUNING = {
   /** While it pays out it is this much thicker, and it takes this long to look as before, s. */
   pays: { thicker: 1.5, calms: 0.15 },
   /**
-   * How long the two ends fall away for after it has parted, and the flashes, s. It gives this share of its length from
+   * As it parts it is `wider` times as wide and nearly white for `fresh` seconds, and amber again `cools` later. How
+   * long the two ends fall away for after that, and the flashes, s. It gives this share of its length from
    * the ship, so that the pilot has the break in the picture, and the flash there is this share of the knot's.
    */
-  parts: { falls: 0.5, flash: 0.22, at: 0.04, size: 0.22 },
+  parts: { fresh: 0.1, cools: 0.06, wider: 2, falls: 0.5, flash: 0.22, at: 0.04, size: 0.22 },
   /** Below this speed there is no turn to foretell, cu/s. */
   slowest: 5,
 };
@@ -95,6 +96,10 @@ export class Sling {
   private readonly px = { value: TUNING.line.px };
   /** How far the ends of a parted line have fallen away, 0 to 1. */
   private readonly fallen = { value: 0 };
+  /** 1 for the moment that it parts in, then 0. */
+  private readonly fresh = { value: 0 };
+  /** Since it parted, s. */
+  private since = 0;
   /** The knot that the parted line hung on. */
   private lost: Knot | null = null;
   private length = 0;
@@ -149,6 +154,7 @@ export class Sling {
           uniforms: {
             ...{ uTime, uAnchor: this.anchor, uShip: this.ship, uPicture: this.picture },
             ...{ uPull: this.pull, uPaid: this.paid, uSlips: this.slips, uFallen: this.fallen },
+            uFresh: this.fresh,
             ...{ uPx: this.px, uGain: { value: gain }, uBreak: { value: TUNING.parts.at } },
           },
         }),
@@ -167,7 +173,7 @@ export class Sling {
     if (!this.held) return;
     this.lost = this.held;
     this.lost.snap.value = this.snap.value = 1;
-    this.fallen.value = 0;
+    this.since = 0;
   }
 
   /**
@@ -209,7 +215,11 @@ export class Sling {
     this.ship.value.copy(pose.position);
     this.picture.value.set(1 / (540 * camera.aspect), 1 / 540);
     if (this.lost) {
-      this.fallen.value += dt / parts.falls;
+      this.fresh.value = Math.min(1, Math.max(0, 1 - (this.since - parts.fresh) / parts.cools));
+      // Whole and still for a moment, so that the eye finds it, but parted from the first.
+      this.fallen.value = Math.max(1e-3, (this.since - parts.fresh) / parts.falls);
+      this.px.value = line.px * pays.thicker * (1 + (parts.wider - 1) * this.fresh.value);
+      this.since += dt;
       if (this.fallen.value >= 1) this.lost = null;
     }
     this.line.visible = sling !== null || this.lost !== null;
