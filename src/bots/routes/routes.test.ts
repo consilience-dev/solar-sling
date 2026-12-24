@@ -293,12 +293,14 @@ describe('a system with two stars', () => {
     expect([...grid(place)].some((p) => p.second)).toBe(false);
   });
 
-  it('gives roads that turn twice a place among the best, however far behind they are', () => {
+  it('lets roads that turn once and roads that turn twice each go on to the next round', () => {
     const quick = tryPlan(two, KNOWN);
     const slow = tryPlan(two, TWICE);
     expect(secondsOn('finish', slow.flights[0]!)).toBeGreaterThan(quick.flights[0]!.seconds);
     expect(bestOf([slow, quick], 'finish', 1)).toEqual([quick, slow]);
-    expect(bestOf([slow, quick], 'finish', 2)).toEqual([quick, slow]);
+    // Nor do they take the place of one that turns once.
+    const quicker = { ...slow, flights: [{ ...slow.flights[0]!, seconds: 1 }] };
+    expect(bestOf([quicker, quick], 'finish', 1)).toEqual([quick, quicker]);
     expect(bestOf([quick], 'finish', 1)).toEqual([quick]);
   });
 

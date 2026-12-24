@@ -96,7 +96,7 @@ const TUNING = {
   leastArc: 12,
   /** Roads that turn round one star and then round another: heights, speeds round both, and charges. */
   double: { heights: [60, 200], speeds: [280, 560], charges: [1, 4] },
-  /** Of the plans that go on to the next round so large a share more are of the best that turn twice, so that they get their turn. */
+  /** For every plan that turns once and goes on to the next round, so many go on that turn twice. */
   doubles: 0.35,
   /** How often a change to a road that turns twice is one to its second turn. */
   atSecond: 0.45,
@@ -533,14 +533,14 @@ function changedTurn(
   return { ...turn, turns: random() < 0.5 ? [other, b] : [a, other] };
 }
 
-/** The best routes on a clock, and after them the best of those that turn twice and are not among them. */
+/** The best routes on a clock that turn once, and after them the best that turn twice, so that neither crowds out the other. */
 export function bestOf(all: readonly Tried[], clock: Clock, count: number): Tried[] {
-  const best = routesOf(all, clock).slice(0, count);
-  const twice = routesOf(
-    all.filter((t) => t.plan.second),
-    clock,
-  ).slice(0, Math.ceil(count * TUNING.doubles));
-  return [...best, ...twice.filter((t) => !best.includes(t))];
+  const once = all.filter((t) => !t.plan.second);
+  const twice = all.filter((t) => t.plan.second);
+  return [
+    ...routesOf(once, clock).slice(0, count),
+    ...routesOf(twice, clock).slice(0, Math.ceil(count * TUNING.doubles)),
+  ];
 }
 
 /** A piece of the work, which needs nothing but the track, so that several can be done at once. */
