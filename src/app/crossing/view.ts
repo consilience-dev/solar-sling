@@ -1,11 +1,7 @@
 import { defaultQuality } from '@/render/core/quality';
 import { type CrossingMoment, type CrossingView, openCrossing } from '@/render/crossing';
+import { showPictureSign } from '../proto/picture-sign';
 import { openSketch } from './sketch';
-
-const TUNING = {
-  /** As on the flight's page: more is hard to tell in motion and costs much. The renderer lowers it by itself. */
-  pixelRatio: 1.5,
-};
 
 /** What the page asks of a picture of the crossing. The real view and the sketch both answer to it. */
 export interface CrossingPicture {
@@ -32,9 +28,10 @@ async function openReal(host: HTMLElement): Promise<CrossingPicture> {
       game.resize(
         Math.max(1, host.clientWidth),
         Math.max(1, host.clientHeight),
-        Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
+        devicePixelRatio || 1,
       );
     resize();
+    showPictureSign(game);
     return {
       load: (distance) => view.load({ distance }),
       restart: () => view.jump(),

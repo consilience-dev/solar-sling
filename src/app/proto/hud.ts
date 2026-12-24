@@ -30,7 +30,8 @@ import {
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Side } from './adapter';
 import type { Drills, Move } from './coach';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { AGAIN_BUTTON, COMMANDS, COURSE_BUTTONS, canBeAgain, commandsFor } from './commands';
+import { courseTitle, SYSTEMS } from './courses';
 import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
@@ -157,7 +158,7 @@ const otherButtons = (names: PadNames, again: number): Array<readonly [string, s
   [padName(3, names), CAMERA_DOES],
   ['right stick', 'look around'],
   [padName(again, names), 'fly again, at any time'],
-  [padName(15, names), 'next course'],
+  [padName(COURSE_BUTTONS.next, names), 'next course. In flight, hold it'],
   [padName(9, names), 'sliders'],
 ];
 
@@ -192,8 +193,8 @@ export interface HudActions {
   free(): void;
   /** The lessons, at the first that is still to be passed. */
   learn(): void;
-  /** The course with a star to charge at, and the first of those with rings. */
-  system(): void;
+  /** One of the systems of the race, by its number, and the first course with rings. */
+  system(course: number): void;
   rings(): void;
   change(settings: Settings): void;
   /** The ghosts of this course, and switching one on or off: false when it cannot be. */
@@ -369,6 +370,11 @@ export class Hud {
     if (this.keysUp) this.listKeys();
     this.fillCard();
     if (isRenamed) this.buildPanel();
+  }
+
+  /** What a button of the controller in use is called. */
+  padNameOf(button: number): string {
+    return padName(button, this.names());
   }
 
   private names(): PadNames {
@@ -582,13 +588,13 @@ export class Hud {
   /** Another flight takes the place of the player's, without a card. */
   watch(
     watch: GhostWatch,
-    { name, canRace }: Pick<RivalLine, 'name' | 'canRace'>,
+    { name, canRace, shows }: Pick<RivalLine, 'name' | 'canRace' | 'shows'>,
     actions: WatchActions,
   ): void {
     this.hideCard();
     this.keysUp = false;
     this.race.keys(null);
-    this.watchBar.open(watch, name, canRace, actions);
+    this.watchBar.open(watch, shows ? `${name} on ${shows}` : name, canRace, actions);
   }
 
   get cardUp(): boolean {
@@ -644,12 +650,30 @@ export class Hud {
     return [el('h2', '', 'New here? Nine short lessons'), list];
   }
 
-  /** From the star to the rings, or back. */
-  private wayButton(isSystem: boolean): HTMLButtonElement {
-    const way = el('button', '', isSystem ? 'Ring courses' : 'The Lighthouse');
+  /** To a system of the race, by its name. */
+  private systemButton(course: number, look = ''): HTMLButtonElement {
+    const way = el('button', look, `Race ${courseTitle(course)}`);
     way.type = 'button';
-    way.addEventListener('click', () => (isSystem ? this.actions.rings() : this.actions.system()));
+    way.addEventListener('click', () => this.actions.system(course));
     return way;
+  }
+
+  private ringsButton(): HTMLButtonElement {
+    const way = el('button', '', 'Ring courses: fly through rings');
+    way.type = 'button';
+    way.addEventListener('click', () => this.actions.rings());
+    return way;
+  }
+
+  /** What came before the race, for practice: smaller, below the two systems. */
+  private practice(isSystem: boolean): HTMLElement {
+    const ways = [...(isSystem ? [this.ringsButton()] : []), this.freeButton()];
+    return el(
+      'div',
+      'buttons practice',
+      el('span', 'small', 'Practice from before the race:'),
+      ...ways,
+    );
   }
 
   /** The check lies over the flight, which waits meanwhile, but is still drawn: that is the load that counts. */
@@ -710,12 +734,12 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  /** `tip` is the map's own line on how to fly it well. It says "the trigger", and the card names the key instead. */
-  showStart(engine: Engine, title: string, side: Side, tip?: string): void {
+  /** `other` is the system that the card leads on to. `tip` is the map's own line on how to fly it well. It says "the trigger", and the card names the key instead. */
+  showStart(engine: Engine, title: string, other: number, side: Side, tip?: string): void {
     const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
-    const controls = el('div');
+    const controls = el('div', 'controls');
     const pad = el('p', 'small');
     const lead = el('p', 'lead');
     const move = el('p', 'lead tip');
@@ -732,7 +756,8 @@ export class Hud {
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', ...[go, this.wayButton(system !== undefined), this.freeButton()]),
+      el('div', 'buttons main', go, this.systemButton(other, 'go')),
+      this.practice(system !== undefined),
       this.ghostBox(0),
     );
     this.fillCard = () => {
@@ -764,7 +789,7 @@ export class Hud {
     const isFull = lines.filter(({ isOn }) => isOn).length >= ghosts.MOST_GHOSTS;
     this.ghostLists.forEach((list, place) => {
       list.replaceChildren(
-        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note }) => {
+        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note, shows }) => {
           const box = el('input');
           box.type = 'checkbox';
           box.checked = isOn;
@@ -781,7 +806,7 @@ export class Hud {
           row.append(el('small', '', note || time));
           // Among the sliders a flight may be under way, which watching would end.
           if (place > 0) return row;
-          const watch = el('button', '', 'Watch');
+          const watch = el('button', '', shows ? `Watch ${shows}` : 'Watch');
           watch.type = 'button';
           watch.addEventListener('click', () => this.actions.watch(id));
           return el('div', 'ghost-row', row, watch);
@@ -990,8 +1015,8 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...(this.lessons.isOffered ? [this.learnButton()] : []),
-      this.wayButton(false),
-      this.wayButton(true),
+      ...SYSTEMS.map((course) => this.systemButton(course)),
+      this.ringsButton(),
       this.freeButton(),
       ...rows,
       this.delayButton(),

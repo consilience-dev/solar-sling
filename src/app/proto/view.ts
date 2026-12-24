@@ -2,6 +2,7 @@ import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { momentum } from '@/sim';
+import type { RingAim } from '@/sim/map';
 import type { Approach, Taken } from './approach';
 import type { Picture } from './tune';
 
@@ -61,6 +62,8 @@ export interface FlightView {
   buoyStep(): number;
   /** How the ship comes to the ring that is marked: on the way through, still able to, or too fast. */
   setApproach(state: Approach | null): void;
+  /** Where the ship crosses the plane of a ring with hands off: it is drawn there. `ring` is as for `setLock`. */
+  setAim(aim: (RingAim & { ring: number }) | null): void;
   /** What the ship will do at the surface that it is about to meet, or null. */
   setLanding(landing: momentum.Landing | null): void;
   /** The marker of the ship's drift warns, or not. */

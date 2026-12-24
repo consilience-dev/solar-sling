@@ -7,6 +7,7 @@ import { OwnTiles, openVoyage, type TileSource } from '@/render/voyage';
 import { voyage } from '@/sim';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
+import { showPictureSign } from '../proto/picture-sign';
 import { loadGrounds } from './grounds';
 import { HelperTiles } from './tiles';
 import { lengthWords, speedWords, timeWords } from './words';
@@ -17,7 +18,6 @@ const TUNING = {
   step: 1 / 120,
   /** A longer frame than this is a page that was out of sight, s. */
   longestFrame: 0.25,
-  pixelRatio: 1.5,
   start: 'mars',
   /** The ship looks at the wall of the canyon. */
   toward: [-0.2, -0.8, -0.8] as voyage.Vec,
@@ -87,13 +87,10 @@ else {
 }
 
 const resize = () =>
-  game.resize(
-    Math.max(1, host.clientWidth),
-    Math.max(1, host.clientHeight),
-    Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
-  );
+  game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), devicePixelRatio || 1);
 addEventListener('resize', resize);
 resize();
+showPictureSign(game);
 
 const bodies = voyage.SYSTEMS.flatMap((s) => s.bodies.map((b) => ({ body: b, system: s.name })));
 let target = TUNING.target;

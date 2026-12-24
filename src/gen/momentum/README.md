@@ -96,8 +96,9 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   push is carried through the open gate in 17 to 27 s. Whoever follows the buoys with the trigger held takes 17 s.
 - **The ways of somebody who knows it** are in clear space. Over and under the star take 10 s with stick and thrust alone.
   In front of it with the sling takes 7 to 9 s.
-- **The ghosts of the Legend and the Ace** show one move: round the back of the star, nose to the gate's side, on the engine and
-  the sling, never braking. The Legend passes 30 cu from the star, on a line of keys that a hand can press, the Ace 115 cu.
+- **The ghosts of the Legend, the Ace and the Pilot** show one move: round the back of the star, nose to the gate's side, on
+  the engine and the sling, never braking. The Legend passes 30 cu from the star, on a line of keys that a hand can press,
+  the Ace 115 cu, the Pilot 250. The Cadet flies the safe road along the buoys.
 - **The quick way is not the bright way.** The quickest pass brings just the light that the gate asks for. More of it, for a
   shorter crossing, costs a lower or a slower pass.
 - **Nobody is lost behind the gate.** A wide flat ring of gas there drifts in to the harbour, and the harbour drifts back to

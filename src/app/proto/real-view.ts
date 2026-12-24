@@ -1,17 +1,9 @@
 import { defaultQuality } from '@/render/core/quality';
 import { openFlight } from '@/render/momentum';
 import { HULL } from './adapter';
+import { showPictureSign } from './picture-sign';
 import type { Picture } from './tune';
 import type { FlightView } from './view';
-
-const TUNING = {
-  /**
-   * A MacBook's screen has two device pixels per CSS pixel. Drawing all of them costs four times the work of
-   * one; one and a half is hard to tell from two in motion. The renderer lowers it further by itself when
-   * frames run slow.
-   */
-  pixelRatio: { high: 1.5, medium: 1 },
-} as const;
 
 /** The game's own renderer with the momentum flight in it, behind the page's idea of a picture. */
 export async function openRealView(host: HTMLElement, start: Picture): Promise<FlightView> {
@@ -28,10 +20,12 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
         gl.deleteSync(fences.shift()!);
     };
     const resize = (): void => {
-      const ratio = Math.min(window.devicePixelRatio || 1, TUNING.pixelRatio[picture]);
-      game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), ratio);
+      // The renderer knows how many of a fine display's pixels are worth their cost, and what the machine can do.
+      const { clientWidth, clientHeight } = host;
+      game.resize(Math.max(1, clientWidth), Math.max(1, clientHeight), devicePixelRatio || 1);
     };
     resize();
+    showPictureSign(game);
     return {
       load: (leg) => view.load(leg, HULL),
       update(prev, curr, frame, events) {
@@ -64,6 +58,7 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       buoyStep: () => view.buoyStep(),
       buoySide: () => view.buoySide(),
       setApproach: (state) => view.setApproach(state),
+      setAim: (aim) => view.setAim(aim),
       setGuide: (on) => view.setGuide(on),
       setLanding: (landing) => view.setLanding(landing),
       setDriftWarning: (on) => view.setDriftWarning(on),

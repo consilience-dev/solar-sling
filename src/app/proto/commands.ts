@@ -6,6 +6,9 @@ import type { Shake } from '../controls/input';
 export type Command =
   'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute' | 'show';
 
+/** The two that lead to another course, on the D-pad. In the middle of a flight they have to be held. */
+export const COURSE_BUTTONS = { back: 14, next: 15 };
+
 /** They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Commands<Command>> = {
   keys: {
@@ -19,7 +22,7 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyM: 'mute',
     KeyO: 'show',
   },
-  pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune' },
+  pad: { 3: 'camera', [COURSE_BUTTONS.back]: 'back', [COURSE_BUTTONS.next]: 'next', 9: 'tune' },
   shared: { 0: 'go' },
 };
 

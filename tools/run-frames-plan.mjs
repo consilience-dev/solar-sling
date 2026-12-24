@@ -57,6 +57,40 @@ const SAME = 1e-6;
  * first of the two, so that is a mistake.
  */
 export function holdsOf(text) {
+  return clockOf(text, codeOf).map(({ code, from, to }) => ({ code, from, to }));
+}
+
+const PAD_BUTTONS = [
+  ...['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'L3', 'R3'],
+  ...['UP', 'DOWN', 'LEFT', 'RIGHT'],
+];
+const PAD_AXES = ['LX', 'LY', 'RX', 'RY'];
+
+/**
+ * An Xbox controller on the same clock: `RT 0-5, LX=0.6 1-2.5, LY=-1 3+0.4, RB 2-8, A 3+0.1`. The sticks are LX and LY,
+ * RX and RY at a share of their way, right and up positive, and LT and RT may have a share too. UP, DOWN, LEFT and RIGHT
+ * are the D-pad, L3 and R3 the sticks pressed in. `index` is the browser's number of the axis or the button.
+ */
+export function padHoldsOf(text) {
+  const nameOf = (key) => key.toUpperCase().split('=')[0];
+  return clockOf(text, nameOf).map(({ key, from, to }) => ({ ...controlOf(key), from, to }));
+}
+
+function controlOf(key) {
+  const [name, share] = key.toUpperCase().split('=');
+  const value = share === undefined ? 1 : Number(share);
+  const [axis, button] = [PAD_AXES.indexOf(name), PAD_BUTTONS.indexOf(name)];
+  const least = axis >= 0 ? -1 : 0;
+  const hasShare = axis >= 0 || name === 'LT' || name === 'RT';
+  const isRight =
+    share === undefined ? button >= 0 : hasShare && share !== '' && value >= least && value <= 1;
+  if (!isRight) throw new Error(`Not on a controller: ${key}`);
+  if (axis < 0) return { kind: 'button', index: button, value };
+  // The browser has a stick that is pushed up below 0.
+  return { kind: 'axis', index: axis, value: axis % 2 === 1 ? -value : value };
+}
+
+function clockOf(text, nameOf) {
   const holds = text
     .split(',')
     .map((part) => part.trim())
@@ -66,7 +100,7 @@ export function holdsOf(text) {
       const start = Number(from);
       const end = sign === '+' ? start + Number(to) : Number(to);
       if (!key || !(end > start)) throw new Error(`Not a key on the clock: ${part}`);
-      return { code: codeOf(key), from: start, to: end };
+      return { key, code: nameOf(key), from: start, to: end };
     });
   for (const a of holds)
     for (const b of holds)
@@ -75,8 +109,11 @@ export function holdsOf(text) {
   return holds;
 }
 
-/** What happens on the way to `end`, by the frame: keys let go before others go down, then a line or a picture. */
-export function eventsOf({ holds, shots, every, end, frame }) {
+/**
+ * What happens on the way to `end`, by the frame: keys let go before others go down, then a line or a picture. `pad` is
+ * a list from `padHoldsOf`, and what it changes at a frame is in that frame's own `pad`, again what is let go first.
+ */
+export function eventsOf({ holds, pad = [], shots, every, end, frame }) {
   if (!(every > 0)) throw new Error('--every is in seconds, above 0.');
   const events = new Map();
   const at = (seconds) => {
@@ -87,6 +124,11 @@ export function eventsOf({ holds, shots, every, end, frame }) {
   for (const { code, from, to } of holds) {
     at(from).down.push(code);
     at(to).up.push(code);
+  }
+  for (const { kind, index, value, from, to } of pad) {
+    const [on, off] = [at(from), at(to)];
+    on.pad = [...(on.pad ?? []), { kind, index, value }];
+    off.pad = [{ kind, index, value: 0 }, ...(off.pad ?? [])];
   }
   for (let i = 1; i * every <= end + SAME; i++) at(i * every).isLine = true;
   for (const seconds of shots) Object.assign(at(seconds), { isLine: true, isShot: true });

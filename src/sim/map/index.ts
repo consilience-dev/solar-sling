@@ -1,3 +1,4 @@
+export { type FlownWay, type RingAim, ringAim } from './aim';
 export { type Approach, approachTo } from './approach';
 export { type Landing, landingAhead } from './landing';
 export {
@@ -9,6 +10,7 @@ export {
   type Track,
 } from './orbit';
 export { flyAhead, type PathPoint, predictPath } from './predict';
+export { MOST_SCARS, type Scar, scarHeat, scarRadius } from './scars';
 export {
   createVisitor,
   crossedAt,

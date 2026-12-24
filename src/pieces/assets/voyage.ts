@@ -1,5 +1,5 @@
 import { ground, voyage } from '@/sim';
-import type { Answers, Picture, Thing } from './types';
+import type { Answer, Answers, Checks, Picture, Thing } from './types';
 
 /** The long flight from one planet's ground to another's. */
 
@@ -46,6 +46,32 @@ const BALL: Answers = {
   },
 };
 
+/** Judged from the stills `voyage-world-`. */
+const AFAR: Readonly<Record<string, Answer>> = {
+  sun: 'yes: A glowing disc.',
+  proxima: 'yes: The same glow, in red.',
+  mercury: 'part: Grey, and hard to tell from the Moon.',
+  venus: 'part: A pale ball, hard to tell from Saturn.',
+  earth: 'yes: Its true lands, sea and clouds.',
+  moon: 'yes: Its true dark plains.',
+  mars: 'part: An even orange ball, with no dark lands and no ice.',
+  phobos: 'yes: A lump with its large crater.',
+  jupiter: 'part: Bands, and no red spot.',
+  europa: 'part: White, with faint specks. Its long cracks are missing.',
+  saturn: 'no: It has no rings, so nobody would know it.',
+  'proxima-b': 'yes: Tan land and dark forests.',
+  'proxima-d': 'yes: Brown, with dark plains.',
+};
+const NOT_THERE = 'no: The rulebook has nothing yet on the long flight.';
+const NOT_JUDGED = 'no: The flight lead judges the race, and has not flown this.';
+const seen = (id: string, near: Answer): Checks => ({
+  afar: AFAR[id] ?? 'no: Nobody has looked at it from afar.',
+  near,
+  card: 'part: Its name stands in the list of the page, and nothing tells more.',
+  physics: NOT_THERE,
+  flight: NOT_JUDGED,
+});
+
 const isGround = (id: string) => id in ground.WORLD_GROUNDS;
 
 /** Every body of the systems that the long flight knows. */
@@ -63,6 +89,7 @@ export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
         files: [`${IN}/bodies.ts`, 'render/bodies/star/', 'render/crossing/glare.ts'],
         still: `voyage-world-${body.id}`,
         variety: 'part: Any size and heat, in one manner.',
+        checks: seen(body.id, 'no: Nobody has looked at it from near.'),
         answers: {
           ...GROUND,
           blocks: 'yes: It stops a ship like ground.',
@@ -84,6 +111,12 @@ export const WORLDS: readonly Thing[] = voyage.SYSTEMS.flatMap((system) =>
         ? ['sim/ground/worlds.ts', `${IN}/bodies.ts`, `${IN}/looks.ts`, `${IN}/terrain.ts`]
         : [`${IN}/bodies.ts`, `${IN}/looks.ts`, 'render/worlds/world.ts', 'render/worlds/looks/'],
       variety: 'never: It is one real world.',
+      checks: seen(
+        body.id,
+        has
+          ? 'part: Sharp at the landing. Ground at a middle distance is smooth.'
+          : 'part: A smooth ball under a painted skin, with nothing to come down to.',
+      ),
       answers: {
         ...(has ? GROUND : BALL),
         ...(body.air && { carries: 'part: Its air slows the ship. It has no wind.' as const }),
@@ -99,6 +132,13 @@ export const VOYAGE_THINGS: readonly Thing[] = [
     files: ['sim/ground/forest.ts', `${IN}/trees.ts`],
     still: 'voyage-proxima-low',
     variety: 'part: One kind of tree in several shapes and sizes.',
+    checks: {
+      afar: 'yes: Dark lands from orbit.',
+      near: 'part: Single trees at the landing, all of one kind.',
+      card: 'no: Nothing tells what grows there.',
+      physics: NOT_THERE,
+      flight: NOT_JUDGED,
+    },
     answers: {
       ...GROUND,
       blocks: 'no: A ship flies through the trees.',
@@ -120,6 +160,13 @@ export const VOYAGE_THINGS: readonly Thing[] = [
     files: [`${IN}/air.ts`, `${IN}/looks.ts`],
     still: 'voyage-proxima-air',
     variety: 'yes: Its gas, its dust and its height are data of each planet.',
+    checks: {
+      afar: 'yes: A thin blue line over the edge of the world.',
+      near: 'part: Haze and a sky by day, and no clouds to fly through.',
+      card: 'no: Nothing tells what it is made of.',
+      physics: NOT_THERE,
+      flight: NOT_JUDGED,
+    },
     answers: {
       blocks: 'never: It is thin gas.',
       pulls: 'never: It is far too light.',

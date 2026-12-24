@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { DT } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
+import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import { Glyph, type Marks } from '../cruise/marks';
 import { hazardAt } from '../cruise/pose';
@@ -1477,10 +1478,10 @@ describe('what the flight says of the way to the next ring', () => {
     return rim;
   };
 
-  it('is a white rim on a green ring while all is well, and the whole ring changes when it is not', () => {
+  it('lights the rim in the green of an open gate while all is well, and the whole ring changes when it is not', () => {
     const line = after('line');
     expect(line.level).toBeGreaterThan(0.99);
-    expect(line.color.getHex()).toBe(0xffffff);
+    expect(line.color.getHex()).toBe(GAME_COLORS.gain.getHex());
     expect(line.tint(green, new Color()).getHex()).toBe(green.getHex());
     const steer = after('steer').tint(green, new Color());
     expect(steer.r).toBeGreaterThan(steer.g);
@@ -1502,7 +1503,7 @@ describe('what the flight says of the way to the next ring', () => {
     rim.set('line');
     rim.update(3, 1 / 60);
     // It begins in its own colour, without a trace of the red of the ring before.
-    expect(rim.color.getHex()).toBe(0xffffff);
+    expect(rim.color.getHex()).toBe(GAME_COLORS.gain.getHex());
     expect(rim.dashes).toBe(0);
   });
 

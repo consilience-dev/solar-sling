@@ -53,7 +53,7 @@ const EVENTS: Readonly<
   boost: ['Boost', 'Larger for more speed.'],
   damage: [
     'Damage',
-    'Ten causes with a crunch each. The race uses the one of debris for every hit.',
+    'Ten causes with a crunch each. The race uses four: metal, small rock, large body and star.',
   ],
   bumper: ['Bumper', 'A hit that does no harm.', OLD],
   heatWarning: ['Too hot', 'An alarm.', OLD],

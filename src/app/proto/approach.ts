@@ -5,7 +5,7 @@
 
 import { momentum } from '@/sim';
 import type { Point } from '@/sim/flight';
-import { flyAhead, isThrough, type PathPoint, predictPath } from '@/sim/map';
+import { flyAhead, isThrough, type PathPoint, predictPath, type RingAim, ringAim } from '@/sim/map';
 
 const TUNING = {
   /** The way is flown this many seconds ahead, so nothing is said earlier. */
@@ -14,6 +14,10 @@ const TUNING = {
   toward: 0.64,
   /** Slower than this it is not on its way anywhere, cu/s. */
   still: 30,
+  /** Thinner mist than this holds no speed against the engine. */
+  thick: 0.3,
+  /** Mist that flows no faster than this rests, cu/s. */
+  rests: 10,
   /** Seconds between two looks, and places of the way that are worked out in a frame: 48 steps, about 1 ms. */
   every: 0.15,
   places: 8,
@@ -61,13 +65,17 @@ export function approachTo(
  * taken as straight.
  */
 export function letGoAt(s: Flight, ring: Readonly<momentum.FlightGate>): Approach {
+  return approachTo(s, ring, straight(s)) === 'line' ? 'line' : 'steer';
+}
+
+function straight(s: Flight): PathPoint[] {
   const at = (seconds: number): PathPoint => ({
     x: s.x + s.vx * seconds,
     y: s.y + s.vy * seconds,
     z: s.z + s.vz * seconds,
     seconds,
   });
-  return approachTo(s, ring, [at(0), at(TUNING.horizon)]) === 'line' ? 'line' : 'steer';
+  return [at(0), at(TUNING.horizon)];
 }
 
 /** Whether the way comes as near to a place as `reach`. */
@@ -114,6 +122,8 @@ export class Ahead {
   /** The ship as it was where the way begins. */
   private start: Flight | null = null;
   private since = 0;
+  /** The last way that was looked at to its end, and the flight's clock where it began, s. */
+  private flown: { places: readonly PathPoint[]; from: number } | null = null;
 
   /** Null for the flight while nothing flies, and for the ring where there is none. */
   update(flight: Flight | null, ring: Readonly<momentum.FlightGate> | null, dt: number): void {
@@ -122,6 +132,7 @@ export class Ahead {
       this.flight = flight;
       this.work = null;
       this.taken = NOTHING;
+      this.flown = null;
       this.since = TUNING.every;
     }
     if (ring !== this.ring || !flight) {
@@ -142,10 +153,25 @@ export class Ahead {
         continue;
       }
       this.work = null;
+      this.flown = { places: this.way, from: this.start!.seconds };
       this.approach = ring && approachTo(this.start!, ring, this.way);
       // What was taken meanwhile is in the lists, which the copy shares with the flight.
       this.taken = takenOn(this.way, this.start!);
     }
     if (flight.sling) this.approach = ring && letGoAt(flight, ring);
+  }
+
+  /**
+   * Where the ship crosses the plane of a ring with hands off, as it moves at this moment, or null. On the sling it is
+   * for letting go now. In mist that rests the engine holds the speed that the mist takes, so while it burns there the
+   * ship goes on as it moves: with hands off it would be nearly stopped, and be told twice the seconds.
+   */
+  aimAt(s: Flight, ring: Readonly<momentum.FlightGate>): RingAim | null {
+    const { horizon } = TUNING;
+    const isHeld = s.thrusting && s.mist > TUNING.thick && Math.hypot(...s.gas) < TUNING.rests;
+    if (s.sling || isHeld) return ringAim(s, ring, { places: straight(s), horizon });
+    const { flown } = this;
+    if (!flown) return null;
+    return ringAim(s, ring, { places: flown.places, horizon }, s.seconds - flown.from);
   }
 }

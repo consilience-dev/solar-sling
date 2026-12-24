@@ -21,6 +21,11 @@ Runs in Node, and imports what the rest of `pieces` may.
 
 Each thing that stands in space says what it does (`DOES`) and what can happen to it (`HAPPENINGS`). An answer is a verdict and a sentence: `yes`, `part` (says what is missing), `no` (it could, and does not yet) or `never` (says why). An answer to a happening can have three parts: the rule, the look and the sound.
 
+It also says how far it has come (`CHECKS`): seen from afar, seen from near, its card, its physics and its flight. The first two are judged from stills, 2,000 and 300 units away. The last two are said by others: **whoever made the check writes the answer**, in the pull request that brings or changes the asset, and names the place. A _yes_ or a _part_ without it does not compile:
+
+- `yes: … (rulebook, "Turning, and which body suits which ship").` for physics, with the part of the physics rulebook.
+- `yes: … (flight notes 47).` for flight, with the section of the flight lead's notes. A map and a mode answer this one too. What was judged from pictures alone is a `part`.
+
 It tells what the game does today, never what is planned. When you change what a thing can do, change its answer.
 
 ## A new ability
@@ -40,5 +45,6 @@ Begin with the `shared` assets, since one change there reaches many. The sheet c
 | bodies, worlds, maps and their names                                   | the answers                 |
 | what a body does to a ship, checked against the rules                  | names and lines of the rest |
 | shared parts, colours, shaders, how finished it is, energy to break it | which files belong to it    |
+| who looks after it, from its list in `index.ts`                        | `owner`, where it differs   |
 
-How finished: _listed_ is in no map or mode, _flown_ is in one, and _complete_ also has no `no` or `part` left. A sky, a sound or a map is never called complete, because no answer here could tell.
+How finished: _listed_ is made, _flown_ has a yes for its physics and for its flight (or a `never` with the reason), and _complete_ also has no `no` or `part` left. A map or a mode is _flown_ once it is accepted in flight, and never _complete_. A sky or a sound has no step, because no answer here could tell.

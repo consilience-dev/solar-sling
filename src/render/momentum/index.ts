@@ -20,6 +20,7 @@ import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { AheadRims, type Taken } from './ahead';
+import type { Aim } from './aim';
 import { type Approach, ApproachRim } from './approach';
 import { StreamBanks } from './banks';
 import {
@@ -49,6 +50,7 @@ import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { firstRing, isFree, isLight } from './rings';
+import { Scars } from './scars';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
@@ -56,7 +58,7 @@ import { Shutter } from './shutter';
 import { Sight } from './sight';
 import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
-import { legFor, StandIn } from './stand-in';
+import { drawnRocks, legFor, StandIn } from './stand-in';
 import { BoostTrail } from './trail';
 
 type FlightEvent = momentum.FlightEvent;
@@ -65,7 +67,17 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { Approach, CameraMode, CameraValues, CourseBody, FreeLooks, Landing, Taken, UpRule };
+export type {
+  Aim,
+  Approach,
+  CameraMode,
+  CameraValues,
+  CourseBody,
+  FreeLooks,
+  Landing,
+  Taken,
+  UpRule,
+};
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -103,6 +115,8 @@ export interface FlightView extends SceneSource {
   setAhead(taken: Taken): void;
   /** Whether the ship will make the locked ring. It shows on the ring's rim and in the colour of its number. */
   setApproach(state: Approach): void;
+  /** Where the ship crosses the plane of the next ring with hands off. The ring shows it until the next call. */
+  setAim(aim: Aim | null): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -186,6 +200,8 @@ export function createFlightView(host: ViewHost): FlightView {
   /** What the ring camera last looked at: a ring, or null for the ship's course. */
   let sawAt: number | null | undefined;
   let landing: Landing | null = null;
+  let aim: Aim | null = null;
+  let told: Approach = null;
   let edgeRush = true;
   let hasWheels = true;
   let worldIsDown = true;
@@ -210,13 +226,15 @@ export function createFlightView(host: ViewHost): FlightView {
       installRelativityLUTs(ctx.shared);
     const spec = legFor(leg);
     const sparks = new Sparks(ctx);
+    const scars = new Scars();
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
     const landmark = landmarkOf(leg);
     const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
     const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
     const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
-    const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
+    const body =
+      landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed, scars) : null;
     const made = {
       leg,
       spec,
@@ -232,15 +250,17 @@ export function createFlightView(host: ViewHost): FlightView {
       system,
       body,
       world,
-      hulls: new Hulls(ctx, leg),
+      hulls: new Hulls(ctx, leg, scars),
       shutter: new Shutter(ctx, leg),
-      giants: new Giants(ctx, leg, star?.object.position ?? system?.middle),
+      giants: new Giants(ctx, leg, star?.object.position ?? system?.middle, scars),
       guide: new GuideLine(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
       sling: new Sling(ctx),
       shell: new DodgeShell(ctx),
+      scars,
+      drawn: drawnRocks(leg),
       shards: new Shards(leg.seed),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
@@ -372,6 +392,10 @@ export function createFlightView(host: ViewHost): FlightView {
       for (const e of events) {
         if (e.type === 'hit') {
           chase.jolt(TUNING.jolt.hit);
+          // A plain rock gives way. What has a picture of its own stays, with a scar.
+          const rock = e.index;
+          if (rock !== undefined && !parts.drawn.has(rock))
+            parts.shards.burst(leg.rocks[rock]!, pose);
         } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
         else if (e.type === 'slingEnd' && e.cause === 'parted') {
           parts.sling.parted();
@@ -433,7 +457,12 @@ export function createFlightView(host: ViewHost): FlightView {
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
       ahead.update(dt);
-      approach.update(lock, dt);
+      // The ring says more than its rim: with an aim, a turn that still helps is told on one side of it.
+      const seen = told === 'fast' ? told : null;
+      approach.set(aim ? (aim.isThrough ? 'line' : seen) : told);
+      approach.aimed = aim && (aim.isThrough ? 'through' : 'beside');
+      const ringTold = aim?.ring ?? lock;
+      approach.update(ringTold, dt);
       rings.update(
         leg,
         curr,
@@ -442,6 +471,7 @@ export function createFlightView(host: ViewHost): FlightView {
         hud.chainShare(curr),
         ahead,
         approach,
+        ringTold,
       );
       solids.setRings(rings.lamps);
       motes.setRing(rings.lamps[0]?.middle);
@@ -456,6 +486,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.body?.update(camera, time, dt);
       parts.world?.update(camera, time, dt);
       parts.system?.update(camera, pose.t, dt);
+      parts.scars.update(leg, curr.scars, pose.t);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
@@ -478,6 +509,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.landing = landing;
+      hud.ringAim = aim;
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
@@ -508,7 +540,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.shell.settle();
       parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = landing = null;
+      lock = skyW = landing = aim = told = null;
     },
 
     bodies() {
@@ -522,7 +554,12 @@ export function createFlightView(host: ViewHost): FlightView {
       late = on;
     },
     setAhead: (taken) => ahead.set(taken),
-    setApproach: (state) => approach.set(state),
+    setApproach(state) {
+      told = state;
+    },
+    setAim(next) {
+      aim = next;
+    },
     setShips(ships) {
       others = ships;
     },

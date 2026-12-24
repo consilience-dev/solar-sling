@@ -88,6 +88,21 @@ export function nextCourse(number: number, isLearning = false, hasLessons = true
   return number < FIRST_RINGS && !isLesson ? FIRST_RINGS : number + 1;
 }
 
+/** The course before, or null at the first. Free flight and the row of pickups lead back to the race. */
+export function courseBefore(number: number): number | null {
+  if (number === LIGHTHOUSE_AT) return null;
+  if (number === FIRST_RINGS) return PAIR_AT;
+  if (number > FIRST_RINGS) return number - 1;
+  return LIGHTHOUSE_AT;
+}
+
+/** The race's systems, in the order they are flown. */
+export const SYSTEMS: readonly number[] = [LIGHTHOUSE_AT, PAIR_AT];
+
+/** The other of the two systems, for the start card of each. The rings lead to the first. */
+export const otherSystem = (number: number): number =>
+  number === LIGHTHOUSE_AT ? PAIR_AT : LIGHTHOUSE_AT;
+
 function placeOf(number: number): readonly [kind: string, seed: number] {
   const lesson = lessonAt(number);
   if (lesson) return [lessonMap(lesson.lesson.id), lesson.part];

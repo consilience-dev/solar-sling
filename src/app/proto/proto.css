@@ -184,7 +184,7 @@ button.on {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(560px, calc(100vw - 48px));
+  width: min(660px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   overflow: auto;
   box-sizing: border-box;
@@ -247,6 +247,13 @@ button.on {
 .card .keys {
   margin-bottom: 10px;
   font-size: 14px;
+}
+
+.card .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0 28px;
 }
 
 .card .small {
@@ -352,6 +359,21 @@ button.on {
   margin: 0 0 8px;
 }
 
+/* What came before the race. Quieter than the two systems over it. */
+.practice {
+  flex-wrap: wrap;
+}
+
+.practice .small {
+  margin: 0;
+}
+
+.practice button {
+  padding: 4px 10px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .drills button {
   padding: 2px 10px;
   font-size: 12px;
@@ -387,6 +409,33 @@ button.on {
   width: 10px;
   height: 10px;
   border-radius: 50%;
+}
+
+/* Two beside each other, so that all of the crew are in view with the button to fly. */
+.card .ghosts > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0 24px;
+}
+
+@media (max-height: 700px) {
+  .card {
+    max-height: calc(100vh - 16px);
+    padding: 14px 28px;
+  }
+  .card h1 {
+    margin-bottom: 4px;
+    font-size: 22px;
+  }
+  .card h2 {
+    margin: 10px 0 4px;
+  }
+  .card .small {
+    margin-top: 4px;
+  }
+  .card .keys {
+    margin-bottom: 0;
+  }
 }
 
 .ghosts .line {
