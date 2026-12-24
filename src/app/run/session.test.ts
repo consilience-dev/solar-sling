@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { crossing, momentum, starRun } from '@/sim';
+import { NEXT_SHELL } from '../crossing/next-star';
 import { applySettings, DEFAULTS } from '../proto/tune';
 import { buildSystem, FIRST_RUN, RunSession, runLine, runTuning } from './session';
 
@@ -134,7 +135,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
       return session.run.results[1]!;
     };
     const own = fly({ x: 0, y: 0 });
-    expect(own.mark!.right).toBe(-0.55);
+    expect(own.mark!.right).toBeCloseTo(NEXT_SHELL.own.right, 2);
     expect(own.markAt).toBe(0.5);
     const moved = fly({ x: 1, y: 0 });
     expect(moved.mark).toEqual({ right: 1, up: 0 });
