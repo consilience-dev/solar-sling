@@ -391,7 +391,7 @@ export class Hud {
         done.aside,
         'Turn the nose sideways and press ',
         this.capOf('dodge'),
-        ' again: you stop the same. The stall works against your travel, not your nose',
+        ' again: a stall works against your travel, not your nose',
       ),
       line(
         done.slide,

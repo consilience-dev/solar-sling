@@ -64,6 +64,25 @@ describe('prompts', () => {
     expect(comes(new Coach(), false, true, null)).toBe('stall');
   });
 
+  it('tell a pilot who holds the engine on to let go, once in a flight and three times in all', () => {
+    const coach = new Coach();
+    const fly = (seconds: number, speed: number, isOn = true) => {
+      let said = 0;
+      for (let i = 0; i < seconds * 60; i++) said += coach.letGo(isOn, speed, 1 / 60) ? 1 : 0;
+      return said;
+    };
+    expect(fly(9, 300)).toBe(0);
+    expect(fly(0.1, 400, false)).toBe(0);
+    expect(fly(2.8, 400)).toBe(0);
+    expect(coach.letGo(true, 400, 1, false)).toBe(false);
+    expect(fly(9, 400)).toBe(1);
+    const more = [1, 2, 3].map(() => {
+      coach.newFlight();
+      return fly(9, 400);
+    });
+    expect(more).toEqual([1, 1, 0]);
+  });
+
   it('explain each thing three times, and count the hints of each flight', () => {
     const coach = new Coach();
     expect([1, 2, 3, 4].map(() => coach.explain('skim'))).toEqual([true, true, true, false]);
