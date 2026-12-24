@@ -1998,6 +1998,15 @@ describe('the arc of the landing', () => {
     expect(arrow([1, 0, 0], 'glide')).toBeUndefined();
   });
 
+  it('has the arrow for the nose beside the arc, where no words of the page are', () => {
+    const { seen } = drawn({ ...to('aside'), normal: [0, 0, -1] });
+    const grey = LANDING.aside.getHexString();
+    const arrow = seen.find((g) => g.id === Glyph.Arrow && g.color === grey)!;
+    const [middle] = arc(to('aside'));
+    // The words are in the middle, under the three charges.
+    expect(arrow.x - middle!.x).toBeGreaterThan(100);
+  });
+
   it('asks for the nose where a roll does not help', () => {
     const [nose, up] = [new Vector3(0, 0, -1), new Vector3(0, 1, 0)];
     // Head on, and with the surface behind the ship.
