@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Solar Sling asset inventory</title>
+<meta name="claude:search" content="A picture sheet and inventory of every asset in the space game Solar Sling: ships, stars, planets, props, skies, effects, screens, sounds, maps and shared materials. Page through pictures by kind, ask what happens to each thing when it is broken, heated or entered, and see what a planet-destroying laser or a new look would have to change. Dark indigo, like a contact sheet or asset browser.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;800&family=Orbitron:wght@600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Everything in Solar Sling</h1>
+  <p id="sum"></p>
+  <nav aria-label="Views">
+    <a href="#sheet">Pictures</a><a href="#ability">A new ability</a><a href="#looks">A new look</a>
+  </nav>
+</header>
+<main>
+  <section id="view-sheet">
+    <div class="bar">
+      <label>Show <select id="lens"></select></label>
+      <label>From <select id="place"></select></label>
+      <label class="find">Find <input id="find" type="search" autocomplete="off" placeholder="star, gate, music"></label>
+    </div>
+    <fieldset class="chips" id="kinds" aria-label="Kinds"></fieldset>
+    <p id="lens-note" class="note"></p>
+    <div id="sheet"></div>
+  </section>
+  <section id="view-ability" hidden>
+    <h2>What would a laser that blows up planets and stars need?</h2>
+    <p class="lead">Nothing in the game can destroy a star or a planet today. A ship can break small rocks, and only while it dodges. This is what the laser would have to touch, in order.</p>
+    <ol id="steps"></ol>
+    <h2>How hard each body is to blow apart</h2>
+    <p class="lead">The energy that holds a body together, as many times the Earth’s. One rule that compares the shot with this number answers for every body, including those not made yet. The scale multiplies, so a slightly longer bar means many times the energy. These are estimates for a ball of even density. A body with a dense core needs more.</p>
+    <div id="energy"></div>
+    <h2>Where every thing stands for any one happening</h2>
+    <div class="bar"><label>When it is <select id="happening"></select></label></div>
+    <div id="counts"></div>
+    <div id="answers"></div>
+  </section>
+  <section id="view-looks" hidden>
+    <h2>Start where one change reaches many</h2>
+    <p class="lead">These are shared. The bar shows how many other assets are drawn with each, worked out from the files. The finish is laid over every 3D picture, so it changes them all.</p>
+    <div id="shared"></div>
+    <h2>Then every asset by itself</h2>
+    <p class="lead">Colours in a shader are written into the drawing program and have to be changed by hand. Colours in data can be swapped as a set. Assets of one family share their files, so they show the same numbers.</p>
+    <div id="own"></div>
+  </section>
+</main>
+<dialog id="card" aria-labelledby="card-name"><div id="card-in"></div></dialog>
+<script src="data.js"></script>
+<script src="pictures-1.js"></script>
+<script src="pictures-2.js"></script>
+<script src="pictures-3.js"></script>
+<script src="pictures-4.js"></script>
+<script src="sheet.js"></script>
+</body>
+</html>
