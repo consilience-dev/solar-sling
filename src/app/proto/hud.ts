@@ -239,14 +239,14 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-/** What the start card says of each system, by the name of its map, to a player whose sling is on `key`. */
-const SYSTEM_LEADS: Readonly<Record<string, (key: string) => string>> = {
+/** What the start card says of each system, by the name of its map, to a player who swings and thrusts with `sling` and `thrust`. */
+const SYSTEM_LEADS: Readonly<Record<string, (sling: string, thrust: string) => string>> = {
   'The Lighthouse': () =>
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
     'More light makes the trip to the next star shorter. Which way round is up to you.',
-  'The Pair': (key) =>
+  'The Pair': (sling, thrust) =>
     'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
-    `opens, then fly through. At the white star, turn the nose left past sideways, hold ${key} with the trigger, ` +
+    `opens, then fly through. At the white star, turn the nose left past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
 };
 
@@ -377,7 +377,7 @@ export class Hud {
   }
 
   /** A button as it is printed on what the player holds. */
-  private nameOf(action: 'dodge' | 'drift' | 'back'): string {
+  private nameOf(action: 'dodge' | 'drift' | 'back' | 'thrust'): string {
     const { keys, buttons } = this.settings;
     return this.device === 'pad'
       ? padName(buttons[action][0]!, this.names())
@@ -727,7 +727,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
-      lead.textContent = system?.(this.nameOf('drift')) ?? RINGS_LEAD;
+      lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust')) ?? RINGS_LEAD;
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(

@@ -97,15 +97,17 @@ it('ends a line that is no longer true, and leaves another one up', () => {
   expect(said()).toBe(null);
 });
 
-it('teaches the swing on the card of the Pair, with the key that the player has for it', () => {
+it('teaches the swing on the card of the Pair, with the keys or the buttons that the player has for it', () => {
   const { root, hud } = page(false);
   hud.showStart('rocket', 'The Pair');
   const lead = () => root.querySelector('.card .lead')?.textContent;
-  expect(lead()).toMatch(/turn the nose left past sideways, hold V with the trigger, and let go/);
+  expect(lead()).toMatch(/turn the nose left past sideways, hold V and Space, and let go/);
   const keys = { ...DEFAULTS.keys, drift: ['KeyG'] };
   hud.setSettings({ ...DEFAULTS, keys });
   hud.showStart('rocket', 'The Pair');
-  expect(lead()).toContain('hold G with the trigger');
+  expect(lead()).toContain('hold G and Space');
+  hud.showDevice('pad', { state: 'seen', name: 'A pad', names: 'xbox', standard: true });
+  expect(lead()).toMatch(/hold \S+ and RT, and let go/);
   hud.showStart('rocket', 'The Lighthouse');
-  expect(lead()).not.toContain('the trigger');
+  expect(lead()).not.toContain('hold');
 });
