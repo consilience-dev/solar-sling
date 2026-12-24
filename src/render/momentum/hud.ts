@@ -6,12 +6,16 @@ import type { AheadRims, TakenKind } from './ahead';
 import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
+import { mistThere } from './mist';
 import type { FlightPose } from './pose';
-import { colorOf, crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
+import { colorOf, crossing, DESTINATION, isFree, isLight, placeOf, ringAt } from './rings';
 import { turnRound } from './sling';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
+
+/** The surface that the ship is about to meet, as the model's `landingAhead` foretells it. */
+export type Landing = Pick<momentum.Landing, 'kind' | 'seconds' | 'closing' | 'normal'>;
 
 const TUNING = {
   /** Markers stay inside this share of the screen and turn into arrows at its edge. */
@@ -54,6 +58,11 @@ const TUNING = {
   },
   /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
   knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
+  /**
+   * With the engine on in mist at least this thick, a speed that grows by less than `rate`, cu/s², is one that the mist
+   * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
+   */
+  held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -132,6 +141,23 @@ const TUNING = {
     below: 7,
   },
   /**
+   * The landing: an arc outside the others while the ship's way leads onto a surface, in the color of what the field
+   * will do there. It closes as the surface comes near. Beside it stands the speed onto the surface. With the belly
+   * turned away an arrow shows how to turn it there: at that side of the arc for a roll, in its middle for the nose.
+   */
+  landing: {
+    px: 132,
+    gain: 1.7,
+    alpha: 0.95,
+    /** The share of the arc that is there from the start, and how long before the surface that is, s. */
+    least: 0.35,
+    seconds: 2,
+    digits: { px: 13, x: -176, y: -78 },
+    arrow: { px: 50, gain: 5, below: 170 },
+    /** With less than this to roll it is the nose that must turn, rad. */
+    roll: 0.35,
+  },
+  /**
    * The nearest thing of a kind carries its name, for the first few of the kind. A name that would
    * touch another one is left out. `gap` is the room it needs to each side, px.
    */
@@ -156,6 +182,15 @@ export const GATE = GAME_COLORS.gain;
 /** Same colour as the lamp on the hull, see `fx.ts`. */
 export const NOSE = new Color('#ffb84d');
 const WHITE = new Color(1, 1, 1);
+/** What the field will do on the surface ahead. */
+export const LANDING: Readonly<Record<Landing['kind'], Color>> = {
+  glide: GATE,
+  bounce: NOSE,
+  hit: GAME_COLORS.loss,
+  aside: new Color(0.24, 0.27, 0.32),
+};
+/** The speed that mist holds. */
+export const MIST = new Color(0.3, 0.72, 1);
 /** The pale light of the ship's own field. */
 const KNOT = new Color(0.72, 1, 1);
 
@@ -313,6 +348,24 @@ export function secondsTo(middle: Vector3, { position, velocity }: FlightPose): 
 }
 
 /** Everything the ship's computer draws over the flight. */
+/**
+ * How to turn the belly toward a surface with this normal, in leg axes: `side` is the wing that has to go down, 1 for
+ * the right one, or 0 where the nose has to go: `turn` is 0 for up and half a turn for down.
+ */
+export function bellyTurn(
+  { nose, up }: Pick<FlightPose, 'nose' | 'up'>,
+  normal: Readonly<momentum.Dir>,
+): { side: number; turn: number } {
+  const down = new Vector3(-normal[0], -normal[1], normal[2]);
+  const right = new Vector3().crossVectors(nose, up);
+  // The belly swings away from the wing that goes down, so that is the one on the far side of the surface.
+  const roll = Math.atan2(-down.dot(right), -down.dot(up));
+  const { roll: least } = TUNING.landing;
+  const across = Math.hypot(down.dot(right), down.dot(up));
+  if (Math.abs(roll) > least && across > Math.sin(least)) return { side: Math.sign(roll), turn: 0 };
+  return { side: 0, turn: down.dot(nose) > 0 ? 0 : Math.PI };
+}
+
 export class FlightHud {
   private readonly a = new Vector3();
   private readonly hue = new Color();
@@ -342,12 +395,18 @@ export class FlightHud {
   private camera!: PerspectiveCamera;
   private readonly ship: ScreenPoint = { x: 0, y: 0, held: false };
   private free = 0;
+  private mist: readonly momentum.FlightMist[] = [];
   /** A rock had the red ring in the last frame drawn. */
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
   /** The sling's line pays out, and that takes speed off the ship. */
   isPaying = false;
+  /** How fast the speed changes, cu/s², and what it was. */
+  private rate = 0;
+  private speed: number | null = null;
+  /** The surface that the ship is about to meet. */
+  landing: Landing | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -380,6 +439,12 @@ export class FlightHud {
     this.flash = Math.max(0, this.flash - dt / flash);
     if (events.some((e) => e.type === 'flipReset' || e.type === 'dodgeReady')) this.flash = 1;
     this.chainFull = s.chain > 0 ? Math.max(this.chainFull, s.chainLeft) : 0;
+    const speed = Math.hypot(s.vx, s.vy, s.vz);
+    if (dt > 0) {
+      const now = (speed - (this.speed ?? speed)) / dt;
+      this.rate += (now - this.rate) * (1 - Math.exp(-dt / TUNING.held.seconds));
+    }
+    this.speed = speed;
     this.snap = Math.max(0, this.snap - dt / TUNING.knot.snap.seconds);
     if (events.some((e) => e.type === 'slingEnd' && e.cause === 'parted')) this.snap = 1;
     if (events.some((e) => e.type === 'stall')) this.hang = Math.max(s.stall, 0.1);
@@ -396,6 +461,7 @@ export class FlightHud {
     approach?: ApproachRim,
   ): void {
     this.here.copy(pose.position);
+    this.mist = leg.mist ?? [];
     this.marks.begin(camera);
     this.labels.begin();
     this.signs.length = 0;
@@ -409,7 +475,9 @@ export class FlightHud {
     this.orbs(leg, s, time, ahead);
     this.wisps(leg, s, ahead);
     this.rocks(leg, s, pose, time);
-    this.aim(isFree(leg) ? null : ringAt(leg, lock), s, pose, camera, time);
+    // A star has no plane that the way could cross.
+    const isRing = !isFree(leg) && !isLight(ringAt(leg, lock));
+    this.aim(isRing ? ringAt(leg, lock) : null, s, pose, camera, time);
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
@@ -474,6 +542,7 @@ export class FlightHud {
     }
     const away = this.away(ring);
     const share = Math.min(1, Math.max(0, (away - far.gone) / (far.full - far.gone)));
+    if (isLight(ring)) return;
     this.number(at, ring.radius, away, share, secondsTo(middle, pose), color, camera);
     if (share <= 0) return;
     const { x, y, z } = middle;
@@ -744,7 +813,7 @@ export class FlightHud {
         x,
         drift.y,
         digitPx,
-        this.isPaying ? NOSE : hue,
+        this.isPaying ? NOSE : this.isLate || !this.isMisty(s, pose, speed) ? hue : MIST,
         1.4,
         0.9,
       );
@@ -808,6 +877,13 @@ export class FlightHud {
     return sling !== null && turnRound(anchor, pose, this.out, this.along);
   }
 
+  /** The engine pushes, and the mist lets the ship get no faster. */
+  private isMisty(s: FlightState, { position: p }: FlightPose, speed: number): boolean {
+    const { thick, rate, least } = TUNING.held;
+    if (!s.thrusting || speed < least || Math.abs(this.rate) > rate) return false;
+    return mistThere(this.mist, p.x, p.y, -p.z) >= thick;
+  }
+
   /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */
   private sight(
     ring: FlightLeg['gates'][number] | null,
@@ -853,12 +929,34 @@ export class FlightHud {
     const shown = left > 0 ? 1 : 0.6 + 0.4 * Math.sin(time * fuel.blink);
     marks.screenGlyph(Glyph.Arc, at.x, y, fuel.px * k, color, gain, shown, left);
     this.dodge(s, pose, at.x, at.y, k);
+    if (this.landing) this.land(this.landing, pose, at.x, at.y, k);
     for (let i = 0; i < maxCharges; i++) {
       const x = at.x + (i - (maxCharges - 1) / 2) * pips.gap * k;
       marks.screenGlyph(Glyph.Circle, x, at.y - pips.drop * k, pips.ringPx, BOOST, 1.2, 0.6);
       if (i < s.boostCharges)
         marks.screenGlyph(Glyph.Dot, x, at.y - pips.drop * k, pips.px, BOOST, 2, 1);
     }
+  }
+
+  private land(to: Landing, pose: FlightPose, x: number, y: number, k: number): void {
+    const { landing, fuel } = TUNING;
+    const { px, gain, alpha, least, seconds, digits, arrow } = landing;
+    const { own: marks } = this;
+    const color = LANDING[to.kind];
+    const midY = y - fuel.drop * k;
+    const near = 1 - Math.min(1, Math.max(0, to.seconds / seconds));
+    marks.screenGlyph(Glyph.Arc, x, midY, px * k, color, gain, alpha, least + (1 - least) * near);
+    const speed = String(Math.round(to.closing));
+    marks.screenText(speed, x + digits.x * k, midY + digits.y * k, digits.px, color, gain, alpha);
+    if (to.kind !== 'aside') return;
+    const { side, turn } = bellyTurn(pose, to.normal);
+    if (side === 0)
+      marks.screenGlyph(
+        ...([Glyph.Arrow, x, midY - arrow.below * k, arrow.px] as const),
+        ...([color, arrow.gain, 1, 0, turn] as const),
+      );
+    // Round the end of the arc, the way that the ship has to roll.
+    else marks.screenGlyph(Glyph.Bend, x, midY, px * k, color, arrow.gain, 1, side);
   }
 
   private dodge(s: FlightState, pose: FlightPose, x: number, y: number, k: number): void {

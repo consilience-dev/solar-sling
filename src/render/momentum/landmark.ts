@@ -5,6 +5,7 @@ import {
   Float32BufferAttribute,
   GLSL3,
   Mesh,
+  PlaneGeometry,
   ShaderMaterial,
   TorusGeometry,
   Vector3,
@@ -13,6 +14,8 @@ import { type BodySpec, DT, type StarVisual } from '@/contracts';
 import { momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
+import glareFrag from './glsl/glare.frag.glsl?raw';
+import glareVert from './glsl/glare.vert.glsl?raw';
 import hoopsFrag from './glsl/hoops.frag.glsl?raw';
 import hoopsVert from './glsl/hoops.vert.glsl?raw';
 
@@ -21,7 +24,16 @@ const TUNING = {
   star: {
     ...{ type: 'star', tempK: 4300, lumClass: 'giant', activity: 0.9, coronaScale: 1.7, seed: 11 },
   } satisfies StarVisual,
-  /** Its light on the ship: a colour, and how strong it is beside the ship's own lamp at the star's skin. */
+  /** A white dwarf: small, dense and very bright. */
+  dwarf: {
+    ...{ type: 'star', tempK: 24000, lumClass: 'whiteDwarf', activity: 0.35, coronaScale: 1.35 },
+    seed: 7,
+  } satisfies StarVisual,
+  /** Its glare reaches this many radii, so that it fills a part of the sky from far away. */
+  glare: { wide: 5, color: new Color(0.62, 0.8, 1.15) },
+  /** Its light on the ship, and the color of the gas that it shines on. */
+  white: { color: new Color(0.72, 0.86, 1.15), most: 9, gas: new Color(0.62, 0.8, 1) },
+  /** The light of the orange one on the ship: a colour, and how strong it is beside the ship's own lamp at the star's skin. */
   light: { color: new Color(1, 0.4, 0.12), most: 6 },
   /**
    * Hoops round it, in the plane of its gas. Inside the first the engine cannot hold a ship against the pull,
@@ -45,6 +57,8 @@ export interface Landmark {
   z: number;
   radius: number;
   kind: string;
+  /** Which one of its kind. A star without one is the orange one. */
+  look?: string;
   rock: number;
 }
 
@@ -116,18 +130,35 @@ export class LandmarkStar {
   private readonly view: BodyView;
   readonly object: BodyView['object'];
   private readonly hoops: HoopMesh | null = null;
+  private readonly glare: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
+  private readonly isDwarf: boolean;
 
   constructor(
     ctx: RenderContext,
     private readonly at: Landmark,
     leg: momentum.FlightLeg,
   ) {
+    this.isDwarf = at.look === 'dwarf';
     // It belongs to the course: it stands where it is hit, in its own colour, however fast the stream is.
     const shared = { ...ctx.shared, uRelBeta: { value: 0 }, uRelGamma: { value: 1 } };
     const body = { id: at.rock, radius: at.radius } as BodySpec;
-    this.view = createStarView(body, TUNING.star, { ...ctx, shared });
+    this.view = createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, { ...ctx, shared });
     this.object = this.view.object;
     this.object.position.set(at.x, at.y, -at.z);
+    if (this.isDwarf) {
+      const { wide, color } = TUNING.glare;
+      const material = new ShaderMaterial({
+        ...{ name: 'star-glare', glslVersion: GLSL3 },
+        ...{ vertexShader: glareVert, fragmentShader: ctx.glsl(glareFrag) },
+        uniforms: { uTime: ctx.shared.uTime, uColor: { value: color } },
+        defines: { RADIUS: at.radius.toFixed(3), WIDE: wide.toFixed(3) },
+        ...{ transparent: true, blending: AdditiveBlending, depthWrite: false },
+      });
+      this.glare = new Mesh(new PlaneGeometry(1, 1), material);
+      this.glare.frustumCulled = false;
+      this.glare.renderOrder = 47;
+      this.object.add(this.glare);
+    }
     const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
     if (pull) {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
@@ -141,9 +172,14 @@ export class LandmarkStar {
 
   /** The star as a light on the ship. */
   lightOn(ship: Vector3): LightInfo {
-    const { color, most } = TUNING.light;
+    const { color, most } = this.isDwarf ? TUNING.white : TUNING.light;
     const { position } = this.object;
     return { position, color, intensity: most * this.lightAt(ship), radius: this.at.radius };
+  }
+
+  /** The color of gas that it shines on, if it is not the usual orange. */
+  get gas(): Color | null {
+    return this.isDwarf ? TUNING.white.gas : null;
   }
 
   /** How strongly its light falls on a place, 0 to 1. */
@@ -153,6 +189,8 @@ export class LandmarkStar {
   }
 
   dispose(): void {
+    this.glare?.geometry.dispose();
+    this.glare?.material.dispose();
     this.hoops?.geometry.dispose();
     this.hoops?.material.dispose();
     this.view.dispose();
