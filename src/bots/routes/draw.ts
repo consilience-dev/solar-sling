@@ -1,13 +1,13 @@
 import type { momentum } from '@/sim';
 import { nameOfSide } from './fly';
 import { length, minus } from './maths';
-import type { Check, Report, Row } from './report';
+import { type Check, quietText, type Report, type Row } from './report';
 import { clockName, secs, together } from './runs';
 import type { Clock } from './search';
 import { surpriseChecks } from './surprise';
 import type { Arrival, Place, Star } from './track';
 import { clockChecks } from './two-clocks';
-import { twoStarChecks } from './two-stars';
+import { turnsOf, twoStarChecks } from './two-stars';
 
 /** A report as text, and its map as a picture. Both come out the same, letter for letter, for the same report. */
 
@@ -106,7 +106,10 @@ function marksOf({ perfect, steady }: Report): Mark[] {
 /** From above the ship's right is down the page when it flies to the right. */
 export function drawMap(report: Report): string {
   const { place, perfect, obvious } = report;
-  const { width, gap, head, top, close, side, room, colours } = TUNING;
+  const { width, gap, head, close, side, room, colours } = TUNING;
+  // One line for each road: the names of two would not fit beside one another.
+  const marked = marksOf(report);
+  const top = TUNING.top + LEGEND_ROW * Math.max(0, marked.length - 2);
   const { stars, track } = place;
   const axes = { x: 0, y: 1, z: 2 } as const;
   const range = (axis: Axis): [number, number] => {
@@ -174,13 +177,11 @@ export function drawMap(report: Report): string {
         },
   ];
   const height = gap + Math.max(...views.map((v) => v.y + high(v)));
-  const marked = marksOf(report);
   const legend = marked.map(({ colour, text }, i) => {
-    const x = gap + (i % 2) * (whole / 2);
-    const y = 58 + LEGEND_ROW * Math.floor(i / 2);
+    const y = 58 + LEGEND_ROW * i;
     return (
-      `<rect x="${n(x)}" y="${y}" width="22" height="5" rx="2" fill="${colour}"/>` +
-      `<text x="${n(x + 30)}" y="${y + 7}" fill="${colours.text}">${plain(text)}</text>`
+      `<rect x="${gap}" y="${y}" width="22" height="5" rx="2" fill="${colour}"/>` +
+      `<text x="${gap + 30}" y="${y + 7}" fill="${colours.text}">${plain(text)}</text>`
     );
   });
   const others = perfect
@@ -326,7 +327,13 @@ const rowText = (r: Row, arrival: Arrival | undefined, name = r.name): string =>
   `| ${r.letter} | ${name}${markText(r, arrival)} | ${r.seconds.toFixed(2)} s | ${r.charge.toFixed(2)} | ${r.aboard.toFixed(2)} s | ${r.both.finish.toFixed(2)} s | ${r.both.ship.toFixed(2)} s | ${r.hits.toFixed(1)} | ${r.fuel.toFixed(0)} | ${Math.round(100 * r.arrived)}% |`;
 
 const twiceText = ({ clock, behind, row }: Report['twice'][number]): string =>
-  `the best road round both stars on the ${clockName[clock]}, ${behind > 0 ? `${secs(behind)} behind` : 'and the best of all'}: ${row.name}`;
+  `the best road close past both stars on the ${clockName[clock]}, ${behind > 0 ? `${secs(behind)} behind` : 'and the best of all'}: ${row.name}`;
+
+const bestText = ({ clock, row, quiet }: Report['best'][number]): string => {
+  const { shape } = row.tried;
+  const turns = shape.past.length > 0 ? ` It turns ${turnsOf(shape)}.` : '';
+  return `- The ${clockName[clock]}: ${secs(row.both[clock])}, ${row.name}. Nothing to do for ${quietText(quiet)}.${turns}`;
+};
 
 const waysOf = (rows: Row[]): string =>
   ['in front', 'over', 'behind', 'under']
@@ -338,7 +345,7 @@ const checkText = (c: Check): string =>
 
 /** The report in Markdown. `picture` is the file of its map. */
 export function writeReport(report: Report, picture: string, rules: number): string {
-  const { place, perfect, steady, twice, obvious, checks, boosts } = report;
+  const { place, perfect, steady, twice, best, obvious, checks, boosts } = report;
   const { id, version, arrival } = place.track;
   const missed = checks.filter((c) => c.verdict === 'fail');
   const about = (names: string[]): Check[] =>
@@ -360,6 +367,10 @@ The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is
 ${HEAD}
 ${perfect.map((r) => rowText(r, arrival)).join('\n')}
 ${[...twice.map((t) => rowText(t.row, arrival, twiceText(t))), rowText(obvious.perfect, arrival, `the obvious way: ${obvious.perfect.name}`)].join('\n')}
+
+The best road of each clock, the longest stretch with nothing to do on it${best.some((b) => b.row.tried.shape.past.length > 0) ? ', and how far it turns near each star' : ''}:
+
+${best.map(bestText).join('\n')}
 
 The steady pilot, a quarter of a second late and three degrees off, the mean of 25 flights from up to 40 cu beside the start.
 

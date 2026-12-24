@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
-import { fly, nameOfSide, startAt } from './fly';
+import { fly, nameOfSide, type Shape, startAt } from './fly';
 import { length } from './maths';
 import { makeOneWay } from './one-way';
 import { PERFECT, type Plan, routePilot } from './pilot';
@@ -11,6 +11,7 @@ import {
   grid,
   isSameOrMirror,
   isSameRoute,
+  isSameTrack,
   mayBecome,
   obviousPlans,
   STEADY,
@@ -18,7 +19,17 @@ import {
   tryPlan,
   work,
 } from './search';
-import { ENTRY_W, fromStar, type Mark, onRing, placeOf, SHIP, type Track, withRing } from './track';
+import {
+  type Arrival,
+  ENTRY_W,
+  fromStar,
+  type Mark,
+  onRing,
+  placeOf,
+  SHIP,
+  type Track,
+  withRing,
+} from './track';
 
 /** One star and one gate, with nothing in the way. It is our own, so that no change to a real map changes a test here. */
 const open: Track = { ...makeOneWay(), surfaces: [] };
@@ -297,6 +308,19 @@ describe('a system with two stars', () => {
     expect([...grid(place)].some((p) => p.second)).toBe(false);
   });
 
+  it('measures how far a road turns at each star, and names it by the star that it turns round', () => {
+    const turns = ({ shape }: { shape: Shape }) => shape.past.map((p) => p.turn);
+    // This one goes far out past the small star, comes back, and flies nearly straight past both.
+    const twice = tryPlan(two, TWICE);
+    for (const turn of turns(twice)) expect(turn).toBeLessThan(10);
+    expect(twice.shape.star).toBe('the large star');
+    // This one goes round the large star and nowhere near the other.
+    const bend = tryPlan(two, KNOWN);
+    expect(turns(bend)[0]).toBeGreaterThan(30);
+    expect(turns(bend)[1]).toBe(0);
+    expect(tryPlan(place, KNOWN).shape.past).toEqual([]);
+  });
+
   it('lets roads that turn once and roads that turn twice each go on to the next round', () => {
     const quick = tryPlan(two, KNOWN);
     const slow = tryPlan(two, TWICE);
@@ -385,6 +409,7 @@ describe('two flights', () => {
     height: 60,
     speed: 400,
     swept: 220,
+    past: [],
   };
 
   it('are one route when they pass the star much alike, also across the back of it', () => {
@@ -397,4 +422,65 @@ describe('two flights', () => {
       expect(isSameRoute(shape, { ...shape, ...other })).toBe(false);
     },
   );
+
+  it('are one road past two stars when they are alike at both, whichever was the nearer', () => {
+    const at = (
+      large: number,
+      small: number,
+      side = 0,
+      other = 'none' as Shape['other'],
+    ): Shape => ({
+      ...shape,
+      other,
+      star: large < small ? 'the large star' : 'the small star',
+      past: [
+        { name: 'large', turn: 0, height: large, side: 0, bright: 440 },
+        { name: 'small', turn: 0, height: small, side, bright: 600 },
+      ],
+    });
+    expect(isSameTrack(at(294, 226, 0, 'before'), at(245, 302))).toBe(true);
+    expect(isSameTrack(at(294, 226), at(294, 600))).toBe(false);
+    expect(isSameTrack(at(294, 226), at(294, 226, 90))).toBe(false);
+    expect(isSameTrack(at(294, 226, 90), at(294, 226, -90))).toBe(true);
+    // Far out from a star, a little more or less is all one.
+    expect(isSameTrack(at(294, 1300, 90), at(294, 2500, 0))).toBe(true);
+  });
+});
+
+describe('the sides on which a ship may arrive', () => {
+  const ring = { radius: 100, least: 100, course: [0, 0, 1], up: [0, 1, 0] } as const;
+  const arrival = {
+    ...ring,
+    course: [0, 0, 1],
+    up: [0, 1, 0],
+    own: { right: 0, up: 0 },
+  } as Arrival;
+  const sideOf = (sides: Arrival['sides'], degrees: number): number => {
+    const a = (degrees * Math.PI) / 180;
+    const [right, up] = onRing({ ...arrival, sides }, [Math.cos(a), Math.sin(a)]);
+    expect(Math.hypot(right, up)).toBeCloseTo(1);
+    return (Math.atan2(up, right) * 180) / Math.PI;
+  };
+
+  it('are all free unless the map says otherwise', () => {
+    expect(sideOf(undefined, -100)).toBeCloseTo(-100);
+  });
+
+  it('keep a mark that is on one of them, and turn any other to the nearest end', () => {
+    const sides = [[115, 170]] as const;
+    expect(sideOf(sides, 140)).toBeCloseTo(140);
+    expect(sideOf(sides, 60)).toBeCloseTo(115);
+    expect(sideOf(sides, -150)).toBeCloseTo(170);
+    // Across the back, and with more than one to choose from.
+    expect(sideOf([[150, 200]], -170)).toBeCloseTo(-170);
+    expect(
+      sideOf(
+        [
+          [-30, 60],
+          [150, 200],
+        ],
+        100,
+      ),
+    ).toBeCloseTo(60);
+  });
 });

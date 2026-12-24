@@ -1,7 +1,7 @@
 import { acos, clamp, cos, exp, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { crossingSeconds, FULL_CHARGE } from './clocks';
-import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
+import { FEW_STARTS, type Flown, fly, LONGEST, type Past, type Shape, STARTS } from './fly';
 import {
   beside,
   cross,
@@ -122,6 +122,8 @@ const TUNING = {
   same: { side: 40, height: 60, heightShare: 0.4, speed: 0.25, swept: 100 },
   /** Two ways on one side of a star are two roads when their heights differ by more than this share of its bright light's reach. */
   road: 0.5,
+  /** So many times as high as a star's bright light reaches, a road has nothing to do with that star. */
+  wide: 2,
   /** The first and the last changes that a climb tries, cu, and the share of a speed or a charge that goes with 100 cu. */
   stride: [130, 12],
   share: 0.25,
@@ -213,22 +215,39 @@ function isSamePlace(a: Shape, b: Shape): boolean {
 }
 
 function isSameSide(a: Shape, b: Shape): boolean {
-  const turn = Math.abs(a.side - b.side) % 360;
-  return (
-    a.star === b.star &&
-    a.other === b.other &&
-    a.isGap === b.isGap &&
-    Math.min(turn, 360 - turn) <= TUNING.same.side
-  );
+  return a.star === b.star && a.other === b.other && a.isGap === b.isGap && isAlike(a.side, b.side);
+}
+
+type Height = Pick<Past, 'height' | 'bright'>;
+
+/** Whether two sides, in degrees, are nearly one. */
+function isAlike(a: number, b: number): boolean {
+  const turn = Math.abs(a - b) % 360;
+  return Math.min(turn, 360 - turn) <= TUNING.same.side;
 }
 
 const mirrored = (shape: Shape): Shape =>
   shape.hasMirror ? { ...shape, side: -shape.side } : shape;
 
-/** One road: the same side of the same star, or its mirror image, and not so far over one another that a player sees two. */
-export const isSameTrack = (a: Shape, b: Shape): boolean =>
-  Math.abs(a.height - b.height) <= TUNING.road * a.bright &&
-  (isSameSide(a, b) || isSameSide(mirrored(a), b));
+/**
+ * One road: the same side of the same star, or its mirror image, and not so far over one another that a player sees two.
+ * Where there are several stars it has to be so at each of them. Which one was the nearest, and whether another counted as
+ * close, can turn on a few cu, so that says nothing here.
+ */
+export function isSameTrack(a: Shape, b: Shape): boolean {
+  if (a.past.length < 2 || b.past.length < 2)
+    return isNear(a, b) && (isSameSide(a, b) || isSameSide(mirrored(a), b));
+  const isSame = (turn: number): boolean =>
+    a.past.every((at, i) => {
+      const other = b.past[i]!;
+      const isWide = Math.min(at.height, other.height) > TUNING.wide * at.bright;
+      return isWide || (isNear(at, other) && isAlike(turn * at.side, other.side));
+    });
+  return isSame(1) || (a.hasMirror && isSame(-1));
+}
+
+const isNear = (a: Height, b: Height): boolean =>
+  Math.abs(a.height - b.height) <= TUNING.road * a.bright;
 
 /**
  * The same, or a mirror image: the way over a star and the way under it. The mirror is the plane through the way in, every
