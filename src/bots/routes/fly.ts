@@ -46,11 +46,13 @@ export interface Flown {
   depth: number;
   /** The cu that it kept to spare over the height that hands can hold at every star. Less than 0 where it grazed one. */
   spare: number;
+  /** How fast it was where it came nearest to the last star on its way, cu/s. */
+  passing: number;
   /**
    * Its slowest speed while the light was at least half as strong as the strongest on its way, cu/s. The speed at the
    * nearest point would call a ship fast that dives in at full speed and brakes there to stay.
    */
-  passing: number;
+  inLight: number;
   hits: number;
   fuel: number;
   top: number;
@@ -145,7 +147,8 @@ export function fly(
     spare: Math.min(
       ...passes.map((p, i) => p.tell().height - TUNING.graze * place.stars[i]!.radius),
     ),
-    passing: slowestIn(light),
+    passing: passes[lastPass(passes)]!.tell().speed,
+    inLight: slowestIn(light),
     hits: s.hits,
     fuel: s.fuel,
     top,

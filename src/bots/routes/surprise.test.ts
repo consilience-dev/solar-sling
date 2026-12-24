@@ -18,6 +18,7 @@ const run = (seconds: number, side: number): Run => ({
   },
   charge: 1,
   passing: 300,
+  inLight: 300,
   finish: seconds,
   ship: seconds + 20,
 });

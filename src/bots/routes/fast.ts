@@ -1,6 +1,6 @@
 import type { Plan } from './pilot';
 import type { Check } from './report';
-import { bar, clockName, least, percent, type Runs, secs } from './runs';
+import { bar, clockName, least, percent, type Run, type Runs, secs } from './runs';
 import {
   CLOCKS,
   type Clock,
@@ -8,14 +8,15 @@ import {
   type Effort,
   inBatches,
   type Job,
-  passingOf,
+  type Pace,
+  paceOf,
   routesOf,
   type Tried,
 } from './search';
 
 /** FB4, Z24a: whether a pilot who flies past the star at full speed is nearly as well off as one who slows down for it. */
 const TUNING = {
-  /** Full speed is never less than this in the strong light, cu/s. */
+  /** Full speed, cu/s. */
   speed: 500,
   /** So little behind the pilot's own best is near enough. */
   behind: 0.03,
@@ -25,7 +26,12 @@ const TUNING = {
   share: 0.4,
 };
 
-const isFast = (t: Tried): boolean => passingOf(t) >= TUNING.speed;
+/** The first is the planner's and is held. The second is only there to read: it leaves out a ship that dives in fast and then brakes in the light. */
+const PACES: readonly Pace[] = ['passing', 'inLight'];
+const inWords: Record<Pace, string> = {
+  passing: `that passes the last star at ${TUNING.speed} cu/s or more`,
+  inLight: `that never falls below ${TUNING.speed} cu/s in the strong light`,
+};
 
 /** The same plan, but fast round every star. */
 function quickened(plan: Plan): Plan {
@@ -39,12 +45,29 @@ function quickened(plan: Plan): Plan {
   };
 }
 
-/** Searches once more, from all that was found, for the best that either pilot does without slowing down in the light. */
+/** Searches once more, from all that was found, for the best that either pilot does at full speed, in either sense. */
 export async function fastRoads(
   crew: Crew,
   effort: Effort,
   known: { perfect: readonly Tried[]; steady: readonly Tried[] },
 ): Promise<{ perfect: Tried[]; steady: Tried[] }> {
+  const perfect: Tried[] = [];
+  const steady: Tried[] = [];
+  for (const pace of PACES) {
+    const found = await atPace(pace, crew, effort, known);
+    perfect.push(...found.perfect);
+    steady.push(...found.steady);
+  }
+  return { perfect, steady };
+}
+
+async function atPace(
+  pace: Pace,
+  crew: Crew,
+  effort: Effort,
+  known: { perfect: readonly Tried[]; steady: readonly Tried[] },
+): Promise<{ perfect: Tried[]; steady: Tried[] }> {
+  const isFast = (t: Tried): boolean => paceOf(pace, t) >= TUNING.speed;
   const count = (of: number): number => Math.max(1, Math.ceil(of * TUNING.share));
   let seed = effort.seed;
   const climbs = (
@@ -56,7 +79,7 @@ export async function fastRoads(
       plan,
       seed: seed++,
       isBound: false,
-      passing: TUNING.speed,
+      fast: { pace, speed: TUNING.speed },
       ...more,
     }));
   const best = (all: readonly Tried[], clock: Clock, most: number): Tried[] =>
@@ -114,26 +137,29 @@ export async function fastRoads(
 
 /** Z24a, judged on every run that was found, of one search or of several. */
 export const fastChecks = (runs: Runs): Check[] =>
-  (['perfect', 'steady'] as const).flatMap((who) =>
-    (['ship', 'finish'] as const).map((clock): Check => {
-      const all = runs[who];
-      const fast = all.filter((r) => r.passing >= TUNING.speed);
-      const base = {
-        id: 'Z24a',
-        asks: `Is the ${who} pilot's best run that never falls below ${TUNING.speed} cu/s in the strong light within ${bar(TUNING.behind)} of their best of all, on the ${clockName[clock]}?`,
-        isHeld: clock === 'ship',
-      };
-      if (all.length === 0) return { ...base, verdict: 'fail', says: 'no run arrives' };
-      const best = least(all, clock);
-      const own = `${secs(best[clock])}, down to ${best.passing.toFixed(0)} cu/s (${best.name})`;
-      if (fast.length === 0)
-        return { ...base, verdict: 'fail', says: `no fast run arrives. The best takes ${own}` };
-      const quick = least(fast, clock);
-      const behind = quick[clock] / best[clock] - 1;
-      return {
-        ...base,
-        verdict: behind <= TUNING.behind ? 'pass' : 'fail',
-        says: `${secs(quick[clock])}, down to ${quick.passing.toFixed(0)} cu/s, with ${quick.charge.toFixed(2)} at the gate after ${secs(quick.finish)} (${quick.name}), ${percent(behind)} behind the best, ${own}. ${fast.length} of ${all.length} runs are fast`,
-      };
-    }),
+  PACES.flatMap((pace) =>
+    (['perfect', 'steady'] as const).flatMap((who) =>
+      CLOCKS.map((clock) => fastCheck(pace, who, clock, runs[who])),
+    ),
   );
+
+function fastCheck(pace: Pace, who: 'perfect' | 'steady', clock: Clock, all: Run[]): Check {
+  const base = {
+    id: 'Z24a',
+    asks: `Is the ${who} pilot's best run ${inWords[pace]} within ${bar(TUNING.behind)} of their best of all, on the ${clockName[clock]}?`,
+    isHeld: pace === 'passing' && clock === 'ship',
+  };
+  if (all.length === 0) return { ...base, verdict: 'fail', says: 'no run arrives' };
+  const told = (r: Run): string => `${secs(r[clock])} at ${r[pace].toFixed(0)} cu/s (${r.name})`;
+  const best = least(all, clock);
+  const fast = all.filter((r) => r[pace] >= TUNING.speed);
+  if (fast.length === 0)
+    return { ...base, verdict: 'fail', says: `no fast run arrives. The best takes ${told(best)}` };
+  const quick = least(fast, clock);
+  const behind = quick[clock] / best[clock] - 1;
+  return {
+    ...base,
+    verdict: behind <= TUNING.behind ? 'pass' : 'fail',
+    says: `${told(quick)}, ${percent(behind)} behind the best, ${told(best)}. It has ${quick.charge.toFixed(2)} at the gate after ${secs(quick.finish)}. ${fast.length} of ${all.length} runs are fast`,
+  };
+}

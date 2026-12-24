@@ -23,7 +23,7 @@ import {
   isSameRoute,
   type Job,
   obviousPlans,
-  passingOf,
+  paceOf,
   routesOf,
   score,
   searchRoutes,
@@ -477,7 +477,8 @@ const runsOf = (all: Tried[]): Run[] =>
       charge,
       finish,
       ship,
-      passing: passingOf(tried),
+      passing: paceOf('passing', tried),
+      inLight: paceOf('inLight', tried),
       shape: tried.shape,
     }));
 

@@ -183,8 +183,10 @@ export const score = (clock: Clock, { flights }: Tried): number =>
 
 /** The nearest that its flights came to the surface of the star that the gate asks for, on the average, cu. */
 export const depthOf = ({ flights }: Tried): number => mean(flights.map((f) => f.depth));
-/** Their slowest speed in the strong light, on the average, cu/s. */
-export const passingOf = ({ flights }: Tried): number => mean(flights.map((f) => f.passing));
+/** Two ways to say how fast a road goes past the star: at the nearest point of the last star, or at the slowest in the strong light. */
+export type Pace = 'passing' | 'inLight';
+/** Its flights' pace, on the average, cu/s. */
+export const paceOf = (pace: Pace, { flights }: Tried): number => mean(flights.map((f) => f[pace]));
 /** The nearest that they came to any star, over the height that hands can hold there. The flight that speaks for the rest may not graze one either. */
 export function spareOf({ flights, shape }: Tried): number {
   const middle = flights.find((f) => f.shape === shape);
@@ -442,6 +444,12 @@ function obviousAt(star: Star, number: number): Plan[] {
 export const mayBecome = (start: Tried, now: Tried, isBound: boolean): boolean =>
   (!isBound || isSameRoute(start.shape, now.shape)) && (!isTwice(start) || isTwice(now));
 
+interface Fast {
+  pace: Pace;
+  /** cu/s */
+  speed: number;
+}
+
 /** Makes a plan better on a clock by small changes, large ones first. */
 function climb(
   place: Place,
@@ -453,7 +461,7 @@ function climb(
   isBound: boolean,
   within = Number.POSITIVE_INFINITY,
   above?: number,
-  passing = 0,
+  fast?: Fast,
 ): Tried {
   const rng = makeRng(seed);
   /** Behind `within`, and nearer to the star than `above`, it costs so much that a climb may begin there and comes in. */
@@ -463,7 +471,7 @@ function climb(
     score(clock, t) +
     TUNING.outside * Math.max(0, score('ship', t) - within) +
     TUNING.tooDeep * tooDeep(t) +
-    TUNING.tooSlow * Math.max(0, passing - passingOf(t));
+    TUNING.tooSlow * (fast ? Math.max(0, fast.speed - paceOf(fast.pace, t)) : 0);
   /** A climb on both clocks tries all charges, as one for the ship's clock does. */
   const kind = within === Number.POSITIVE_INFINITY ? clock : 'ship';
   let best = start;
@@ -615,8 +623,8 @@ export type Job =
       within?: number;
       /** It should come no nearer than this to the surface of the star that the gate asks for, cu, and graze no star. */
       above?: number;
-      /** It should never be slower than this in the strong light, cu/s. */
-      passing?: number;
+      /** It should go past the star at least so fast. */
+      fast?: Fast;
     };
 
 /** Does the jobs, in any order, and gives their results in the order of the jobs. */
@@ -645,7 +653,7 @@ export function work(place: Place, job: Job): Tried[] {
       job.isBound,
       job.within,
       job.above,
-      job.passing,
+      job.fast,
     ),
   ];
 }
