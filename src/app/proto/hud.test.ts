@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
+import { courseTitle, LIGHTHOUSE_AT, PAIR_AT } from './courses';
 import { Hud, type HudActions } from './hud';
 import { LessonDesk } from './lessons';
 import { DEFAULTS } from './tune';
@@ -25,10 +26,10 @@ function page(isOffered: boolean) {
 }
 
 /** Everything that stands on the page before the first flight: the start card and the Sliders panel. */
-function wordsOf(isOffered: boolean, hasBoosts = true): string {
+function wordsOf(isOffered: boolean, hasBoosts = true, title = 'Course 1'): string {
   const { root, hud } = page(isOffered);
   hud.hasBoosts = hasBoosts;
-  hud.showStart('rocket', false);
+  hud.showStart('rocket', title);
   return root.textContent ?? '';
 }
 
@@ -59,4 +60,14 @@ it('says to turn the nose first where a swing would go away from the target', ()
   expect(said(true)).toBe(
     'Too fast for the gate. Nose toward it, then hold V to swing, costs speed',
   );
+});
+
+it('says on the start card which system it is, and what there is to do', () => {
+  for (const number of [LIGHTHOUSE_AT, PAIR_AT]) {
+    const words = wordsOf(false, false, courseTitle(number));
+    expect(words).toContain(courseTitle(number));
+    expect(words).toContain('until the gate opens');
+    expect(words).toContain('Ring courses');
+    expect(words).not.toContain('Momentum flight');
+  }
 });

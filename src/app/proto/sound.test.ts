@@ -45,6 +45,13 @@ describe("the prototype's events as the game's sounds", () => {
     expect(types).toEqual(['dodge', 'dodgeReset']);
   });
 
+  it('makes more of a star that opens the gate than of a ring', () => {
+    const heard = (isStar: boolean) =>
+      toGameEvents([{ type: 'gate', index: 0 }], 4, 0, [], () => isStar).map((e) => e.type);
+    expect(heard(true)).toEqual(['tetherRelease']);
+    expect(heard(false)).toEqual(['ringPass']);
+  });
+
   it('ends a flight as an arrival or a wreck', () => {
     expect(toGameEvents([{ type: 'arrive' }], 4, 0)[0]).toMatchObject({
       type: 'arrive',

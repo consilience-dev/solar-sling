@@ -51,6 +51,8 @@ const numberOf = (kind: string, seed = 1): number =>
 /** The first flight of the lessons, which end well before the other courses begin. */
 export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
+/** Not next to the Lighthouse: the numbers between are the canyon's, which is on its way. */
+export const PAIR_AT = -5;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
 export const FIRST_RINGS = 1;
@@ -66,6 +68,7 @@ const APART: Readonly<Record<number, string>> = {
   [FREE_FLIGHT]: 'open',
   [ROW]: 'row',
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
+  [PAIR_AT]: 'pair',
 };
 
 /** Which flight of the lessons has a number, or undefined for any other course. */
@@ -102,6 +105,7 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
 }
 
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
+export const PAIR = chooseCourse(PAIR_AT, 1);
 
 /** What the page calls the course with a number, at the start of a line. */
 export function courseTitle(number: number): string {
