@@ -73,6 +73,6 @@ Rings, rocks and pickups are the same either way. `keel.flight.test.ts` holds th
 
 ## The first three courses
 
-`makeLadderMap(1 | 2 | 3, { density, hasKeel })` gives them. The first is the first map. The second has the same rings and the third has a climb and sharper turns, but no hairpin. The mist gets thinner from one to the next with a keel (drag 0.45, 0.36, 0.33). Without one it stays thick, because a pilot who has never flown does not arrive otherwise.
+`makeLadderMap(1 | 2 | 3, { density, hasKeel })` gives them. The first is the first map. The second has the same rings and the third has a climb and sharper turns, but no hairpin. The mist gets thinner from one to the next with a keel (drag 0.45, 0.36, 0.33). A ship without one has mist on the first only (0.8), so that the others are as they always were for it.
 
-`ladder.flight.test.ts` holds each to the floor on both ships: a first-timer arrives in at least 8 of 9 flights, with 1.5 hits on average at most. With a keel the engine still has to pay by 15%, and the mist has to hold the ship to four fifths of the fair speed of the slowest corner.
+`ladder.flight.test.ts` holds them to the floor, with a keel on all three and without one on the first: a first-timer arrives in at least 8 of 9 flights, with 1.5 hits on average at most. With a keel the engine still has to pay by 15%, and the mist has to hold the ship to four fifths of the fair speed of the slowest corner.

@@ -100,7 +100,7 @@ const VERSIONS: Readonly<Record<string, number>> = {
 const DENSITY = { min: 0.5, max: 2 };
 
 /**
- * Which course has a number, from 1: a gentle ring map filled with mist, the same with thinner mist, one with a climb, the
+ * Which course has a number, from 1: a gentle ring map filled with mist, the same with thinner mist or none, one with a climb, the
  * three rings between belts, two new ring maps with a hairpin, a corner round a star, hulls to glide on, the side of
  * a giant planet, the ring map that course 3 had with its hairpin, and then new ring maps without end. For a ship with
  * a keel the gas is thinner on some and the par is that of a pilot who uses the engine. `density` scales the rocks and leaves rings, wisps and orbs alone. A recorded run keeps
