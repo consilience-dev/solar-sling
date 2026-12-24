@@ -812,6 +812,7 @@ class Page {
       hits: s.hits,
       hull: s.hull,
       hullOf: HULL,
+      isSafe: false,
       ...ringsOf(s),
       goneBackFor: this.lock.goneBackFor,
       longestChain: s.longestChain,

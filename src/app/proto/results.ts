@@ -13,6 +13,8 @@ export interface FlightReport {
   hits: number;
   hull: number;
   hullOf: number;
+  /** The ship cannot be wrecked on this course. */
+  isSafe: boolean;
   gates: number;
   gatesOf: number;
   bonus: number;

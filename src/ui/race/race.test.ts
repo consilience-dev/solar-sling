@@ -9,7 +9,9 @@ import {
   headline,
   hitsText,
   lightRange,
+  parText,
   percent,
+  titleOf,
   yearsText,
 } from './text';
 
@@ -38,6 +40,8 @@ const RESULT: ResultData = {
   seconds: 48.3,
   rings: { taken: 6, of: 6 },
   hits: 0,
+  isSafe: false,
+  par: null,
   medal: { name: 'Pilot', tone: 'silver' },
   best: null,
   isBest: true,
@@ -51,6 +55,25 @@ const RESULT: ResultData = {
 };
 
 describe('the words of a race', () => {
+  it('says the hits first where a ship cannot be wrecked, and a clean flight as one', () => {
+    expect(titleOf({ ...RESULT, hits: 5 })).toBe('You arrived');
+    expect(titleOf({ ...RESULT, hits: 5, isSafe: true })).toBe('You arrived with 5 hits');
+    expect(titleOf({ ...RESULT, hits: 0, isSafe: true })).toBe('A clean flight');
+  });
+
+  it('says whether the par was beaten: with every ring, and with few hits where that is asked', () => {
+    const par = { seconds: 51, hits: null };
+    expect(parText(RESULT)).toBe('');
+    expect(parText({ ...RESULT, par, hits: 5 })).toBe('Par 51.0 s: beaten');
+    expect(parText({ ...RESULT, par, seconds: 52 })).toBe('Par 51.0 s');
+    expect(parText({ ...RESULT, par, rings: { taken: 5, of: 6 } })).toBe('Par 51.0 s');
+    const strict = { ...par, hits: 1 };
+    expect(parText({ ...RESULT, par: strict, hits: 1 })).toBe('Par 51.0 s: beaten');
+    expect(parText({ ...RESULT, par: strict, hits: 2 })).toBe(
+      'Par 51.0 s: beaten only with 1 hit or none',
+    );
+  });
+
   it('gives light speed as many nines as it takes, and never all of it', () => {
     expect([0.66, 0.984, 0.995, 0.9995, 0.99999].map(percent)).toEqual([
       '66%',

@@ -9,6 +9,7 @@ export const report: FlightReport = {
   hits: 1,
   hull: 3,
   hullOf: 4,
+  isSafe: false,
   gates: 2,
   gatesOf: 3,
   goneBackFor: 1,

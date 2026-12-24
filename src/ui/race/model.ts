@@ -86,6 +86,10 @@ export interface ResultData {
   seconds: number;
   rings: { taken: number; of: number };
   hits: number;
+  /** The ship cannot be wrecked on this course, so the result says plainly how often it was hit. */
+  isSafe: boolean;
+  /** The time to beat, and how many hits a flight that beats it may take. Null where there is none. */
+  par: { seconds: number; hits: number | null } | null;
   /** Null when none was won. */
   medal: { name: string; tone: MedalTone } | null;
   /** The pilot's best before this flight, or null when there was none. */
