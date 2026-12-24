@@ -6,6 +6,8 @@ export {
   firstTimer,
   handsOffPilot,
   idle,
+  type Line,
+  linePilot,
   neverLiftsPilot,
   type Pilot,
   type RowMove,

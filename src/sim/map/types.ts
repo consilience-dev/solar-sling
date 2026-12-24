@@ -150,7 +150,7 @@ export interface Visitor extends Ship {
   bellyNear: boolean;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
-  /** Of the light it has to gather, 0 to 1, and the share that comes in at this moment, 1/s. */
+  /** Of the light it has to gather: 1 is enough, and more goes on counting. And the share that comes in now, 1/s. */
   charge: number;
   light: number;
   /** Seconds until the collector is out again after a hit. No light comes in before that. */
