@@ -1,3 +1,4 @@
+export { type Line, linePilot } from './line-pilot';
 export {
   carefulPilot,
   casualPilot,

@@ -1285,7 +1285,10 @@ describe('a star to charge at', () => {
     const taken = hold(s, {}, 1).filter((e) => e.type === 'gate');
     expect(taken).toHaveLength(1);
     expect(taken[0]).toMatchObject({ index: 0 });
-    expect(s).toMatchObject({ charge: 1, light: 0, outcome: null });
+    // The rest is for the way to the next star.
+    expect(hold(s, {}, 1).filter((e) => e.type === 'gate')).toEqual([]);
+    expect(s.charge).toBeCloseTo(1.2);
+    expect(s.outcome).toBeNull();
   });
 
   it('is not taken by flying through', () => {
