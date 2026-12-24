@@ -1,12 +1,16 @@
 export {
   carefulPilot,
   casualPilot,
+  enginePilot,
   type FirstTool,
   firstTimer,
   handsOffPilot,
   idle,
+  neverLiftsPilot,
   type Pilot,
   type RowMove,
+  racerPilot,
   rowPilot,
+  slingerPilot,
   straightPilot,
 } from '../modes/ring-race/index';

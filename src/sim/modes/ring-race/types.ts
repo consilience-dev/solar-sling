@@ -1,4 +1,4 @@
-import type { ShipTuning } from '../../flight/index';
+import type { ShipEvent, ShipTuning } from '../../flight/index';
 import type { MapTuning, Target, Visitor, WorldMap } from '../../map/index';
 
 /**
@@ -32,7 +32,9 @@ export interface RaceState extends Omit<Visitor, 'leg' | 'tuning' | HandState> {
   hull: number;
   /** Counts for the results. */
   hits: number;
-  /** How often the charge came back: from a skim or a glide, and from a ring. */
+  /** Rocks that burst on the field of a dodge. */
+  rocksBroken: number;
+  /** How often the charge came back: from a skim, a glide or a broken rock, and from a ring. */
   flipResets: number;
   gateResets: number;
   /** Rocks passed close by, belly first. */
@@ -54,9 +56,15 @@ type HandState =
   | 'yawRate'
   | 'rollRate'
   | 'dodgeWasDown'
+  | 'keelWait'
+  | 'travel'
+  | 'finOpen'
+  | 'leadWait'
   | 'dodgeSafe'
   | 'boostWasDown'
   | 'hangV'
+  | 'goal'
+  | 'slingWasDown'
   | 'landing'
   | 'landed'
   | 'landedAt'
@@ -70,18 +78,23 @@ export interface Race extends RaceState, Pick<Visitor, HandState> {
   events: RaceEvent[];
 }
 
+type SlingEvent<Type> = Extract<ShipEvent, { type: Type }>;
+
 export interface RaceEvent {
   /**
+   * `break`: a rock burst on the field of a dodge, unlike a `hit`.
    * `empty`: the last of the fuel has just burned. `dodgeEmpty`: a press of the dodge without a charge.
    * `dodgeReady`: the charge came back by distance flown. `flipReset`: a gate or a rock gave it back.
    * `skim`: a rock was passed close by, belly first. `skimBoost`: that gave a boost, as the charge was there.
    * `chainGrow`: a second ring or a later one of a chain, `chainBreak`: such a chain ran out of time.
    * `nearMiss`: a rock was passed close by with the underside turned away.
+   * `sling`: its anchor holds, there. `slingEnd`: it is in again. `slingNo`: a press threw nothing.
    * `glide`: the ship has landed on its field and glides on a surface. `bounce`: the field threw it back.
    * `mistIn`, `mistOut`: the ship entered or left the mist.
    */
   type:
     | 'hit'
+    | 'break'
     | 'wisp'
     | 'orb'
     | 'gate'
@@ -90,6 +103,9 @@ export interface RaceEvent {
     | 'boost'
     | 'dodge'
     | 'stall'
+    | 'sling'
+    | 'slingEnd'
+    | 'slingNo'
     | 'glide'
     | 'bounce'
     | 'dodgeEmpty'
@@ -117,8 +133,10 @@ export interface RaceEvent {
   gain?: number;
   /** For the events of a chain: its rings. */
   chain?: number;
-  /** For a flip reset: what gave the charge back. */
-  cause?: 'gate' | 'skim' | 'glide';
+  /** For a flip reset: what gave the charge back. For the end of a sling: what ended it. */
+  cause?: 'gate' | 'skim' | 'glide' | 'break' | SlingEvent<'slingEnd'>['cause'];
+  /** For a sling that was not thrown. */
+  why?: SlingEvent<'slingNo'>['why'];
 }
 
 export interface RaceTuning extends ShipTuning, MapTuning {

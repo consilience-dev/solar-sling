@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse } from './adapter';
+import type { Ship } from './commands';
 import { defaultTuning, GhostRace } from './ghost-race';
 
 const ENTRY_W = 0.8;
@@ -13,9 +14,14 @@ const ME = { name: 'Zib', rung: 'player', when: 0 } as const;
 type Change = (tuning: momentum.FlightTuning, seconds: number) => void;
 
 /** A flight of the player's, with a test pilot for hands. */
-function fly(cruise: number, change?: Change, course = COURSE): ghosts.GhostRun {
+function fly(
+  cruise: number,
+  change?: Change,
+  course = COURSE,
+  ship: Ship = 'keel',
+): ghosts.GhostRun {
   const leg = course === COURSE ? LEG : buildCourse(course);
-  const tuning = defaultTuning(leg, MODEL);
+  const tuning = defaultTuning(leg, MODEL, ship);
   const flight = momentum.createFlight(leg, ENTRY_W, tuning);
   const recorder = new ghosts.FlightRecorder(flight, course);
   const pilot = momentum.carefulPilot({ cruise });
@@ -74,6 +80,30 @@ describe('the ghosts of a course', () => {
     for (let frame = 0; frame < 600; frame++) made.work();
     expect(made.rivals().map(({ id }) => id)).toEqual(['cadet', 'pilot', 'ace']);
     expect(onOf(made)).toEqual(['pilot']);
+  });
+
+  it('take only what a frame can spare while the player flies', () => {
+    const readyAfter = (millisecondsALook: number): number => {
+      const made = new GhostRace(ENTRY_W, MODEL);
+      begin(made);
+      let now = 0;
+      const clock = (): number => {
+        now += millisecondsALook;
+        return now;
+      };
+      let frames = 0;
+      while (made.rivals().length === 0 && frames < 3000) {
+        made.work(true, clock);
+        frames += 1;
+      }
+      return frames;
+    };
+    // On a fast computer they are ready as soon as on a card, on a slow one the flight comes first.
+    const quick = readyAfter(0);
+    expect(quick).toBeLessThan(100);
+    expect(readyAfter(0.4)).toBeGreaterThan(4 * quick);
+    expect(readyAfter(5)).toBeGreaterThan(readyAfter(0.4));
+    expect(readyAfter(5)).toBeLessThan(3000);
   });
 
   it('fly beside the player on the same clock, with each of their moves once', () => {
@@ -172,6 +202,35 @@ describe('the player against them', () => {
   });
 });
 
+describe('ships with a keel and ships without', () => {
+  const without = { leg: LEG, tuning: defaultTuning(LEG, MODEL, 'free') };
+
+  it('have their own ghosts and their own best', () => {
+    const made = race();
+    made.finish(runs.quick);
+    expect(made.best).not.toBeNull();
+    made.start(COURSE, without);
+    expect(made.best).toBeNull();
+    expect(made.rivals()).toEqual([]);
+    begin(made);
+    expect(made.best).not.toBeNull();
+    expect(made.rivals().length).toBeGreaterThan(3);
+  });
+
+  it('are not raced against each other from a run code either', () => {
+    const made = race();
+    const result = made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, 'free'))!);
+    expect(result).toMatchObject({ ok: true, isHere: false });
+    expect(result.words).toBe('Zib is in the list. It is on course 2, in free flight, as before.');
+    expect(made.rivals()).toHaveLength(3);
+    expect(made.paste(ghosts.writeRunCode(fly(140, undefined, COURSE, 'both'))!).words).toBe(
+      'Zib is in the list. It is on course 2, with the keel and the sling.',
+    );
+    made.start(COURSE, without);
+    expect(made.rivals().map(({ name }) => name)).toEqual(['Zib']);
+  });
+});
+
 describe('a pasted run', () => {
   it('joins the list, switched on, and only once', () => {
     const made = race();
@@ -203,7 +262,8 @@ describe('a pasted run', () => {
     const words = (run: ghosts.GhostRun): string => made.paste(ghosts.writeRunCode(run)!).words;
     expect(made.paste('hello')).toEqual({ ok: false, words: ghosts.CODE_WORDS.notACode });
     const hands = runs.middle.hands.slice();
-    hands[40]! += 9;
+    // The stick of the fifth change.
+    hands[4 * (runs.middle.handNames.axes.length + 1)]! += 9;
     expect(words({ ...runs.middle, hands })).toMatch(/does not fly the way it says/);
     const { course, rules } = runs.middle;
     const lost: ghosts.GhostCourse = { ...course, options: [['density', 1e4]] };

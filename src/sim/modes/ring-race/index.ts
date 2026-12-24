@@ -1,11 +1,15 @@
 export {
   carefulPilot,
   casualPilot,
+  enginePilot,
   type FirstTool,
   firstTimer,
   handsOffPilot,
   idle,
+  neverLiftsPilot,
   type Pilot,
+  racerPilot,
+  slingerPilot,
   straightPilot,
 } from './pilots';
 export { type RowMove, rowPilot } from './row-pilot';

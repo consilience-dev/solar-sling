@@ -18,7 +18,13 @@ picture has to fit it.
 | Ship                                 | `ship.ts`, its new parts in `trim.ts` | `saucer-sheet`       |
 | Named places on the ship             | `points.ts`                           |                      |
 | Scoop that opens in gas              | `scoop.ts`                            | `saucer-scoop`       |
+| Hoops that the ship turns against    | `spin-hoops.ts`                       | `momentum-turn-`     |
+| White rims of what the drift takes   | `ahead.ts`, drawn by `hud.ts`         | `momentum-ahead-`    |
 | Elastic field under the belly        | `field.ts`                            | `momentum-hull-`     |
+| Keel and its wake                    | `keel.ts`                             | `momentum-keel-`     |
+| Sling: knot and line                 | `sling.ts`                            | `momentum-sling`     |
+| Shell of a dodge, rock that it broke | `shell.ts`, `shards.ts`               | `momentum-break`     |
+| Will the ship make the next ring     | `approach.ts`, on `solid-rings.ts`    | `momentum-approach-` |
 | Trail                                | `trail.ts`                            | `momentum-`          |
 | Engine fire, dodge jets, sparks      | `fx.ts`                               | `momentum-`          |
 | Bent light of a dodge and a stall    | `haze.ts`                             | `momentum-haze-`     |
@@ -30,6 +36,7 @@ picture has to fit it.
 | Moon, station and wreck as landmarks | `landmark-body.ts`                    | `momentum-landmark-` |
 | Planet, large black hole             | `landmark-world.ts`, `../worlds/`     | `momentum-landmark-` |
 | Gas at rest                          | `mist.ts`                             | `momentum-mist`      |
+| Dust of a planet's ring              | `ring-dust.ts`                        | `momentum-flank-`    |
 | Gas that flows                       | `flowing.ts`                          | `momentum-corner-`   |
 | Dust                                 | `../cruise/motes.ts`                  | `momentum-speed-`    |
 | Folds behind the ship, galaxy's band | `banks.ts`                            | `momentum-horizon-`  |

@@ -18,7 +18,16 @@ import {
   padPreset,
 } from '../controls/bindings';
 import type { Device, Engine } from '../controls/input';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import {
+  AGAIN_BUTTON,
+  COMMANDS,
+  canBeAgain,
+  commandsFor,
+  hasKeel,
+  hasSling,
+  isShip,
+  type Ship,
+} from './commands';
 
 /**
  * RocketSim's CAR_TORQUE_SCALE, which turns its CAR_AIR_CONTROL_TORQUE and CAR_AIR_CONTROL_DAMPING into
@@ -33,8 +42,13 @@ const TUNING = {
    * Defaults that were changed after pages had saved them: a page saved before that revision takes the new one
    * where it still has the old.
    */
-  revision: 2,
-  replaced: { deadzone: { before: 2, was: 0.15 } },
+  revision: 5,
+  replaced: {
+    deadzone: { before: 2, was: 0.15 },
+    dodgeDistance: { before: 3, was: 2000 },
+    dodgeKick: { before: 4, was: 70 },
+    stiffness: { before: 5, was: 0.45 },
+  },
   /**
    * Turning about pitch, yaw and roll: the force at full input, rad/s², and how fast a turn fades with the key
    * up, per second. `tidy` is for keys, which cannot feather as a stick can: it starts quicker and stops
@@ -66,6 +80,18 @@ export type Picture = 'high' | 'medium';
 export interface Settings extends CameraValues {
   thrust: number;
   turn: number;
+  ship: Ship;
+  keelBite: number;
+  keelGrip: number;
+  /** How far a full stick holds the nose ahead of the travel with the keel out, degrees. */
+  leadMost: number;
+  /** How far off the sling throws its anchor, cu, and the most that its line pulls, cu/s². */
+  slingReach: number;
+  slingPull: number;
+  /** The push of the jets at the nose, cu/s². */
+  reverse: number;
+  /** How much more a dodge does at 600 cu/s, as a share. */
+  dodgeKickGrowth: number;
   /** The model's steady flight: while it thrusts the ship goes where its nose points. */
   stabiliser: boolean;
   rocks: number;
@@ -99,6 +125,10 @@ export interface Settings extends CameraValues {
   edgeRush: boolean;
   /** Near a big world the view's down turns toward it. */
   worldIsDown: boolean;
+  /** The saucer shows the wheels that it turns against. */
+  wheels: boolean;
+  /** The next ring says whether the ship comes too fast for it. */
+  approach: boolean;
   invertPitch: boolean;
   turning: Turning;
   /** The controller shakes on a hit, a boost and a gate. */
@@ -113,6 +143,11 @@ export interface Settings extends CameraValues {
 }
 
 const MODEL_KEYS = [
+  'keelGrip',
+  'leadMost',
+  'slingReach',
+  'reverse',
+  'dodgeKickGrowth',
   'boostKick',
   'topSpeed',
   'dodgeKick',
@@ -135,6 +170,8 @@ export type SliderKey =
   | (typeof MODEL_KEYS)[number]
   | 'thrust'
   | 'turn'
+  | 'keelBite'
+  | 'slingPull'
   | 'rocks'
   | 'deadzone'
   | 'sensitivity';
@@ -162,6 +199,54 @@ export const SLIDERS: readonly Slider[] = [
     hint: 'how hard the engine pushes',
     min: 60,
     max: 360,
+    step: 10,
+  },
+  {
+    key: 'keelBite',
+    label: 'Keel bite',
+    hint: 'how hard the ship can turn its path, cu/s². 0 is the ship without a keel',
+    min: 0,
+    max: 480,
+    step: 20,
+  },
+  {
+    key: 'keelGrip',
+    label: 'Keel grip',
+    hint: 'how soon the ship follows a small turn',
+    min: 1,
+    max: 8,
+    step: 0.5,
+  },
+  {
+    key: 'leadMost',
+    label: 'Keel lead',
+    hint: 'how far a full stick holds the nose ahead of the travel, degrees',
+    min: 10,
+    max: 40,
+    step: 5,
+  },
+  {
+    key: 'slingReach',
+    label: 'Sling reach',
+    hint: 'how far off the anchor is, so how wide the circle, cu',
+    min: 60,
+    max: 240,
+    step: 20,
+  },
+  {
+    key: 'slingPull',
+    label: 'Sling strength',
+    hint: 'the most that its line pulls before it pays out, cu/s²',
+    min: 200,
+    max: 1600,
+    step: 100,
+  },
+  {
+    key: 'reverse',
+    label: 'Reverse thrust',
+    hint: 'push of the jets at the nose, cu/s²',
+    min: 0,
+    max: 120,
     step: 10,
   },
   {
@@ -222,6 +307,15 @@ export const SLIDERS: readonly Slider[] = [
     min: 0,
     max: 200,
     step: 10,
+  },
+  {
+    key: 'dodgeKickGrowth',
+    label: 'Dodge grows',
+    hint: 'how much more side speed at 600 cu/s, as a share',
+    fold: 'dodge',
+    min: 0,
+    max: 2,
+    step: 0.1,
   },
   {
     key: 'dodgeCut',
@@ -295,13 +389,17 @@ export const SLIDERS: readonly Slider[] = [
     max: 0.1,
     step: 0.01,
   },
-  cameraSlider('noseSeconds', 'Free camera follows the nose in', 'seconds, lower is closer'),
+  cameraSlider('swingSeconds', 'Swing follow', 'seconds, the same while you swing on the sling'),
   cameraSlider('swivelSpeed', 'Swivel speed', 'how fast the right stick looks around'),
   cameraSlider('fov', 'Field of view', 'degrees from side to side'),
   cameraSlider('distance', 'Distance', 'behind the ship'),
   cameraSlider('height', 'Height', 'above the ship'),
   cameraSlider('angle', 'Angle', 'degrees, below 0 looks down'),
-  cameraSlider('stiffness', 'Stiffness', '1 keeps the camera tied to the ship'),
+  cameraSlider(
+    'stiffness',
+    'Stiffness',
+    '1 ties the camera to the ship: it follows a turn at once',
+  ),
   cameraSlider('transitionSpeed', 'Transition speed', 'to another ring or the other camera'),
 ];
 
@@ -310,6 +408,14 @@ const { FLIGHT_TUNING: MODEL } = momentum;
 export const DEFAULTS: Readonly<Settings> = {
   thrust: 120,
   turn: 1,
+  ship: 'both',
+  keelBite: MODEL.keelBite,
+  keelGrip: MODEL.keelGrip,
+  leadMost: MODEL.leadMost,
+  slingReach: MODEL.slingReach,
+  slingPull: MODEL.slingPull,
+  reverse: MODEL.reverse,
+  dodgeKickGrowth: MODEL.dodgeKickGrowth,
   stabiliser: false,
   rocks: 1,
   // Rocket League's own.
@@ -337,6 +443,8 @@ export const DEFAULTS: Readonly<Settings> = {
   freeLooks: 'nose',
   edgeRush: true,
   worldIsDown: true,
+  wheels: true,
+  approach: true,
   ...CAMERA_VALUES,
   invertPitch: false,
   turning: 'auto',
@@ -358,9 +466,10 @@ export function cleanSettings(saved: unknown): Settings {
     if (typeof v === 'number' && Number.isFinite(v)) out[key] = Math.max(min, Math.min(max, v));
   }
   const revision = typeof from.revision === 'number' ? from.revision : 1;
-  const { deadzone } = TUNING.replaced;
-  if (revision < deadzone.before && from.deadzone === deadzone.was)
-    out.deadzone = DEFAULTS.deadzone;
+  for (const key of ['deadzone', 'dodgeDistance', 'dodgeKick', 'stiffness'] as const) {
+    const { before, was } = TUNING.replaced[key];
+    if (revision < before && from[key] === was) out[key] = DEFAULTS[key];
+  }
   if (from.engine === 'rocket' || from.engine === 'drive') out.engine = from.engine;
   // 'ship' is the free camera as an earlier version of the page saved it.
   if (from.camera === 'free' || from.camera === 'ship') out.camera = 'free';
@@ -373,6 +482,11 @@ export function cleanSettings(saved: unknown): Settings {
   if (from.freeLooks === 'travel') out.freeLooks = from.freeLooks;
   if (typeof from.edgeRush === 'boolean') out.edgeRush = from.edgeRush;
   if (typeof from.worldIsDown === 'boolean') out.worldIsDown = from.worldIsDown;
+  if (typeof from.wheels === 'boolean') out.wheels = from.wheels;
+  if (isShip(from.ship)) out.ship = from.ship;
+  // Before the sling there was only the choice of a keel or none.
+  else if (from.keel === false) out.ship = 'free';
+  if (typeof from.approach === 'boolean') out.approach = from.approach;
   if (typeof from.invertPitch === 'boolean') out.invertPitch = from.invertPitch;
   for (const turning of ['auto', 'tidy', 'steady', 'classic'] as const)
     if (from.turning === turning) out.turning = turning;
@@ -429,6 +543,8 @@ export function applySettings(
   const before = { ...tuning };
   tuning.thrust = settings.thrust;
   tuning.turnScale = settings.turn;
+  tuning.keelBite = hasKeel(settings.ship) ? settings.keelBite : 0;
+  tuning.slingPull = hasSling(settings.ship) ? settings.slingPull : 0;
   const { torque, damping, rollHeld } = TUNING.turning[turningFor(settings, device)];
   tuning.pitchTorque = torque[0]!;
   tuning.yawTorque = torque[1]!;

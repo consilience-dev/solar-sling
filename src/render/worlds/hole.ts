@@ -18,8 +18,10 @@ const TUNING = {
   /** Gas that glows from here to there, in horizon radii, and how hot it is at its inner edge, K. */
   gas: { inner: 3, outer: 8, tempK: 12_000 },
   spin: 0.5,
-  /** Seconds for a turn of the gas at one horizon radius, before Kepler slows it outward. Large things turn slowly. */
+  /** Seconds for a turn of the gas, counted at one horizon radius. Kepler makes it 5.2 times as long at the inner edge. */
   orbitSeconds: 26,
+  /** Light crosses so many cu in a second: 1 cu is 25 km on a map to scale. */
+  light: 11_992,
 };
 
 export interface HoleSpec {
@@ -31,6 +33,13 @@ export interface HoleSpec {
   /** Unit vector the glowing gas turns about. */
   axis: Vector3;
 }
+
+/**
+ * Seconds for a turn of the gas at one horizon radius. Never less than the true time, 2 pi sqrt(2) times what light takes
+ * for one horizon radius, or the gas of a very large hole would seem to outrun light.
+ */
+export const orbitSeconds = (radius: number): number =>
+  Math.max(TUNING.orbitSeconds, (2 * Math.PI * Math.SQRT2 * radius) / TUNING.light);
 
 /** Half the angle the dark disc covers in the sky, rad, for an eye at rest outside 1.5 horizon radii. */
 export function shadowAngle(distance: number, radius: number, reach: Reach): number {
@@ -68,7 +77,7 @@ export class HeavyHole {
       cap: this.cap,
       frame: () => this.behind.texture,
       sky: () => this.restSky,
-      orbitSeconds: TUNING.orbitSeconds,
+      orbitSeconds: orbitSeconds(radius),
     };
     this.view = createBlackHoleView({ radius } as BodySpec, visual, ctx, near);
     this.object = this.view.object;

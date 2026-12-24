@@ -102,7 +102,7 @@ void draw() {
     float track = max(line(r - 0.86, 0.035), a - 0.75);
     d = max(line(r - 0.86, 0.055), a - 0.75 * k);
     fill = 0.25 * (1.0 - smoothstep(0.0, 1.5 / vPx, track));
-  } else if (id == 13) d = max(line(length(p) - 0.8, 0.1), -9.0);
+  } else if (id == 13) d = line(length(p) - 0.8, k > 0.0 ? 0.5 * k / vPx : 0.1); // k = its line, px
   else if (id == 14) {
     // Panel of the navigation inset. k = width / height.
     vec2 b = vec2(0.94 * k, 0.94) - 0.1;
@@ -126,6 +126,12 @@ void draw() {
     float e = box(p, vec2(0.62 * k, 0.62) - 0.3) - 0.3;
     outColor = vec4(vec3(0.002, 0.004, 0.014), vColor.a * (1.0 - smoothstep(-0.15, 0.3, e)));
     return;
+  }
+  if (id == 17) {
+    // A knot of gas: three arms that wind into a bright middle.
+    float r = length(p);
+    float arm = abs(fract(atan(p.y, p.x) * 0.4774648 + 0.9 * log(r + 0.05)) - 0.5);
+    d = min(max((arm - 0.16) * r * 1.6, r - 0.94), r - 0.24);
   }
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);

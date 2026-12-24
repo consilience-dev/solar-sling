@@ -1,3 +1,4 @@
+import { ghosts } from '@/sim';
 import type { Engine } from '../controls/input';
 import type { Miss } from './lock';
 import type { Turning } from './tune';
@@ -26,6 +27,12 @@ export interface FlightReport {
   stalls: number;
   /** Drift that dodges and stalls took away, cu/s. */
   driftRemoved: number;
+  /** The keel as the flight ended, or null without one: how hard it bites, how soon, and what it did. */
+  keel: { bite: number; grip: number; scrubbed: number; drifted: number } | null;
+  /** The sling as the flight ended, or null without one, and what it did. */
+  sling: { pull: number; reach: number; slings: number; fuel: number } | null;
+  /** Rocks that a timed dodge burst. */
+  rocksBroken: number;
   /** What brought the dodge back: belly skims, gates, distance. And close passes that did not. */
   flipResets: number;
   gateResets: number;
@@ -58,6 +65,11 @@ export interface FlightReport {
   sliders: Record<string, number>;
 }
 
+const TUNING = {
+  /** A recording ends here, so a longer flight can be neither watched nor a best, s. */
+  longest: ghosts.LIMITS.steps / ghosts.UNITS.stepsPerSecond,
+};
+
 const OUTCOME = {
   arrived: 'arrived',
   wrecked: 'wrecked',
@@ -87,11 +99,18 @@ const missText = (misses: readonly Miss[]): string =>
     : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
 
 /** Why this time is not kept as a best, or nothing. */
-export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser'>): string {
+export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 'seconds'>): string {
   if (r.isPractice) return 'Practice: the settings changed on the way, so the time does not count.';
   if (r.stabiliser) return 'The stabiliser was on, so the time does not count as a best.';
+  if (r.seconds > TUNING.longest) return 'Over 5 minutes: this flight is not kept.';
   return '';
 }
+
+/** The keel or the sling and what it did, or what the moves took from the drift without a keel. */
+const shipText = ({ keel, sling, driftRemoved }: Readonly<FlightReport>): string =>
+  keel
+    ? `keel ${keel.bite} at ${keel.grip}, speed scrubbed ${keel.scrubbed.toFixed(0)}, drift ${one(keel.drifted)} s`
+    : `${sling ? `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel` : 'no keel'}, drift removed ${driftRemoved.toFixed(0)}`;
 
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
@@ -103,7 +122,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, rings ${r.gates}/${r.gatesOf}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
-    `dodges ${r.dodges}, stalls ${r.stalls}, drift removed ${r.driftRemoved.toFixed(0)}`,
+    `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,
     `dodge back by belly skim ${r.flipResets}, gate ${r.gateResets}, distance ${r.distanceResets}, ` +
       `skims ${r.skims}, near misses ${r.nearMisses}, glides ${r.glides}, bounces ${r.bounces}, hints ${r.hints}`,
     `${pointingText(r.pointing)}, ${r.camera} camera, ${missText(r.misses)}`,

@@ -15,9 +15,9 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 
 ## The ring map
 
-`makeRingMap(seed, { density, isGentle })` is the course for flight in true 3D, where a ship can stop, turn and go back. Six rings, 70 down to 45 cu, on a winding line, and the gate at the end. It follows section 4 of `FB3-playtest-2-rework.md`.
+`makeRingMap(seed, { density, isGentle, hasHairpin })` is the course for flight in true 3D, where a ship can stop, turn and go back. Six rings, 70 down to 45 cu, on a winding line, and the gate at the end. It follows section 4 of `FB3-playtest-2-rework.md`.
 
-- **It runs every way.** The line has a hairpin of more than 120° and a climb or dive steeper than 45°, and along no axis does every ring lie further than the one before. A gentle map, for the first flight of a run, turns by 60° at most.
+- **It runs every way.** The line has a hairpin of more than 120° and a climb or dive steeper than 45°, and along no axis does every ring lie further than the one before. A gentle map, for the first flight of a run, turns by 60° at most. With `hasHairpin: false` it keeps the climb and turns by less than a right angle at every ring, so that nobody has to stop.
 - **The landmark** is one big thing in the middle to find the way by. It is solid, so it is also the rock at `landmark.rock`.
 - `par` is in seconds and `lineLength` in cu. `bounds` are the edges of the space, 550 cu outside the rings.
 - **The line** is flown by an unhurried pilot while the map is made. Wisps lie on it, standing rocks keep off it, more so just after a ring, and layouts it cannot fly are thrown away. Each ring faces halfway between its way in and its way out.
@@ -51,3 +51,30 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 ## The row
 
 `makeRow(ROWS.slant)` and `makeRow(ROWS.square)` are practice pieces: a straight row of five pickups, met from the side, 150 cu off at 60 degrees or 300 cu off at 90. A ship that only coasts takes the first one and crosses the row there. `rowPilot('dodge')` turns its drift onto the row with one dodge, `rowPilot('stall')` with one stall. Recorded with `ghosts.FlightRecorder`, either is a ghost to watch. `row.flight.test.ts` says how often each takes the whole row and what it costs.
+
+## The flank
+
+`makeFlankMap()` is a small fixed map with an `id` and a `version`: a flight by hand past one giant planet, 2,500 cu in radius, whose middle lies outside the course. The planet has no pull. It is a rock with a `shove`, so it stays solid and throws a ship that hits it back out. Three rings run slantwise along its side, and the middle one stands 60 cu over the ground.
+
+- **`TUNING.out`** says which side of the planet the way goes over. It is the side in the sun: on the other one the ground is black.
+- **Thin air** (`leg.mist`, a tube) follows the way through the rings, a little farther from the planet. Without it, pilots who have never flown do not arrive in open space. It holds them to a speed that they can handle.
+- **Close over the ground** between the rings the air is clear and the wisps lie there. Whoever dives under the thin air is faster, and flies nearest to the thing that hurts.
+
+`flank.flight.test.ts` holds it to that: first-timers arrive within twice par in at least four of five flights, a careful pilot takes every ring unhurt, and one who flies low needs less than two thirds of the careful pilot's time.
+
+## Courses for a ship with a keel
+
+A keel makes the ship's path follow its nose, so the engine pays. Every map maker but `makeCourse` takes `hasKeel` (`TrackOptions`), and the map is then made for that ship:
+
+- **Par** is the time of the pilot who uses the engine (`momentum.enginePilot`) and a quarter more.
+- **The mist of the first map** and **the river of the corner** are thinner. Thick gas holds every ship to one speed. Without a keel, thin mist loses a pilot who has never flown, so leave the option off for that ship.
+
+Rings, rocks and pickups are the same either way. `keel.flight.test.ts` holds the maps to it: the engine pilot beats the one who never speeds up by at least 15%. The flank is the exception. Its gas holds the ship too, and the fast way there is below it.
+
+## The first three courses
+
+`makeLadderMap(1 | 2 | 3, { density, hasKeel })` gives them. The first is the first map. The second has the same rings and the third has a climb and sharper turns, but no hairpin. The mist gets thinner from one to the next with a keel (drag 0.45, 0.36, 0.33). A ship without one has mist on the first only (0.8), so that the others are as they always were for it.
+
+`ladder.flight.test.ts` holds them to the floor, with a keel on all three and without one on the first: a first-timer arrives in at least 8 of 9 flights, with 1.5 hits on average at most. With a keel the engine still has to pay by 15%, and the mist has to hold the ship to four fifths of the fair speed of the slowest corner.
+
+On the third course, for a ship with a keel, one standing rock is moved 42 cu aside. A pilot who never lets go of the engine swings wide there and met it on every flight.

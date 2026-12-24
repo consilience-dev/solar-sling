@@ -68,6 +68,9 @@ export function mistThere(
 export const isFlowing = (mist: momentum.FlightMist): boolean =>
   mist.disc !== undefined || (mist.flow?.some((v) => v !== 0) ?? false);
 
+/** Dust of a planet's ring, which `RingDust` draws. */
+export const isDust = (mist: momentum.FlightMist): boolean => mist.look === 'dust';
+
 /** What each wisp needs: middle and half length; direction and light; phase, bend, comet, warmth; width. */
 export const WISP_LAYOUT = { iPlace: 4, iWay: 4, iWave: 4, iWide: 1 };
 
@@ -121,7 +124,7 @@ export class MistThreads {
   private readonly place = new Vector3();
 
   constructor(ctx: RenderContext, leg: momentum.FlightLeg) {
-    this.mist = leg.mist?.filter((m) => !isFlowing(m)) ?? [];
+    this.mist = leg.mist?.filter((m) => !isFlowing(m) && !isDust(m)) ?? [];
     const { count, box, length, bend, light } = TUNING;
     const rng = makeRng(leg.seed).fork('mist-threads');
     const inBox = () => rng.range(-box / 2, box / 2);

@@ -55,19 +55,20 @@ export async function openRealView(host: HTMLElement, start: Picture): Promise<F
       setRoofRules: (rules) => view.setRoofRules(rules),
       setFreeLooks: (looks) => view.setFreeLooks(looks),
       setWorldIsDown: (on) => view.setWorldIsDown(on),
+      setWheels: (on) => view.setWheels(on),
       setEdgeRush: (on) => view.setEdgeRush(on),
       cameraRight: () => view.cameraAxes().right,
       cameraUp: () => view.cameraAxes().up,
       buoysPassed: () => view.buoysPassed(),
       buoyStep: () => view.buoyStep(),
       buoySide: () => view.buoySide(),
+      setApproach: (state) => view.setApproach(state),
       setDriftWarning: (on) => view.setDriftWarning(on),
       framesBehind() {
         clearFences();
         return fences.length;
       },
-      // Drawn in the view's next version.
-      setAhead() {},
+      setAhead: (taken) => view.setAhead(taken),
       jump: () => view.jump(),
       rockAhead: () => view.rockAhead(),
       resize,

@@ -2,7 +2,7 @@ import { DT, type FrameInfo } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
 import type { ShotContext, ShotDef } from '../../shots/types';
-import { type CameraMode, openFlight } from '..';
+import { type Approach, type CameraMode, openFlight, type Taken } from '..';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightState = momentum.FlightState;
@@ -24,6 +24,8 @@ export interface Take {
   /** Seconds of flight before the picture. */
   seconds?: number;
   w?: number;
+  /** The ship's own speed at the start, cu/s, along its nose. */
+  speed?: number;
   /** Who flies: a pilot of the model's own, or hands. */
   pilot?: momentum.Pilot;
   hands?: (seconds: number) => Partial<Input>;
@@ -31,6 +33,10 @@ export interface Take {
   /** A locked ring, and the right stick. */
   lock?: number;
   look?: [x: number, y: number];
+  /** What gets the rim of things that the drift will take. */
+  ahead?: Taken;
+  /** What the flight says of the locked ring. */
+  approach?: Approach;
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
@@ -49,6 +55,7 @@ const LONGEST = 60;
 /** Flies the real model and returns the last frames as pairs of ticks. */
 function fly(take: Take) {
   const s = momentum.createFlight(take.leg ?? momentum.makeLeg(SEED), take.w ?? 0.8);
+  if (take.speed !== undefined) s.vz = take.speed;
   if (take.fuel !== undefined) s.fuel = take.fuel;
   const frames: Array<{ prev: FlightState; curr: FlightState; events: FlightEvent[] }> = [];
   const freeze = (): FlightState => ({
@@ -57,6 +64,9 @@ function fly(take: Take) {
     up: [...s.up],
     right: [...s.right],
     push: [...s.push],
+    keel: [...s.keel],
+    gas: [...s.gas],
+    sling: s.sling && { ...s.sling, gas: [...s.sling.gas] },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),
@@ -110,6 +120,8 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
     if (take.lock !== undefined) view.setLock(take.lock);
     view.look(...(take.look ?? [0, 0]));
     view.setCamera(take.camera ?? 'ring');
+    view.setApproach(take.approach ?? null);
+    if (take.ahead) view.setAhead(take.ahead);
     let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
     frames.forEach(({ prev, curr, events }, i) => {
       frame = { alpha: 1, dt: i === 0 ? 0 : TICKS_PER_FRAME * DT, time: 10 + curr.seconds };

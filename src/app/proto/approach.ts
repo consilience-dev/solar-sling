@@ -1,18 +1,15 @@
 /**
- * Where the ship's drift takes it with hands off: which things on the way it will take, and whether the engine alone
- * can still bring it through the next ring.
+ * Where the ship's drift takes it with hands off: which things on the way it will take, and how it comes to the
+ * next ring.
  */
 
-import { SHIP_RADIUS_CU } from '@/contracts/units';
-import type { momentum } from '@/sim';
+import { momentum } from '@/sim';
 import type { Point } from '@/sim/flight';
 import { flyAhead, isThrough, type PathPoint, predictPath } from '@/sim/map';
 
 const TUNING = {
   /** The way is flown this many seconds ahead, so nothing is said earlier. */
   horizon: 3,
-  /** Seconds to turn the nose to where it must push. */
-  turning: 0.45,
   /** A ship whose way leads farther aside of the ring than this is not on its way to it: 50 degrees, as a cosine. */
   toward: 0.64,
   /** Slower than this it is not on its way anywhere, cu/s. */
@@ -22,7 +19,6 @@ const TUNING = {
   places: 8,
 };
 
-type Place = Pick<PathPoint, 'x' | 'y' | 'z' | 'seconds'>;
 type Flight = Readonly<momentum.Flight>;
 
 /** What the drift will take, as indexes into the lists of the course. */
@@ -33,47 +29,44 @@ export interface Taken {
 }
 
 /** The whole way ahead at once. */
-export const wayAhead = (s: Flight): Place[] => predictPath(s, TUNING.horizon);
+export const wayAhead = (s: Flight): PathPoint[] => predictPath(s, TUNING.horizon);
 
-/** Thrust that the ship has now, cu/s². */
-const thrustOf = ({ tuning, isDry }: Flight): number =>
-  tuning.thrust * (isDry ? tuning.reserveThrust : 1);
+/** `line` goes through the ring, `steer` still can, and `fast` can no longer. */
+export type Approach = momentum.Approach;
 
 /**
- * True when the ship is about to pass beside the ring and full thrust can no longer change that. It is the
- * moment for a stall, or for a dodge. `way` began at the ship as it is in `s`.
+ * How the ship comes to a ring: null while it is not on its way there, so that nobody is warned of a ring that they
+ * turned away from. `fast` is the moment for a stall or a dodge. `way` began at the ship as it is in `s`.
  */
-export function isTooLate(
+export function approachTo(
   s: Flight,
   ring: Readonly<momentum.FlightGate>,
-  way: readonly Place[] = wayAhead(s),
-): boolean {
-  const { x, y, z, radius, normal: [nx, ny, nz] = [0, 0, 1] } = ring;
+  way: readonly PathPoint[] = wayAhead(s),
+): Approach | null {
   const speed = Math.hypot(s.vx, s.vy, s.vz);
-  const to = [x - s.x, y - s.y, z - s.z] as const;
-  const distance = Math.hypot(...to);
-  if (speed < TUNING.still) return false;
-  if ((to[0] * s.vx + to[1] * s.vy + to[2] * s.vz) / (distance * speed) < TUNING.toward)
-    return false;
+  const to = [ring.x - s.x, ring.y - s.y, ring.z - s.z] as const;
+  const along = (to[0] * s.vx + to[1] * s.vy + to[2] * s.vz) / speed;
+  if (speed < TUNING.still || along < TUNING.toward * Math.hypot(...to)) return null;
+  return momentum.approachTo(s, ring, way);
+}
 
-  /** How far a place is in front of the ring's disc, or behind it. */
-  const height = (p: Place): number => (p.x - x) * nx + (p.y - y) * ny + (p.z - z) * nz;
-  for (let i = 1; i < way.length; i++) {
-    const [a, b] = [way[i - 1]!, way[i]!];
-    const [from, till] = [height(a), height(b)];
-    if (from * till > 0 || from === till) continue;
-    const share = from / (from - till);
-    const at = (p: number, q: number): number => p + (q - p) * share;
-    const aside = Math.hypot(at(a.x, b.x) - x, at(a.y, b.y) - y, at(a.z, b.z) - z);
-    const missing = aside - (radius - SHIP_RADIUS_CU);
-    const pushing = Math.max(0, at(a.seconds, b.seconds) - TUNING.turning);
-    return missing > 0.5 * thrustOf(s) * pushing * pushing;
-  }
-  return false;
+/**
+ * The same while the ship swings on its sling, for the way it would take if it let go now: `line` is the moment for
+ * that, and until then the swing goes on. The way sweeps round so fast that this is asked in every frame, so it is
+ * taken as straight.
+ */
+export function letGoAt(s: Flight, ring: Readonly<momentum.FlightGate>): Approach {
+  const at = (seconds: number): PathPoint => ({
+    x: s.x + s.vx * seconds,
+    y: s.y + s.vy * seconds,
+    z: s.z + s.vz * seconds,
+    seconds,
+  });
+  return approachTo(s, ring, [at(0), at(TUNING.horizon)]) === 'line' ? 'line' : 'steer';
 }
 
 /** Whether the way comes as near to a place as `reach`. */
-function passes(way: readonly Place[], { x, y, z }: Point, reach: number): boolean {
+function passes(way: readonly PathPoint[], { x, y, z }: Point, reach: number): boolean {
   for (let i = 1; i < way.length; i++) {
     const [a, b] = [way[i - 1]!, way[i]!];
     const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z];
@@ -86,7 +79,7 @@ function passes(way: readonly Place[], { x, y, z }: Point, reach: number): boole
 }
 
 /** Everything still there that the way goes through. */
-export function takenOn(way: readonly Place[], s: Flight): Taken {
+export function takenOn(way: readonly PathPoint[], s: Flight): Taken {
   const { leg, tuning } = s;
   const near = (list: readonly Point[], taken: ArrayLike<number>, reach: number) =>
     list.flatMap((it, i) => (!taken[i] && passes(way, it, reach) ? [i] : []));
@@ -106,12 +99,13 @@ const NOTHING: Taken = { wisps: [], orbs: [], gates: [] };
 
 /** Looks again and again while the ship flies, a little in each frame, and holds what the last whole look found. */
 export class Ahead {
-  isTooLate = false;
+  /** How the ship comes to the ring. */
+  approach: Approach | null = null;
   taken: Readonly<Taken> = NOTHING;
   private flight: Flight | null = null;
   private ring: Readonly<momentum.FlightGate> | null = null;
-  private work: Generator<Place> | null = null;
-  private way: Place[] = [];
+  private work: Generator<PathPoint> | null = null;
+  private way: PathPoint[] = [];
   /** The ship as it was where the way begins. */
   private start: Flight | null = null;
   private since = 0;
@@ -127,7 +121,7 @@ export class Ahead {
     }
     if (ring !== this.ring || !flight) {
       this.ring = ring;
-      this.isTooLate = false;
+      this.approach = null;
     }
     if (!flight) return;
     if (!this.work && this.since >= TUNING.every) {
@@ -143,9 +137,10 @@ export class Ahead {
         continue;
       }
       this.work = null;
-      this.isTooLate = ring !== null && isTooLate(this.start!, ring, this.way);
+      this.approach = ring && approachTo(this.start!, ring, this.way);
       // What was taken meanwhile is in the lists, which the copy shares with the flight.
       this.taken = takenOn(this.way, this.start!);
     }
+    if (flight.sling) this.approach = ring && letGoAt(flight, ring);
   }
 }

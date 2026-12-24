@@ -2,10 +2,13 @@ import { Color, type PerspectiveCamera, Vector3 } from 'three';
 import { momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
+import type { AheadRims, TakenKind } from './ahead';
+import type { ApproachRim } from './approach';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import type { FlightPose } from './pose';
 import { colorOf, crossing, DESTINATION, isFree, placeOf, ringAt } from './rings';
+import { turnRound } from './sling';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -18,18 +21,39 @@ const TUNING = {
    * of the locked ring, an empty ring where it leads if it does not, and an arrow at the edge if that is
    * out of view. Beside it the ship's own speed.
    */
-  drift: { dotPx: 8, ringPx: 21, arrowPx: 34, digitPx: 11, beside: 52, slowest: 5, seconds: 30 },
-  /** A ring this far out along the nose, cu, tied to the ship by a line of dots. */
+  drift: { dotPx: 8, ringPx: 21, arrowPx: 34, digitPx: 11, beside: 64, slowest: 5, seconds: 30 },
+  /**
+   * The sight: a ring where the nose points, as far away as the marker of the drift, so that the two are one inside the
+   * other when the ship flies along its nose. A short line of dots at the ship starts toward it. A ship at rest has it
+   * where it would be at the speed `rest`, cu/s. Out of view it is an arrow at the edge.
+   */
   nose: {
     reach: 9.5,
     from: 4,
-    px: 17,
+    px: 31,
+    linePx: 3.6,
+    arrowPx: 26,
+    rest: 160,
     dots: 6,
     dotPx: 2.6,
-    roof: { dots: 4, from: 19, to: 36, px: 3.4 },
+    roof: { dots: 4, from: 34, to: 50, px: 3.4 },
   },
-  /** The path of a ship that coasts on: a faint dotted line with a tick every half second. */
-  path: { seconds: 2, ticks: 4, between: 5, tickPx: 7, dotPx: 2.4, alpha: 0.55 },
+  /**
+   * The path of a ship that coasts on: a faint dotted line with a tick every half second. On the line of the sling it is
+   * the next `turn` of the circle, rad. The marker of the drift is then where the ship goes if it lets go now.
+   */
+  path: {
+    turn: Math.PI / 2,
+    swingPx: 5.5,
+    seconds: 2,
+    ticks: 4,
+    between: 5,
+    tickPx: 7,
+    dotPx: 2.4,
+    alpha: 0.55,
+  },
+  /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
+  knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -41,11 +65,26 @@ const TUNING = {
    * a faint outline.
    */
   marker: {
-    ...{ px: 46, glow: 2.2, rings: 2, runs: 0.7, reach: 3, widthPx: 3, digitPx: 10, above: 66 },
+    ...{
+      px: 46,
+      glow: 2.2,
+      rings: 2,
+      runs: 0.7,
+      reach: 3,
+      widthPx: 3,
+      broken: 12,
+      digitPx: 10,
+      above: 66,
+    },
     edgePx: 40,
     far: { full: 600, gone: 400 },
     outline: { alpha: 0.5, widthPx: 2 },
   },
+  /**
+   * Below `most` seconds from the locked ring its number counts them in place of the cu. It stays when the marker has
+   * gone, `over` radii above the middle, and fades between the last two times.
+   */
+  arrival: { most: 5, over: 1.25, unit: 0.66, full: 0.9, gone: 0.5 },
   /**
    * Nothing out in space may cover the ship: inside a disc around it, `radius` cu wide at the ship,
    * markers fade to `left` and names move to its side, `gap` px away.
@@ -55,7 +94,7 @@ const TUNING = {
   stall: { from: 9, to: 2.7, widthPx: 5, inner: 0.35 },
   /** Rocks that the present drift leads into, within this many seconds. */
   threat: {
-    seconds: 2,
+    seconds: 1.5,
     margin: 5,
     widthPx: 4.5,
     urgent: 0.9,
@@ -66,6 +105,11 @@ const TUNING = {
   },
   orb: { look: 1500, size: 3.4, minPx: 6, maxPx: 26 },
   wisp: { look: 900, size: 2.6, minPx: 6, maxPx: 20 },
+  /**
+   * The rim of what the drift will take. It closes in as it lights up, from `far` of its size. Its line is thinner than
+   * that of the drift's marker, which stays the one thing with a number.
+   */
+  rim: { size: 2.1, minPx: 17, maxPx: 40, far: 1.35, gain: 2.4, linePx: 2.2 },
   /** The meters grow and shrink with the ship: they are drawn for a ship this large, px per cu. */
   meters: { perCu: 28, least: 0.7, most: 1.55 },
   /** `low` is a share of the tank. */
@@ -112,6 +156,8 @@ export const GATE = GAME_COLORS.gain;
 /** Same colour as the lamp on the hull, see `fx.ts`. */
 export const NOSE = new Color('#ffb84d');
 const WHITE = new Color(1, 1, 1);
+/** The pale light of the ship's own field. */
+const KNOT = new Color(0.72, 1, 1);
 
 export interface ScreenPoint {
   /** Reference pixels from the centre, +y up, 540 to the top. */
@@ -122,6 +168,24 @@ export interface ScreenPoint {
 }
 
 const probe = new Vector3();
+
+/** Where the straight line from a point in view to one out of view leaves the picture. */
+export function leaves(
+  from: Vector3,
+  to: Vector3,
+  camera: PerspectiveCamera,
+  edge: number,
+  at: Vector3,
+  out: ScreenPoint,
+): ScreenPoint {
+  let [inside, outside] = [0, 1];
+  for (let i = 0; i < 24; i++) {
+    const k = (inside + outside) / 2;
+    if (onScreen(at.lerpVectors(from, to, k), camera, edge, out).held) outside = k;
+    else inside = k;
+  }
+  return onScreen(at.lerpVectors(from, to, inside), camera, edge, out);
+}
 
 /** Where a world point is on the screen. Points out of view are held at the edge, on their side. */
 export function onScreen(
@@ -240,9 +304,21 @@ export function closestPass(
   return { seconds, distance };
 }
 
+/** Seconds until the ship is at a ring if it closes in on it as it does now. Infinity if it does not. */
+export function secondsTo(middle: Vector3, { position, velocity }: FlightPose): number {
+  const away = probe.copy(middle).sub(position);
+  const far = away.length();
+  const closing = velocity.dot(away) / far;
+  return closing > 0 ? far / closing : Infinity;
+}
+
 /** Everything the ship's computer draws over the flight. */
 export class FlightHud {
   private readonly a = new Vector3();
+  private readonly hue = new Color();
+  private readonly anchor = new Vector3();
+  private readonly out = new Vector3();
+  private readonly along = new Vector3();
   private readonly middle = new Vector3();
   private readonly normal = new Vector3();
   private readonly side = new Vector3();
@@ -270,6 +346,10 @@ export class FlightHud {
   threatened = false;
   /** The engine alone can no longer bring the ship to the ring. */
   isLate = false;
+  /** The sling's line pays out, and that takes speed off the ship. */
+  isPaying = false;
+  /** The flash of the swirl at the edge as the line parts, 1 to 0. */
+  private snap = 0;
 
   constructor(
     private readonly marks: Marks,
@@ -300,6 +380,8 @@ export class FlightHud {
     this.flash = Math.max(0, this.flash - dt / flash);
     if (events.some((e) => e.type === 'flipReset' || e.type === 'dodgeReady')) this.flash = 1;
     this.chainFull = s.chain > 0 ? Math.max(this.chainFull, s.chainLeft) : 0;
+    this.snap = Math.max(0, this.snap - dt / TUNING.knot.snap.seconds);
+    if (events.some((e) => e.type === 'slingEnd' && e.cause === 'parted')) this.snap = 1;
     if (events.some((e) => e.type === 'stall')) this.hang = Math.max(s.stall, 0.1);
   }
 
@@ -310,6 +392,8 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
     lock: number,
+    ahead: AheadRims,
+    approach?: ApproachRim,
   ): void {
     this.here.copy(pose.position);
     this.marks.begin(camera);
@@ -321,9 +405,9 @@ export class FlightHud {
     this.free = TUNING.clear.radius * pxPerCu(pose.position, camera);
     this.marks.keepClear(this.ship.x, this.ship.y, this.free, TUNING.clear.left);
     // Gates come first: they matter most, so their names win where two would touch.
-    this.gates(leg, s, pose, camera, time, lock);
-    this.orbs(leg, s, time);
-    this.wisps(leg, s);
+    this.gates(leg, s, pose, camera, time, lock, approach);
+    this.orbs(leg, s, time, ahead);
+    this.wisps(leg, s, ahead);
     this.rocks(leg, s, pose, time);
     this.aim(isFree(leg) ? null : ringAt(leg, lock), s, pose, camera, time);
     this.meters(s, pose, camera, time);
@@ -371,13 +455,15 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
     lock: number,
+    approach?: ApproachRim,
   ): void {
     if (isFree(leg)) return;
     this.course(leg, camera);
     const { marks, middle, normal } = this;
     const { edgePx, glow, far, outline } = TUNING.marker;
     const ring = ringAt(leg, lock);
-    const color = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
+    const own = lock === DESTINATION ? GAME_COLORS.anchor : colorOf(ring);
+    const color = approach?.tint(own, this.hue) ?? own;
     placeOf(ring, middle, normal);
     const at = onScreen(middle, camera, TUNING.edge, this.other);
     if (at.held) {
@@ -388,6 +474,7 @@ export class FlightHud {
     }
     const away = this.away(ring);
     const share = Math.min(1, Math.max(0, (away - far.gone) / (far.full - far.gone)));
+    this.number(at, ring.radius, away, share, secondsTo(middle, pose), color, camera);
     if (share <= 0) return;
     const { x, y, z } = middle;
     const hidden = hiddenShare(leg, s, pose.t, ring, camera.position);
@@ -396,32 +483,71 @@ export class FlightHud {
         widthPx: outline.widthPx,
         normal,
       });
-    this.marker(at, away, color, camera, share, time);
+    this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
     if (lock === DESTINATION)
       this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
   }
 
-  /** Brackets, a glow, circles that close in, and the distance in cu. */
+  /** How far the ring is: in cu, or in seconds once there are only a few. */
+  private number(
+    at: ScreenPoint,
+    radius: number,
+    away: number,
+    share: number,
+    seconds: number,
+    color: Color,
+    camera: PerspectiveCamera,
+  ): void {
+    const { digitPx, above } = TUNING.marker;
+    const { most, over, unit, full, gone } = TUNING.arrival;
+    if (seconds >= most) {
+      this.marks.screenText(
+        String(Math.round(away)),
+        at.x,
+        at.y + above,
+        digitPx,
+        color,
+        1.3,
+        share,
+      );
+      return;
+    }
+    const alpha = Math.min(1, (seconds - gone) / (full - gone));
+    if (alpha <= 0) return;
+    const rim = over * radius * pxPerCu(this.middle, camera);
+    const y = Math.min(HALF_HEIGHT * TUNING.edge, at.y + Math.max(above, rim));
+    const text = seconds.toFixed(1);
+    this.marks.screenText(text, at.x, y, digitPx, color, 1.3, alpha);
+    // The unit is smaller than the figures, because an S of seven bars is a five as well.
+    const px = digitPx * unit;
+    const x = at.x + (text.length / 2) * digitPx * 1.5 + px * 1.2;
+    this.marks.screenText('S', x, y - digitPx + px, px, color, 1.3, alpha);
+  }
+
+  /** Brackets, a glow, and circles that close in. */
   private marker(
     at: ScreenPoint,
-    away: number,
     color: Color,
     camera: PerspectiveCamera,
     share: number,
     time: number,
+    dashes: number,
   ): void {
-    const { px, glow, rings, runs, reach, widthPx, digitPx, above } = TUNING.marker;
+    const { px, glow, rings, runs, reach, widthPx, broken } = TUNING.marker;
     const { marks, middle } = this;
     const perCu = pxPerCu(middle, camera);
     const beat = 0.75 + 0.25 * Math.sin(time * 5);
     marks.screenGlyph(Glyph.Glow, at.x, at.y, px * glow, color, 1, 0.45 * share * beat);
     marks.screenGlyph(Glyph.Reticle, at.x, at.y, px, color, 2, share, 0);
-    marks.screenText(String(Math.round(away)), at.x, at.y + above, digitPx, color, 1.3, share);
     const { x, y, z } = middle;
     for (let i = 0; i < rings; i++) {
       const k = (time * runs + i / rings) % 1;
       const wide = (px / perCu) * (1 + (reach - 1) * (1 - k) ** 2);
-      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * share * k, { widthPx, billboard: true });
+      marks.hoop(x, y, z, wide, color, 1.6, 0.8 * share * k, {
+        ...{ widthPx, billboard: true },
+        dashes: dashes > 0.5 ? broken : 0,
+        fill: 0.5,
+      });
     }
   }
 
@@ -471,12 +597,23 @@ export class FlightHud {
     this.labels.add(text, color, p.x, p.y, p.z, spread, Math.min(1, 3 * left), 1.7);
   }
 
-  private wisps(leg: FlightLeg, s: FlightState): void {
+  private rim(kind: TakenKind, i: number, { x, y, z }: momentum.FlightPickup, ahead: AheadRims) {
+    const level = ahead.of(kind, i);
+    if (level === 0) return;
+    const { size, minPx, maxPx, far, gain, linePx } = TUNING.rim;
+    const wide = far + (1 - far) * level;
+    const own = size * TUNING[kind === 'orbs' ? 'orb' : 'wisp'].size * wide;
+    const [least, most] = [minPx * wide, maxPx * wide];
+    this.marks.glyph(Glyph.Circle, x, y, -z, own, least, most, WHITE, gain, level, linePx);
+  }
+
+  private wisps(leg: FlightLeg, s: FlightState, ahead: AheadRims): void {
     const { look, size, minPx, maxPx } = TUNING.wisp;
     let named = false;
     leg.wisps.forEach((o, i) => {
       const away = this.away(o);
       if (s.wispTaken[i] || away > look) return;
+      this.rim('wisps', i, o, ahead);
       const { fuel } = GAME_COLORS;
       const near = Math.min(1, (look - away) / 300);
       this.marks.glyph(RESOURCE_GLYPH.fuel, o.x, o.y, -o.z, size, minPx, maxPx, fuel, 1.6, near);
@@ -486,12 +623,13 @@ export class FlightHud {
     });
   }
 
-  private orbs(leg: FlightLeg, s: FlightState, time: number): void {
+  private orbs(leg: FlightLeg, s: FlightState, time: number, ahead: AheadRims): void {
     const { look, size, minPx, maxPx } = TUNING.orb;
     let named = false;
     leg.orbs.forEach((o, i) => {
       const away = this.away(o);
       if (s.orbTaken[i] || away > look) return;
+      this.rim('orbs', i, o, ahead);
       const near = Math.min(1, (look - away) / 400);
       const beat = size * (1 + 0.08 * Math.sin(time * 4 + i));
       this.marks.glyph(Glyph.Dot, o.x, o.y, -o.z, beat, minPx, maxPx, BOOST, 1.8, near);
@@ -557,20 +695,38 @@ export class FlightHud {
     camera: PerspectiveCamera,
     time: number,
   ): void {
-    const { marks, own, a, drift, rise, other } = this;
+    const { marks, own, a, drift, rise } = this;
     const { path, push, nose } = TUNING;
     const { position: p, velocity: v, push: n } = pose;
     const { dotPx, ringPx, arrowPx, digitPx, beside, slowest, seconds } = TUNING.drift;
     const speed = v.length();
     const moving = speed > slowest;
     const hue = this.isLate ? NOSE : WHITE;
+    const swings = this.sling(s, pose, camera, time);
     if (moving) {
       const steps = path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
-        a.copy(p).addScaledVector(v, k * path.seconds);
-        const px = i % path.between === 0 ? path.tickPx : path.dotPx;
-        marks.glyph(Glyph.Dot, a.x, a.y, a.z, 0, px, px, hue, 1.4, path.alpha * (1 - 0.5 * k));
+        if (swings) {
+          const angle = k * path.turn;
+          a.copy(this.anchor)
+            .addScaledVector(this.out, Math.cos(angle))
+            .addScaledVector(this.along, Math.sin(angle));
+        } else a.copy(p).addScaledVector(v, k * path.seconds);
+        const between = swings ? path.swingPx : path.dotPx;
+        const px = i % path.between === 0 ? path.tickPx : between;
+        marks.glyph(
+          Glyph.Dot,
+          a.x,
+          a.y,
+          a.z,
+          0,
+          px,
+          px,
+          hue,
+          1.4,
+          (swings ? 1 : path.alpha) * (1 - 0.5 * k),
+        );
       }
       const crosses = ring !== null && crossing(ring, p, v, seconds, a);
       if (!ring) a.copy(p).addScaledVector(v, seconds);
@@ -583,7 +739,15 @@ export class FlightHud {
         if (crosses) marks.screenGlyph(Glyph.Dot, drift.x, drift.y, dotPx, hue, 1.8, 1);
       }
       const x = drift.x + (drift.x > 0 && drift.held ? -beside : beside);
-      marks.screenText(String(Math.round(speed)), x, drift.y, digitPx, hue, 1.4, 0.9);
+      marks.screenText(
+        String(Math.round(speed)),
+        x,
+        drift.y,
+        digitPx,
+        this.isPaying ? NOSE : hue,
+        1.4,
+        0.9,
+      );
     } else onScreen(p, camera, TUNING.edge, drift);
 
     // Without a front there is nothing to show until a push is held.
@@ -593,35 +757,16 @@ export class FlightHud {
       a.copy(p).addScaledVector(n, reach);
       own.glyph(Glyph.Dot, a.x, a.y, a.z, 0, nose.dotPx, nose.dotPx, NOSE, 1.6, 0.9);
     }
-    a.copy(p).addScaledVector(n, nose.reach);
     const gain = s.thrusting ? 2.6 : 1.8;
-    const { x: ax, y: ay, z: az } = a;
     // On the screen the push acts along this, as the player sees it.
-    a.copy(n).transformDirection(camera.matrixWorldInverse);
+    const way = rise.copy(n).transformDirection(camera.matrixWorldInverse);
+    const { x: hx, y: hy } = way;
     if (pose.gravity) {
-      const turn = Math.atan2(-a.x, a.y);
-      own.glyph(Glyph.Arrow, ax, ay, az, 0, nose.px * 1.5, nose.px * 1.5, NOSE, gain, 1, 0, turn);
-    } else {
-      own.glyph(Glyph.Circle, ax, ay, az, 0, nose.px, nose.px, NOSE, gain, 1);
-      own.glyph(Glyph.Dot, ax, ay, az, 0, 4, 4, NOSE, gain, 1);
-    }
-    // A tick on the roof's side of the pointer, so that roll can be read without seeing the dome.
-    const { roof } = nose;
-    const { x: hx, y: hy } = a;
-    onScreen(rise.set(ax, ay, az), camera, 2, other);
-    rise.copy(pose.up).transformDirection(camera.matrixWorldInverse);
-    for (let i = 0; i < roof.dots; i++) {
-      const px = roof.from + ((roof.to - roof.from) * i) / (roof.dots - 1);
-      own.screenGlyph(
-        Glyph.Dot,
-        other.x + rise.x * px,
-        other.y + rise.y * px,
-        roof.px,
-        NOSE,
-        gain,
-        1,
-      );
-    }
+      a.copy(p).addScaledVector(n, nose.reach);
+      const turn = Math.atan2(-hx, hy);
+      const px = nose.px;
+      own.glyph(Glyph.Arrow, a.x, a.y, a.z, 0, px, px, NOSE, gain, 1, 0, turn);
+    } else this.sight(ring, pose, camera, gain);
     if (!s.thrusting) return;
 
     for (let i = 0; i < push.dots; i++) {
@@ -629,6 +774,64 @@ export class FlightHud {
       const x = drift.x + hx * k * push.reach;
       const y = drift.y + hy * k * push.reach;
       marks.screenGlyph(Glyph.Dot, x, y, push.px, NOSE, 1.8, 1 - k);
+    }
+  }
+
+  /** The sign of the sling's knot where its line leaves the picture. True if the ship swings round it. */
+  private sling(
+    { sling }: FlightState,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    time: number,
+  ): boolean {
+    if (!sling && this.snap <= 0) return false;
+    const { px, winds, gain, snap } = TUNING.knot;
+    const { anchor, other, a } = this;
+    // The one that parted stays where it was for its flash.
+    if (sling) anchor.set(sling.x, sling.y, -sling.z);
+    if (onScreen(anchor, camera, TUNING.edge, other).held) {
+      leaves(pose.position, anchor, camera, TUNING.edge, a, other);
+      const wide = sling ? px : px * (1 + (snap.wide - 1) * (1 - this.snap));
+      const [color, alpha] = sling ? [KNOT, 1] : [NOSE, this.snap];
+      this.own.screenGlyph(
+        Glyph.Swirl,
+        other.x,
+        other.y,
+        wide,
+        color,
+        gain,
+        alpha,
+        1,
+        -time * winds,
+      );
+    }
+    return sling !== null && turnRound(anchor, pose, this.out, this.along);
+  }
+
+  /** Where the nose points, at the distance of the drift's marker, with a tick on the roof's side for the roll. */
+  private sight(
+    ring: FlightLeg['gates'][number] | null,
+    pose: FlightPose,
+    camera: PerspectiveCamera,
+    gain: number,
+  ): void {
+    const { own, a, rise, other } = this;
+    const { px, linePx, arrowPx, rest, roof } = TUNING.nose;
+    const { seconds, slowest } = TUNING.drift;
+    const speed = pose.velocity.length();
+    const way = rise.copy(pose.nose).multiplyScalar(speed > slowest ? speed : rest);
+    if (!ring) a.copy(pose.position).addScaledVector(way, seconds);
+    else crossing(ring, pose.position, way, seconds, a);
+    const { x, y, held } = onScreen(a, camera, TUNING.edge, other);
+    if (held) {
+      own.screenGlyph(Glyph.Arrow, x, y, arrowPx, NOSE, gain, 1, 0, Math.atan2(-x, y));
+      return;
+    }
+    own.screenGlyph(Glyph.Circle, x, y, px, NOSE, gain, 1, linePx);
+    rise.copy(pose.up).transformDirection(camera.matrixWorldInverse);
+    for (let i = 0; i < roof.dots; i++) {
+      const far = roof.from + ((roof.to - roof.from) * i) / (roof.dots - 1);
+      own.screenGlyph(Glyph.Dot, x + rise.x * far, y + rise.y * far, roof.px, NOSE, gain, 1);
     }
   }
 
