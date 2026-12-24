@@ -462,6 +462,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
   ),
   effect('camera', 'Camera', 'How the view follows the ship, shakes and opens at speed.', [
     `${IN}/camera.ts`,
+    `${IN}/sight.ts`,
     `${IN}/pose.ts`,
     'render/worlds/gravity-up.ts',
   ]),

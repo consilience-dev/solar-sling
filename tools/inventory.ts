@@ -6,7 +6,7 @@
  *   --ask <what>     prints instead what every thing answers, such as `--ask broken`: the work list of a new ability.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ASSETS, HAPPENINGS } from '../src/pieces/assets/index';
@@ -15,7 +15,7 @@ import { everything } from './inventory-view';
 
 const OUT = 'out/inventory';
 const TAKEN = join(OUT, 'taken');
-const TUNING = { size: '1280x720', scale: '0.5', width: 640, height: 360, quality: 0.86 };
+const TUNING = { size: '1280x720', scale: '0.5', width: 640, height: 360, quality: 0.86, parts: 4 };
 
 /**
  * PG's example of a new ability, as the test case: what a laser that destroys planets and stars would have to touch.
@@ -105,18 +105,14 @@ if (args.stills !== undefined) {
 
 cpSync(join(import.meta.dirname, 'inventory'), OUT, { recursive: true });
 
-/** Smaller files for the sheet. Chrome does it, so that no library is needed. */
-const files: Record<string, string> = {};
+/** Small pictures inside a few scripts, so that the sheet is a handful of files and opens from a disk too. */
+const pictures: string[] = [];
 const browser = await launch();
 const page = await browser.newPage();
 for (const still of stills) {
   const from = taken(still);
   if (!existsSync(from)) continue;
-  const name = `${plain(still)}.webp`;
-  const to = join(OUT, name);
-  files[still] = name;
-  if (existsSync(to) && statSync(to).mtimeMs > statSync(from).mtimeMs) continue;
-  const data = await page.evaluate(
+  const small = await page.evaluate(
     async ({ png, width, height, quality }) => {
       const image = new Image();
       image.src = png;
@@ -127,18 +123,19 @@ for (const still of stills) {
     },
     { ...TUNING, png: `data:image/png;base64,${readFileSync(from).toString('base64')}` },
   );
-  writeFileSync(to, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+  pictures.push(`INVENTORY.stills[${JSON.stringify(still)}] = '${small}';\n`);
 }
 await browser.close();
 
 const { assets, ...lists } = all;
 const lines = assets.map((a) => `  ${JSON.stringify(a)}`).join(',\n');
-writeFileSync(
-  join(OUT, 'data.js'),
-  `window.INVENTORY = ${JSON.stringify({ ...lists, laser: LASER, stills: files })};\nwindow.INVENTORY.assets = [\n${lines}\n];\n`,
-);
-const without = stills.filter((s) => !(s in files));
-console.log(
-  `${assets.length} assets, ${Object.keys(files).length} pictures: ${join(OUT, 'index.html')}`,
-);
+const head = `window.INVENTORY = ${JSON.stringify({ ...lists, laser: LASER, stills: {} })};\n`;
+writeFileSync(join(OUT, 'data.js'), `${head}INVENTORY.assets = [\n${lines}\n];\n`);
+for (let i = 0; i < TUNING.parts; i++)
+  writeFileSync(
+    join(OUT, `pictures-${i + 1}.js`),
+    pictures.filter((_, k) => k % TUNING.parts === i).join(''),
+  );
+const without = stills.filter((s) => !existsSync(taken(s)));
+console.log(`${assets.length} assets, ${pictures.length} pictures: ${join(OUT, 'index.html')}`);
 if (without.length > 0) console.log(`Not taken yet (--stills all): ${without.join(', ')}`);
