@@ -64,6 +64,27 @@ describe('the test page with a sling that holds at full speed', () => {
       expect(Math.abs(pass.room + s.tuning.radius - nearest)).toBeLessThan(3);
   });
 
+  it('says why the star will let go', () => {
+    const why = (high: number, vy: number, charge: number, out: number) => {
+      const leg = courseFor(LIGHTHOUSE_AT, 1);
+      const star = leg.gates.find((gate) => gate.light)!;
+      const tuning = { ...momentum.FLIGHT_TUNING };
+      fitTuning(tuning, leg);
+      const s = momentum.createFlight(leg, 0.8, Object.assign(tuning, holdOf(['hold'])));
+      const { x, y, z } = star;
+      Object.assign(s, { x: x + 240 + out, y: y + high, z, vx: 0, vy, vz: 500, charge });
+      for (let i = 0; i < 2; i++) momentum.stepFlight(s, { ...momentum.idle(), sling: i > 0 }, DT);
+      expect(s.hold).not.toBeNull();
+      const ahead = new HeldAhead();
+      for (let i = 0; i < 10; i++) ahead.update(s, 0.01);
+      return ahead.ends;
+    };
+    expect(why(0, 0, 0.8, 80)).toBeUndefined();
+    expect(why(0, 0, 0.002, 380)).toBe('dry');
+    expect(why(0, 400, 0.8, 80)).toBe('pole');
+    expect(why(0, 0, 0.8, 440)).toBe('far');
+  });
+
   it('says what the held way runs into, and when', () => {
     // Thrown toward the star from close by.
     const leg = courseFor(LIGHTHOUSE_AT, 1);

@@ -162,6 +162,22 @@ export class Ahead {
   }
 
   /**
+   * The charge that the ship will have so many seconds from now with hands off, or null before the first look. Beyond
+   * what was looked at the light is taken to stay as it is at the end of that. On the way out it gets less.
+   */
+  chargeIn(s: Flight, seconds: number): number | null {
+    const { flown } = this;
+    const at = s.seconds - (flown?.from ?? 0) + seconds;
+    const [before, last] = flown?.places.slice(-2) ?? [];
+    if (!before || !last) return null;
+    const there = flown!.places.find((place) => place.seconds >= at);
+    if (there) return there.charge ?? null;
+    const [from, to] = [before.charge ?? 0, last.charge ?? 0];
+    const rate = Math.max(0, (to - from) / (last.seconds - before.seconds));
+    return to + rate * (at - last.seconds);
+  }
+
+  /**
    * Where the ship crosses the plane of a ring with hands off, as it moves at this moment, or null. On the sling it is
    * for letting go now. In mist that rests the engine holds the speed that the mist takes, so while it burns there the
    * ship goes on as it moves: with hands off it would be nearly stopped, and be told twice the seconds.

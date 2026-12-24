@@ -232,6 +232,10 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
   return s.hold ? { ...input, sling: false, pitch: 0, yaw: 0 } : { ...input, sling: false };
 }
 
+/** Whether the ship is too near a pole of the star for the field to point at it. */
+export const isOffBelt = ({ tilt }: Readonly<Hold>): boolean =>
+  Math.abs(tilt) > sin((TUNING.tilt * PI) / 180);
+
 /** Lets go of the star, for whatever reason, and leaves the velocity as it is. */
 export function letGo(
   s: Visitor,
@@ -254,7 +258,8 @@ export function roundStar(
   if (!hold) return;
   const now = seen(s, hold);
   const { far, speed, way, out, push, rises, needed, falls, most, tilt } = now;
-  if (Math.abs(tilt) > sin((TUNING.tilt * PI) / 180) || far - hold.radius > TUNING.reach) {
+  hold.tilt = tilt;
+  if (isOffBelt(hold) || far - hold.radius > TUNING.reach) {
     letGo(s, 'parted', tell);
     return;
   }
@@ -286,7 +291,6 @@ export function roundStar(
   if (force === most && !hold.isComing) hold.wide = Math.max(hold.wide, far);
   hold.pull = force;
   hold.most = most;
-  hold.tilt = tilt;
   const tesla = now.square;
   const asked = force / 1000;
   const thick = Math.max(TUNING.thin, s.mist);

@@ -1219,7 +1219,7 @@ describe('gas that moves, and heavy things', () => {
     const pilot = handsOffPilot();
     for (let i = 0; i < 360; i++) stepFlight(s, pilot(s), DT);
     expect(path[0]!.seconds).toBe(0);
-    expect(path.at(-1)).toEqual({ x: s.x, y: s.y, z: s.z, seconds: 3 });
+    expect(path.at(-1)).toEqual({ x: s.x, y: s.y, z: s.z, seconds: 3, charge: s.charge });
   });
 
   it('is flown round a star by the careful pilot, unhurt', () => {

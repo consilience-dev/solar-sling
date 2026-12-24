@@ -1,4 +1,5 @@
 import { type Point, type ShipInput, STEP_SECONDS } from '../flight/index';
+import { isOffBelt } from './hold';
 import { flyMap, isThrough } from './step';
 import type { Visitor } from './types';
 
@@ -11,6 +12,10 @@ const TUNING = {
 export interface PathPoint extends Point {
   seconds: number;
   pull?: number;
+  /** The charge that the ship has there. */
+  charge?: number;
+  /** The hold on a star ended just before this place, and why: no charge, too near a pole, or too far out. */
+  ends?: 'dry' | 'pole' | 'far';
   /** The last place, where it runs into something. */
   isHit?: boolean;
 }
@@ -66,22 +71,28 @@ export function* flyAhead(
 ): Generator<PathPoint> {
   const ahead = copyOf(s);
   const place = (steps: number): PathPoint => {
-    const { x, y, z } = ahead;
+    const { x, y, z, charge } = ahead;
     const line = ahead.sling ?? ahead.hold;
-    return { x, y, z, seconds: steps * STEP_SECONDS, ...(line && { pull: line.pull }) };
+    return { x, y, z, seconds: steps * STEP_SECONDS, charge, ...(line && { pull: line.pull }) };
   };
   yield place(0);
   const hands = { ...handsOff(s), ...held };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   let isHit = false;
+  let end: Pick<PathPoint, 'ends'> = {};
   for (let i = 1; i <= steps && !isOver; i++) {
-    const from = flyMap(ahead, hands, ({ type }) => {
-      if (type === 'crash') isOver = isHit = true;
+    const { hold } = ahead;
+    const from = flyMap(ahead, hands, (event) => {
+      if (event.type === 'crash') isOver = isHit = true;
+      if (event.type !== 'slingEnd' || !hold) return;
+      if (event.cause === 'dry') end = { ends: 'dry' };
+      if (event.cause === 'parted') end = { ends: isOffBelt(hold) ? 'pole' : 'far' };
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
-    if (isOver || i === steps || i % TUNING.every === 0)
-      yield isHit ? { ...place(i), isHit } : place(i);
+    if (!isOver && i !== steps && i % TUNING.every !== 0) continue;
+    yield isHit ? { ...place(i), ...end, isHit } : { ...place(i), ...end };
+    end = {};
   }
 }
 

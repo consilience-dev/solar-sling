@@ -171,6 +171,7 @@ const SLING_TOASTS = {
 const STAR_TOASTS = {
   dry: 'Charge used up. The star let go',
   parted: 'Too far from the star to hold it',
+  pole: 'Too near the pole of the star to hold it',
 };
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
@@ -204,6 +205,12 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
 const [LOOP, HOLD] = [loopOf(ENDINGS), holdOf(ENDINGS)];
+/** Why the star lets go of a ship. */
+const LETS_GO = {
+  dry: 'Your charge runs out',
+  pole: 'You are too near its pole',
+  far: 'You are too far out',
+};
 /** On the start card of a test page. SLING is the button. */
 const TEST_LINE = [
   'Test page:',
@@ -853,15 +860,16 @@ class Page {
 
   /** What a pilot has to know while the line is out on the test page, or null. A hit comes before all else. */
   private gripLine(): { words: string; isAlarm: boolean } | null {
-    const { way, met, isStar } = this.heldAhead;
+    const { way, met, isStar, ends: why } = this.heldAhead;
     const { hold, sling, outcome, t, mist } = this.flight;
     if (!this.flying || outcome !== null) return null;
     const calm = (words: string) => ({ words, isAlarm: false });
     if (this.flight.holdWaits) return calm('Keep holding. The star is about to catch you');
-    if (!sling && !hold)
-      return isStarAhead(this.flight)
-        ? calm(`The star is in reach. Hold ${this.hud.slingName()}`)
-        : null;
+    if (!sling && !hold) {
+      if (isStarAhead(this.flight))
+        return calm(`The star is in reach. Hold ${this.hud.slingName()}`);
+      return this.isShutOut() ? calm('The gate will still be shut. Go round again, lower') : null;
+    }
     if (met && met.t - t < TUNING.gripTold) {
       const left = Math.max(0, met.t - t).toFixed(1);
       const what = met.isStar ? 'the star' : 'a rock';
@@ -875,13 +883,23 @@ class Page {
       };
     }
     const ends = way?.endsIn ?? null;
-    if (ends === null || ends > TUNING.gripTold) return null;
-    if (isStar) return calm(`The hold ends in ${ends.toFixed(1)} s`);
+    if (ends === null || ends > TUNING.gripTold)
+      return hold && this.isShutOut() ? calm('Let go now and the gate is still shut') : null;
+    if (isStar) return calm(`The star lets go in ${ends.toFixed(1)} s. ${LETS_GO[why ?? 'far']}`);
     // It is the gas that takes the speed, and with it the turn.
     if (mist > 0) return calm("The star's gas is slowing you. Let go");
     return calm(
       ends > 0.1 ? `The swing ends in ${ends.toFixed(1)} s` : 'The swing is over. Let go',
     );
+  }
+
+  /** On the test page: whether the ship, with hands off from now on, gets to the gate before that is open. */
+  private isShutOut(): boolean {
+    const { aim, flight } = this;
+    if (!this.isTest || !aim?.isThrough || flight.charge >= 1 || !ghosts.isSystem(flight.leg))
+      return false;
+    const charge = this.ahead.chargeIn(flight, aim.seconds);
+    return charge !== null && charge < 1;
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -985,7 +1003,11 @@ class Page {
           TUNING.edgeToast,
         );
       if (type === 'slingEnd' && cause === 'parted' && this.heldAhead.isStar)
-        this.hud.toast(STAR_TOASTS.parted, now, TUNING.edgeToast);
+        this.hud.toast(
+          this.heldAhead.ends === 'pole' ? STAR_TOASTS.pole : STAR_TOASTS.parted,
+          now,
+          TUNING.edgeToast,
+        );
       else if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
         this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
       if (type === 'slingNo' && event.why && event.why !== 'wait')

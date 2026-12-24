@@ -192,6 +192,23 @@ describe('the aim on a ring', () => {
     expect(Math.abs(told.seconds - seconds)).toBeLessThan(0.02);
   });
 
+  it('knows the charge that the ship will have there', () => {
+    const { leg } = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8, { ...FREE });
+    const s = momentum.createFlight({ ...leg, rocks: [] }, 0.8, { ...FREE });
+    const star = leg.gates[0]!;
+    Object.assign(s, { x: star.x + 330, y: star.y, z: star.z - 200, vx: 0, vy: 0, vz: 450 });
+    const ahead = look(s, { ...star, z: star.z + 500 });
+    const told = ahead.chargeIn(s, 1)!;
+    for (let i = 0; i < 120; i++) momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    expect(s.charge).toBeGreaterThan(0.05);
+    expect(Math.abs(told - s.charge)).toBeLessThan(0.02);
+    // Farther on than it looks it promises rather too much than too little.
+    const late = ahead.chargeIn(s, 4)!;
+    for (let i = 0; i < 480; i++) momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    expect(late).toBeGreaterThanOrEqual(s.charge - 0.02);
+    expect(new Ahead().chargeIn(s, 1)).toBeNull();
+  });
+
   it('is told on the sling for letting go at this moment', () => {
     const s = ship(400, 30, 200);
     const ahead = look(s);

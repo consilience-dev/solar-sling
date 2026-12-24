@@ -58,6 +58,8 @@ export class HeldAhead {
   isStar = false;
   /** What the held way runs into, and when by the clock of the map. */
   met: { t: number; isStar: boolean } | null = null;
+  /** Why the star will let go. */
+  ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
   private places: PathPoint[] = [];
   private from: { t: number; leg: Flight['leg']; hull: number } | null = null;
@@ -68,6 +70,7 @@ export class HeldAhead {
     const line = s?.sling ?? s?.hold;
     if (!s || !line) {
       this.way = this.work = this.met = null;
+      this.ends = undefined;
       this.most = 0;
       return;
     }
@@ -101,6 +104,7 @@ export class HeldAhead {
     const end = places.find(({ pull }) =>
       this.isStar ? pull === undefined : (pull ?? 0) < TUNING.slack * most,
     );
+    this.ends = places.find(({ ends }) => ends)?.ends;
     const { t, leg, hull } = from!;
     const nears = places.map(({ x, y, z, seconds }) => {
       const { index, room, skin } = nearestTo({ x, y, z, leg, t: t + seconds });

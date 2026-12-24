@@ -1,6 +1,6 @@
 export { type FlownWay, type RingAim, ringAim } from './aim';
 export { type Approach, approachTo } from './approach';
-export { type Hold, holdable, isStarAhead, STAR_HOLD } from './hold';
+export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';
 export { type Landing, landingAhead } from './landing';
 export {
   addMoves,
