@@ -36,6 +36,8 @@ import { copyState } from './copy';
 import { CoursePicker } from './course-picker';
 import {
   buildCourse,
+  CANYON_AT,
+  CANYON_FREE_AT,
   CORNER_AT,
   chooseCourse,
   courseTitle,
@@ -51,13 +53,14 @@ import {
   LIGHTHOUSE_AT,
   nextCourse,
   PAIR_AT,
+  paceOf,
   ROW,
 } from './courses';
 import { crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hints } from './hints';
-import { Hud, type Readout } from './hud';
+import { type Home, Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
 import { resultData, type Split } from './race-result';
@@ -182,13 +185,27 @@ const RESULT_KEYS: ReadonlySet<string> = new Set([
 const WATCH_KEYS: ReadonlySet<string> = new Set(['Space', 'ArrowLeft', 'Escape']);
 const NO_KEYS: ReadonlySet<string> = new Set();
 
+/** A page that is about one map alone names it where its picture goes. */
+const HOMES: Readonly<Record<string, Home & { race: number; freeAt: number }>> = {
+  canyon: {
+    ...{ race: CANYON_AT, freeAt: CANYON_FREE_AT, title: 'A canyon on Mars' },
+    lead:
+      'Drop into the Labyrinth of Night, a canyon almost 2 km deep, at true size. Ride the walls, slip through ' +
+      'the wreck and under the bridges, and leave the dead end by the tunnel or over the top. ' +
+      'Come at a wall belly first: slowly you glide on it, faster you bounce off.',
+    free: 'Free flight: no rings, no clock',
+  },
+};
+const HOME = HOMES[document.querySelector<HTMLElement>('#view')?.dataset.map ?? ''] ?? null;
+
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
 const ENDINGS = window.location.hash.slice(1).split('-');
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
   ? LESSONS_AT
-  : (ENDINGS.map((ending) => TUNING.courses[ending]).find((seed) => seed !== undefined) ??
+  : (HOME?.race ??
+    ENDINGS.map((ending) => TUNING.courses[ending]).find((seed) => seed !== undefined) ??
     TUNING.firstSeed);
 
 const share = (w: number): number => Math.tanh(w);
@@ -200,6 +217,7 @@ const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
   crossing,
   speed: share(s.w),
+  pace: paceOf(s.leg, Math.hypot(s.vx, s.vy, s.vz)),
   hull: s.hull,
   hullOf: s.leg.isSafe ? 0 : HULL,
   hits: s.hits,
@@ -315,7 +333,7 @@ class Page {
         next: () => this.restart(this.next()),
         system: () => this.restart(LIGHTHOUSE_AT),
         rings: () => this.restart(FIRST_RINGS),
-        free: () => this.restart(FREE_FLIGHT),
+        free: () => this.restart(HOME?.freeAt ?? FREE_FLIGHT),
         learn: () => this.restart(this.lessons.first),
         change: (settings) => this.change(settings),
         listen: (listener) => this.controls.listen(listener),
@@ -329,6 +347,7 @@ class Page {
       },
       this.bothEngines,
       this.lessons,
+      HOME,
     );
     applySettings(this.settings, this.tuning);
     this.setControls();
@@ -971,7 +990,8 @@ class Page {
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
     this.hud.showDrills(
-      isFreeFlight(s.leg) && !this.hud.cardUp ? this.drills.done : null,
+      // Its moves are for open space, with rocks and a row of pickups.
+      isFreeFlight(s.leg) && !HOME && !this.hud.cardUp ? this.drills.done : null,
       this.seed === ROW ? { taken: s.wisps, of: s.leg.wisps.length } : null,
       this.drilled > TUNING.readDrills && !this.paused,
     );
@@ -1086,7 +1106,8 @@ class Page {
       const run = this.race.runOf(id);
       return run !== null && GhostWatch.of(run, s.leg) !== null;
     };
-    const result = resultData({ report, flight: s, rivals, race, splits, canWatch });
+    const isClose = paceOf(s.leg, 0) !== null;
+    const result = resultData({ report, flight: s, rivals, race, splits, canWatch, isClose });
     // The next flights are for finding a better way.
     const isShown =
       report.charge !== null && s.outcome === 'arrived' && this.settings.guide === 'first';

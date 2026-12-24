@@ -28,6 +28,8 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
+import { Canyon } from './canyon';
+import { groundOf } from './canyon-light';
 import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
@@ -185,11 +187,15 @@ export function createFlightView(host: ViewHost): FlightView {
     const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
     const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
     const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
+    const ground = groundOf(leg);
+    const canyon = ground && new Canyon(ctx, leg, ground);
     const made = {
       leg,
       spec,
       standIn: new StandIn(spec),
-      layers: cruiseLayerMakers(spec, ctx, camera).map((make) => make()),
+      // Down on a planet there is a sky of its own.
+      layers: canyon ? [] : cruiseLayerMakers(spec, ctx, camera).map((make) => make()),
+      canyon,
       motes: new CruiseMotes(ctx, leg.seed, true),
       solids: new CruiseSolids(ctx, spec, true),
       rings: new SolidRings(ctx, leg),
@@ -247,6 +253,8 @@ export function createFlightView(host: ViewHost): FlightView {
     if (system) scene.add(system.object);
     if (body) scene.add(body.object);
     if (world) scene.add(world.object);
+    if (canyon) scene.add(canyon.object);
+    made.banks.object.visible = !canyon;
     return made;
   }
 
@@ -273,6 +281,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.system?.dispose();
     parts.body?.dispose();
     parts.world?.dispose();
+    parts.canyon?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
     parts.sparks.dispose();
@@ -356,14 +365,16 @@ export function createFlightView(host: ViewHost): FlightView {
       if (lock !== null && lock !== wanted && chase.mode === 'ring') chase.swing('ring');
       lock = wanted;
       middleAt(leg, ringAt(leg, lock), pose.t, target);
-      chase.floor = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
+      chase.floor =
+        parts.canyon?.floorAt() ?? ((worldIsDown && parts.world?.floorAt(pose.position)) || null);
       chase.isSwinging = curr.sling !== null && hasKeel(curr);
       chase.update(pose, target, dt, time, ctx.quality.shake);
 
       // The sky bends along the stream that carries everything, not along the ship's own way in it.
       skyW ??= pose.w;
       skyW += (pose.w - skyW) * (1 - Math.exp(-TUNING.skyRate * dt));
-      const beta = Math.tanh(skyW);
+      // Close to the ground a ship is far too slow for any of it to show.
+      const beta = parts.canyon ? 0 : Math.tanh(skyW);
       setRelativity(
         ctx.shared,
         velocity.set(0, 0, -beta),
@@ -379,12 +390,13 @@ export function createFlightView(host: ViewHost): FlightView {
       banks.update(eye, beta);
       post.aberration = beta;
       const { rest, fast, fullW } = TUNING.bloom;
-      post.bloom = rest + (fast - rest) * Math.min(1, pose.w / fullW);
+      post.bloom = parts.canyon ? rest : rest + (fast - rest) * Math.min(1, pose.w / fullW);
 
       const state = standIn.follow(leg, pose, curr);
       interpolatePose(state, state, 1, old);
       const { paletteFrom, paletteTo } = parts.spec.backdrop;
-      post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
+      if (parts.canyon) post.lift.copy(parts.canyon.shade);
+      else post.lift.lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress);
       // The dust stands still among the rocks, so it shows the ship's own way.
       old.heading.copy(pose.course);
       ahead.update(dt);
@@ -410,6 +422,7 @@ export function createFlightView(host: ViewHost): FlightView {
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
       parts.world?.update(camera, time, dt);
+      parts.canyon?.update(pose.position, camera.position, dt);
       parts.system?.update(camera, pose.t, dt);
       hulls.update(pose.position, curr.fieldPress);
       field.update(pose, curr.fieldPress, dt);
@@ -423,11 +436,11 @@ export function createFlightView(host: ViewHost): FlightView {
       for (const layer of layers) layer.update(state, state, frame, []);
       sparks.begin(pose.course);
       fx.handle(events, pose);
-      fx.draw(leg, curr, pose, time, dt, edgeRush);
+      fx.draw(leg, curr, pose, time, dt, edgeRush && !parts.canyon);
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
-      const one = (star ?? parts.world)?.lightOn(pose.position);
+      const one = parts.canyon?.lightOn() ?? (star ?? parts.world)?.lightOn(pose.position);
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
       ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
       haze.update(pose, camera, time, dt, ctx.quality.shake);

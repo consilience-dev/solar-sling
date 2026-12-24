@@ -41,8 +41,10 @@ const RESULT: ResultData = {
     rival('Cadet', '#8df0a8', 61.2),
     rival('Your best', '#ffffff', 50.1),
   ],
-  start: { share: 0.66, yearsPerYear: 0.88 },
-  end: { share: 0.85, yearsPerYear: 1.61 },
+  light: {
+    start: { share: 0.66, yearsPerYear: 0.88 },
+    end: { share: 0.85, yearsPerYear: 1.61 },
+  },
   tip: 'Turn the nose to ring 4 before you take ring 3: the Ace gains 2.1 s there.',
   uncounted: '',
   report: 'Course 7: arrived in 48.3 s, rings 6/6, hits 1, speed 66% to 85%',

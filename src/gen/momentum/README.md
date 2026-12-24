@@ -42,6 +42,14 @@ The targets, checked over 100 seeds in `course.test.ts` with the pilots of `src/
 
 `corner.flight.test.ts` holds it to its measures: the first-timer and the late pilot who coasts arrive, the first-timer also after drifting for any time from 8 to 43 seconds, a drifting ship ends on the shelf unhurt, the inner lane is more than 1.5 s faster than the shelf, and pilots of different skill are more than 10% apart.
 
+## The canyon
+
+`makeCanyon()` is a canyon of Noctis Labyrinthus on Mars at the close size: 1 cu is 5 m, so the ship has its true size and 200 cu/s is 1 km a second. The way is laid out as a list of sections (`TUNING.sections`: straight, bend, basin, tunnel), and the rock, the rings, the wisps, the morning fog and the ghosts' lines all follow from it. All rock is made of `leg.surfaces` with `look: 'rock'`, so every wall can be glided on and bounced off. The plain and the ledge are whole sheets with `openings` cut out of them. The wreck is made of common hulls.
+
+`leg.ground` tells the picture that this is a map on the ground: `render/momentum/canyon.ts` then draws rock, plain and sky in place of open space. Hits cost speed but wreck nobody (`isSafe`). `makeCanyon({ isFree: true })` is the same place with no rings and no clock.
+
+`canyon.test.ts` looks for cracks and for rings that touch the rock. `canyon.flight.test.ts` flies the four ghosts, a glide round the first bend, and the walls of the wreck.
+
 ## The glide map
 
 `makeGlideMap()` is a small fixed map, like the corner with an `id` and a `version`, to try gliding on hulls belly first (`leg.surfaces`). A long slab lies under the way from ring 1 to ring 2. A flat wall on the left leads into a hollow that bends a quarter to the right on a radius of 300 cu. A roof hangs over the way from ring 3 to the gate, to be glided on the ship's back. The straight way through the rings stays out of reach of the ship's field, so nobody has to glide.

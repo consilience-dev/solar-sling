@@ -1,22 +1,16 @@
 // @vitest-environment happy-dom
 import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Crossing, crossingAt, planCrossing } from '@/sim/crossing';
-import { type CrossingDisplay, type CrossingPlan, createCrossingDisplay } from '@/ui/race/crossing';
+import * as crossing from '@/sim/crossing';
+import { type CrossingDisplay, createCrossingDisplay } from '@/ui/race/crossing';
+import { displayPlan } from './crossing/choices';
+
+const { crossingAt, planCrossing } = crossing;
+type Crossing = crossing.Crossing;
 
 const FRAME = 1 / 20;
 
-const planOf = (c: Crossing): CrossingPlan => ({
-  lightYears: c.lightYears,
-  topLevel: c.topLevel,
-  fullLevel: c.fullLevel,
-  sections: {
-    burn: { seconds: c.burn, years: c.yearsPerBurn },
-    coast: { seconds: c.coast, years: c.yearsCoasting },
-    brake: { seconds: c.burn, years: c.yearsPerBurn },
-  },
-  ghost: null,
-});
+const planOf = (c: Crossing) => displayPlan(crossing, c, null);
 
 describe('the display of a crossing, fed by its sums', () => {
   let mount: HTMLElement;
@@ -96,5 +90,9 @@ describe('the display of a crossing, fed by its sums', () => {
     await act(() => display.card(true));
     expect(text('.crossing-card header')).toBe('aboard21.3 soutside4.0 yearstop speedlevel 24.5');
     expect(text('.crossing-parts .is-coast')).toBe('Coast10.0 s aboard3.8 years outside');
+    expect(text('.race-tip')).toBe('With twice the charge: 16.4 s');
+    await act(() => display.start(planOf(planCrossing(4, 16))));
+    await act(() => display.card(true));
+    expect(mount.querySelector('.race-tip')).toBeNull();
   });
 });

@@ -990,6 +990,36 @@ describe('the camera near a world that is down', () => {
     pass(false, 330, (cam) => expect(up(cam).y).toBeGreaterThan(0.99));
   });
 
+  it('comes level within two seconds on a map on the ground, however the ship rolls', () => {
+    const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
+    const chase = new FlightCamera(cam);
+    const pose = createFlightPose();
+    pose.velocity.set(0, 0, -160);
+    const target = new Vector3(0, 0, -4000);
+    const side = () => Math.abs(new Vector3().setFromMatrixColumn(cam.matrixWorld, 0).y);
+    const run = (seconds: number) => {
+      for (let i = 0; i < seconds * 60; i++) {
+        pose.position.addScaledVector(pose.velocity, 1 / 60);
+        chase.update(pose, target, 1 / 60, i / 60, 0);
+      }
+    };
+    // It hangs on its side, as after a sling round a wall.
+    chase.floor = null;
+    run(0.5);
+    (chase as unknown as { top: Vector3 }).top.set(1, 0, 0);
+    run(1 / 60);
+    chase.floor = {
+      middle: new Vector3(0, -680_000, 0),
+      radius: 679_500,
+      width: Math.PI,
+      isGround: true,
+    };
+    pose.attitude.setFromAxisAngle(new Vector3(0, 0, 1), 1.3);
+    run(2);
+    expect(side()).toBeLessThan(0.02);
+    expect(new Vector3().setFromMatrixColumn(cam.matrixWorld, 1).y).toBeGreaterThan(0.9);
+  });
+
   it('shortens its arm rather than enter the ground', () => {
     const cam = new PerspectiveCamera(70, 16 / 9, 0.5, 60_000);
     const chase = new FlightCamera(cam);
@@ -1193,6 +1223,17 @@ describe('hulls', () => {
         expect(spot.isOver).toBe(true);
         for (const i of [0, 1, 2] as const) expect(spot.normal[i]).toBeCloseTo(out[i], 6);
       }
+  });
+
+  it('leave the rock of a map on the ground to whoever draws that', () => {
+    const ctx = {
+      shared: { uTime: { value: 0 } },
+      glsl: (x: string) => x,
+    } as unknown as RenderContext;
+    const count = (surfaces: momentum.FlightSurface[]) =>
+      new Hulls(ctx, { ...momentum.makeLeg(3), surfaces }).object.geometry.getAttribute('position')
+        ?.count ?? 0;
+    expect(count([flat, { ...flat, look: 'rock' }])).toBe(count([flat]));
   });
 
   it('are solid on both sides, thinner than the gap that the model keeps, with a frame past the edges', () => {

@@ -5,7 +5,7 @@ import { watchErrors } from '../../tools/browser.mjs';
 const TIMEOUT = 90_000;
 /** The files of the maps, as the build names them after their source. */
 const MAPS = [
-  ...['corner', 'course', 'flank', 'glide', 'lighthouse'],
+  ...['canyon', 'corner', 'course', 'flank', 'glide', 'lighthouse'],
   ...['open-space', 'rings', 'row', 'straight'],
 ];
 /** The numbered courses in order, up to the first that needs a file that is refused once below. */
@@ -63,7 +63,7 @@ export async function fetchesWhenPicked(browser, url) {
   await page.keyboard.press('KeyN');
   await page.waitForFunction(() => {
     window.__proto.advance(1 / 60, 1 / 60, 1e9);
-    return document.body.textContent.includes('did not arrive');
+    return document.body.textContent.includes('Could not load that course');
   });
   await frame();
   await page.screenshot({ path: 'out/e2e/race-450-not-here.png' });

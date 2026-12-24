@@ -42,6 +42,8 @@ export interface FlightData {
   hits: number;
   /** Share of light speed, 0 to 1. */
   lightShare: number;
+  /** On a map so small that nobody flies near light speed: how fast the ship is, to be shown in place of that share. */
+  pace?: { number: string; unit: string } | null;
 }
 
 /** A gap in seconds to somebody else's flight. Below zero the pilot is ahead. */
@@ -122,8 +124,8 @@ export interface ResultData {
   /** The flight that the headline compares with, one of `rivals`. */
   against: string | null;
   rivals: readonly Rival[];
-  start: LightSpeed;
-  end: LightSpeed;
+  /** Null where nobody flies near light speed. */
+  light: { start: LightSpeed; end: LightSpeed } | null;
   /** One line on what to try next. */
   tip: string;
   /** Why this flight is not kept as a best. Empty when it is. */

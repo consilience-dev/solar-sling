@@ -1,3 +1,4 @@
+export { type CanyonGround, type CanyonMap, canyonLines, makeCanyon } from './canyon';
 export { type CornerMap, makeCorner } from './corner';
 export { makeCourse } from './course';
 export { type FlankMap, makeFlankMap } from './flank';

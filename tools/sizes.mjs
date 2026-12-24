@@ -29,7 +29,7 @@ const lessonsOf = (text) =>
     LESSONS,
   ]);
 const mapsOf = (text) =>
-  [...text.matchAll(/^ {4}id: '([a-z-]+)',$[\s\S]*?\bimport\('\.\.\/([^']+)'\)/gm)].map(
+  [...text.matchAll(/^ {4}id: '([a-zA-Z]+)',$[\s\S]*?\bimport\('\.\.\/([^']+)'\)/gm)].map(
     ([, id, source]) => [id, `src/${source}.ts`],
   );
 

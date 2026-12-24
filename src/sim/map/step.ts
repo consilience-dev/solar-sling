@@ -21,7 +21,7 @@ import {
   throwShip,
 } from '../flight/index';
 import { addMoves, placeAt } from './orbit';
-import { spotOn } from './surfaces';
+import { isNear, spotOn } from './surfaces';
 import type {
   Lamp,
   Light,
@@ -384,6 +384,7 @@ function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
 export function groundUnder(s: Readonly<Visitor>, surfaces: readonly Surface[]): Ground | null {
   let ground: Ground | null = null;
   for (let i = 0; i < surfaces.length; i++) {
+    if (!isNear(surfaces[i]!, s, s.tuning.fieldReach)) continue;
     const { height, normal: n, isOver } = spotOn(surfaces[i]!, s);
     const far = Math.abs(height);
     if (!isOver || far >= s.tuning.fieldReach || (ground && far >= ground.height)) continue;
@@ -396,7 +397,10 @@ export function groundUnder(s: Readonly<Visitor>, surfaces: readonly Surface[]):
 /** A surface stops a ship from either side, swept over the step, and does not give way. */
 function touchSurfaces(s: Visitor, [x, y, z]: Dir, tell: Tell<ShipEvent | MapEvent>): void {
   const { radius, hitShove } = s.tuning;
+  const [dx, dy, dz] = [s.x - x, s.y - y, s.z - z];
+  const reach = 2 * radius + Math.sqrt(dx * dx + dy * dy + dz * dz);
   s.leg.surfaces?.forEach((hull, surface) => {
+    if (!isNear(hull, s, reach)) return;
     const before = spotOn(hull, { x, y, z });
     const now = spotOn(hull, s);
     const side = before.height < 0 ? -1 : 1;

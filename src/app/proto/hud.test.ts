@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { expect, it } from 'vitest';
 import { courseTitle, LIGHTHOUSE_AT, PAIR_AT } from './courses';
-import { Hud, type HudActions } from './hud';
+import { type Home, Hud, type HudActions } from './hud';
 import { LessonDesk } from './lessons';
 import { DEFAULTS } from './tune';
 
 const nothing = (): void => {};
 
-function page(isOffered: boolean) {
+function page(isOffered: boolean, home: Home | null = null) {
   const root = document.createElement('div');
   const actions: HudActions = {
     ...{ start: nothing, again: nothing, next: nothing, free: nothing, learn: nothing },
@@ -22,12 +22,17 @@ function page(isOffered: boolean) {
     { again: nothing, next: nothing, show: nothing, skip: nothing, open: nothing },
     isOffered,
   );
-  return { root, hud: new Hud(root, DEFAULTS, actions, false, desk) };
+  return { root, hud: new Hud(root, DEFAULTS, actions, false, desk, home) };
 }
 
 /** Everything that stands on the page before the first flight: the start card and the Sliders panel. */
-function wordsOf(isOffered: boolean, hasBoosts = true, title = 'Course 1'): string {
-  const { root, hud } = page(isOffered);
+function wordsOf(
+  isOffered: boolean,
+  hasBoosts = true,
+  title = 'Course 1',
+  home: Home | null = null,
+): string {
+  const { root, hud } = page(isOffered, home);
   hud.hasBoosts = hasBoosts;
   hud.showStart('rocket', title);
   return root.textContent ?? '';
@@ -41,6 +46,14 @@ it('shows the way to the lessons only on a page that offers them', () => {
   expect(plain).toContain('Momentum flight');
   expect(plain).toContain('The Lighthouse');
   expect(plain).not.toMatch(/learn to fly|lesson/i);
+});
+
+it('leads to no other map from a page that is about one alone', () => {
+  const home = { title: 'A canyon on Mars', lead: 'Drop in.', free: 'Free flight: no rings' };
+  const words = wordsOf(false, true, 'Course 1', home);
+  expect(words).toContain('A canyon on MarsDrop in.');
+  expect(words).toContain('Free flight: no rings');
+  expect(words).not.toMatch(/Lighthouse|Ring courses|Momentum flight/);
 });
 
 it('lists the key for a boost only where the ship has one', () => {

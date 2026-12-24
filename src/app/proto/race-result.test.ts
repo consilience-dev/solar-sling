@@ -86,10 +86,11 @@ describe('the result of a flight', () => {
   });
 
   it('says how fast the stream was in both ways, and tells apart speeds near light', () => {
-    const { start, end } = resultData(ended);
+    const { start, end } = resultData(ended).light!;
     expect(start).toEqual({ share: 0, yearsPerYear: 0 });
     expect(end.share).toBeCloseTo(0.7616, 4);
     expect(end.yearsPerYear).toBeCloseTo(1.1752, 4);
+    expect(resultData({ ...ended, isClose: true }).light).toBeNull();
   });
 });
 

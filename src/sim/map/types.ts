@@ -137,6 +137,24 @@ export interface Surface extends Point {
   width: number;
   /** Radius of a curve along `along`. Above 0 the face is its outside, below 0 its hollow. None: flat. */
   bend?: number;
+  /** Where a flat one is not there, so that ships fly through: a canyon in a plain, the mouth of a tunnel in a wall. */
+  openings?: Opening[];
+  /** What it is made of, for the picture. A hull unless it says so. No rule goes by it. */
+  look?: 'rock';
+}
+
+/** A strip out of a flat surface, straight or round a bend. Strips that touch or overlap make one long way. */
+export interface Opening extends Point {
+  /**
+   * Unit vector in the plane. A straight strip has its middle at the place and is long this way. A bent one goes round
+   * the place, and has its middle this way from there.
+   */
+  way: Dir;
+  /** Along the middle of the strip, and across it, cu. */
+  length: number;
+  width: number;
+  /** How far the middle of a bent strip is from the place it goes round. With half its width or less, a disc. */
+  bend?: number;
 }
 
 export interface WorldMap {

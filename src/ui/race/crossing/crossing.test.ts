@@ -73,11 +73,14 @@ describe('the display of a crossing', () => {
 
   it('marks a ghost on the ladder, and makes room for one that goes higher', async () => {
     expect(mount.querySelector('.crossing-ghost')).toBeNull();
-    const ghost = { name: 'Ace', color: '#ff9a4d', topLevel: 31.2 };
+    const ghost = { name: 'Ace', color: '#ff9a4d', topLevel: 31.2, isOwn: false };
     await act(() => display.start({ ...PLAN, ghost }));
-    expect(text('.crossing-ghost')).toBe('Ace 31.2');
+    expect(text('.crossing-ghost')).toBe('ghost: Ace 31.2');
     const { bottom } = mount.querySelector<HTMLElement>('.crossing-ghost')!.style;
     expect(Number.parseFloat(bottom)).toBeLessThanOrEqual(100);
+    const own = { ...ghost, name: 'Last time', isOwn: true };
+    await act(() => display.start({ ...PLAN, ghost: own }));
+    expect(text('.crossing-ghost')).toBe('Last time 31.2');
   });
 
   it('says each change once, for two seconds, and nothing between', async () => {

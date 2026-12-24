@@ -51,7 +51,10 @@ const numberOf = (kind: string, seed = 1): number =>
 /** The first flight of the lessons, which end well before the other courses begin. */
 export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
-/** Not next to the Lighthouse: the numbers between are the canyon's, which is on its way. */
+/** The canyon on Mars, on a page of its own. No number of the other pages leads to it. */
+export const CANYON_AT = -3;
+export const CANYON_FREE_AT = -4;
+/** The Pair, after the canyon's two numbers. */
 export const PAIR_AT = -5;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
@@ -68,6 +71,8 @@ const APART: Readonly<Record<number, string>> = {
   [FREE_FLIGHT]: 'open',
   [ROW]: 'row',
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
+  [CANYON_AT]: 'canyon',
+  [CANYON_FREE_AT]: 'canyonFree',
   [PAIR_AT]: 'pair',
 };
 
@@ -78,9 +83,11 @@ export const lessonAt = (number: number): (typeof LESSON_FLIGHTS)[number] | unde
 /**
  * From lesson to lesson, from there or from the star to the first of the numbered courses, and then on. Somebody who
  * comes from the lessons meets the star between the last course that cannot wreck a ship and the first that can.
- * Without `hasLessons` no number leads into a lesson.
+ * Without `hasLessons` no number leads into a lesson. The canyon's race and its free flight lead to each other.
  */
 export function nextCourse(number: number, isLearning = false, hasLessons = true): number {
+  if (number === CANYON_AT) return CANYON_FREE_AT;
+  if (number === CANYON_FREE_AT) return CANYON_AT;
   if (isLearning && number === BELTS_AT - 1) return LIGHTHOUSE_AT;
   if (isLearning && number === LIGHTHOUSE_AT) return BELTS_AT;
   const isLesson = hasLessons && lessonAt(number + 1) !== undefined;
@@ -112,6 +119,16 @@ export function courseTitle(number: number): string {
   const lesson = lessonAt(number);
   if (lesson) return `Lesson ${lesson.number}, ${lesson.lesson.name}`;
   return APART[number] ? mapOf(APART[number])!.name : `Course ${number}`;
+}
+
+/**
+ * How fast that is in km a second, on a map where a cu is less than a km. On the larger ones the ship flies in a stream
+ * near light speed, and this is null.
+ */
+export function paceOf(leg: Readonly<momentum.FlightLeg>, speed: number): number | null {
+  const { id } = leg as { id?: unknown };
+  const map = typeof id === 'string' ? mapOf(id) : undefined;
+  return map && map.kmPerCu < 1 ? speed * map.kmPerCu : null;
 }
 
 type Kind = Pick<ghosts.CourseChoice, 'kind'>;

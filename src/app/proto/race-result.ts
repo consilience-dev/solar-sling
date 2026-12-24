@@ -53,10 +53,20 @@ interface Ended {
   race: Readonly<RaceResult>;
   splits: readonly Split[];
   canWatch(id: string): boolean;
+  /** The map is so small that nobody flies near light speed. */
+  isClose?: boolean;
 }
 
 /** The end of a flight as the result card wants it. */
-export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
+export function resultData({
+  report,
+  flight,
+  rivals,
+  race,
+  splits,
+  canWatch,
+  isClose,
+}: Ended): ResultData {
   const { seconds, gates, gatesOf, hits, isSafe, par, charge } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
@@ -107,8 +117,7 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
       isBeaten: beats(them),
       canWatch: canWatch(them.id),
     })),
-    start: light(flight.entryW),
-    end: light(flight.w),
+    light: isClose ? null : { start: light(flight.entryW), end: light(flight.w) },
     tip: tipOf(splits),
     uncounted: uncounted(report),
     report: reportLine(report),

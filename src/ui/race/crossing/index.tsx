@@ -28,7 +28,7 @@ const TUNING = {
   /** Steps in a level that the filled part of the ladder moves in. */
   fillSteps: 20,
   /** Marks closer than this share of the ladder would cover each other's words. */
-  near: 0.055,
+  near: 0.08,
 };
 
 interface Shows {
@@ -101,6 +101,7 @@ const Ladder = ({ plan, fill }: { plan: CrossingPlan; fill: Signal<number> }) =>
             style={{ ...at(ghost.topLevel, height), color: ghost.color }}
           >
             <b>
+              {ghost.isOwn ? '' : 'ghost: '}
               {ghost.name} {oneDecimal(ghost.topLevel)}
             </b>
           </span>
@@ -167,6 +168,9 @@ const Card = ({ plan }: { plan: CrossingPlan }) => {
             </li>
           ))}
         </ol>
+        {plan.withTwice !== null && (
+          <p class="race-tip">With twice the charge: {oneDecimal(plan.withTwice)} s</p>
+        )}
       </div>
     </section>
   );
