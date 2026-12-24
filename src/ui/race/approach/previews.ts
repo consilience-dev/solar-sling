@@ -56,5 +56,6 @@ const show = (now: Partial<ApproachNow>) => (mount: HTMLElement) => {
 export const APPROACH_PREVIEWS: Record<string, (mount: HTMLElement) => void> = {
   'approach-own': show({}),
   'approach-moved': show({ mark: { right: 0, up: -1 }, others: [{ right: 0.71, up: 0.71 }] }),
+  'approach-right': show({ mark: { right: 1, up: 0 } }),
   'approach-locked': show({ mark: { right: 0, up: -1 }, isLocked: true }),
 };

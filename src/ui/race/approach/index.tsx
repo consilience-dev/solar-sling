@@ -20,8 +20,8 @@ const TUNING = {
   other: 5,
   /** The words for a side stand so far out, shell radii. Beside the star they take a line each for the first and the rest. */
   side: { out: 1.28, line: 14, middle: 5, beside: 0.7 },
-  /** So near to the word for the gate, units, they go below it. */
-  clearOfGate: { x: 60, y: 44 },
+  /** So near to the word for the gate, units, they go below it, and so near to the edge, clear of a mark. */
+  clearOfGate: { x: 60, y: 44, edge: 34 },
   /** The computer's own mark shows once the pilot's is so far from it, shell radii. */
   moved: 0.04,
 };
@@ -104,13 +104,16 @@ const Sides = ({ chart: { sides, gate } }: { chart: SystemChart }) => {
         const { cx, cy } = at({ x: x * out, y: y * out });
         const isNear =
           taken && Math.abs(cx - taken.x) < clearOfGate.x && Math.abs(cy - taken.y) < clearOfGate.y;
+        const [x1, y1] = isNear
+          ? [Math.sign(cx) * (width / 2 - clearOfGate.edge), taken.y + clearOfGate.y]
+          : [cx, cy];
         const [first, ...rest] = text.split(' ');
         const lines = Math.abs(x) > beside ? [first, rest.join(' ')] : [text];
         return (
           <text
             key={i}
             class="chart-side"
-            transform={`translate(${cx.toFixed(1)} ${(isNear ? taken.y + clearOfGate.y : cy).toFixed(1)})`}
+            transform={`translate(${x1.toFixed(1)} ${y1.toFixed(1)})`}
           >
             {lines.map((words, j) => (
               <tspan key={words} x={0} y={middle + j * line}>
