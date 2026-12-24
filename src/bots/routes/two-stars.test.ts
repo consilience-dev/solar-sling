@@ -6,6 +6,8 @@ import { twoStarChecks } from './two-stars';
 const run = (finish: number, ship: number, shape: Partial<Shape> = {}): Run => ({
   name: `${finish} s`,
   charge: 1,
+  passing: 300,
+  inLight: 300,
   finish,
   ship,
   shape: {

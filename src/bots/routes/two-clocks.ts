@@ -28,7 +28,9 @@ export function clockChecks(runs: Runs): Check[] {
   return [
     judge('C4a', 'perfect', perfect),
     judge('C4b', 'steady', steady),
-    ...(clear.steady.length > 0 ? [judge('C4b', 'steady', clear.steady, `, ${NO_GRAZE}`)] : []),
+    ...(clear.steady.length > 0
+      ? [{ ...judge('C4b', 'steady', clear.steady, `, ${NO_GRAZE}`), isHeld: false }]
+      : []),
     mark(runs),
   ];
 }
