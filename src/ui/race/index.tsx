@@ -23,6 +23,8 @@ const TUNING = {
   speedStep: 5,
   /** Steps the fuel bar moves in, over its whole length. */
   fuelSteps: 200,
+  /** And the bar of the charge. */
+  chargeSteps: 100,
   /** Rings are drawn one by one up to this many, and only counted above it. */
   ringPips: 8,
   /** Milliseconds a notice stays up, and how many are up at once. */
@@ -45,6 +47,10 @@ interface Shows {
   clock: Signal<string>;
   taken: Signal<number>;
   of: Signal<number>;
+  /** In steps, or null on a course with rings. */
+  charge: Signal<number | null>;
+  /** Starlight comes in at this moment. */
+  isLit: Signal<boolean>;
   light: Signal<string>;
   fuel: Signal<number>;
   isReserve: Signal<boolean>;
@@ -125,6 +131,19 @@ const Rings = ({ on, of }: { on: Signal<number>; of: Signal<number> }) => (
   </div>
 );
 
+const Charge = ({ level, isLit }: { level: number; isLit: Signal<boolean> }) => {
+  const isOpen = level >= TUNING.chargeSteps;
+  return (
+    <div class={`race-charge ${isLit.value && !isOpen ? 'is-lit' : ''}`}>
+      <span class="race-label">{isOpen ? 'gate open' : 'charge'}</span>
+      <span class="race-bar">
+        <i style={{ transform: `scaleX(${level / TUNING.chargeSteps})` }} />
+      </span>
+      {!isOpen && <span class="race-count">{Math.floor((level / TUNING.chargeSteps) * 100)}%</span>}
+    </div>
+  );
+};
+
 const Keys = ({ rows }: { rows: Signal<readonly KeyRow[] | null> }) =>
   rows.value && (
     <dl class="race-keys race-plate">
@@ -163,7 +182,11 @@ const Flight = ({ shows }: { shows: Shows }) =>
         <div class="race-clock">
           <Digits text={shows.clock} />
         </div>
-        <Rings on={shows.taken} of={shows.of} />
+        {shows.charge.value === null ? (
+          <Rings on={shows.taken} of={shows.of} />
+        ) : (
+          <Charge level={shows.charge.value} isLit={shows.isLit} />
+        )}
         <p class="race-light">
           <b>{shows.light}</b> of light speed
         </p>
@@ -177,7 +200,7 @@ const Flight = ({ shows }: { shows: Shows }) =>
           <Digits text={shows.speed} />
         </div>
         <Fuel level={shows.fuel} isReserve={shows.isReserve} />
-        <Hull on={shows.hull} of={shows.hullOf} />
+        {shows.hullOf.value > 0 && <Hull on={shows.hull} of={shows.hullOf} />}
       </div>
       <PromptLine prompt={shows.prompt} />
       <Keys rows={shows.keys} />
@@ -196,6 +219,8 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     clock: signal(clockText(0)),
     taken: signal(0),
     of: signal(0),
+    charge: signal(null),
+    isLit: signal(false),
     light: signal(''),
     fuel: signal(TUNING.fuelSteps),
     isReserve: signal(false),
@@ -253,12 +278,16 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
 
   const display: RaceDisplay = {
     update(data) {
-      const { rings } = data;
+      const { rings, charge } = data;
       shows.isRace.value = rings !== null;
       shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
       shows.clock.value = clockText(data.seconds ?? 0);
       shows.taken.value = rings?.taken ?? 0;
       shows.of.value = rings?.of ?? 0;
+      // Rounded down, so that it is full only when the gate is open.
+      const level = Math.max(0, Math.min(1, charge?.level ?? 0));
+      shows.charge.value = charge ? Math.floor(level * TUNING.chargeSteps) : null;
+      shows.isLit.value = (charge?.light ?? 0) > 0;
       shows.light.value = percent(data.lightShare);
       shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
       shows.isReserve.value = data.isReserve;

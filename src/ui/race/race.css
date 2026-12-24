@@ -113,6 +113,22 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+.race-charge {
+  --race-fuel: var(--c-accent);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.race-charge .race-label {
+  flex: none;
+}
+.race-charge .race-bar {
+  min-width: calc(60 * var(--u));
+}
+.race-charge.is-lit .race-bar {
+  box-shadow: 0 0 calc(10 * var(--u)) var(--c-accent);
+}
 .race-light {
   color: var(--c-text-2);
   font-size: var(--fs-12);
