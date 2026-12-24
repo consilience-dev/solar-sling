@@ -317,7 +317,7 @@ Flown with flight rules version ${rules}, the ship with the sling and no keel, $
 
 ## 1. The routes
 
-The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.inner ? `${arrival.inner} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
+The perfect pilot, one flight each. The crossing is 4 light-years. "In front" is the inside of the bend from the start to the gate, and "behind" is round the far side of the star.${arrival ? ` A pilot chooses where to arrive, ${arrival.least ? `${arrival.least} to ${arrival.radius} cu` : `up to ${arrival.radius} cu`} from the line through the star's middle, and the table says where as the incoming ship sees it. The obvious way starts where the map does.` : ''}
 
 ${HEAD}
 ${perfect.map((r) => rowText(r, arrival)).join('\n')}

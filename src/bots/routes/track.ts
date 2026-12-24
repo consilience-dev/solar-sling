@@ -15,7 +15,7 @@ export interface Track extends momentum.FlightLeg {
 export interface Arrival {
   radius: number;
   /** Nearer to the middle than this nobody may arrive. Without it the whole disc is free. */
-  inner?: number;
+  least?: number;
   /** The way the ship flies in, and its roof: unit vectors, square to each other. */
   course: Vec;
   up: Vec;
@@ -25,18 +25,18 @@ export interface Arrival {
 /** A place on the disc, in shares of its radius: right of the star and above it. */
 export type Mark = readonly [right: number, up: number];
 
-/** The same map with another ring to arrive on, from `inner` to `radius` cu. The computer's own place stays where it is. */
-export function withRing(arrival: Arrival, inner: number, radius: number): Arrival {
+/** The same map with another ring to arrive on, from `least` to `radius` cu. The computer's own place stays where it is. */
+export function withRing(arrival: Arrival, least: number, radius: number): Arrival {
   const share = arrival.radius / radius;
   const { right, up } = arrival.own;
-  return { ...arrival, inner, radius, own: { right: right * share, up: up * share } };
+  return { ...arrival, least, radius, own: { right: right * share, up: up * share } };
 }
 
 /** The nearest place to a mark at which a ship may arrive. */
-export function onRing({ radius, inner = 0 }: Arrival, [right, up]: Mark): Mark {
+export function onRing({ radius, least = 0 }: Arrival, [right, up]: Mark): Mark {
   const far = Math.sqrt(right * right + up * up);
-  if (far === 0) return [inner / radius, 0];
-  const scale = Math.min(1, Math.max(far, inner / radius)) / far;
+  if (far === 0) return [least / radius, 0];
+  const scale = Math.min(1, Math.max(far, least / radius)) / far;
   return [right * scale, up * scale];
 }
 

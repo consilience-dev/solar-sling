@@ -47,13 +47,13 @@ if (!id || !TRACKS[id]) {
 const APART = 1000;
 const hasBoosts = values.boosts;
 const { arrival: disc, ...track } = trackOf(id);
-const [inner, outer] = (values.ring ?? '').split(',').map(Number);
-if (values.ring && !(disc && inner! >= 0 && outer! > inner!)) {
+const [least, most] = (values.ring ?? '').split(',').map(Number);
+if (values.ring && !(disc && least! >= 0 && most! > least!)) {
   console.error('--ring needs a map with a disc to arrive on, and two numbers, such as 600,700');
   process.exit(1);
 }
 const mayChoose = disc && !values['no-mark'];
-const arrival = mayChoose ? (values.ring ? withRing(disc, inner!, outer!) : disc) : null;
+const arrival = mayChoose ? (values.ring ? withRing(disc, least!, most!) : disc) : null;
 const place = placeOf(
   { ...track, arrival: arrival ?? undefined },
   hasBoosts ? SHIP : WITHOUT_BOOSTS,
