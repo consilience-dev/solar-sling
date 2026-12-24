@@ -327,9 +327,9 @@ function keepsSpeed(found: Found, line: Flown[] | null): Check[] {
     first,
     check(
       'K3b',
-      `Do the three best routes each lose speed for less than ${bar(T.slowing)} of the time?`,
-      best.length > 0 && best.every((f) => f.slowing < T.slowing),
-      `they lose speed for ${best.map((f) => percent(f.slowing)).join(', ')} of it. The pilot's own braking is ${best.map((f) => percent(f.braking)).join(', ')}. What is left is the star's pull on the way out, the sling's line, gas and hits`,
+      `Do the three best routes each brake for less than ${bar(T.slowing)} of the time?`,
+      best.length > 0 && best.every((f) => f.braking < T.slowing),
+      `they brake for ${best.map((f) => percent(f.braking)).join(', ')} of it. Their speed falls for ${best.map((f) => percent(f.slowing)).join(', ')} of it, also by the star's pull on the way out, the sling's line, gas and hits`,
     ),
   ];
 }

@@ -1,5 +1,6 @@
 import { acos, clamp, cos, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
+import { map } from '@/sim';
 import { crossingSeconds } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
@@ -39,6 +40,18 @@ export const FULL: Readonly<Effort> = {
   finalTries: 300,
   steadyClimbs: 12,
   steadyTries: 120,
+};
+
+/** A quick look for somebody who tunes a map. It misses more. */
+export const QUICK: Readonly<Effort> = {
+  seed: FULL.seed,
+  sparse: 5,
+  climbs: 12,
+  tries: 60,
+  finals: 5,
+  finalTries: 150,
+  steadyClimbs: 5,
+  steadyTries: 40,
 };
 
 const TUNING = {
@@ -81,6 +94,8 @@ const TUNING = {
   /** Plans in a job, and how fast a flight of the coarse grid has to be on the straight lines past the star, cu/s. */
   batch: 16,
   coarse: 180,
+  /** It also has the time to charge so many times over at this height over the star, cu. */
+  charging: { times: 2, height: 100 },
   /** The clock of a flight that does not arrive, s, however near it came. */
   lost: 2 * LONGEST,
 };
@@ -368,7 +383,13 @@ export async function searchRoutes(
   tell: (what: string) => void = () => {},
 ): Promise<Found> {
   const { seed } = effort;
-  const most = (length(place.start) + length(place.gate)) / TUNING.coarse;
+  const { times: often, height } = TUNING.charging;
+  const lit = { ...place.star, x: place.star.x + place.star.radius + height };
+  const most = Math.min(
+    LONGEST,
+    (length(place.start) + length(place.gate)) / TUNING.coarse +
+      often / Math.max(0.01, map.lightAt(place.star, lit, [])),
+  );
   const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
   const coarse = (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
   tell(

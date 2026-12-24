@@ -1,5 +1,6 @@
 import { acos, clamp, PI } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
+import { LONGEST } from './fly';
 import { dot, length, minus, unit, type Vec } from './maths';
 import { ENTRY_W, fromStar, type Place } from './track';
 
@@ -12,7 +13,6 @@ const TUNING = {
   charges: 0.05,
   /** Nearer than this to the surface of a rock, a star, the gate or the ground is near something, cu. */
   near: 300,
-  most: 60,
 };
 
 /** The longest stretch of a flight in which the pilot has nothing to do. */
@@ -37,7 +37,7 @@ export function quietest(place: Place, pilot: momentum.Pilot): Quiet {
   let { charge } = s;
   let isBusy = false;
   let nearest = { at: 0, height: above() };
-  for (let i = 1; s.outcome === null && s.seconds < TUNING.most; i++) {
+  for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
     momentum.stepFlight(s, pilot(s), dt);
     const against = s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz;
     if (s.sling || s.stall > 0 || s.reverse > 0 || (s.thrusting && against < 0)) isBusy = true;

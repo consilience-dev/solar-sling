@@ -1,18 +1,20 @@
 /**
  * Flies searching pilots through an open map and reports how many good ways there are and how obvious the best one is.
  *
- *   npm run route-report -- lighthouse [--out out/routes] [--no-boosts] [--hands 4] [--seed 1]
+ *   npm run route-report -- lighthouse [--out out/routes] [--boosts] [--quick] [--seeds 3] [--seed 1] [--hands 4]
  *
- * Writes <track>-v<version>.md and .svg. It takes three minutes on four cores. The same map gives the same report,
- * whatever the number of hands. Another seed searches anew, and shows how sure a close call is.
+ * Writes <track>-v<version>.md and .svg. It takes some minutes on four cores. The same map gives the same report,
+ * whatever the number of hands. The ship arrives without boosts, unless `--boosts` gives it three. `--quick` looks less
+ * closely, for somebody who tunes a map. Another `--seed` searches anew, and `--seeds 3` does so three times and also
+ * writes a ruling: which checks pass in most of the searches.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { drawMap, writeReport } from '../src/bots/routes/draw';
-import { makeReport } from '../src/bots/routes/report';
-import { FULL } from '../src/bots/routes/search';
+import { drawMap, writeReport, writeRuling } from '../src/bots/routes/draw';
+import { makeReport, type Report } from '../src/bots/routes/report';
+import { FULL, QUICK } from '../src/bots/routes/search';
 import { placeOf, SHIP, WITHOUT_BOOSTS } from '../src/bots/routes/track';
 import { momentum } from '../src/sim';
 import { hireCrew } from './route-crew';
@@ -22,7 +24,9 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     out: { type: 'string', default: 'out/routes' },
-    'no-boosts': { type: 'boolean', default: false },
+    boosts: { type: 'boolean', default: false },
+    quick: { type: 'boolean', default: false },
+    seeds: { type: 'string', default: '1' },
     seed: { type: 'string', default: String(FULL.seed) },
     hands: { type: 'string', default: String(cpus().length) },
   },
@@ -33,23 +37,37 @@ if (!id || !TRACKS[id]) {
   process.exit(1);
 }
 
-const hasBoosts = !values['no-boosts'];
+/** So far apart are the seeds of several searches, more than one search uses up. */
+const APART = 1000;
+const hasBoosts = values.boosts;
 const place = placeOf(trackOf(id), hasBoosts ? SHIP : WITHOUT_BOOSTS);
 const { crew, dismiss } = hireCrew({ track: id, hasBoosts }, Number(values.hands));
 const began = Date.now();
-const report = await makeReport(place, crew, { ...FULL, seed: Number(values.seed) }, (what) =>
-  console.log(`${((Date.now() - began) / 1000).toFixed(0)} s  ${what}`),
+const passed = (): string => `${((Date.now() - began) / 1000).toFixed(0)} s`;
+const seeds = Array.from(
+  { length: Number(values.seeds) },
+  (_, i) => Number(values.seed) + i * APART,
 );
-dismiss();
-
-const name = `${id}-v${place.track.version}${hasBoosts ? '' : '-no-boosts'}`;
+const name = `${id}-v${place.track.version}${hasBoosts ? '-boosts' : ''}${values.quick ? '-quick' : ''}`;
 mkdirSync(values.out, { recursive: true });
-const svg = drawMap(report);
-writeFileSync(join(values.out, `${name}.svg`), svg);
-writeFileSync(
-  join(values.out, `${name}.md`),
-  writeReport(report, `${name}.svg`, momentum.RULES_VERSION),
-);
-for (const c of report.checks)
-  console.log(`${c.verdict.padEnd(12)} ${c.id}  ${c.asks}\n             ${c.says}`);
-console.log(`${join(values.out, name)}.md, ${((Date.now() - began) / 1000).toFixed(0)} s`);
+
+const reports: Report[] = [];
+for (const [i, seed] of seeds.entries()) {
+  const effort = { ...(values.quick ? QUICK : FULL), seed };
+  const report = await makeReport(place, crew, effort, (what) =>
+    console.log(`${passed()}  ${what}`),
+  );
+  reports.push(report);
+  const file = i === 0 ? name : `${name}-seed-${i + 1}`;
+  writeFileSync(join(values.out, `${file}.svg`), drawMap(report));
+  writeFileSync(
+    join(values.out, `${file}.md`),
+    writeReport(report, `${file}.svg`, momentum.RULES_VERSION),
+  );
+  for (const c of report.checks)
+    console.log(`${c.verdict.padEnd(12)} ${c.id}  ${c.asks}\n             ${c.says}`);
+  console.log(`${join(values.out, file)}.md, ${passed()}`);
+}
+dismiss();
+if (reports.length > 1)
+  writeFileSync(join(values.out, `${name}-ruling.md`), writeRuling(reports, seeds));

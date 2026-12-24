@@ -345,3 +345,23 @@ ${report.ghosts.map((g) => `| ${g.name} | ${g.best.toFixed(2)} | ${g.most.toFixe
 - The obvious way goes straight to the star at the best speed for it, round the near side at the entry speed until charged, and flat out to the gate.
 `;
 }
+
+/** Whether each check passes in most of several searches of one map, for a page of its own. */
+export function writeRuling(reports: readonly Report[], seeds: readonly number[]): string {
+  const [{ place, checks }] = reports as [Report];
+  const rows = checks.map(({ id, asks }) => {
+    const all = reports.map((r) => r.checks.find((c) => c.asks === asks));
+    const passes = all.filter((c) => c?.verdict === 'pass').length;
+    const isMeasured = all.some((c) => c && c.verdict !== 'not measured');
+    const verdict = isMeasured ? (2 * passes > all.length ? 'PASS' : 'FAIL') : 'NOT MEASURED';
+    return `| ${id} | ${verdict} | ${passes} of ${all.length} | ${asks} | ${all.map((c) => c?.says ?? 'no answer').join(' // ')} |`;
+  });
+  return `# Ruling on ${place.track.id}, version ${place.track.version}
+
+${reports.length} searches with other dice (seeds ${seeds.join(', ')}). A check passes when it passes in more than half of them.
+
+| | | Passes | Question | Measured, one search after the other |
+|---|---|---|---|---|
+${rows.join('\n')}
+`;
+}

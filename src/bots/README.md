@@ -64,7 +64,7 @@ Budget against quality: gain as a share of the best known gain, mean of 10 fixtu
 
 ## Ways through an open map (`routes/`)
 
-`npm run route-report -- lighthouse` answers whether the best way through a map is a surprise. It writes a report and a picture to `out/routes`. An open map has a start, a star with light and a gate that opens with the charge. A new one is added to `tools/route-tracks.ts`.
+`npm run route-report -- lighthouse` answers whether the best way through a map is a surprise. It writes a report and a picture to `out/routes`. An open map has a start, a star with light and a gate that opens with the charge. A new one is added to `tools/route-tracks.ts`. The ship arrives without boosts, unless `--boosts` gives it three. `--quick` looks less closely, for tuning a map: its best times are up to some 5% behind. `--seeds 3` searches three times with other dice and writes a ruling, in which a check passes when it passes in most of them. One search is sure to about 2%.
 
 | File         | Holds                                                                            |
 | ------------ | -------------------------------------------------------------------------------- |

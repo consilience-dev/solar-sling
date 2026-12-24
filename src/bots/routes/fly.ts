@@ -35,7 +35,7 @@ export interface Flown {
 
 const TUNING = {
   /** A flight that is not there by then never is, s. */
-  most: 60,
+  most: 100,
   /** Steps from one look at the way past the star to the next, and from one point of the path to the next. */
   look: 6,
   trace: 12,

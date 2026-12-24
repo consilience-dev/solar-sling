@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { drawMap, writeReport } from './draw';
+import { drawMap, writeReport, writeRuling } from './draw';
 import { nameOfSide } from './fly';
 import { makeOneWay } from './one-way';
 import { makeReport, type Report } from './report';
@@ -55,6 +55,18 @@ describe('the route report', () => {
     const again = await makeReport(place, backwards, QUICK);
     expect(writeReport(again, 'map.svg', RULES)).toBe(writeReport(report, 'map.svg', RULES));
     expect(drawMap(again)).toBe(drawMap(report));
+  });
+
+  it('passes a check that passes in two searches of three', () => {
+    const turned = (verdict: 'pass' | 'fail'): Report => ({
+      ...report,
+      checks: report.checks.map((c) => (c.id === 'Z4' ? { ...c, verdict } : c)),
+    });
+    const of = (...verdicts: ('pass' | 'fail')[]): string =>
+      writeRuling(verdicts.map(turned), [1, 2, 3]);
+    expect(of('pass', 'fail', 'pass')).toContain('| Z4 | PASS | 2 of 3 |');
+    expect(of('pass', 'fail', 'fail')).toContain('| Z4 | FAIL | 1 of 3 |');
+    expect(of('pass', 'pass', 'pass')).toContain('| K3a | NOT MEASURED |');
   });
 
   it('writes nothing that is not a number', () => {
