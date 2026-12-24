@@ -75,7 +75,7 @@ const crossing = (id: string, take: Take): ShotDef => ({
 });
 
 export default [
-  ...[0, 1, 2, 4, 7, 10, 11, 12, 14, 20].map((l) =>
+  ...[0, 1, 2, 4, 6, 7, 8, 10, 11, 12, 14, 20, 24].map((l) =>
     crossing(`up-${String(l).padStart(2, '0')}`, { when: l === 0 ? () => -0.05 : up(l) }),
   ),
   crossing('up-top', { when: (c) => c.burn - 0.05 }),
