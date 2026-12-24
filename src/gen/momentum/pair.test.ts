@@ -63,6 +63,17 @@ describe('makePair', () => {
     expect(arrival.radius).toBeGreaterThan(large.radius + 80);
   });
 
+  it('offers no side that has the large star between the ship and the gate', () => {
+    const [[from, to]] = arrival.sides as [[number, number]];
+    // The computer's own place is among them, and the far side is not.
+    const { right, up } = arrival.own;
+    const own = ((Math.atan2(up, right) * 180) / Math.PI + 360) % 360;
+    expect(own).toBeGreaterThan(from);
+    expect(own).toBeLessThan(to);
+    for (let turn = from; turn <= to; turn += 15)
+      expect(placeAt(turn).x).toBeLessThanOrEqual(arrival.middle[0] + 1e-6);
+  });
+
   it('has its gate behind the large star, seen from the small one and from the way in', () => {
     const star = where(large, 5);
     expect(gate.z - star.z).toBeGreaterThan(large.radius + 200);
