@@ -25,6 +25,7 @@ const RACE = [
   ...['app/light/', 'gen/light/', 'render/light/', 'sim/light/'],
   ...['app/crossing/', 'app/proto/', 'gen/momentum/', 'pieces/', 'sim/bodies/'],
   ...['render/celestial/', 'render/crossing/', 'render/momentum/', 'ui/race/'],
+  ...['render/voyage/', 'sim/ground/', 'sim/voyage/'],
   ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**

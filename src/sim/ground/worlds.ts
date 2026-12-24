@@ -31,8 +31,8 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
     ...{ radius: 3.38952e6, seed: 4, lands: null, plains: 0.006, slopes: 0.075 },
     ...{ craters: 0.22, gullies: 1, layers: 0.8 },
     paint: {
-      ...{ dust: [0.39, 0.205, 0.1], sand: [0.2, 0.115, 0.068], scree: [0.29, 0.155, 0.08] },
-      ...{ rock: [0.23, 0.125, 0.072], rock2: [0.135, 0.083, 0.058] },
+      ...{ dust: [0.36, 0.208, 0.118], sand: [0.135, 0.088, 0.062], scree: [0.24, 0.142, 0.086] },
+      ...{ rock: [0.2, 0.122, 0.08], rock2: [0.1, 0.07, 0.056] },
     },
     // Measured by the laser of NASA's Mars Global Surveyor (MOLA), mosaic by the USGS, public domain. The whole planet
     // at 4.6 km, and the Valles Marineris canyons as fine as they were measured, 463 m.

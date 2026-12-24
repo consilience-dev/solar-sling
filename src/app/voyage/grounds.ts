@@ -1,0 +1,57 @@
+import { SRGBColorSpace, Texture } from 'three';
+import { GROUND_MAPS } from '@/render/voyage/looks';
+import { ground, voyage } from '@/sim';
+import { type Planetary, sunOf } from './tiles';
+
+/** A file of the page, unpacked by the browser itself. */
+async function inflate(url: string): Promise<Uint8Array> {
+  const answer = await fetch(url);
+  if (!answer.ok || !answer.body) throw new Error(`${url}: ${answer.status}`);
+  const stream = answer.body.pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export interface Loaded {
+  planets: Planetary[];
+  grounds: voyage.Grounds;
+  maps: Record<string, Texture>;
+}
+
+/**
+ * Everything that the flight will ever fetch, before it starts: the measured heights and the picture of Mars. `tell`
+ * hears the share that is there, 0 to 1.
+ */
+export async function loadGrounds(tell: (share: number) => void): Promise<Loaded> {
+  const worlds = Object.entries(ground.WORLD_GROUNDS);
+  const urls = Object.values(GROUND_MAPS);
+  const whole = worlds.reduce((n, [, w]) => n + w.files.length, urls.length);
+  let there = 0;
+  const step = <T>(x: T): T => {
+    tell(++there / whole);
+    return x;
+  };
+  const planets = await Promise.all(
+    worlds.map(async ([body, { files, paint, ...rest }]): Promise<Planetary> => {
+      const maps = await Promise.all(
+        files.map(async ({ file, ...head }) =>
+          step(ground.unpackHeights(await inflate(`./ground/${file}`), head)),
+        ),
+      );
+      return { body, paint, spec: { ...rest, maps }, sun: sunOf(voyage.findBody(body).body) };
+    }),
+  );
+  const maps: Record<string, Texture> = {};
+  await Promise.all(
+    urls.map(async (url) => {
+      const answer = await fetch(`./${url}`);
+      const picture = await createImageBitmap(await answer.blob(), { imageOrientation: 'flipY' });
+      const texture = new Texture(picture);
+      texture.colorSpace = SRGBColorSpace;
+      texture.flipY = false;
+      texture.needsUpdate = true;
+      maps[url] = step(texture);
+    }),
+  );
+  const own = new Map(planets.map((p) => [p.body, new ground.Ground(p.spec)]));
+  return { planets, maps, grounds: (id) => own.get(id) };
+}

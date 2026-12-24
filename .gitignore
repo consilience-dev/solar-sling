@@ -5,6 +5,7 @@ dist-worlds/
 dist-light/
 dist-bodies/
 dist-crossing/
+dist-voyage/
 out/
 *.log
 .DS_Store

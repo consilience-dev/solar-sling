@@ -27,6 +27,8 @@
     "bodies:build": "vite build --config vite.bodies.config.ts && node tools/check-dist.mjs dist-bodies",
     "crossing": "vite --config vite.crossing.config.ts",
     "crossing:build": "vite build --config vite.crossing.config.ts && node tools/check-dist.mjs dist-crossing",
+    "voyage": "vite --config vite.voyage.config.ts",
+    "voyage:build": "vite build --config vite.voyage.config.ts && node tools/check-dist.mjs dist-voyage",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",

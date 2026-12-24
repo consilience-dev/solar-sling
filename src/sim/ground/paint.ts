@@ -31,9 +31,10 @@ const TUNING = {
   /** Width of the patches of sand and dust, m, widest first, and how much each counts. */
   patches: [
     [61_000, 0.5],
-    [7300, 0.3],
-    [640, 0.2],
-    [83, 0.14],
+    [7300, 0.4],
+    [1100, 0.32],
+    [170, 0.24],
+    [31, 0.16],
   ] as const,
   /** A patch narrower than this many points is left out. */
   seen: [2, 4] as const,
