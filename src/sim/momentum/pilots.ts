@@ -9,6 +9,7 @@ export {
   neverLiftsPilot,
   type Pilot,
   type RowMove,
+  racerPilot,
   rowPilot,
   slingerPilot,
   straightPilot,

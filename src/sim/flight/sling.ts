@@ -44,13 +44,14 @@ export function endSling(s: Ship, cause: SlingEnd, tell: Tell<ShipEvent>): void 
 /**
  * What the line does to the velocity in this step, last of all, so that it holds against every other push. It is no
  * spring: it pulls just so hard that the ship comes no farther out than the line is long. At its limit it pays out.
+ * With `slingReturn` it also draws back in, and gives back that share of the speed which it took on the way out.
  */
 export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   s.slingWait = Math.max(0, s.slingWait - dt);
   const { sling } = s;
   if (!sling) return;
   sling.pull = 0;
-  const { slingPull, slingBurn, slingDry, slingReach, slingParts } = s.tuning;
+  const { slingPull, slingBurn, slingDry, slingReach, slingParts, slingReturn } = s.tuning;
   const { gas } = sling;
   const r: Dir = [s.x - sling.x, s.y - sling.y, s.z - sling.z];
   const u: Dir = [s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]];
@@ -62,10 +63,12 @@ export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   const outward = dot(u, out);
   const speed = length(u);
   const round = Math.max(0, speed * speed - outward * outward) * dt * dt;
+  const isSpring = slingReturn > 0;
+  const long = isSpring ? slingReach : sling.length;
   // Along the line, how fast it may move for its step to end no farther out than the line is long.
-  const most = (Math.sqrt(Math.max(0, sling.length * sling.length - round)) - far) / dt;
+  const most = (Math.sqrt(Math.max(0, long * long - round)) - far) / dt;
   const needed = Math.max(0, outward - most) / dt;
-  const force = Math.min(needed, slingPull);
+  const force = Math.min(needed, isSpring && outward < 0 ? slingReturn * slingPull : slingPull);
   const isPaid = pay(s, (force / slingBurn) * dt, tell);
   if (!isPaid && needed > slingDry) {
     endSling(s, 'dry', tell);
@@ -77,13 +80,17 @@ export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   for (let i = 0; i < 3; i++) v[i] = v[i]! - out[i]! * force * dt;
   // A step is a straight piece of the circle, which would make the very first one a hair faster.
   const after = length(v);
-  const kept = after > speed ? speed / after : 1;
+  const next = length([r[0] + v[0] * dt, r[1] + v[1] * dt, r[2] + v[2] * dt]);
+  let kept = after > speed ? speed / after : 1;
+  // The work of the line over just the way that the ship comes nearer or goes farther off, to the last digit.
+  if (isSpring && after > 0) {
+    kept = Math.sqrt(Math.max(0, speed * speed - 2 * force * (next - far))) / after;
+  }
   s.vx = gas[0] + v[0] * kept;
   s.vy = gas[1] + v[1] * kept;
   s.vz = gas[2] + v[2] * kept;
-  if (needed <= slingPull) return;
-  const next = length([r[0] + v[0] * dt, r[1] + v[1] * dt, r[2] + v[2] * dt]);
-  sling.length = Math.max(sling.length, next);
+  if (!isSpring && needed <= slingPull) return;
+  sling.length = Math.max(long, next);
   if (sling.length >= slingParts * slingReach) endSling(s, 'parted', tell);
 }
 

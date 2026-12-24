@@ -307,6 +307,11 @@ export interface ShipTuning {
   slingParts: number;
   slingBurn: number;
   slingDry: number;
+  /**
+   * Whether a line that has paid out draws back in, and which share of the speed it took it then gives back, 0 to 1. At
+   * 0 it stays as long as it is and gives back nothing.
+   */
+  slingReturn: number;
   /** Seconds from its end to the next throw. */
   slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */

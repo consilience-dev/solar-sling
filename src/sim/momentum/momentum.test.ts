@@ -1742,6 +1742,47 @@ describe('sling', () => {
     });
   });
 
+  describe('with a line that draws back in', () => {
+    /** The fastest it ever was, and its speed whenever the line was short again after having been long. */
+    const swung = (speed: number, slingReturn: number) => {
+      const s = flying(speed, { slingReturn, startFuel: 100 });
+      let [most, wasLong] = [0, false];
+      const back: number[] = [];
+      while (s.seconds < 4) {
+        hold(s, { sling: true }, DT);
+        expect(s.sling).not.toBeNull();
+        most = Math.max(most, speedOf(s));
+        if (wasLong && s.sling!.length < slingReach + 3) back.push(speedOf(s));
+        wasLong = s.sling!.length > slingReach + 3;
+      }
+      return { most, back, last: speedOf(s) };
+    };
+
+    it.each([400, 500])('gives back at %s what it took, and never more', (speed) => {
+      const { most, back } = swung(speed, 1);
+      expect(most).toBeLessThanOrEqual(speed * (1 + 1e-9));
+      expect(back.length).toBeGreaterThan(0);
+      for (const v of back) expect(speed - v).toBeLessThan(10);
+    });
+
+    it('gives back less when it is told to, and nothing as the rules stand', () => {
+      expect(FLIGHT_TUNING.slingReturn).toBe(0);
+      expect(swung(500, 0.8).last).toBeLessThan(480);
+      const { back, last } = swung(500, 0);
+      expect(back).toEqual([]);
+      expect(last).toBeLessThan(310);
+    });
+
+    it('changes nothing below the speed at which the line pays out', () => {
+      const end = (slingReturn: number) => {
+        const s = flying(300, { slingReturn });
+        hold(s, { sling: true }, 0.7);
+        return [s.x, s.y, s.z, speedOf(s)].map((v) => Math.round(v * 10) / 10 + 0);
+      };
+      expect(end(1)).toEqual(end(0));
+    });
+  });
+
   it('says beforehand whether the line will hold, pay out or part', () => {
     const FREE_FLIGHT = { ...FREE, ...ROOM };
     for (let speed = 20; speed <= 700; speed += 20) {

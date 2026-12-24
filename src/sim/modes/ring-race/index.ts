@@ -8,6 +8,7 @@ export {
   idle,
   neverLiftsPilot,
   type Pilot,
+  racerPilot,
   slingerPilot,
   straightPilot,
 } from './pilots';
