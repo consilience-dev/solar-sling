@@ -19,7 +19,14 @@ export interface RaceCourse extends WorldMap {
   seed: number;
   gates: Ring[];
   /** One that `isShut` opens only once every ring that is not a bonus is taken. */
-  destination: Target & { name: string; isShut?: boolean };
+  destination: Target & {
+    name: string;
+    isShut?: boolean;
+    /** A buoy to stop at, and not a gate: the flight ends once the ship is within its radius, slower than this, cu/s. */
+    rest?: number;
+  };
+  /** The speed along z that ships enter this course with, cu/s. Without it, the one of the tuning. */
+  entrySpeed?: number;
   /** A hit costs speed and is counted, but takes nothing off the hull, so nothing ends the flight but the gate. */
   isSafe?: boolean;
   /** Seconds to beat for a star. Ring chains take their time from it, so a course without one has none. */

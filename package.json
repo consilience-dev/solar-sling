@@ -23,6 +23,8 @@
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
     "bodies": "vite --config vite.bodies.config.ts",
     "bodies:build": "vite build --config vite.bodies.config.ts && node tools/check-dist.mjs dist-bodies",
+    "crossing": "vite --config vite.crossing.config.ts",
+    "crossing:build": "vite build --config vite.crossing.config.ts && node tools/check-dist.mjs dist-crossing",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
     "doctor": "bash tools/doctor.sh",

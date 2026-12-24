@@ -3,6 +3,7 @@ dist/
 dist-proto/
 dist-worlds/
 dist-bodies/
+dist-crossing/
 out/
 *.log
 .DS_Store

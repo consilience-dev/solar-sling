@@ -1,4 +1,5 @@
-import type { MapOptions, MapPiece } from './types';
+import { fetchLessons, type Lesson, lessonMap } from './lessons';
+import type { MapHas, MapOptions, MapPiece } from './types';
 
 const TUNING = {
   /** The scale of a place. A ship crosses it in seconds. */
@@ -15,6 +16,24 @@ const past = {
   hasKeel: { only: false, isOptional: true },
   hasHairpin: { only: true, isOptional: true },
 } as const;
+
+/** The flights of one lesson, by its seeds. */
+const lesson = (
+  id: Lesson['id'],
+  name: string,
+  line: string,
+  has: readonly MapHas[],
+  { flights = 1, bodies = [] }: { flights?: 1 | 2; bodies?: readonly string[] } = {},
+): MapPiece => ({
+  ...{ id: lessonMap(id), version: 1, name, line, kmPerCu, has, bodies },
+  seeds: flights === 1 ? [1] : [1, 2],
+  options: {},
+  async load() {
+    const { makeLessons } = await fetchLessons();
+    const own = makeLessons().find((one) => one.id === id)!.flights;
+    return { build: (seed) => own[seed - 1]!.leg };
+  },
+});
 
 /** Every map of the race. Its file is fetched when it is picked. */
 export const MAPS: readonly MapPiece[] = [
@@ -191,6 +210,31 @@ export const MAPS: readonly MapPiece[] = [
       return { build: () => makeRow() };
     },
   },
+  // One move each, for somebody who has never flown.
+  lesson('stop', 'Push and stop', 'Fly to a buoy and come to rest beside it.', []),
+  lesson(
+    'drift',
+    'Against the drift',
+    'A gate off to the side of the way that the ship drifts.',
+    [],
+  ),
+  lesson('sling', 'The sling', 'A quarter turn round an anchor, and then half a turn.', [], {
+    flights: 2,
+  }),
+  lesson('weave', 'Sling and let go', 'Three gates in a zigzag.', ['rings']),
+  lesson('dodge', 'The dodge', 'A rock to step aside from, and a small one to break.', [], {
+    flights: 2,
+  }),
+  lesson('stall', 'The stall', 'A gate behind a corner, met much too fast.', []),
+  lesson('glide', 'The glide', 'One flat hull to land on belly first.', ['surfaces']),
+  lesson('river', 'Out of the gas', 'A river of gas, and a gate outside it.', []),
+  lesson(
+    'light',
+    'Light',
+    'One loop of a white dwarf, until its light opens the gate.',
+    ['starlight', 'gate'],
+    { bodies: ['white-dwarf'] },
+  ),
 ];
 
 const isSeed = (id: string): boolean => /^[1-9]\d*$/.test(id) && Number(id) <= TUNING.mostSeed;

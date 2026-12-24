@@ -8,6 +8,7 @@ import {
   type ShipEvent,
   STEP_SECONDS,
   setGoal,
+  speedOf,
   stockShip,
 } from '../../flight/index';
 import {
@@ -76,6 +77,7 @@ export function createRace(
 ): Race {
   return {
     ...createVisitor(leg, tuning),
+    vz: leg.entrySpeed ?? tuning.entrySpeed,
     leg,
     tuning,
     events: [],
@@ -140,9 +142,18 @@ export function stepRace(s: Race, input: RaceInput, dt = STEP_SECONDS): void {
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
-  else if (isOpen(s) && isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  else if (isOpen(s) && isAtEnd(s, from)) finish(s, 'arrived', 'arrive');
   if (s.outcome === null) offerBack(s, from, ring, dt);
   else takeOffer(s);
+}
+
+/** Through the gate at the end, or at rest beside a buoy. */
+function isAtEnd(s: Race, from: Readonly<Dir>): boolean {
+  const { destination: end } = s.leg;
+  if (end.rest === undefined) return isThrough(s, from, end);
+  const [x, y, z] = [s.x - end.x, s.y - end.y, s.z - end.z];
+  const isNear = x * x + y * y + z * z <= end.radius * end.radius;
+  return isNear && speedOf(s) < end.rest;
 }
 
 /** A gate that is shut opens once everything that the course asks for is taken. */
@@ -186,7 +197,8 @@ function goBack(s: Race, tell: (event: ShipEvent) => void): void {
   const next = nextRing(s);
   const way: Dir = [next.x - mark.x, next.y - mark.y, next.z - mark.z];
   const far = Math.sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]) || 1;
-  placeShip(s, mark, [way[0] / far, way[1] / far, way[2] / far], s.tuning.entrySpeed, tell);
+  const { entrySpeed = s.tuning.entrySpeed } = s.leg;
+  placeShip(s, mark, [way[0] / far, way[1] / far, way[2] / far], entrySpeed, tell);
   stockShip(s, mark);
   // A rock that swings through the ring just then does no harm.
   s.invuln = Math.max(s.invuln, s.tuning.invulnSeconds);
