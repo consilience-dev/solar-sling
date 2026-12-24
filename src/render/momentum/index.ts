@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { type Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import { createRenderer } from '../core/renderer';
@@ -125,6 +125,12 @@ export interface FlightView extends SceneSource {
   cameraAxes(): { right: momentum.Dir; up: momentum.Dir };
   /** A rock has the red ring: the present drift leads into it. */
   rockAhead(): boolean;
+  /** What stands in the system or drifts there, but for `bodies`, the sky, the ship and its marks. */
+  things(): Object3D[];
+  /** The marks round the ship and on what it aims at. The next `update` draws them in full again. */
+  marks(): Object3D[];
+  /** What is left of the marks as they were drawn last, 0 to 1. */
+  fadeMarks(left: number): void;
   dispose(): void;
 }
 
@@ -135,6 +141,8 @@ const TUNING = {
   skyRate: 3,
   near: 0.5,
   far: 60_000,
+  /** More than any screen, in reference pixels from its centre. */
+  screen: 10_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
   jolt: { hit: 1 },
   punch: { gate: 8, dodge: 5, boost: 9 },
@@ -512,6 +520,16 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     cameraAxes: () => chase.axes(),
     rockAhead: () => parts?.hud.threatened ?? false,
+    things() {
+      if (!parts) return [];
+      const { solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, world } = parts;
+      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks];
+      return [...all, world?.isHole ? world : null].flatMap((thing) => thing?.object ?? []);
+    },
+    marks: () => (parts ? [parts.marks.object, parts.own.object] : []),
+    fadeMarks(left) {
+      for (const marks of [parts?.marks, parts?.own]) marks?.keepClear(0, 0, TUNING.screen, left);
+    },
     prepare(frame) {
       for (const layer of parts?.layers ?? []) layer.prepare?.(frame);
       parts?.banks.prepare();

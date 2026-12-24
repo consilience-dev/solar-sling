@@ -1,4 +1,4 @@
-import { type ghosts, map, momentum } from '@/sim';
+import { map, momentum } from '@/sim';
 import type { Hands } from '../controls/input';
 import type { Gauges } from './view';
 

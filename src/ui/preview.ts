@@ -3,8 +3,10 @@ import { GUIDE_LINES, type GuideLineId, HINT_IDS, type LessonLineId } from '@/co
 import type { Overlay } from './context';
 import type { FlightHud } from './cruise-moves';
 import './fonts';
+import { APPROACH_PREVIEWS } from './race/approach/previews';
 import { CROSSING_PREVIEWS, showCrossingPreview } from './race/crossing/previews';
 import { RACE_PREVIEWS, showRacePreview } from './race/previews';
+import { showTimelinePreview, TIMELINE_PREVIEWS } from './race/timeline/previews';
 import { ARRIVAL_PREVIEWS } from './screens/arrival/mock';
 import { CODEX_PREVIEWS } from './screens/codex/mock';
 import { ENDING_PREVIEWS } from './screens/ending/mock';
@@ -270,9 +272,13 @@ const names = [
   ...Object.keys(PREVIEWS),
   ...Object.keys(RACE_PREVIEWS),
   ...Object.keys(CROSSING_PREVIEWS),
+  ...Object.keys(TIMELINE_PREVIEWS),
+  ...Object.keys(APPROACH_PREVIEWS),
 ];
 window.__ui = { ready: false, names };
-const isRace = name in RACE_PREVIEWS || name in CROSSING_PREVIEWS;
+const isRace = [RACE_PREVIEWS, CROSSING_PREVIEWS, TIMELINE_PREVIEWS, APPROACH_PREVIEWS].some(
+  (previews) => name in previews,
+);
 const setup = PREVIEWS[name];
 if (!setup && !isRace) throw new Error(`unknown preview '${name}', try: ${names.join(', ')}`);
 
@@ -281,7 +287,9 @@ window.addEventListener('resize', () => paintBackdrop(canvas));
 const store = createMockStore();
 if (setup) mountUi(ui, store, { overlay: setup(store) });
 else if (name in RACE_PREVIEWS) showRacePreview(ui, name);
-else showCrossingPreview(ui, name);
+else if (name in CROSSING_PREVIEWS) showCrossingPreview(ui, name);
+else if (name in APPROACH_PREVIEWS) APPROACH_PREVIEWS[name]!(ui);
+else showTimelinePreview(ui, name);
 if (name === 'goal') document.querySelector<HTMLElement>('.title-start')?.click();
 await document.fonts.ready;
 // The galaxy map paints itself over several frames.

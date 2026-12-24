@@ -1,0 +1,157 @@
+/* The computer's chart, in plain colours, right of the ship. The boards of the cruise stand above it. */
+.approach-card {
+  position: absolute;
+  right: var(--edge-x);
+  bottom: max(72px, calc(var(--edge-y) + 56 * var(--u)));
+  display: grid;
+  gap: var(--s-2);
+  box-sizing: border-box;
+  width: max(268px, calc(430 * var(--u)));
+  padding: var(--s-3) var(--s-4);
+  border-right: max(3px, calc(4 * var(--u))) solid var(--c-accent);
+  animation: approach-in 180ms ease-out;
+}
+@keyframes approach-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(16 * var(--u)));
+  }
+}
+.approach-card h2 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin: 0;
+  font-size: var(--fs-20);
+  white-space: nowrap;
+}
+.approach-card svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: calc(340 * var(--u) + 40px);
+  border-radius: calc(6 * var(--u));
+  background: rgb(6 8 34 / 70%);
+}
+.approach-card p {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  min-height: 1.7em;
+  font-size: var(--fs-16);
+  font-weight: 700;
+}
+.approach-card kbd {
+  min-width: 1.6em;
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--c-line);
+  border-radius: 4px;
+  font: inherit;
+  text-align: center;
+}
+.approach-card p span {
+  margin-left: 0.3em;
+}
+
+.chart-gas {
+  fill: var(--c-fuel);
+  opacity: 0.22;
+}
+.chart-road {
+  fill: none;
+  stroke: var(--c-fuel);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.3;
+}
+.chart-light {
+  fill: var(--c-accent);
+  opacity: 0.35;
+}
+/* Dim enough that a mark in front of it can be seen. */
+.chart-star {
+  fill: #7f93c4;
+  stroke: #eef6ff;
+  stroke-width: 2;
+}
+.chart-rock {
+  fill: #6f6a96;
+}
+.chart-gate circle {
+  fill: none;
+  stroke: var(--c-gain);
+  stroke-width: 3;
+}
+.chart-gate path {
+  fill: var(--c-gain);
+}
+.approach-card text {
+  fill: currentColor;
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  /* A name can lie over the gas and its arrows. */
+  stroke: #070720;
+  stroke-width: 5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.chart-gate {
+  color: var(--c-gain);
+}
+.chart-shell {
+  fill: none;
+  stroke: var(--c-text-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.chart-flow {
+  fill: none;
+  stroke: #d8fbff;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-flow.is-far {
+  opacity: 0.5;
+}
+.chart-own {
+  color: var(--c-text-2);
+}
+.chart-own circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+.chart-other circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+}
+.chart-mark {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 3;
+}
+.chart-mark .is-dot {
+  fill: var(--c-accent);
+  stroke: none;
+}
+.is-locked .chart-mark {
+  stroke: var(--c-text);
+}
+
+@media (max-width: 699px) {
+  /* Held upright it stands above the ship, right of the plate with the clocks. */
+  .approach-card {
+    top: calc(var(--edge-y) + 150px);
+    right: var(--edge-x);
+    bottom: auto;
+    width: 210px;
+  }
+  .approach-card h2 .race-label {
+    display: none;
+  }
+}
