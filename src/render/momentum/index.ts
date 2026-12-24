@@ -44,7 +44,7 @@ import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
-import { firstRing, isFree, ringAt } from './rings';
+import { firstRing, isFree, isLight, ringAt } from './rings';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
@@ -402,7 +402,8 @@ export function createFlightView(host: ViewHost): FlightView {
       sparks.end();
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
-      ship.update(curr, pose, camera, time, dt, (star ?? parts.world)?.lightOn(pose.position));
+      const shine = (star ?? parts.world)?.lightOn(pose.position);
+      ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.landing = landing;

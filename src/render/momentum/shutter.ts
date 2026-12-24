@@ -4,7 +4,7 @@ import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import irisFrag from './glsl/iris.frag.glsl?raw';
 import irisVert from './glsl/iris.vert.glsl?raw';
-import { isShut, placeOf } from './rings';
+import { isLight, isShut, placeOf } from './rings';
 
 const TUNING = {
   /** Seconds that the blades take to open. */
@@ -17,6 +17,7 @@ const TUNING = {
 export class Shutter {
   readonly object: Mesh<CircleGeometry, ShaderMaterial>;
   private readonly open = { value: 1 };
+  private readonly charge = { value: 0 };
   private started = false;
 
   constructor(ctx: RenderContext, leg: momentum.FlightLeg) {
@@ -26,7 +27,7 @@ export class Shutter {
         ...{ name: 'shutter', glslVersion: GLSL3 },
         ...{ vertexShader: irisVert, fragmentShader: ctx.glsl(irisFrag), side: DoubleSide },
         uniforms: {
-          ...{ uTime: ctx.shared.uTime, uOpen: this.open },
+          ...{ uTime: ctx.shared.uTime, uOpen: this.open, uCharge: this.charge },
           ...{ uShut: { value: SHUT }, uFree: { value: GAME_COLORS.gain } },
         },
       }),
@@ -45,6 +46,8 @@ export class Shutter {
 
   update(leg: momentum.FlightLeg, s: momentum.FlightState, dt: number): void {
     const { open } = this;
+    // Without a star to charge at there is nothing to count.
+    this.charge.value = leg.gates.some(isLight) ? s.charge : 0;
     if (isShut(leg, s)) open.value = 0;
     else open.value = this.started ? Math.min(1, open.value + dt / TUNING.opens) : 1;
     this.started = true;
