@@ -1,0 +1,185 @@
+import {
+  type Crossing,
+  type CrossingState,
+  crossingAt,
+  type Drive,
+  newCrossingState,
+  planCrossing,
+} from '../../crossing/index';
+
+/**
+ * A run through the stars: systems to fly and the crossings between them, as one race on two clocks. It knows no
+ * system by name and flies none: whoever starts the run builds each map and hands over the flight in it. All that a
+ * run has done is on the `StarRun`, so that several pilots can fly one at once.
+ */
+
+/** Plain data, and still the same after a trip through JSON. */
+export interface RunPlan {
+  /** Ghosts and times belong to one version of one run. */
+  id: string;
+  version: number;
+  sections: Section[];
+}
+export type Section = SystemSection | CrossingSection;
+export interface SystemSection {
+  type: 'system';
+  /** Which map, and the version of it that the run was made for. */
+  map: string;
+  version: number;
+}
+export interface CrossingSection {
+  type: 'crossing';
+  lightYears: number;
+  /** The name of the star it ends at. */
+  to: string;
+}
+
+/** What a run reads of the flight through a system, whichever mode flies it. */
+export interface SystemFlight {
+  /** Flown so far. */
+  readonly seconds: number;
+  /** Held now, in units of the gate's mark. */
+  readonly charge: number;
+  /** Null while flying. */
+  readonly outcome: string | null;
+}
+
+/**
+ * The galaxy's clock in two parts, since their sum is too large to keep the hundredths of a second: the years that
+ * light takes for the crossings, and the seconds beyond them.
+ */
+export interface GalaxyTime {
+  years: number;
+  seconds: number;
+}
+
+export interface SectionResult {
+  type: Section['type'];
+  /** On the ship's clock. */
+  seconds: number;
+  galaxy: GalaxyTime;
+  /** Held as the ship left the system, or as it set out on the crossing. */
+  charge: number;
+  /** For a crossing. */
+  topLevel?: number;
+}
+
+export interface StarRun {
+  readonly plan: RunPlan;
+  readonly drive: Drive | undefined;
+  /** Of the sections flown to their end, in order. The one being flown is the next. */
+  results: SectionResult[];
+  /** The flight through the system now flown. Null in a crossing, and while a system is waited for. */
+  system: SystemFlight | null;
+  /** The crossing now flown, or the last one once the run is over, so that its picture stays. */
+  crossing: Crossing | null;
+  /** s since the drive lit, and that moment. */
+  crossed: number;
+  moment: CrossingState;
+  /** A section was flown again: no best and no ghost comes from this run. */
+  isPractice: boolean;
+}
+
+/** Why a list of sections cannot be flown, or null. For a run that comes from somewhere else. */
+export function problemOf({ sections }: RunPlan): string | null {
+  if (sections.length === 0) return 'A run needs a section';
+  for (const [i, section] of sections.entries()) {
+    // The drive holds enough for one crossing, and only a star fills it.
+    const wanted = i % 2 === 0 ? 'system' : 'crossing';
+    if (section.type !== wanted) return `Section ${i + 1} must be a ${wanted}`;
+    if (section.type === 'crossing' && !(section.lightYears > 0 && section.lightYears < Infinity))
+      return `Section ${i + 1} needs a distance`;
+  }
+  return null;
+}
+
+/** At the start of its first system, which `enterSystem` hands over. */
+export function createRun(plan: RunPlan, drive?: Drive): StarRun {
+  const problem = problemOf(plan);
+  if (problem) throw new RangeError(problem);
+  return {
+    ...{ plan, drive, results: [], system: null, crossing: null, crossed: 0 },
+    ...{ moment: newCrossingState(), isPractice: false },
+  };
+}
+
+export const isOver = (run: StarRun): boolean => run.results.length === run.plan.sections.length;
+
+/** The section being flown, or null after the last. */
+export const sectionOf = (run: StarRun): Section | null =>
+  run.plan.sections[run.results.length] ?? null;
+
+/**
+ * The next system that has no flight yet, or null. In a crossing it is the one ahead, so its map can be fetched and
+ * built on the way. The clocks stand still if the ship gets there first.
+ */
+export function awaitedSystem(run: StarRun): SystemSection | null {
+  if (run.system) return null;
+  const { sections } = run.plan;
+  return sections.slice(run.results.length).find((s) => s.type === 'system') ?? null;
+}
+
+/** The ship is in its system: `flight` is at its start. */
+export function enterSystem(run: StarRun, flight: SystemFlight): void {
+  if (sectionOf(run)?.type !== 'system') throw new Error('The run is not at a system');
+  run.system = flight;
+  run.crossing = null;
+}
+
+/**
+ * Follows the run for `dt` seconds of the ship's clock. In a system the page steps the flight itself, before this.
+ * Returns whether a section has ended.
+ */
+export function stepRun(run: StarRun, dt: number): boolean {
+  if (run.system) return run.system.outcome !== null && leaveSystem(run, run.system);
+  if (!run.crossing || sectionOf(run)?.type !== 'crossing') return false;
+  run.crossed = Math.min(run.crossing.aboard, run.crossed + dt);
+  crossingAt(run.crossing, run.crossed, run.moment);
+  if (run.moment.part !== 'arrived') return false;
+  const { aboard, behindLight, lightYears, charge, topLevel } = run.crossing;
+  const galaxy = { years: lightYears, seconds: behindLight };
+  run.results.push({ type: 'crossing', seconds: aboard, galaxy, charge, topLevel });
+  return true;
+}
+
+function leaveSystem(run: StarRun, { seconds, charge }: SystemFlight): true {
+  run.system = null;
+  run.results.push({ type: 'system', seconds, galaxy: { years: 0, seconds }, charge });
+  const next = sectionOf(run);
+  if (next?.type === 'crossing') setOut(run, planCrossing(next.lightYears, charge, run.drive));
+  return true;
+}
+
+function setOut(run: StarRun, crossing: Crossing): void {
+  run.crossing = crossing;
+  run.crossed = 0;
+  crossingAt(crossing, 0, run.moment);
+}
+
+/** Back to the start of the section being flown. A system is then waited for again. */
+export function restartSection(run: StarRun): void {
+  if (isOver(run)) return;
+  run.isPractice = true;
+  run.system = null;
+  if (run.crossing && sectionOf(run)?.type === 'crossing') setOut(run, run.crossing);
+}
+
+/** The ship's clock now, s. Added up from whole sections, so that no small steps pile up in it. */
+export function shipClock(run: StarRun): number {
+  const flown = run.results.reduce((sum, r) => sum + r.seconds, 0);
+  return flown + (run.system?.seconds ?? (isUnderway(run) ? run.crossed : 0));
+}
+
+/** The galaxy's clock now. In a crossing all of it is in the years, until the arrival splits it. */
+export function galaxyClock(run: StarRun): GalaxyTime {
+  const now = { years: 0, seconds: run.system?.seconds ?? 0 };
+  for (const { galaxy } of run.results) {
+    now.years += galaxy.years;
+    now.seconds += galaxy.seconds;
+  }
+  if (isUnderway(run)) now.years += run.moment.yearsOutside;
+  return now;
+}
+
+const isUnderway = (run: StarRun): boolean =>
+  run.crossing !== null && sectionOf(run)?.type === 'crossing';

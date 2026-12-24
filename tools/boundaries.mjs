@@ -79,6 +79,8 @@ const DMATH = 'core/dmath.ts';
  * give a flight its goal. Each knows only those before it, by their `index`, and none leans on this game.
  */
 const LAYERS = ['flight', 'map', 'modes'];
+/** Sums beside the layers, for a mode that joins places far apart. Only modes may ask them, by the index. */
+const CROSSING = 'sim/crossing';
 const LAYER_BANS = ['contracts', 'gen', 'content'];
 /** Files of core that import nothing themselves, all that `sim/flight` may take from there. */
 const CORE_LEAVES = ['core/dmath', 'core/lorentz'];
@@ -98,6 +100,11 @@ function layerProblem(file, target) {
     return `sim/flight may only import ${CORE_LEAVES.join(' and ')} from core`;
   }
   const toLayer = LAYERS.indexOf(toName);
+  if (folder === 'sim' && name === 'modes' && `${toFolder}/${toName}` === CROSSING) {
+    return target === CROSSING || target === `${CROSSING}/index`
+      ? null
+      : `use the index of ${CROSSING}`;
+  }
   if (toFolder === folder && folder === 'sim' && toLayer < 0) {
     return `sim/${name} may only import the layers before it`;
   }

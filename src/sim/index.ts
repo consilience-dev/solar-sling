@@ -5,6 +5,7 @@ export * as ghosts from './ghosts/index';
 export * as map from './map/index';
 export * as freeFlight from './modes/free-flight/index';
 export * as ringRace from './modes/ring-race/index';
+export * as starRun from './modes/star-run/index';
 export * as momentum from './momentum/index';
 export * as run from './run/index';
 export * as transit from './transit/index';
