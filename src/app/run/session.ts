@@ -23,7 +23,7 @@ const PAIR = mapOf('pair')!;
  */
 export const RACE: starRun.RunPlan = {
   id: 'two-stars',
-  version: 2,
+  version: 3,
   opening: { lightYears: 4.2, charge: 1, seconds: 3 },
   /** The picture's `TURN`. */
   turnIn: 0.9,
