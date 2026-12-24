@@ -103,7 +103,9 @@ describe('makePair', () => {
 
   it('has a few big rocks to find the way by, off the road and clear of each other', () => {
     expect(new Set(giants.map((g) => g.kind)).size).toBe(3);
-    expect(giants.flatMap((g) => g.rocks)).toEqual(rocks.map((_, i) => i).slice(2));
+    expect(giants.flatMap((g) => g.rocks)).toEqual(
+      rocks.flatMap((rock, i) => (i < 2 || rock.of !== undefined ? [] : [i])),
+    );
     for (const { rocks: own } of giants)
       for (const i of own) {
         const rock = rocks[i]!;

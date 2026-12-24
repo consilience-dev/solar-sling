@@ -270,7 +270,7 @@ export function makePair(): PairMap {
   const ahead = (far: number) => gate.at.map((v, i) => v - unit(gate.along)[i]! * far) as Vec;
   return {
     id: 'pair',
-    version: 5,
+    version: 6,
     seed: 0,
     length: at.z,
     par: TUNING.par,

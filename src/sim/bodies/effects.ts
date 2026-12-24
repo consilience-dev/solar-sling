@@ -10,6 +10,7 @@ import {
   type Track,
 } from '../map/index';
 import { horizonOf, LIGHT, lightOf, SUN_GM } from './laws';
+import { ballsIn, tideOf } from './shape';
 import { type Layout, layOut, type Placed } from './systems';
 import type { Body, BodySystem, Falling, Scale } from './types';
 
@@ -34,7 +35,10 @@ const TUNING = {
 
 /** What a map needs to know of a system. */
 export interface Effects {
-  /** One for each body, in their order. */
+  /**
+   * One for each body, in their order. After them come the other balls of stars that are drawn out, whose `of` says which
+   * body they are part of.
+   */
   rocks: Rock[];
   pulls: Pull[];
   lamps: Lamp[];
@@ -47,6 +51,8 @@ export interface EffectOptions {
   firstRock?: number;
   /** A pull weaker than this is left out, cu/s². */
   faintest?: number;
+  /** False: a drawn-out star is hit as one ball of its size, not as the drop it is. */
+  hasDrops?: boolean;
 }
 
 /** Speed of light at a scale, cu/s. */
@@ -85,11 +91,30 @@ function wind(axis: Dir, body: Body, scale: Scale): Dir {
 
 const moves = (orbits: Orbit[]): Moves => (orbits.length > 0 ? { orbits } : {});
 
+/** The way of a place on the line from one of a couple to the other. They share all orbits but the last. */
+function between(own: Placed, other: Placed, share: number): Orbit[] {
+  const [a, b] = [own.orbits.at(-1)!, other.orbits.at(-1)!];
+  const mix = (p: Readonly<Dir>, q: Readonly<Dir>): Dir => [
+    p[0] + (q[0] - p[0]) * share,
+    p[1] + (q[1] - p[1]) * share,
+    p[2] + (q[2] - p[2]) * share,
+  ];
+  return [
+    ...own.orbits.slice(0, -1),
+    { ...a, long: mix(a.long, b.long), wide: mix(a.wide, b.wide) },
+  ];
+}
+
 /** The rocks, pulls and lamps of a system. Spread them into a map, and it does to every ship what the bodies would. */
 export function effectsOf(
   system: BodySystem,
-  { at = { x: 0, y: 0, z: 0 }, firstRock = 0, faintest = TUNING.faintest }: EffectOptions = {},
-  { bodies }: Layout = layOut(system),
+  {
+    at = { x: 0, y: 0, z: 0 },
+    firstRock = 0,
+    faintest = TUNING.faintest,
+    hasDrops = true,
+  }: EffectOptions = {},
+  { bodies, couples }: Layout = layOut(system),
 ): Effects {
   const { scale, charge } = system;
   const { x, y, z } = at;
@@ -98,6 +123,23 @@ export function effectsOf(
     const shove = Math.min(TUNING.mostShove, Math.max(TUNING.leastShove, TUNING.shove * away));
     return { ...{ x, y, z, radius, vx: 0, vy: 0, vz: 0, shove }, ...moves(orbits) };
   });
+  for (const { first, second, apart } of hasDrops ? couples : []) {
+    for (const [i, k] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      const [own, other] = [bodies[i]!, bodies[k]!];
+      const shape = tideOf(own, other, apart);
+      const [main, ...more] = shape ? ballsIn(shape) : [];
+      if (!main || more.length === 0) continue;
+      const rock = rocks[i]!;
+      rock.radius = own.radius * main.radius;
+      for (const { at: along, radius } of more) {
+        const orbits = between(own, other, (along * own.radius) / apart);
+        rocks.push({ ...rock, radius: own.radius * radius, orbits, of: firstRock + i });
+      }
+    }
+  }
   const lamps = bodies.flatMap(({ body, orbits }, i): Lamp[] => {
     const light = lightOf(body);
     if (!charge || light === 0) return [];

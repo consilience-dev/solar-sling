@@ -121,7 +121,7 @@ export function whiteDwarfPair(): BodySystem {
   const apart = orbitApart(heavy.mass + 0.27, 321.5);
   const light = { mass: 0.27, radius: apart * lobeOf(0.27 / heavy.mass), kelvin: 18_000 };
   return {
-    ...{ id: 'white-dwarf-pair', version: 1, scale: TRUE, charge: 2.7 },
+    ...{ id: 'white-dwarf-pair', version: 2, scale: TRUE, charge: 2.7 },
     bodies: {
       pair: [
         bodyOf('white-dwarf', 'heavy', { ...heavy, seed: 7 }),
@@ -144,7 +144,7 @@ export function touchingStars(): BodySystem {
     ...{ mass: other, radius: 6 * 695_700, kelvin: 30_000, seed: 9 },
   };
   return {
-    ...{ id: 'touching-stars', version: 1, charge: 0.00002 },
+    ...{ id: 'touching-stars', version: 2, charge: 0.00002 },
     scale: scaleFor(giver, 600, 60),
     bodies: { pair: [giver, taker], apart: orbitApart(mass + other, 12.94 * DAY) },
   };
@@ -158,7 +158,7 @@ export function sharedSkin(): BodySystem {
     bodyOf('yellow-star', id, { mass: own, radius: apart * lobeOf(own / rest), kelvin, seed });
   const large = one('large', mass, other, 5950, 5);
   return {
-    ...{ id: 'shared-skin', version: 1, charge: 0.002 },
+    ...{ id: 'shared-skin', version: 2, charge: 0.002 },
     scale: scaleFor(large, 800, 70),
     bodies: { pair: [large, one('small', other, mass, 6150, 8)], apart },
   };

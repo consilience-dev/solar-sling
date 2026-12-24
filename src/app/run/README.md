@@ -15,5 +15,8 @@ clocks start with the first system. The first system's chart also stands on the 
   behind at the ship's true speed (`render/run/borrowed.ts`). The opening has a crossing's view of its own, that of stage -1.
 - With `#step` the page draws only when told to: `flyAs('legend')`, a click on Go, then `step(seconds)`.
 - `rivals.ts` flies the game's four pilots through every system before the page comes up, for the two boards of the coast.
+- `ghosts.ts` is who flies along: in each system the crew member just ahead of the pilot's best race (the Pilot before there
+  is one), or all four (the start card, or G). Their recorded flights start each system level with the pilot, so the display
+  says on arrival how the one to beat stands in the whole race.
 - `../crossing/approaching.ts` keeps the chart of the approach, the mark and the picture together, for both pages.
 - With `#step`, `session.showing.total` is how long a crossing is watched, which is less than it lasts aboard.
