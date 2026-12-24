@@ -1,7 +1,7 @@
 import '@/ui/fonts';
 import '../crossing/crossing.css';
 import './run.css';
-import { fetchedMap, mapOf } from '@/pieces';
+import { mapOf } from '@/pieces';
 import { defaultQuality } from '@/render/core/quality';
 import { openRun, type RunStage } from '@/render/run';
 import { crossing, momentum, starRun } from '@/sim';
@@ -25,7 +25,16 @@ import { keyboardRows, padRows, withoutBoosts } from '../proto/hud';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
 import { flyCrew, racersOf } from './rivals';
-import { fetchSystems, RACE, RunSession, runLine, runTuning, runUp } from './session';
+import {
+  fetchSystems,
+  lineOf,
+  RACE,
+  type Rung,
+  RunSession,
+  runLine,
+  runTuning,
+  runUp,
+} from './session';
 import { type OtherRun, timelineOf } from './timeline';
 
 /** The race as one flight: every system, its gate, a crossing and the arrival, with no cut and no loading between. */
@@ -396,7 +405,6 @@ async function start(): Promise<void> {
     }
     follow();
     const waits = !isFlying;
-    if (waits) showFirstChart();
     if (!waits) {
       // The list of keys is for the start. What is seen on an arrival stands clear.
       if ((session.run.system && isTouched(held)) || session.run.results.length > 0)
@@ -433,16 +441,12 @@ async function start(): Promise<void> {
     systems.map((one, i) => [one, nextStarOf(mapOf(one.map)!.name, legs[i]!)?.chart ?? null]),
   );
   const preview = createApproachDisplay(firstChart);
-  let previewFor: typeof controls.device | null = null;
-  /** The keys it names are those of the device in use. */
-  function showFirstChart(): void {
-    if (previewFor === controls.device) return;
-    previewFor = controls.device;
-    const chart = charts.get(systems[0]!);
-    const shell = arrivalOf(legs[0]!);
-    if (!chart || !shell) return;
-    preview.start(chartPlan(chart, shell, controls, settings.keys));
-    preview.update({ mark: shell.own, isLocked: false, others: [] });
+  const firstShell = arrivalOf(legs[0]!);
+  const firstPlan = charts.get(systems[0]!);
+  if (firstPlan && firstShell) {
+    // The keys pick nothing before the race begins.
+    preview.start({ ...chartPlan(firstPlan, firstShell, controls, settings.keys), keys: [] });
+    preview.update({ mark: firstShell.own, isLocked: false, others: [] });
   }
   const stages = legs.map((leg, i): RunStage => {
     const out = RACE.sections[2 * i + 1];
@@ -474,15 +478,14 @@ async function start(): Promise<void> {
       frame(dt);
       draws = true;
     },
-    flyAs: (name: 'cadet' | 'pilot' | 'ace' | 'legend') => {
+    flyAs: (name: Rung) => {
       // A line is for one system, so each flight gets a pilot of its own.
       let at: momentum.Flight['leg'] | null = null;
       let own: momentum.Pilot | null = null;
       pilot = (s) => {
         if (at !== s.leg || !own) {
           at = s.leg;
-          const { map } = systems[legs.indexOf(at)]!;
-          own = momentum.linePilot(fetchedMap(map)!.lines!()[name]);
+          own = momentum.linePilot(lineOf(systems[legs.indexOf(at)]!, name)!);
         }
         return own(s);
       };

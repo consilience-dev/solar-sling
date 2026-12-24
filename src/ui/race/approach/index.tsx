@@ -288,20 +288,23 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
           ))}
         </g>
       </svg>
-      <p>
-        {!plan.canPick ? (
-          <b>The computer sets us down.</b>
-        ) : isLocked ? (
-          <b>Locked.</b>
-        ) : (
-          <>
-            {plan.keys.map((key) => (
-              <kbd key={key}>{key}</kbd>
-            ))}
-            <span>pick the side</span>
-          </>
-        )}
-      </p>
+      {/* Before the race nothing can be picked yet, and no key is named. */}
+      {(!plan.canPick || plan.keys.length > 0) && (
+        <p>
+          {!plan.canPick ? (
+            <b>The computer sets us down.</b>
+          ) : isLocked ? (
+            <b>Locked.</b>
+          ) : (
+            <>
+              {plan.keys.map((key) => (
+                <kbd key={key}>{key}</kbd>
+              ))}
+              <span>pick the side</span>
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 };

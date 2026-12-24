@@ -1,8 +1,7 @@
-import { fetchedMap } from '@/pieces';
 import { crossing, ghosts, momentum, starRun } from '@/sim';
 import type { Racer } from '@/ui/race/crossing';
 import { arrivalOf } from '../crossing/next-star';
-import { buildSystem, setDown } from './session';
+import { buildSystem, lineOf, setDown } from './session';
 
 const TUNING = {
   step: 1 / 120,
@@ -47,7 +46,7 @@ function flySystem(
   tuning: momentum.FlightTuning,
   hasCrossed: boolean,
 ): starRun.SectionResult | null {
-  const line = fetchedMap(section.map)?.lines?.()[rung];
+  const line = lineOf(section, rung);
   if (!line) return null;
   const leg = buildSystem(section);
   const shell = hasCrossed && arrivalOf(leg);

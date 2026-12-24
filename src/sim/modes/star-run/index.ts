@@ -45,6 +45,11 @@ export interface SystemSection {
   /** Which map, and the version of it that the run was made for. */
   map: string;
   version: number;
+  /**
+   * The line of the map that a pilot of the crew flies, where it is not the one of its own name. A map's lines are
+   * ranked by the time to its gate, and a run by all of it.
+   */
+  lines?: Readonly<Record<string, string>>;
 }
 export interface CrossingSection {
   type: 'crossing';

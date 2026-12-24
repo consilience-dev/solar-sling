@@ -30,7 +30,13 @@ export const RACE: starRun.RunPlan = {
   sections: [
     { type: 'system', map: LIGHTHOUSE.id, version: LIGHTHOUSE.version },
     { type: 'crossing', lightYears: 4.2, to: PAIR.name },
-    { type: 'system', map: PAIR.id, version: PAIR.version },
+    {
+      type: 'system',
+      map: PAIR.id,
+      version: PAIR.version,
+      // The way round the small star is slower to the gate, and its charge wins far more in the crossing.
+      lines: { legend: 'ace', ace: 'legend' },
+    },
     { type: 'crossing', lightYears: 4.2, to: 'The finish star' },
   ],
 };
@@ -40,6 +46,13 @@ const isSystem = (s: starRun.Section): s is starRun.SystemSection => s.type === 
 /** Every map that a run flies through has to be here before the run begins, since the next one starts at once. */
 export async function fetchSystems({ sections }: starRun.RunPlan): Promise<void> {
   await Promise.all(sections.filter(isSystem).map(({ map }) => fetchMap(map)));
+}
+
+export type Rung = 'cadet' | 'pilot' | 'ace' | 'legend';
+
+/** The line that a pilot of the crew flies through a system of a run, or null if its map has none. */
+export function lineOf({ map, lines }: starRun.SystemSection, rung: Rung): momentum.Line | null {
+  return fetchedMap(map)?.lines?.()[(lines?.[rung] ?? rung) as Rung] ?? null;
 }
 
 /** A run names a map without a seed, so it is flown with the first. */
