@@ -101,8 +101,8 @@ const TUNING = {
   chargeToast: 6,
   /** The way to a surface is flown ahead once in so many frames. */
   landingEvery: 3,
-  /** And why a line has parted, s. */
-  partedToast: 1.5,
+  /** And why a line has parted, s. The pilot lines up with the gate in the next second. */
+  partedToast: 1,
   /** A race that takes so many times its par has gone wrong: the page says how to start over. */
   lostAfterPars: 2,
   /** In a small window the text of the moves folds away after so long in flight, s. */
@@ -806,6 +806,7 @@ class Page {
     }
     if (isFlying && ghosts.isSystem(s.leg)) {
       const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
+      if (s.charge >= 1) this.hud.takeBack(HELD_TOAST);
       if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
         this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
       if (!this.lessons.current) this.hintGate(s, dt, now);

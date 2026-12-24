@@ -128,6 +128,8 @@ const STREAM = 10;
  * along the flow is there on purpose.
  */
 export function isHeldByGas(s: Readonly<Flight>): boolean {
+  // Once the gate is open the gas is the way home.
+  if (s.charge >= 1) return false;
   const flow = map.gasAt(s.leg.mist ?? [], s)?.flow;
   const speed = flow ? Math.hypot(...flow) : 0;
   if (!flow || speed <= STREAM) return false;

@@ -129,6 +129,9 @@ describe('courses', () => {
       return isHeldByGas(s);
     };
     expect([0, 5, 20, 45, 80].map(isHeldAt)).toEqual([false, false, true, true, false]);
+    // With the gate open the gas brings the ship home, and nobody is to be told to leave it.
+    s.charge = 1;
+    expect([20, 45].map(isHeldAt)).toEqual([false, false]);
   });
 
   it('have edges, by their bounds or round their axis', () => {

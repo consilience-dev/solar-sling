@@ -687,6 +687,11 @@ export class Hud {
     }
   }
 
+  /** Ends a line that teaches, when it is up and no longer true. */
+  takeBack(text: string): void {
+    if (this.line === text) this.lineUntil = 0;
+  }
+
   /** How far behind or ahead of a ghost the ship was at a ring. */
   ring(gap?: Gap): void {
     this.notice({ kind: 'ring', gap });

@@ -85,3 +85,14 @@ it('says on the start card which system it is, and what there is to do', () => {
     expect(words).not.toContain('Momentum flight');
   }
 });
+
+it('ends a line that is no longer true, and leaves another one up', () => {
+  const { hud } = page(false);
+  // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
+  const said = () => hud['promptOf'](1);
+  hud.toast('The gas holds you', 0, 4);
+  hud.takeBack('Another line');
+  expect(said()).toEqual(['The gas holds you']);
+  hud.takeBack('The gas holds you');
+  expect(said()).toBe(null);
+});
