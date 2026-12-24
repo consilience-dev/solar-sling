@@ -45,6 +45,16 @@ export function slingOffer(s: Readonly<Flight>): SlingOffer {
   return line === 'holds' || line === 'pays' ? line : null;
 }
 
+/** Whether the line of a sling thrown now would bring the ship round toward a place, and not away from it. */
+export function swingsToward(
+  s: Readonly<Flight>,
+  hands: Readonly<Hands>,
+  to: Readonly<{ x: number; y: number; z: number }>,
+): boolean {
+  const side = momentum.slingSide(s, toModel(hands));
+  return side[0] * (to.x - s.x) + side[1] * (to.y - s.y) + side[2] * (to.z - s.z) > 0;
+}
+
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {
   s.fuel = s.tuning.maxFuel;

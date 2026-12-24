@@ -108,6 +108,11 @@ function pay(s: Ship, wanted: number, tell: Tell<ShipEvent>): boolean {
   return burned === wanted;
 }
 
+/** To which side a line thrown now would go: a unit vector at right angles to the way through the gas. */
+export function slingSide(s: Ship, input: ShipInput): Dir {
+  return sideOf(s, unit([s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]]), input);
+}
+
 function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   const { slingLeast, slingReach, slingDry } = s.tuning;
   const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];

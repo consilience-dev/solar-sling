@@ -10,6 +10,7 @@ import {
   ringsOf,
   ringWorth,
   slingOffer,
+  swingsToward,
 } from './adapter';
 import {
   BELTS_AT,
@@ -170,6 +171,21 @@ describe('the offer of the sling', () => {
     expect(at(340, 0)).toBe(null);
     expect(at(340, 100, { slingPull: 500 })).toBe('pays');
     expect(at(100, 100, { slingPull: 0 })).toBe(null);
+  });
+});
+
+describe('the line of the sling', () => {
+  it('is known to go toward a place or away from it before it is thrown', () => {
+    for (const way of [1, -1]) {
+      const s = momentum.createFlight(courseFor(FREE_FLIGHT, 1), 0.8);
+      // It flies straight on, and leans the nose to one side. The place is on the right.
+      Object.assign(s, { vx: s.gas[0], vy: s.gas[1], vz: s.gas[2] + 300 });
+      Object.assign(s, { nose: [way * Math.SQRT1_2, 0, Math.SQRT1_2] });
+      const place = { x: s.x + 500, y: s.y, z: s.z + 500 };
+      expect(swingsToward(s, noHands(), place)).toBe(way > 0);
+      momentum.stepFlight(s, { ...noHands(), sling: true }, 1 / 120);
+      expect(Math.sign(s.sling!.x - s.x)).toBe(way);
+    }
   });
 });
 

@@ -25,6 +25,7 @@ import {
   ringsOf,
   slingOffer,
   spentOf,
+  swingsToward,
   toModel,
 } from './adapter';
 import { Ahead, isOnWay } from './approach';
@@ -774,7 +775,8 @@ class Page {
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,
     );
-    this.hud.prompt(move, this.lock.index === GATE);
+    const isAstray = !swingsToward(s, this.hands, this.lockedRing());
+    this.hud.prompt(move, this.lock.index === GATE, isAstray);
     this.hud.offerBack(isFlying ? s : null);
     // A prompt covers a line of words, so this one waits for its end.
     if (isFlying && LADDER.includes(this.seed)) {

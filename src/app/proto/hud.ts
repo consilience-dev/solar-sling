@@ -381,9 +381,13 @@ export class Hud {
   private said: string | null = null;
   private lost: Parameters<typeof backPrompt>[0] | null = null;
 
+  /** The line of a sling goes where the nose leans, and now that is away from the target. */
+  private isAstray = false;
+
   /** While it is up it takes the place of a teaching line. */
-  prompt(move: Move | null, isGate = false): void {
+  prompt(move: Move | null, isGate = false, isAstray = false): void {
     this.prompted = move;
+    this.isAstray = isAstray;
     this.target = isGate ? 'the gate' : 'this ring';
   }
 
@@ -410,7 +414,7 @@ export class Hud {
       ];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
-        `Too fast for ${this.target}. Hold `,
+        `Too fast for ${this.target}. ${this.isAstray ? 'Nose toward it, then hold ' : 'Hold '}`,
         { key: this.nameOf('drift') },
         this.prompted === 'sling' ? ' to swing round' : ' to swing, costs speed',
       ];
