@@ -8,8 +8,9 @@ import {
   headline,
   hitsText,
   lightRange,
+  parText,
   rivalNote,
-  TITLES,
+  titleOf,
 } from './text';
 
 const COPY = { idle: 'Copy the numbers', done: 'Copied', failed: 'Select the line and copy it' };
@@ -75,18 +76,19 @@ function Card({
   const { outcome, medal, rivals } = result;
   const isFull = outcome === 'arrived' && result.rings.taken >= result.rings.of;
   const best = bestText(result);
+  const par = parText(result);
   return (
     <div
       class="race-result race-plate"
       role="dialog"
       aria-modal="true"
-      aria-label={TITLES[outcome]}
+      aria-label={titleOf(result)}
       data-interactive=""
     >
       <div class="race-scroll">
         <header class="race-head">
           <div>
-            <h2>{TITLES[outcome]}</h2>
+            <h2>{titleOf(result)}</h2>
             <p class="race-time">
               {clockText(result.seconds)}
               <small>s</small>
@@ -104,6 +106,7 @@ function Card({
           )}
         </header>
         <p class="race-headline">{headline(result)}</p>
+        {par && <p>{par}</p>}
         {best && <p>{best}</p>}
         {rivals.length > 0 && (
           <table class="race-rivals">

@@ -57,6 +57,8 @@ export interface FlightView {
   buoyStep(): number;
   /** How the ship comes to the ring that is marked: on the way through, still able to, or too fast. */
   setApproach(state: Approach | null): void;
+  /** What the ship will do at the surface that it is about to meet, or null. */
+  setLanding(landing: momentum.Landing | null): void;
   /** The marker of the ship's drift warns, or not. */
   setDriftWarning(on: boolean): void;
   /** The next frame shows another moment: trails, sparks and the camera begin anew. */

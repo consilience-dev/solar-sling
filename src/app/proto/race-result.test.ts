@@ -21,7 +21,7 @@ const ended = {
   report,
   flight: { entryW: 0, w: 1 },
   rivals: [rival('cadet', 52), rival('pilot', 42, true), rival('ace', 39)],
-  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [] },
+  race: { isBest: true, before: { seconds: 44, missed: 0, arrived: true }, lines: [], splits: [] },
   splits: [],
   canWatch: () => false,
 };
@@ -31,6 +31,15 @@ describe('the result of a flight', () => {
     expect(resultData(ended).medal).toEqual({ name: 'PILOT', tone: 'silver' });
     expect(resultData({ ...ended, report: { ...report, seconds: 38 } }).medal?.tone).toBe('gold');
     expect(resultData({ ...ended, report: { ...report, seconds: 60 } }).medal).toBeNull();
+  });
+
+  it('gives the par, and asks for a flight with few hits where hits end none', () => {
+    expect(resultData(ended)).toMatchObject({
+      isSafe: false,
+      par: { seconds: 46.875, hits: null },
+    });
+    const safe = { ...ended, report: { ...report, isSafe: true } };
+    expect(resultData(safe)).toMatchObject({ isSafe: true, par: { seconds: 46.875, hits: 1 } });
   });
 
   it('gives none for a ring missed, for practice, or for a flight that did not arrive', () => {

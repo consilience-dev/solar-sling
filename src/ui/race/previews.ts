@@ -8,6 +8,7 @@ const FLIGHT: FlightData = {
   isReserve: false,
   hull: 3,
   hullOf: 4,
+  hits: 1,
   lightShare: 0.78,
 };
 
@@ -26,6 +27,8 @@ const RESULT: ResultData = {
   seconds: 48.3,
   rings: { taken: 6, of: 6 },
   hits: 1,
+  isSafe: false,
+  par: { seconds: 46.9, hits: null },
   medal: { name: 'Pilot', tone: 'silver' },
   best: { seconds: 50.1, missed: 0 },
   isBest: true,
@@ -87,10 +90,13 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
       d.prompt(['Too fast for this ring. ', { key: 'Space' }, ' to stall']);
     },
   ),
-  'race-charge': fly({ charge: { level: 0.62, light: 0.08 }, hullOf: 0 }, (d) =>
+  'race-charge': fly({ charge: { level: 0.62, light: 0.08, isFolded: false }, hullOf: 0 }, (d) =>
     d.prompt(['Fly close to the star to charge. Then the gate opens']),
   ),
-  'race-charged': fly({ charge: { level: 1, light: 0 }, hullOf: 0 }, (d) =>
+  'race-folded': fly({ charge: { level: 0.62, light: 0, isFolded: true }, hullOf: 0 }, (d) =>
+    d.notice({ kind: 'hit' }),
+  ),
+  'race-charged': fly({ charge: { level: 1, light: 0, isFolded: false }, hullOf: 0 }, (d) =>
     d.notice({ kind: 'note', text: 'The gate is open' }),
   ),
   'race-free': fly({ rings: null, seconds: null }, (d) =>
@@ -104,6 +110,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     rivals: RESULT.rivals.map((r) => ({ ...r, gap: r.gap - 3.7, isBeaten: false })),
     tip: 'A stall before ring 4 leaves you time to turn for ring 5.',
   }),
+  'race-result-safe': land({ hits: 5, isSafe: true, par: { seconds: 51, hits: 1 } }),
   'race-result-wrecked': land({
     outcome: 'wrecked',
     seconds: 61.4,

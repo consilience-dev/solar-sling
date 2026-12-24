@@ -9,7 +9,7 @@ export {
   shoveShip,
   throwShip,
 } from './doors';
-export { type Ground, pressField } from './field';
+export { type Ground, isBelly, landingAt, pressField } from './field';
 export { endSling, slingAt } from './sling';
 export {
   createShip,
