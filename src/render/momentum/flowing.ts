@@ -103,6 +103,7 @@ export class FlowingGas {
           this.drops.push(drop);
         }
     this.object = wispMesh(ctx, 'flowing-gas');
+    if (star?.gas) this.object.material.uniforms.uWarm!.value = star.gas;
     this.pool = new Instances(this.object.geometry, Math.max(1, this.drops.length), WISP_LAYOUT);
   }
 

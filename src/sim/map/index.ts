@@ -1,4 +1,5 @@
 export { type Approach, approachTo } from './approach';
+export { type Landing, landingAhead } from './landing';
 export { flyAhead, type PathPoint, predictPath } from './predict';
 export {
   createVisitor,

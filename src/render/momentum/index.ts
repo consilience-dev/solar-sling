@@ -32,14 +32,15 @@ import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
+import { Giants } from './giants';
 import { Haze } from './haze';
-import { FlightHud } from './hud';
+import { FlightHud, type Landing } from './hud';
 import { Hulls } from './hulls';
 import { hasKeel, Keel, keelOut } from './keel';
 import { Labels, signFont } from './labels';
 import { LandmarkStar, landmarkOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
-import { LandmarkWorld } from './landmark-world';
+import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import { MistThreads } from './mist';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
@@ -47,6 +48,7 @@ import { firstRing, isFree, ringAt } from './rings';
 import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
+import { Shutter } from './shutter';
 import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { legFor, StandIn } from './stand-in';
@@ -58,7 +60,7 @@ type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
 export { DESTINATION } from './rings';
-export type { Approach, CameraMode, CameraValues, FreeLooks, Taken, UpRule };
+export type { Approach, CameraMode, CameraValues, FreeLooks, Landing, Taken, UpRule };
 
 export interface FlightView extends SceneSource {
   load(leg: FlightLeg, maxHull?: number): Promise<void>;
@@ -93,6 +95,8 @@ export interface FlightView extends SceneSource {
    * destination. Until the first call it is the first ring that is still to be taken.
    */
   setLock(ring: number): void;
+  /** The model's `landingAhead`, or null. It shows as an arc under the ship until the next call. */
+  setLanding(landing: Landing | null): void;
   /** The right stick, each -1 to 1, right and pulled back positive. The view springs back at 0, 0. */
   look(x: number, y: number): void;
   /** Any of `CAMERA_VALUES`, within `CAMERA_RANGES`. */
@@ -140,6 +144,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let late = false;
   let others: readonly (GhostShip | null)[] = [];
   let lock: number | null = null;
+  let landing: Landing | null = null;
   let edgeRush = true;
   let hasWheels = true;
   let worldIsDown = true;
@@ -166,7 +171,7 @@ export function createFlightView(host: ViewHost): FlightView {
     const landmark = landmarkOf(leg);
     const star = landmark?.kind === 'star' ? new LandmarkStar(ctx, landmark, leg) : null;
     const isWorld = landmark?.kind === 'planet' || landmark?.kind === 'hole';
-    const world = isWorld ? new LandmarkWorld(ctx, landmark, leg.seed) : null;
+    const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
     const body = landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed) : null;
     const made = {
       leg,
@@ -183,6 +188,8 @@ export function createFlightView(host: ViewHost): FlightView {
       body,
       world,
       hulls: new Hulls(ctx, leg),
+      shutter: new Shutter(ctx, leg),
+      giants: new Giants(ctx, leg, star?.object.position),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
       keel: new Keel(ctx),
@@ -206,6 +213,8 @@ export function createFlightView(host: ViewHost): FlightView {
       made.gas.object,
       made.ringDust.object,
       made.hulls.object,
+      made.giants.object,
+      made.shutter.object,
       made.field.object,
       made.dish.object,
       made.keel.object,
@@ -235,6 +244,8 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.gas.dispose();
     parts.ringDust.dispose();
     parts.hulls.dispose();
+    parts.giants.dispose();
+    parts.shutter.dispose();
     parts.field.dispose();
     parts.dish.dispose();
     parts.keel.dispose();
@@ -369,6 +380,8 @@ export function createFlightView(host: ViewHost): FlightView {
       motes.setRing(rings.lamps[0]?.middle);
       mist.update(pose.position);
       gas.update(pose.position, dt);
+      parts.giants.update(dt);
+      parts.shutter.update(leg, curr, dt);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
@@ -392,6 +405,7 @@ export function createFlightView(host: ViewHost): FlightView {
       ship.update(curr, pose, camera, time, dt, (star ?? parts.world)?.lightOn(pose.position));
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
+      hud.landing = landing;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt);
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach);
@@ -409,8 +423,9 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.sling.clear();
       parts?.shards.clear();
       parts?.shell.settle();
+      parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = null;
+      lock = skyW = landing = null;
     },
 
     buoysPassed: () => parts?.rings.passed ?? 0,
@@ -426,6 +441,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setCamera(next) {
       mode = next;
+    },
+    setLanding(next) {
+      landing = next;
     },
     setLock(ring) {
       asked = ring;

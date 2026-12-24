@@ -55,7 +55,6 @@ describe('stick', () => {
   it('pitches up when it is pulled back', () => {
     const level: Pointing = {
       engine: 'rocket',
-      hasSling: false,
       invertPitch: false,
       cameraRight: [1, 0, 0],
       cameraUp: [0, 1, 0],

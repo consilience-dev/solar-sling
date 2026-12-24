@@ -1,6 +1,13 @@
 import type { CameraMode, FreeLooks, UpRule } from '@/render/momentum/camera';
 import { ghosts } from '@/sim';
-import { createRaceDisplay, type Gap, type Notice, type Prompt, type ResultData } from '@/ui/race';
+import {
+  createRaceDisplay,
+  type FlightData,
+  type Gap,
+  type Notice,
+  type Prompt,
+  type ResultData,
+} from '@/ui/race';
 import {
   bindKey,
   bindPad,
@@ -22,15 +29,7 @@ import {
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills, Move } from './coach';
-import {
-  AGAIN_BUTTON,
-  COMMANDS,
-  canBeAgain,
-  commandsFor,
-  hasKeel,
-  SHIPS,
-  type Ship,
-} from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
@@ -60,32 +59,14 @@ const DRIVE_THRUST = 'push straight ahead';
 const REVERSE = 'push back along the nose, half as hard';
 const BOOST = 'boost: one hard kick';
 const DODGE = 'dodge a held way, or stall';
-const DRIFT = 'hold to slide free';
-
 const SWING = 'hold to swing round an anchor';
 
-/** Under the ships that do not have the gentle courses. */
-const KNOWN = 'For pilots who know the ship.';
-const SHIP_NAMES: Readonly<Record<Ship, string>> = {
-  sling: 'Free flight with the sling',
-  keel: 'With the keel',
-  free: 'Free flight, as before',
-  both: 'Keel and sling',
-};
-/** What the button to slide free or to swing does on each ship. The third has no use for it. */
-const HELD: Readonly<Record<Ship, string | null>> = {
-  sling: SWING,
-  keel: DRIFT,
-  free: null,
-  both: SWING,
-};
-
-function keyboardRows({ engine, keys, invertPitch, ship }: Readonly<Settings>): Row[] {
+function keyboardRows({ engine, keys, invertPitch }: Readonly<Settings>): Row[] {
   const caps = (...actions: KeyAction[]): Cap[] => actions.flatMap((a) => capsOf(keys[a]));
   const kicks: Row[] = [
     [caps('boost'), BOOST],
     [caps('dodge'), DODGE],
-    ...(HELD[ship] ? [[caps('drift'), HELD[ship]] as const] : []),
+    [caps('drift'), SWING],
   ];
   if (engine === 'drive') {
     return [
@@ -104,16 +85,13 @@ function keyboardRows({ engine, keys, invertPitch, ship }: Readonly<Settings>): 
   ];
 }
 
-function padRows(
-  { engine, buttons, invertPitch, ship }: Readonly<Settings>,
-  names: PadNames,
-): Row[] {
+function padRows({ engine, buttons, invertPitch }: Readonly<Settings>, names: PadNames): Row[] {
   const caps = (...actions: PadAction[]): Cap[] =>
     actions.flatMap((a) => padCapsOf(buttons[a], names));
   const kicks: Row[] = [
     [caps('boost'), BOOST],
     [caps('dodge'), DODGE],
-    ...(HELD[ship] ? [[caps('drift'), HELD[ship]] as const] : []),
+    [caps('drift'), SWING],
   ];
   if (engine === 'drive') {
     return [[[STICK], 'push that way, burns fuel'], [caps('thrust'), DRIVE_THRUST], ...kicks];
@@ -140,7 +118,7 @@ const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['reverse', 'Reverse thruster'],
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
-  ['drift', 'Drift or sling, held'],
+  ['drift', 'Sling, held'],
 ];
 
 const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
@@ -148,7 +126,7 @@ const PAD_LABELS: ReadonlyArray<readonly [PadAction, string]> = [
   ['reverse', 'Reverse thruster'],
   ['boost', 'Boost'],
   ['dodge', 'Dodge'],
-  ['drift', 'Drift or sling, held'],
+  ['drift', 'Sling, held'],
   ['rollStick', 'Hold to roll with the stick'],
   ['rollLeft', 'Roll left'],
   ['rollRight', 'Roll right'],
@@ -229,7 +207,11 @@ export interface Readout {
   /** The tank is empty and the engine runs on its reserve. */
   isDry: boolean;
   hull: number;
+  /** 0 where a ship cannot be wrecked. */
   hullOf: number;
+  hits: number;
+  /** Where the ship charges at a star. */
+  charge: FlightData['charge'];
   gates: number;
   gatesOf: number;
   /** Share of the tank that is full. */
@@ -374,12 +356,6 @@ export class Hud {
     return now < this.lineUntil ? [this.line] : null;
   }
 
-  /** The player chose another ship in the middle of a flight. */
-  nextShip(ship: Ship, now: number): void {
-    const button = this.startsOver().replace(' starts over', ' starts it');
-    this.toast(`Next flight: ${SHIP_NAMES[ship]}. ${button}`, now);
-  }
-
   /** How the player gives up a flight that has gone wrong, with the button of the device in use. */
   startsOver(): string {
     const { againButton } = this.settings;
@@ -399,7 +375,7 @@ export class Hud {
     this.drills.classList.toggle('read', isRead);
     if (!done) return;
     const isPad = this.device === 'pad';
-    const now = `${Object.values(done).join()}|${isPad}|${this.names()}|${this.settings.keys.dodge[0]}|${this.settings.buttons.dodge[0]}|${this.settings.keys.drift[0]}|${this.settings.buttons.drift[0]}|${this.settings.ship}|${row?.taken}`;
+    const now = `${Object.values(done).join()}|${isPad}|${this.names()}|${this.settings.keys.dodge[0]}|${this.settings.buttons.dodge[0]}|${this.settings.keys.drift[0]}|${this.settings.buttons.drift[0]}|${row?.taken}`;
     if (now === this.lastDrills) return;
     this.lastDrills = now;
     if (row) {
@@ -409,46 +385,24 @@ export class Hud {
     const line = (isDone: boolean, ...text: Child[]): HTMLElement =>
       el('li', isDone ? 'done' : '', ...text);
     const hold = isPad ? 'hold the stick' : 'hold the keys';
-    const stop = line(
-      done.stop,
-      isPad ? 'Fly, then let go of the stick and press ' : 'Fly, then press ',
-      this.capOf('dodge'),
-      ' with nothing else held: the ship stops',
-    );
-    const withKeel = [
-      line(
-        done.follow,
-        `Turn the nose, and the ship follows. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle`,
-      ),
-      line(done.drift, 'Hold ', this.capOf('drift'), ' to slide free, and turn the nose meanwhile'),
-      stop,
-    ];
-    const withBoth = [
-      withKeel[0]!,
-      line(
-        done.swing,
-        `Hold ${isPad ? 'the stick' : 'a turn key'} where you want to go, and hold `,
-        this.capOf('drift'),
-        ' to swing round an anchor. It turns sharper than the keel',
-      ),
-      stop,
-    ];
-    const withSling = [
+    const lines = [
       line(
         done.swing,
         'Hold ',
         this.capOf('drift'),
         ' to swing round an anchor. Let go when the white mark is where you want to go',
       ),
-      stop,
-    ];
-    const without = [
-      stop,
+      line(
+        done.stop,
+        isPad ? 'Fly, then let go of the stick and press ' : 'Fly, then press ',
+        this.capOf('dodge'),
+        ' with nothing else held: the ship stops',
+      ),
       line(
         done.aside,
         'Turn the nose sideways and press ',
         this.capOf('dodge'),
-        ' again: you stop the same. The stall works against your travel, not your nose',
+        ' again: a stall works against your travel, not your nose',
       ),
       line(
         done.slide,
@@ -462,15 +416,11 @@ export class Hud {
       el(
         'ul',
         '',
-        ...{ sling: withSling, keel: withKeel, free: without, both: withBoth }[this.settings.ship],
+        ...lines,
         line(done.skim, 'Pass close by a rock, belly first, to get the dodge back'),
         line(done.row, 'Take a whole row of pickups that you meet from the side'),
       ),
-      el(
-        'p',
-        'small',
-        `The dodge comes back as you fly, sooner the faster you are${hasKeel(this.settings.ship) ? ', and when the keel brakes' : ''}.`,
-      ),
+      el('p', 'small', `The dodge comes back as you fly, sooner the faster you are.`),
       this.small('Try the row', () => this.actions.row()),
     );
   }
@@ -491,13 +441,7 @@ export class Hud {
     const again = isPad ? padName(this.settings.againButton, this.names()) : 'R';
     return [
       el('h2', isDone ? 'done' : '', `The row: ${taken} of ${of} pickups`),
-      el(
-        'p',
-        '',
-        hasKeel(this.settings.ship)
-          ? 'You drift across the row. Begin to turn well before the first pickup, and the ship comes round into the row. Or use a move:'
-          : 'You drift across the row. Turning the nose along it is not enough.',
-      ),
+      el('p', '', 'You drift across the row. Turning the nose along it is not enough.'),
       way(
         'stall',
         el('b', '', 'With a stall. '),
@@ -568,6 +512,8 @@ export class Hud {
       isReserve: r.isDry,
       hull: r.hull,
       hullOf: r.hullOf,
+      hits: r.hits,
+      charge: r.charge,
       lightShare: r.speed,
     });
     if (this.keysUp && this.isTouched && r.seconds > TUNING.keysStay) {
@@ -642,7 +588,7 @@ export class Hud {
     const go = el('button', 'go');
     const controls = el('div');
     const pad = el('p', 'small');
-    const flight = el('div', 'flight');
+    const says = el('p', 'small');
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
@@ -653,7 +599,7 @@ export class Hud {
         'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
           'Take every ring, then fly through the big gate.',
       ),
-      flight,
+      says,
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
@@ -662,7 +608,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
-      flight.replaceChildren(...this.flightChoice(isPad));
+      says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(
         capRows(this.rows()),
@@ -675,35 +621,6 @@ export class Hud {
     this.card.hidden = false;
     this.race.show(false);
     this.openAtTop(go);
-  }
-
-  /** The same course with each of the ships. */
-  private flightChoice(isPad: boolean): HTMLElement[] {
-    const { ship } = this.settings;
-    const pick = (value: Ship, i: number): HTMLElement => {
-      const cap = isPad ? [] : [el('span', 'cap', String(i + 1)), ' '];
-      const button = el('button', value === ship ? 'on' : '', ...cap, SHIP_NAMES[value]);
-      button.type = 'button';
-      button.setAttribute('aria-pressed', String(value === ship));
-      button.addEventListener('click', () => this.setShip(value));
-      return button;
-    };
-    const says = {
-      sling: `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on. ${KNOWN}`,
-      keel: `The ship goes where its nose points, and a turn keeps your speed. Hold ${isPad ? 'the stick over' : 'a turn key'} to fly a circle.`,
-      free: `The ship keeps its drift wherever the nose points. Only the engine, a dodge or a stall changes it. ${KNOWN}`,
-      both: `The ship goes where its nose points. Hold ${isPad ? 'the stick' : 'a turn key'} where you want to go and hold ${this.nameOf('drift')} to swing round an anchor.`,
-    }[ship];
-    return [
-      el('div', 'choice', ...SHIPS.map(pick)),
-      el('p', 'small', says, isPad ? ` ${padName(14, this.names())} changes it.` : ''),
-    ];
-  }
-
-  setShip(ship: Ship): void {
-    if (ship === this.settings.ship) return;
-    this.change({ ship });
-    this.buildPanel();
   }
 
   /** The ghosts appear one by one while a card is up. */
@@ -875,14 +792,6 @@ export class Hud {
         ),
       );
     }
-    rows.unshift(
-      this.choice<Ship>(
-        'Flight',
-        this.settings.ship,
-        SHIPS.map((ship) => [ship, SHIP_NAMES[ship]] as const),
-        (ship) => this.change({ ship }),
-      ),
-    );
     rows.push(
       this.tick('The next ring says when you come too fast', this.settings.approach, (approach) =>
         this.change({ approach }),

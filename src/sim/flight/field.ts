@@ -84,11 +84,20 @@ function stiffening({ fieldPress, tuning }: Ship): number {
 
 /** The speed at which the ship comes in decides all, once, as it meets the field. */
 function land(s: Ship, surface: number, closing: number): void {
-  if (closing < -TUNING.leaving) return;
-  const { fieldSoft, fieldHard } = s.tuning;
-  s.landing = closing < fieldSoft ? 'glide' : closing <= fieldHard ? 'bounce' : 'through';
+  const landing = landingAt(closing, s.tuning);
+  if (landing === 'none') return;
+  s.landing = landing;
   s.landed = surface;
   s.landedAt = closing;
+}
+
+/** What becomes of a ship that comes to a surface at this speed, belly first. None of it when it moves away. */
+export function landingAt(
+  closing: number,
+  { fieldSoft, fieldHard }: Pick<Ship['tuning'], 'fieldSoft' | 'fieldHard'>,
+): Ship['landing'] {
+  if (closing < -TUNING.leaving) return 'none';
+  return closing < fieldSoft ? 'glide' : closing <= fieldHard ? 'bounce' : 'through';
 }
 
 function letGo(s: Ship): void {
@@ -98,7 +107,7 @@ function letGo(s: Ship): void {
   s.glideTime = 0;
 }
 
-function isBelly({ up, tuning }: Ship, { normal }: Ground): boolean {
+export function isBelly({ up, tuning }: Readonly<Ship>, { normal }: Readonly<Ground>): boolean {
   return out(up, normal) >= cos((tuning.fieldCone * PI) / 180);
 }
 

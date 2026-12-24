@@ -9,6 +9,8 @@ export {
   flowAt,
   type Gas,
   gasAt,
+  type Landing,
+  landingAhead,
   type PathPoint,
   predictPath,
   type SurfaceSpot,
