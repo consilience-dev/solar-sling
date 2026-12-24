@@ -48,20 +48,25 @@ describe('a system with two stars', () => {
     expect(none.says).toContain('none arrives');
   });
 
-  it('wants a road round one star in contention too, and a way through the gap is none', () => {
-    const pair = run(11, 21, both);
-    expect(asked([pair, run(11.2, 25)]).Z18b!.verdict).toBe('pass');
-    expect(asked([pair, run(12, 25)]).Z18b!.verdict).toBe('fail');
-    expect(asked([pair, run(11.2, 25, { isGap: true })]).Z18b!.verdict).toBe('fail');
-  });
-
-  it('does not take the road round both for one round a single star when it is flown a little wider', () => {
-    const at = (large: number, small: number) => ({
-      past: [large, small].map((height) => ({ side: 0, height, bright: 440 })),
+  it('wants a road that turns round one star only in contention too', () => {
+    const at = (large: number, small: number): Partial<Shape> => ({
+      past: [large, small].map((turn, i) => ({
+        name: ['the large star', 'the small star'][i]!,
+        side: 0,
+        height: 200,
+        bright: 440,
+        turn,
+      })),
     });
-    const pair = run(11, 21, { ...both, ...at(294, 226) });
-    expect(asked([pair, run(11.1, 25, at(312, 215))]).Z18b!.verdict).toBe('fail');
-    expect(asked([pair, run(11.1, 25, at(600, 215))]).Z18b!.verdict).toBe('pass');
+    const pair = run(11, 21, { ...both, ...at(35, 90) });
+    expect(asked([pair, run(11.2, 25, at(0, 90))]).Z18b!.verdict).toBe('pass');
+    // One that passes the other close by, but does not turn there, is a road round one star.
+    expect(asked([run(11, 21, { ...both, ...at(12, 90) })]).Z18b!.verdict).toBe('pass');
+    expect(asked([pair, run(12, 25, at(0, 90))]).Z18b!.verdict).toBe('fail');
+    expect(asked([pair, run(11.2, 25, { isGap: true, ...at(0, 40) })]).Z18b!.verdict).toBe('fail');
+    expect(asked([pair])['Z18a finish']!.says).toContain(
+      'it turns 35 degrees at the large star and 90 degrees at the small star',
+    );
   });
 
   it('says for each clock whether its best flight lasts 10 to 14 s', () => {

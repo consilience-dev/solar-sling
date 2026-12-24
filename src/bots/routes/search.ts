@@ -218,6 +218,8 @@ function isSameSide(a: Shape, b: Shape): boolean {
   return a.star === b.star && a.other === b.other && a.isGap === b.isGap && isAlike(a.side, b.side);
 }
 
+type Height = Pick<Past, 'height' | 'bright'>;
+
 /** Whether two sides, in degrees, are nearly one. */
 function isAlike(a: number, b: number): boolean {
   const turn = Math.abs(a - b) % 360;
@@ -244,7 +246,7 @@ export function isSameTrack(a: Shape, b: Shape): boolean {
   return isSame(1) || (a.hasMirror && isSame(-1));
 }
 
-const isNear = (a: Past, b: Past): boolean =>
+const isNear = (a: Height, b: Height): boolean =>
   Math.abs(a.height - b.height) <= TUNING.road * a.bright;
 
 /**

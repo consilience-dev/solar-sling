@@ -78,7 +78,7 @@ describe('the route report', () => {
     expect(drawMap(again)).toBe(drawMap(report));
   });
 
-  it('puts the best road round both stars in the table, with how far behind it is', () => {
+  it('puts the best road close past both stars in the table, with how far behind it is', () => {
     const [row] = report.perfect;
     expect(report.twice).toEqual([]);
     expect(writeReport(report, 'map.svg', RULES)).not.toContain('both stars');
@@ -87,8 +87,10 @@ describe('the route report', () => {
       { clock: 'ship', behind: 0, row: row! },
     ];
     const text = writeReport({ ...report, twice }, 'map.svg', RULES);
-    expect(text).toContain('the best road round both stars on the finish clock, 4.27 s behind: ');
-    expect(text).toContain("round both stars on the ship's clock, and the best of all: ");
+    expect(text).toContain(
+      'the best road close past both stars on the finish clock, 4.27 s behind: ',
+    );
+    expect(text).toContain("close past both stars on the ship's clock, and the best of all: ");
   });
 
   it('passes a check that passes in two searches of three, or in four of six', () => {
