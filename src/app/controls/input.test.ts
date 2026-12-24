@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from './bindings';
-import { aim, heldFromKeys, noHands, nothingHeld, type Pointing } from './input';
+import { aim, heldFromKeys, isTouched, noHands, nothingHeld, type Pointing } from './input';
 
 const level: Pointing = {
   engine: 'rocket',
@@ -36,6 +36,12 @@ describe('keys', () => {
     expect(keys('KeyF')).toMatchObject({ dodge: true });
     expect(keys('ControlLeft', 'ControlRight')).toEqual(nothingHeld());
   });
+});
+
+it('knows an idle hand from any key or stick', () => {
+  expect(isTouched(nothingHeld())).toBe(false);
+  for (const one of [{ x: -0.2 }, { thrust: 1 }, { drift: true }])
+    expect(isTouched({ ...nothingHeld(), ...one })).toBe(true);
 });
 
 describe('Rocket League pointing', () => {

@@ -108,6 +108,10 @@ export const nothingHeld = (): Held => ({
   back: false,
 });
 
+/** Whether the player does anything at all. */
+export const isTouched = (held: Readonly<Held>): boolean =>
+  Object.values(held).some((one) => one !== 0 && one !== false);
+
 const clampUnit = (v: number): number => Math.max(-1, Math.min(1, v));
 
 /**

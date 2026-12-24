@@ -111,6 +111,9 @@ export function padRows(
   ];
 }
 
+/** For a ship that has none. */
+export const withoutBoosts = (rows: Row[]): Row[] => rows.filter(([, does]) => does !== BOOST);
+
 /** Names for the list where keys and buttons are changed. */
 const KEY_LABELS: ReadonlyArray<readonly [KeyAction, string]> = [
   ['up', 'Nose down (stick forward)'],
@@ -369,7 +372,7 @@ export class Hud {
   private rows(): Row[] {
     const rows =
       this.device === 'pad' ? padRows(this.settings, this.names()) : keyboardRows(this.settings);
-    return this.hasBoosts ? rows : rows.filter(([, does]) => does !== BOOST);
+    return this.hasBoosts ? rows : withoutBoosts(rows);
   }
 
   /** A button as it is printed on what the player holds. */
