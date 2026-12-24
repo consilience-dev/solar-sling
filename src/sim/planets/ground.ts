@@ -75,9 +75,11 @@ export function groundOf(world: World, body: PlanetBody): Omit<WorldGround, 'fil
     gullies: lives ? 1 : 0,
     layers: lives ? rng.range(0.2, 0.7) : 0,
   };
-  if (world.sea <= 0) return { ...spec, paint: paintOf(world, kneaded, 0) };
-  const sea = seaLevel({ ...spec, maps: [] }, world.sea);
-  return { ...spec, sea, paint: paintOf(world, kneaded, sea) };
+  const paint = paintOf(world, kneaded);
+  if (world.sea <= 0 && !air) return { ...spec, paint };
+  // The radius of a planet goes to its sea, and without one to its middle height. So does the pressure of its air.
+  const sunk = seaLevel({ ...spec, maps: [] }, world.sea > 0 ? world.sea : 0.5);
+  return { ...spec, sunk, ...(world.sea > 0 && { sea: 0 }), paint };
 }
 
 /** The height that has this share of a ground below it, m: found by asking the ground all over the ball. */
@@ -95,7 +97,7 @@ export function seaLevel(spec: GroundSpec, share: number): number {
   return heights[Math.floor(share * (places - 1))]!;
 }
 
-function paintOf(world: World, kneaded: number, sea: number): PaintSpec {
+function paintOf(world: World, kneaded: number): PaintSpec {
   const { kind, seed, kelvin, air } = world;
   const rng = makeRng(derive(seed, 'paint'));
   const light = rng.range(0.8, 1.2);
@@ -123,10 +125,10 @@ function paintOf(world: World, kneaded: number, sea: number): PaintSpec {
     ...(world.sea > 0 && { water: { tone: [0.004, 0.016, 0.026] as const, dims: 0.09 } }),
     ...(world.hasLife && {
       forest: {
-        ...{ share: rng.range(0.5, 0.7), isPolar: !world.isLocked, above: sea + 3 },
+        ...{ share: rng.range(0.5, 0.7), isPolar: !world.isLocked, above: 3 },
         // Trees stop some way up, where the air is too cold: 6.5 K for each km.
-        low: sea + Math.max(300, (kelvin - 283) * 120),
-        high: sea + Math.max(1200, (kelvin - 268) * 150),
+        low: Math.max(300, (kelvin - 283) * 120),
+        high: Math.max(1200, (kelvin - 268) * 150),
         slopes: [0.4, 0.75],
         warm: world.isLocked ? [0.25, 0.5] : [0.3, 0.55],
         roof: leafOf(world),

@@ -109,8 +109,8 @@ export function deepGas(body: PlanetBody, sun: Sun): DeepGas {
   const depthAt = (k: number) => (k - kelvin) / rise;
   const barAt = (k: number) => pow(k / kelvin, 1 / LAWS.warms);
   const decks: Deck[] = LAWS.clouds
-    // Higher than a hundredth of a bar there is too little of anything for a cloud, and too deep nobody sees it.
-    .filter(([, k]) => barAt(k) > 0.03 && barAt(k) < 60)
+    // Over a tenth of a bar the gas gets no colder on its way up, and too deep nobody sees a cloud.
+    .filter(([, k]) => barAt(k) > 0.1 && barAt(k) < 60)
     .map(([of, k]) => ({ of, kelvin: k, bar: barAt(k), depth: depthAt(k) }));
   // Gas as dense as the ship: p / T grows by the power 1/warms - 1 of the warmth.
   const thin = (1e5 * LAWS.giantMol) / (GAS * kelvin);

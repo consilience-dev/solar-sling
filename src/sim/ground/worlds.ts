@@ -85,16 +85,15 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
     ...{ ...bare, radius: 2.4397e6, seed: 9, craters: 0.5 },
     lands: { wide: 1.6e6, high: 2200, crags: 0.2 },
   },
-  europa: {
-    ...{ ...bare, radius: 1.5608e6, seed: 21, craters: 0.04, slopes: 0.03 },
-    paint: {
-      ...{ dust: [0.62, 0.6, 0.55], sand: [0.42, 0.31, 0.22], scree: [0.5, 0.45, 0.38] },
-      ...{ rock: [0.55, 0.52, 0.47], rock2: [0.38, 0.28, 0.2] },
-    },
-    lands: { wide: 4e5, high: 260, crags: 0.9 },
-  },
   phobos: {
     ...{ ...bare, radius: 1.1267e4, seed: 5, craters: 0.6, slopes: 0.03 },
     lands: { wide: 1.8e4, high: 1500, crags: 0 },
   },
 };
+
+/** The ground of a body of the flight: from the list, or from what the numbers of its world give. */
+export const groundFor = (body: {
+  id: string;
+  world?: { ground: Omit<WorldGround, 'files'> | null };
+}): WorldGround | null =>
+  WORLD_GROUNDS[body.id] ?? (body.world?.ground ? { files: [], ...body.world.ground } : null);

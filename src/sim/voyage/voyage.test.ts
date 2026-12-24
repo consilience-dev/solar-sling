@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ShipInput } from '../flight';
-import { Ground, WORLD_GROUNDS } from '../ground';
+import { Ground, groundFor, WORLD_GROUNDS } from '../ground';
 import {
+  airAt,
   createVoyage,
+  findBody,
+  floatsAt,
   gearAt,
   lengthOf,
   levelOf,
+  openSystem,
   shareOfLight,
   stepVoyage,
   topSpeedAt,
@@ -176,5 +180,71 @@ describe('one flight', () => {
       expect(s.near.id).toBe(id);
       expect(s.seconds).toBeLessThan(110);
     }
+  });
+});
+
+describe('deep gas', () => {
+  it('gets denser all the way down, without a step', () => {
+    const { body } = findBody('jupiter');
+    let last = airAt(body, 60_000);
+    for (let h = 60_000; h > -300_000; h -= 500) {
+      const now = airAt(body, h);
+      expect(now).toBeGreaterThanOrEqual(last);
+      expect(now / last).toBeLessThan(1.05);
+      last = now;
+    }
+    // Galileo's probe fell to 22 bar, 130 km under the clouds, and was crushed below that.
+    expect(airAt(body, floatsAt(body)!)).toBeCloseTo(5, 1);
+  });
+
+  it('carries a ship that sinks into a giant, and lets it go again', () => {
+    const s = createVoyage('jupiter', grounds, 200_000);
+    s.order = { kind: 'land', body: 'jupiter', isHere: true };
+    const told = until(s, () => s.landed, 240);
+    expect(told.map((e) => e.type)).not.toContain('hit');
+    expect(Math.abs(s.height)).toBeLessThan(50);
+    expect(floatsAt(s.near)! / 1000).toBeLessThan(-150);
+    s.order = { kind: 'drive', body: 'europa' };
+    until(s, () => s.order === null, s.seconds + 200);
+    expect(s.near.id).toBe('europa');
+  });
+
+  it('holds a ship that nobody flies: it falls in, and comes to rest where it weighs nothing', () => {
+    const s = createVoyage('saturn', grounds, -370_000);
+    until(s, () => s.landed, 400);
+    expect(Math.abs(s.height)).toBeLessThan(50);
+  });
+});
+
+describe('a system by its address', () => {
+  const system = openSystem('1-1597');
+  it('is there once, with its worlds where they belong', () => {
+    expect(openSystem('1-1597')).toBe(system);
+    const kinds = system.bodies.map((b) => b.world?.kind);
+    expect(kinds).toContain('temperate');
+    expect(kinds).toContain('giant');
+    expect(kinds).toContain('icy');
+    const far = lengthOf([...system.at]) / 9.4607e15;
+    expect(far).toBeGreaterThan(8);
+    expect(far).toBeLessThan(13);
+    for (const b of system.bodies) if (b.kind === 'rock') expect(b.site, b.name).toBeDefined();
+  });
+
+  it('lies one flight away: from Mars to the ground of its living world', () => {
+    const body = system.bodies.find((b) => b.world?.hasLife)!;
+    made.set(body.id, new Ground({ ...groundFor(body)!, maps: [] }));
+    const s = createVoyage('mars', grounds);
+    s.order = { kind: 'drive', body: body.id };
+    until(s, () => s.order === null, 150);
+    s.order = { kind: 'land', body: body.id };
+    until(s, () => s.landed, 300);
+    expect(s.near.id).toBe(body.id);
+    // Dry, and by day.
+    const at = s.at.map((x, i) => x - body.at[i]!) as [number, number, number];
+    const r = lengthOf(at);
+    made.get(body.id)!.height(at[0] / r, at[1] / r, at[2] / r);
+    expect(made.get(body.id)!.depth).toBeLessThan(0);
+    const sun = -(at[0] * body.at[0] + at[1] * body.at[1] + at[2] * body.at[2]);
+    expect(sun / r / lengthOf([...body.at])).toBeGreaterThan(0.3);
   });
 });

@@ -330,7 +330,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
       if (beside) {
         const share = wide * wide;
         const lit = beside.terrain || near.kind === 'gas' ? smooth(-0.35, 0.5, noon) : 0;
-        const thick = voyage.airAt(near.air, state.height + state.ground);
+        const thick = voyage.airAt(near, state.height + state.ground);
         day = TUNING.day.ground * share * lit + TUNING.day.air * thick * smooth(-0.16, 0.1, noon);
       }
       const wanted = 1 / (1 + day * day);

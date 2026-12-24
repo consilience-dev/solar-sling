@@ -1,4 +1,5 @@
 import { cos, PI, sin } from '@/core/dmath';
+import { type PlanetBody, pullOf, sunOver, type World, worldOf } from '../planets';
 import { AU, LIGHT_YEAR } from './laws';
 
 /** Real star systems at true size. Bodies stand still: an orbit takes months, and a visit takes a minute. */
@@ -23,6 +24,8 @@ export interface Body {
   /** K, for a star. */
   readonly tempK?: number;
   readonly air?: Air;
+  /** What its numbers make of it: its ground, its sea, its clouds. Without it the page has its own list. */
+  readonly world?: World;
   /** Where the computer sets a ship down, degrees east and north. */
   readonly site?: readonly [longitude: number, latitude: number];
 }
@@ -44,7 +47,7 @@ export function directionAt(longitude: number, latitude: number): Vec {
 }
 
 /** From galactic longitude and latitude, degrees, and light-years. */
-function starAt(l: number, b: number, lightYears: number): Vec {
+export function placeAt(l: number, b: number, lightYears: number): Vec {
   const d = lightYears * LIGHT_YEAR;
   const flat = cos(b * RAD) * d;
   return [-flat * sin(l * RAD), d * sin(b * RAD), -flat * cos(l * RAD)];
@@ -73,6 +76,26 @@ const MARS = litAt(-13, 9, 1.524 * AU);
 const EARTH = orbit(1, 118);
 const JUPITER = orbit(5.2, 72);
 const SATURN = orbit(9.54, -150);
+
+const SOLAR = { id: 'sun', kind: 'star', mass: 1, radius: 695_700, kelvin: 5772 } as const;
+
+/** A real body, whose measured numbers go through the same rules as those of a made one. */
+function measured(numbers: PlanetBody, au: number, name: string, at: Vec): Body {
+  const world = worldOf(numbers, sunOver(SOLAR, au * (AU / 1000), 4.6));
+  const { air, gas, radius } = world;
+  return {
+    ...{
+      id: numbers.id,
+      name,
+      kind: gas ? 'gas' : 'rock',
+      radius,
+      pull: pullOf(numbers),
+      at,
+      world,
+    },
+    ...(air && { air: { density: air.density, height: air.height } }),
+  };
+}
 
 const sun: StarSystem = {
   id: 'sun',
@@ -118,12 +141,27 @@ const sun: StarSystem = {
       ...{ id: 'phobos', name: 'Phobos', kind: 'rock', radius: 1.1267e4, pull: 0.0057 },
       at: near(MARS, 9.376e6, 40, 4),
     },
-    { id: 'jupiter', name: 'Jupiter', kind: 'gas', radius: 6.9911e7, pull: 24.8, at: JUPITER },
-    {
-      ...{ id: 'europa', name: 'Europa', kind: 'rock', radius: 1.5608e6, pull: 1.31 },
-      at: near(JUPITER, 6.711e8, 10),
-    },
-    { id: 'saturn', name: 'Saturn', kind: 'gas', radius: 5.8232e7, pull: 10.4, at: SATURN },
+    measured(
+      { id: 'jupiter', kind: 'planet', mass: 9.543e-4, radius: 69_911, gas: 0.92, seed: 4 },
+      5.2,
+      'Jupiter',
+      JUPITER,
+    ),
+    measured(
+      {
+        ...{ id: 'europa', kind: 'moon', mass: 2.413e-8, radius: 1560.8, water: 0.08 },
+        ...{ kneaded: 0.55, seed: 21 },
+      },
+      5.2,
+      'Europa',
+      near(JUPITER, 6.711e8, 10),
+    ),
+    measured(
+      { id: 'saturn', kind: 'planet', mass: 2.857e-4, radius: 58_232, gas: 0.8, seed: 6 },
+      9.54,
+      'Saturn',
+      SATURN,
+    ),
   ],
 };
 
@@ -131,7 +169,7 @@ const PROXIMA_B = litAt(-52, 4, 0.0485 * AU);
 const proxima: StarSystem = {
   id: 'proxima',
   name: 'Proxima Centauri',
-  at: starAt(313.94, -1.93, 4.2465),
+  at: placeAt(313.94, -1.93, 4.2465),
   bodies: [
     {
       ...{ id: 'proxima', name: 'Proxima Centauri', kind: 'star', radius: 1.073e8, pull: 1040 },
@@ -155,7 +193,8 @@ const proxima: StarSystem = {
   ],
 };
 
-export const SYSTEMS: readonly StarSystem[] = [sun, proxima];
+/** The systems that the flight knows. `openSystem` adds to them. */
+export const SYSTEMS: StarSystem[] = [sun, proxima];
 
 export function findBody(id: string): { system: number; body: Body } {
   for (let system = 0; system < SYSTEMS.length; system++) {

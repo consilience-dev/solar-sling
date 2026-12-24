@@ -12,6 +12,8 @@ export interface GroundSpec {
   lands: { wide: number; high: number; crags: number } | null;
   /** Mountain ranges on such a planet: the widest ridge and its height, m, and the share of the planet they cover. */
   ranges?: { wide: number; high: number; share: number };
+  /** The made-up ground is so much lower than its hills alone would lie, m. It puts the sea, or the middle height, at 0. */
+  sunk?: number;
   /** Water stands up to this height over the radius, m. */
   sea?: number;
   /** Cracks in a shell of ice, each with a ridge along both its sides: the widest net of them and the height of a ridge, m. */
@@ -293,6 +295,7 @@ export class Ground {
       }
     }
     this.slope = slope;
+    h -= spec.sunk ?? 0;
     if (spec.sea === undefined) return h;
     this.depth = spec.sea - h;
     if (this.depth <= 0) return h;
