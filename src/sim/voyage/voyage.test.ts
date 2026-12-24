@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import type { ShipInput } from '../flight';
+import { Ground, WORLD_GROUNDS } from '../ground';
+import {
+  createVoyage,
+  gearAt,
+  lengthOf,
+  levelOf,
+  shareOfLight,
+  stepVoyage,
+  topSpeedAt,
+  type Voyage,
+  type VoyageEvent,
+  wayTo,
+} from './index';
+
+const hands = (held: Partial<ShipInput> = {}): ShipInput => ({
+  ...{ engine: 'rocket', pitch: 0, yaw: 0, roll: 0, dirX: 0, dirY: 0 },
+  ...{ thrust: false, boost: false, dodge: false },
+  ...held,
+});
+/** Without its measured maps, which are files of the page. */
+const made = new Map(
+  Object.entries(WORLD_GROUNDS).map(([id, w]) => [id, new Ground({ ...w, maps: [] })]),
+);
+const grounds = (id: string) => made.get(id);
+const dt = 1 / 120;
+
+function fly(
+  s: Voyage,
+  seconds: number,
+  input: ShipInput = hands(),
+  each?: (s: Voyage) => void,
+): VoyageEvent[] {
+  const told: VoyageEvent[] = [];
+  for (let i = 0; i < seconds * 120; i++) {
+    stepVoyage(s, input, grounds, (e) => told.push(e), dt);
+    each?.(s);
+  }
+  return told;
+}
+function until(s: Voyage, isDone: () => boolean, most: number, each?: (s: Voyage) => void) {
+  const told: VoyageEvent[] = [];
+  while (!isDone()) {
+    if (s.seconds > most) throw new Error(`Not done after ${most} s, ${s.height} m up`);
+    told.push(...fly(s, dt, hands(), each));
+  }
+  return told;
+}
+
+describe('the rule of speed', () => {
+  it('has no step anywhere from the ground to the way between the stars', () => {
+    let last = topSpeedAt(0);
+    for (let h = 1; h < 1e17; h *= 1.02) {
+      const now = topSpeedAt(h);
+      expect(now).toBeGreaterThan(last);
+      expect(now / last).toBeLessThan(1.05);
+      last = now;
+    }
+  });
+
+  it('flies like an aeroplane at the ground and like light far out', () => {
+    expect(topSpeedAt(0)).toBeLessThan(120);
+    expect(shareOfLight(topSpeedAt(1e7))).toBeLessThan(0.1);
+    expect(shareOfLight(topSpeedAt(1e10))).toBeGreaterThan(0.99);
+    expect(topSpeedAt(7.5e8) / 299_792_458).toBeCloseTo(1, 1);
+  });
+});
+
+describe('a ship near the ground', () => {
+  it('rests until it is pushed', () => {
+    const s = createVoyage('mars', grounds);
+    const at = [...s.at];
+    fly(s, 3);
+    expect(s.landed).toBe(true);
+    expect(s.at).toEqual(at);
+  });
+
+  it('falls as a stone falls on Mars', () => {
+    const s = createVoyage('mars', grounds, 600);
+    fly(s, 4);
+    expect(lengthOf(s.v)).toBeCloseTo(4 * 3.7, 0);
+  });
+
+  it('weighs enough to be felt: the engine is a few times as strong as the pull', () => {
+    const engine = 120 * gearAt(0);
+    expect(engine / 3.711).toBeGreaterThan(3);
+    expect(engine / 3.711).toBeLessThan(8);
+  });
+
+  it('lands softly on its field from a fall, belly first, and stays', () => {
+    const s = createVoyage('mars', grounds, 60);
+    const told = fly(s, 25);
+    expect(told.map((e) => e.type)).toContain('landed');
+    expect(told.map((e) => e.type)).not.toContain('hit');
+    expect(s.landed).toBe(true);
+    expect(s.height).toBeLessThan(1);
+  });
+
+  it('hits when it comes in on its roof, and never goes into the rock', () => {
+    const s = createVoyage('mars', grounds, 300);
+    s.up = s.up.map((x) => -x) as typeof s.up;
+    const told = fly(s, 20, hands(), () => expect(s.height).toBeGreaterThan(-6));
+    expect(told.some((e) => e.type === 'hit')).toBe(true);
+  });
+
+  it('hovers while the brake is held', () => {
+    const s = createVoyage('mars', grounds, 200);
+    fly(s, 5, hands({ brake: true }));
+    expect(s.height).toBeGreaterThan(198);
+  });
+});
+
+describe('one flight', () => {
+  it('goes from the ground of Mars to the ground of Proxima b in under three minutes, in one curve', () => {
+    const s = createVoyage('mars', grounds);
+    const start = wayTo(s, 'proxima-b');
+    expect(lengthOf(start)).toBeGreaterThan(4e16);
+    s.order = { kind: 'drive', body: 'proxima-b' };
+    let level = 0;
+    let last = lengthOf(s.v);
+    const told = until(
+      s,
+      () => s.order === null,
+      100,
+      (now) => {
+        level = Math.max(level, levelOf(lengthOf(now.v)));
+        const speed = lengthOf(now.v);
+        // In a hundredth of a second no speed changes by more than an eye can follow.
+        if (last > 500 && speed > 500) expect(Math.abs(speed / last - 1)).toBeLessThan(0.09);
+        last = speed;
+        expect(now.height).toBeGreaterThan(-6);
+      },
+    );
+    expect(told.map((e) => e.type)).toEqual(['lifted', 'system', 'arrived']);
+    expect(level).toBeGreaterThan(24);
+    expect(s.near.id).toBe('proxima-b');
+    expect(s.outside / 31_557_600).toBeGreaterThan(4.24);
+    expect(s.outside / 31_557_600).toBeLessThan(4.26);
+    s.order = { kind: 'land', body: 'proxima-b' };
+    const down = until(s, () => s.landed, 190);
+    expect(down.map((e) => e.type)).not.toContain('hit');
+
+    expect(s.seconds).toBeLessThan(160);
+  });
+
+  it('gives the same flight every time', () => {
+    const run = () => {
+      const s = createVoyage('mars', grounds);
+      s.order = { kind: 'drive', body: 'phobos' };
+      fly(s, 20);
+      return [...s.at, ...s.v, s.outside];
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it('goes to every body of both systems and arrives', () => {
+    for (const id of ['moon', 'jupiter', 'sun', 'proxima', 'europa']) {
+      const s = createVoyage('mars', grounds);
+      s.order = { kind: 'drive', body: id };
+      until(s, () => s.order === null, 120);
+      expect(s.near.id).toBe(id);
+      expect(s.seconds).toBeLessThan(110);
+    }
+  });
+});
