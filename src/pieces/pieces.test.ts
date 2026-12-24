@@ -34,7 +34,11 @@ const BODIES: Readonly<Record<string, string>> = {
   'planet giant': 'gas-giant',
 };
 function bodiesOf(leg: momentum.FlightLeg): string[] {
-  const { landmark } = leg as { landmark?: { kind: string; look?: string } };
+  const { landmark, system } = leg as {
+    landmark?: { kind: string; look?: string };
+    system?: { system: { id: string } };
+  };
+  if (system) return [system.system.id];
   const body = landmark && BODIES[[landmark.kind, landmark.look].filter(Boolean).join(' ')];
   return body ? [body] : [];
 }

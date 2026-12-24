@@ -177,6 +177,8 @@ export interface ArrivalDisc {
   before: number;
   /** The farthest place from the middle of the disc, cu. */
   radius: number;
+  /** The nearest, if not the middle itself. The same as `radius` where the pilot chooses only the side. */
+  least?: number;
   /** The way the ship flies in, and its roof: unit vectors, square to each other. */
   course: Vec;
   up: Vec;

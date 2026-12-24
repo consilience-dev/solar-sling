@@ -57,6 +57,21 @@ export const MAPS: readonly MapPiece[] = [
     },
   },
   {
+    id: 'pair',
+    version: 1,
+    name: 'The Pair',
+    line: 'Two white dwarfs, and gas that falls from one to the other. One corner or two.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf-pair'],
+    seeds: [1],
+    options: {},
+    async load() {
+      const { makePair, pairLines } = await import('../gen/momentum/pair');
+      return { build: () => makePair(), lines: pairLines };
+    },
+  },
+  {
     id: 'mist',
     version: 2,
     name: 'First rings',
