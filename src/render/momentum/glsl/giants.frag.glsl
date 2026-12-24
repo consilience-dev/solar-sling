@@ -33,10 +33,10 @@ float ground(vec3 p, float scale) {
 #ifdef SHEET
 void main() {
   // The dust between the stones, in thin lanes.
-  float r = length(vLocal.xz);
+  float r = length(vLocal);
   float t = (r - FROM) / (TO - FROM);
   float lanes = 0.35 + 0.65 * valueNoise(vec3(t * 17.0, 2.0, 5.0)) * step(0.12, abs(t - 0.62));
-  float clumps = 0.6 + 0.8 * fbm(vec3(vLocal.xz * 5.0, 1.0), 3);
+  float clumps = 0.6 + 0.8 * fbm(vLocal * 5.0, 3);
   float light = lanes * clumps * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.8, t);
   outColor = vec4(vec3(0.62, 0.42, 0.34) * 0.16 * light, 1.0);
 }

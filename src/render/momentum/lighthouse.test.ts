@@ -1,9 +1,16 @@
-import { type BufferGeometry, type Mesh, type ShaderMaterial, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  type Mesh,
+  PerspectiveCamera,
+  type ShaderMaterial,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import { LightCollector } from './collector';
 import { type Giant, type GiantKind, Giants, giantSkin } from './giants';
+import { LandmarkStar } from './landmark';
 import { MistThreads, mistSeen } from './mist';
 import { DESTINATION, firstRing, isLight, isShut } from './rings';
 import { Shutter } from './shutter';
@@ -11,8 +18,9 @@ import { SolidRings } from './solid-rings';
 import { legFor } from './stand-in';
 
 const ctx = {
-  shared: { uTime: { value: 0 } },
+  shared: { uTime: { value: 0 }, uResolution: { value: { x: 1000, y: 640 } } },
   glsl: (x: string) => x,
+  registerChunk: () => {},
 } as unknown as RenderContext;
 const still = { vx: 0, vy: 0, vz: 0 };
 const base = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
@@ -50,18 +58,38 @@ describe('the big rocks', () => {
   });
 
   it('has a ring of stones only round the one, and out to where the course keeps free', () => {
-    const rings = (kind: GiantKind) =>
-      new Giants(ctx, legWith(kind)).object.children.filter((c) => c.name === 'giant-rubble');
-    expect(rings('long')).toHaveLength(0);
-    expect(rings('split')).toHaveLength(0);
-    const [ring] = rings('rubble') as Mesh<BufferGeometry>[];
-    ring!.geometry.computeBoundingSphere();
-    expect(ring!.geometry.boundingSphere!.radius).toBeLessThan(1.95 * 200);
-    const at = ring!.geometry.getAttribute('position');
-    const near = Array.from({ length: at.count }, (_, i) =>
-      Math.hypot(at.getX(i), at.getY(i), at.getZ(i)),
-    );
-    expect(Math.min(...near)).toBeGreaterThan(1.2 * 200);
+    /** How far each corner that goes round is from the middle of its body. */
+    const ring = (kind: GiantKind): number[] => {
+      const { geometry } = new Giants(ctx, legWith(kind)).object
+        .children[0] as Mesh<BufferGeometry>;
+      const { position, aAxis } = geometry.attributes;
+      const far: number[] = [];
+      const v = new Vector3();
+      for (let i = 0; i < position!.count; i++)
+        if (v.fromBufferAttribute(aAxis!, i).length() > 0.5)
+          far.push(v.fromBufferAttribute(position!, i).length());
+      return far;
+    };
+    expect(ring('long')).toHaveLength(0);
+    expect(ring('split')).toHaveLength(0);
+    const far = ring('rubble');
+    expect(far.length).toBeGreaterThan(900);
+    expect(Math.max(...far)).toBeLessThan(1.95 * 200);
+    expect(Math.min(...far)).toBeGreaterThan(1.2 * 200);
+  });
+
+  it('takes two draw calls, however many there are', () => {
+    const rocks = kinds.flatMap((kind) => BODIES[kind]);
+    let next = 0;
+    const giants = [...kinds, ...kinds].map((kind) => {
+      const first = next % rocks.length;
+      next += BODIES[kind].length;
+      return { kind, rocks: BODIES[kind].map((_, i) => first + i) };
+    });
+    const { object } = new Giants(ctx, { ...base, rocks, giants } as momentum.FlightLeg);
+    expect(object.children.filter((c) => c.visible)).toHaveLength(2);
+    const plain = new Giants(ctx, base).object;
+    expect(plain.children.filter((c) => c.visible)).toHaveLength(0);
   });
 
   it('is not drawn as rocks a second time', () => {
@@ -126,6 +154,30 @@ describe('a course with a star to gather light from', () => {
     shutter.settle();
     run(true, 1 / 60);
     expect(shutter.object.visible).toBe(false);
+  });
+});
+
+describe('the visor before a white dwarf', () => {
+  it('leaves the star blinding from afar, and shows its skin to a ship that is close', () => {
+    const at = { x: 0, y: 0, z: 0, radius: 240, kind: 'star', look: 'dwarf', rock: 0 };
+    const star = new LandmarkStar(ctx, at, base);
+    const camera = new PerspectiveCamera();
+    const light = (away: number) => {
+      camera.position.set(0, 0, away * 240);
+      camera.updateMatrixWorld();
+      star.update(camera, 1);
+      let found = Number.NaN;
+      star.object.traverse((o) => {
+        const { name, uniforms } = (o as Mesh<BufferGeometry, ShaderMaterial>).material ?? {};
+        if (name === 'star-surface') found = uniforms!.uIntensity!.value;
+      });
+      return found;
+    };
+    const far = light(12);
+    expect(light(5)).toBeCloseTo(far);
+    expect(light(1.5)).toBeLessThan(0.4 * far);
+    // It comes back when the ship leaves.
+    expect(light(12)).toBeCloseTo(far);
   });
 });
 

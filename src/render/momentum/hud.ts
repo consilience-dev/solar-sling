@@ -86,6 +86,7 @@ const TUNING = {
       broken: 12,
       digitPx: 10,
       above: 66,
+      name: 92,
     },
     edgePx: 40,
     far: { full: 600, gone: 400 },
@@ -557,8 +558,11 @@ export class FlightHud {
         normal,
       });
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
-    if (lock === DESTINATION)
-      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y - ring.radius * 1.3, z);
+    if (lock === DESTINATION) {
+      // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
+      const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
+      this.sign(leg.destination.name.toUpperCase(), SIGN.goal, x, y + up, z);
+    }
   }
 
   /** What a shut gate waits for, in words over it: the charge, or the rings that are still to be taken. */
