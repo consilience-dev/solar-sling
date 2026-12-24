@@ -1,7 +1,11 @@
 import type { QualitySettings, QualityTier } from '@/contracts';
 
 export interface TierSpec {
-  /** Range for dynamic resolution. `max` is the tier's nominal scale. */
+  /**
+   * Range for dynamic resolution. `max` is the tier's nominal scale, a share of the world's own pixels, which are
+   * `maxWorldDpr` for each CSS pixel at most. `min` counts pixels for each CSS pixel, so that a fine display does not
+   * end up with a coarser picture than a plain one.
+   */
   resolution: { min: number; max: number };
   /** Device pixel ratio used by the world. Extra display pixels are filled by upscaling. */
   maxWorldDpr: number;
@@ -38,8 +42,8 @@ export const TIERS: Record<QualityTier, TierSpec> = {
   },
   medium: {
     resolution: { min: 0.6, max: 0.8 },
-    maxWorldDpr: 1,
-    maxCanvasDpr: 1.5,
+    maxWorldDpr: 1.25,
+    maxCanvasDpr: 2,
     msaaSamples: 0,
     overlaySamples: 2,
     bloomMips: 5,
@@ -51,7 +55,8 @@ export const TIERS: Record<QualityTier, TierSpec> = {
   },
   high: {
     resolution: { min: 0.7, max: 1 },
-    maxWorldDpr: 1,
+    // At 1, a MacBook drew a quarter of its pixels. The rest up to its 2 is hard to see after the upscaling.
+    maxWorldDpr: 1.5,
     maxCanvasDpr: 2,
     msaaSamples: 4,
     overlaySamples: 4,

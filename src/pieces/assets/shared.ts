@@ -43,6 +43,14 @@ export const SHARED: readonly Picture[] = [
     'render/core/blueNoise.ts',
   ]),
   shared(
+    'scar',
+    'Mark of a hit',
+    'A glowing hollow that cools, the same on every solid thing: hulls, giant rocks, the station and the wreck.',
+    ['render/shaders/scars.glsl', 'render/momentum/scars.ts'],
+    'momentum-scar-rock',
+    ['race'],
+  ),
+  shared(
     'finish',
     'Finish of the picture',
     'Glow, exposure, contrast, grain and edges, and the painted and pixel filters.',

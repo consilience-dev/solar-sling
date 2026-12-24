@@ -175,7 +175,10 @@ input {
   gap: 18px 14px;
 }
 .tile {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -417,6 +420,21 @@ dialog::backdrop {
 #card .shot {
   max-height: 60vh;
   object-fit: contain;
+}
+
+.two {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.two figure {
+  flex: 1 1 220px;
+  margin: 0;
+}
+.two figcaption {
+  color: var(--ink-2);
+  font-size: 0.85rem;
 }
 code {
   font:

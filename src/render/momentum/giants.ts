@@ -22,6 +22,7 @@ import type { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
 import giantsFrag from './glsl/giants.frag.glsl?raw';
 import giantsVert from './glsl/giants.vert.glsl?raw';
+import { Scars } from './scars';
 
 /**
  * The big bodies of a map: they stand still, and a pilot finds the way by them. A ship hits balls, so each body is made
@@ -235,7 +236,12 @@ export class Giants {
   private readonly meshes: Mesh<BufferGeometry, ShaderMaterial>[];
 
   /** `star` is the place of the course's own star, whose light falls on them, in world axes. */
-  constructor(ctx: RenderContext, leg: momentum.FlightLeg, star: Vector3 | null = null) {
+  constructor(
+    ctx: RenderContext,
+    leg: momentum.FlightLeg,
+    star: Vector3 | null = null,
+    scars = new Scars(),
+  ) {
     const { sun, rubble } = TUNING;
     const light = star ? new Vector4(star.x, star.y, star.z, 1) : new Vector4(...sun.way, 0);
     const solid = new ShaderMaterial({
@@ -248,13 +254,20 @@ export class Giants {
           uSun: { value: light },
           uSunColor: { value: sun.color },
         },
+        ...scars.uniforms,
       },
+      defines: { ...scars.defines },
     });
     const dust = new ShaderMaterial({
       ...{ name: 'giants-dust', glslVersion: GLSL3 },
       ...{ vertexShader: giantsVert, fragmentShader: ctx.glsl(giantsFrag) },
       uniforms: solid.uniforms,
-      defines: { SHEET: '', FROM: rubble.from.toFixed(3), TO: rubble.to.toFixed(3) },
+      defines: {
+        ...scars.defines,
+        SHEET: '',
+        FROM: rubble.from.toFixed(3),
+        TO: rubble.to.toFixed(3),
+      },
       ...{ transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide },
     });
     const rng = makeRng(leg.seed).fork('giants');

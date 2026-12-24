@@ -14,6 +14,7 @@ import {
   Vector3,
 } from 'three';
 import type { RenderContext } from '../core/types';
+import ringsChunk from './glsl/rings.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import airChunk from './glsl/voyage-air.glsl?raw';
@@ -47,6 +48,7 @@ export function airUniforms(look: AirLook | null, radius: number, sun: Vector3):
 export function registerAir(ctx: RenderContext): void {
   ctx.registerChunk('voyage-air', airChunk);
   ctx.registerChunk('voyage-depth', depthChunk);
+  ctx.registerChunk('voyage-rings', ringsChunk);
 }
 
 /** What `airSun` in the shader gives, for the few places that the page has to know: the sun's own light at the eye. */
@@ -78,7 +80,8 @@ export class AirSky {
   private readonly half = { value: new Vector2() };
   private readonly axes = { value: new Matrix3() };
 
-  constructor(ctx: RenderContext, name: string, uniforms: AirUniforms) {
+  /** `below` is how far under the radius the air goes on before anything hides it, km: deep gas has its clouds there. */
+  constructor(ctx: RenderContext, name: string, uniforms: AirUniforms, below = 0) {
     this.object = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
@@ -87,7 +90,7 @@ export class AirSky {
         vertexShader: skyVert,
         fragmentShader: ctx.glsl(skyFrag),
         uniforms: { ...ctx.shared, ...uniforms, uHalf: this.half, uEyeAxes: this.axes },
-        defines: { SKY_STEPS: TUNING.steps, BASIN: TUNING.basin.toFixed(1) },
+        defines: { SKY_STEPS: TUNING.steps, BASIN: (TUNING.basin + below).toFixed(1) },
         transparent: true,
         blending: CustomBlending,
         blendSrc: OneFactor,

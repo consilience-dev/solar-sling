@@ -7,6 +7,7 @@ import { openYard, type YardMoment } from '@/render/light';
 import { light } from '@/sim';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
+import { showPictureSign } from '../proto/picture-sign';
 import { make } from './dom';
 import { Signs } from './signs';
 import { eventText, gatesTaken, oneDecimal, resultLine } from './words';
@@ -19,7 +20,6 @@ const TUNING = {
   longestFrame: 0.25,
   /** More steps than these in a frame and the flight slows down, s. */
   mostPerFrame: 0.1,
-  pixelRatio: 1.5,
   /** A line of words stays this long, s. */
   words: 1.6,
   /** The ship flies on for a moment before the result covers the picture, s. */
@@ -181,13 +181,10 @@ page.append(display, card, result);
 
 const { game, view } = await openYard(canvas, defaultQuality('high'));
 const resize = () =>
-  game.resize(
-    Math.max(1, host.clientWidth),
-    Math.max(1, host.clientHeight),
-    Math.min(devicePixelRatio || 1, TUNING.pixelRatio),
-  );
+  game.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight), devicePixelRatio || 1);
 resize();
 addEventListener('resize', resize);
+showPictureSign(game);
 view.load(YARD);
 
 function show(next: typeof state): void {

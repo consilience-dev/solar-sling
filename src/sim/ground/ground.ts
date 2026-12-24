@@ -1,6 +1,7 @@
-import { asin, atan2, cos, PI, sin, smoothstep } from '@/core/dmath';
+import { asin, atan2, cos, exp, PI, sin, smoothstep } from '@/core/dmath';
+import { derive, makeRng } from '@/core/prng';
 import { type HeightMap, halved, heightOn, insideBy } from './grid';
-import { craters, gullies, newSlope, noise } from './noise';
+import { craters, gullies, hash, newSlope, noise } from './noise';
 
 /** What a planet's ground is made of. Lengths in metres. */
 export interface GroundSpec {
@@ -11,7 +12,19 @@ export interface GroundSpec {
   /** Hills that nobody measured, for a planet without a map: the widest, m, how high, m, and how craggy, 0 to 1. */
   lands: { wide: number; high: number; crags: number } | null;
   /** Mountain ranges on such a planet: the widest ridge and its height, m, and the share of the planet they cover. */
-  ranges?: { wide: number; high: number; share: number };
+  ranges?: {
+    wide: number;
+    high: number;
+    share: number;
+    /** They stand on what is high already, so that they make no land of their own. */
+    isOnLand?: boolean;
+  };
+  /** The made-up ground is so much lower than its hills alone would lie, m. It puts the sea, or the middle height, at 0. */
+  sunk?: number;
+  /** Water stands up to this height over the radius, m. */
+  sea?: number;
+  /** Cracks in a shell of ice, each with a ridge along both its sides: the widest net of them and the height of a ridge, m. */
+  cracks?: { wide: number; high: number; share: number };
   /** How rough the ground is below the finest measured size: on plains and on slopes, as a share of the width. */
   plains: number;
   slopes: number;
@@ -41,10 +54,23 @@ const TUNING = {
     deep: 0.075,
     steep: [0.1, 0.42] as const,
   },
-  /** Heights from one ledge to the next, m, how strongly they stand out, and on what slopes. */
-  layers: { every: [310, 83, 19] as const, bite: 0.72, steep: [0.22, 0.6] as const },
+  /** Heights from one ledge to the next, m, how strongly they stand out, on what slopes, and how much wider a gully is
+   * whose slope counts for them. */
+  layers: { every: [310, 83, 19] as const, bite: 0.72, steep: [0.22, 0.6] as const, over: 4 },
   /** Narrowest hills of a planet without a map, and the share of the height from one size to the next. */
   lands: { to: 9000, step: 0.5, gain: 0.5 },
+  /** A ridge is so wide as a share of its net, and the narrowest net, m. */
+  cracks: {
+    ...{ ridge: 0.012, to: 7000, step: 0.42, gain: 0.62, stain: 1.7 },
+    /** Lines round the whole moon, and how far they bend: over which share of the radius, and by which of that. */
+    ...{ long: 70, bends: { wide: 0.6, by: 0.12 } },
+    /** Their colour reaches so many times as far as that of the short ones. */
+    spreads: 2.6,
+    /** No ridge is higher than this share of its width: loose ice would slide down. */
+    steep: 0.13,
+    /** Between these shares of its width it gives way to what it runs over. */
+    foot: [1, 1.9] as const,
+  },
   maps: {
     /** A finer map fades in over so many of its steps, if it does not say so itself. */
     edge: 14,
@@ -68,13 +94,25 @@ export class Ground {
   private readonly place = { h: 0, east: 0, north: 0 };
   private readonly fine = { h: 0, east: 0, north: 0 };
   private readonly bit = newSlope();
+  private readonly lie = newSlope();
+  /** The slope that each size of ledge follows. */
+  private readonly ledges = new Float64Array(TUNING.layers.every.length);
   private readonly up: [number, number, number] = [0, 1, 0];
+  private readonly turn: [number, number, number] = [0, 1, 0];
+  private readonly long: ReturnType<typeof longLines>;
+  private crackHigh = 0;
   /** The slope at the last place asked about, without the smallest things on it: m to the m. */
   slope = 0;
   /** How far down a gully the last place is, -1 to 1 on a spur, 0 on flat ground. */
   gully = 0;
 
+  /** How deep the last place is under water, m, and less than 0 on land. */
+  depth = Number.NEGATIVE_INFINITY;
+  /** How much of what wells up through cracks lies on the last place, 0 to 1. */
+  crack = 0;
+
   constructor(readonly spec: GroundSpec) {
+    this.long = spec.cracks ? longLines(spec.seed, spec.cracks.share) : [];
     this.sizes = spec.maps.map((map, i) => {
       const list = [map];
       // The map of the whole planet is coarse enough for any height.
@@ -171,26 +209,40 @@ export class Ground {
       const { wide, high, share: covers } = spec.ranges;
       const belt = wide * 9;
       noise(px / belt, py / belt, pz / belt, seed + 4001, bit);
-      const on = smoothstep(0.32 - 0.5 * covers, 0.62 - 0.5 * covers, 1 - 2.6 * Math.abs(bit.h));
+      let on = smoothstep(0.32 - 0.5 * covers, 0.62 - 0.5 * covers, 1 - 2.6 * Math.abs(bit.h));
+      const land = spec.ranges.isOnLand && spec.lands ? spec.lands.high : 0;
+      if (land > 0) on *= smoothstep(-0.15, 0.6, h / land);
       let tall = 1.5 * high * on;
       let i = 0;
       for (let w = wide; on > 0 && w > 7000; w *= 0.47, tall *= 0.44, i++) {
+        // A range too narrow to show still lifts the land it stands on, or coasts would move as one comes nearer.
+        h += 0.35 * tall;
         const share = smoothstep(TUNING.seen[0], TUNING.seen[1], w / cell);
-        if (share <= 0) break;
+        if (share <= 0) continue;
         noise(px / w, py / w, pz / w, seed + 4100 + i, bit);
         const k = tall * share;
-        h += k * (bit.h + 0.35);
+        h += k * bit.h;
         sx += (bit.x * k) / w;
         sy += (bit.y * k) / w;
         sz += (bit.z * k) / w;
       }
     }
+    this.crack = 0;
     const lean = sx * x + sy * y + sz * z;
     sx -= lean * x;
     sy -= lean * y;
     sz -= lean * z;
     let slope = Math.sqrt(sx * sx + sy * sy + sz * sz);
     const steep = smoothstep(TUNING.steep[0], TUNING.steep[1], slope);
+    // What is wide may only follow what is wider still. If the slope of a small crater held back a hill of kilometres,
+    // the crater's rim would stand out of the ground like a tower.
+    const wideSlope = slope;
+    let hx = sx;
+    let hy = sy;
+    let hz = sz;
+    const { every, over } = TUNING.layers;
+    const { ledges } = this;
+    ledges.fill(slope);
 
     // Gullies and spurs follow the slope, and each smaller size follows the larger ones.
     this.gully = 0;
@@ -204,6 +256,7 @@ export class Ground {
         if (share <= 0) break;
         const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
         if (s < 1e-4) break;
+        for (let k = 0; k < every.length; k++) if (w > over * every[k]!) ledges[k] = s;
         const ax = (y * sz - z * sy) / s;
         const ay = (z * sx - x * sz) / s;
         const az = (x * sy - y * sx) / s;
@@ -220,7 +273,7 @@ export class Ground {
     }
 
     const pits = TUNING.craters;
-    const room = 1 - smoothstep(pits.steep[0], pits.steep[1], slope);
+    const room = 1 - smoothstep(pits.steep[0], pits.steep[1], wideSlope);
     if (spec.craters > 0 && room > 0) {
       let i = 0;
       for (let w = pits.from; w > pits.to; w *= pits.step, i++) {
@@ -249,29 +302,176 @@ export class Ground {
       const made = this.unknown(w, shows.hills);
       if (made <= 0) continue;
       noise(px / w, py / w, pz / w, seed + 31 * i, bit);
-      const calm = 1 / (1 + TUNING.calm * (sx * sx + sy * sy + sz * sz));
+      const calm = 1 / (1 + TUNING.calm * (hx * hx + hy * hy + hz * hz));
       const k = high * share * made * calm;
       h += bit.h * w * k;
       sx += bit.x * k;
       sy += bit.y * k;
       sz += bit.z * k;
+      hx += bit.x * k;
+      hy += bit.y * k;
+      hz += bit.z * k;
+    }
+
+    // The ridges along cracks come after the hills: a hill that took its height from the slope of a narrow ridge would
+    // sink and rise with it.
+    if (spec.cracks) {
+      h += this.cracked(px, py, pz, cell);
+      sx += this.lie.x;
+      sy += this.lie.y;
+      sz += this.lie.z;
     }
 
     if (spec.layers > 0) {
-      const { every, bite } = TUNING.layers;
-      const on = spec.layers * smoothstep(TUNING.layers.steep[0], TUNING.layers.steep[1], slope);
-      if (on > 0) {
-        for (const tall of every) {
-          const share = smoothstep(1.5, 3, tall / (cell * Math.max(0.3, slope)));
-          if (share <= 0) break;
-          // Hard rock stands steep and soft rock lies in benches. No ledge hangs over.
-          const turn = (2 * PI * h) / tall;
-          const made = this.unknown(tall, shows.layers);
-          h += ((bite * on * share * made * tall) / (2 * PI)) * sin(turn + 0.6 * cos(turn * 0.37));
-        }
+      const { bite, steep: on } = TUNING.layers;
+      for (let k = 0; k < every.length; k++) {
+        const tall = every[k]!;
+        const share = smoothstep(1.5, 3, tall / (cell * Math.max(0.3, slope)));
+        if (share <= 0) break;
+        const much = spec.layers * smoothstep(on[0], on[1], ledges[k]!);
+        if (much <= 0) continue;
+        // Hard rock stands steep and soft rock lies in benches. No ledge hangs over.
+        const turn = (2 * PI * h) / tall;
+        const made = this.unknown(tall, shows.layers);
+        h += ((bite * much * share * made * tall) / (2 * PI)) * sin(turn + 0.6 * cos(turn * 0.37));
       }
     }
     this.slope = slope;
-    return h;
+    h -= spec.sunk ?? 0;
+    if (spec.sea === undefined) return h;
+    this.depth = spec.sea - h;
+    if (this.depth <= 0) return h;
+    this.slope = 0;
+    this.gully = 0;
+    return spec.sea;
   }
+
+  /**
+   * Double ridges along lines that run on for hundreds of kilometres and cross each other, as on Europa. The longest go
+   * round the whole moon, shorter ones stand each in a cell of its own. Returns their height, their slope is in `lie`.
+   */
+  private cracked(px: number, py: number, pz: number, cell: number): number {
+    const { cracks, seed, radius } = this.spec;
+    const { bit, lie, up, turn } = this;
+    const t = TUNING.cracks;
+    lie.x = 0;
+    lie.y = 0;
+    lie.z = 0;
+    this.crackHigh = 0;
+    // The shell was pulled about while it cracked, so no line is quite straight.
+    const w0 = radius * t.bends.wide;
+    noise(px / w0, py / w0, pz / w0, seed + 6301, bit);
+    const bend = bit.h * w0 * t.bends.by;
+    for (let i = 0; i < this.long.length; i++) {
+      const line = this.long[i]!;
+      const off = px * line.x + py * line.y + pz * line.z - line.off * radius + bend;
+      const ridge = cracks!.wide * t.ridge * line.wide;
+      if (Math.abs(off) > 3 * t.stain * t.spreads * Math.max(ridge, cell)) continue;
+      // It fades out on the way round.
+      const round = px * line.y + py * line.z + pz * line.x;
+      const on = smoothstep(-0.25, 0.15, round / radius + line.long);
+      this.ridge(off, ridge, cracks!.high * line.wide, on, cell, t.spreads, line.x, line.y, line.z);
+    }
+    let high = cracks!.high * t.gain;
+    let i = 0;
+    for (let w = cracks!.wide; w > t.to; w *= t.step, high *= t.gain, i++) {
+      const ridge = w * t.ridge * 0.7;
+      if (Math.min(1, (3 * ridge) / cell) < 0.04) break;
+      const x = px / w;
+      const y = py / w;
+      const z = pz / w;
+      const bx = Math.floor(x - 0.5);
+      const by = Math.floor(y - 0.5);
+      const bz = Math.floor(z - 0.5);
+      for (let c = 0; c < 8; c++) {
+        const cx = bx + (c & 1);
+        const cy = by + ((c >> 1) & 1);
+        const cz = bz + (c >> 2);
+        const h = hash(cx, cy, cz, seed + 6001 + i);
+        if ((h & 255) / 255 > cracks!.share) continue;
+        const dx = x - cx - 0.5;
+        const dy = y - cy - 0.5;
+        const dz = z - cz - 0.5;
+        const lift = dx * up[0] + dy * up[1] + dz * up[2];
+        if (lift > 0.5 || lift <= -0.5) continue;
+        // Across the line, along the ground.
+        turn[0] = ((h >>> 8) & 255) / 127.5 - 1;
+        turn[1] = ((h >>> 16) & 255) / 127.5 - 1;
+        turn[2] = (h >>> 24) / 127.5 - 1;
+        const k = turn[0] * up[0] + turn[1] * up[1] + turn[2] * up[2];
+        let nx = turn[0] - k * up[0];
+        let ny = turn[1] - k * up[1];
+        let nz = turn[2] - k * up[2];
+        const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (l < 0.05) continue;
+        nx /= l;
+        ny /= l;
+        nz /= l;
+        const off = (dx * nx + dy * ny + dz * nz) * w + bend * (w / w0);
+        if (Math.abs(off) > 3 * t.stain * Math.max(ridge, cell)) continue;
+        const d2 = dx * dx + dy * dy + dz * dz - lift * lift;
+        // Cells farther off than the eight looked at begin at 1 less the square of the most lift.
+        const on = (1 - smoothstep(0.25, 0.75, d2)) * (1 - smoothstep(0.3, 0.5, Math.abs(lift)));
+        if (on > 0) this.ridge(off, ridge, high, on, cell, 1, nx, ny, nz);
+      }
+    }
+    return this.crackHigh;
+  }
+
+  /** One double ridge, `off` m from its middle. Where two cross, the later one runs over the earlier one. */
+  private ridge(
+    off: number,
+    wide: number,
+    high: number,
+    on: number,
+    cell: number,
+    spreads: number,
+    nx: number,
+    ny: number,
+    nz: number,
+  ): void {
+    // Its colour is seen from much farther than its height.
+    const { stain, steep, foot } = TUNING.cracks;
+    const reach = stain * spreads * wide;
+    const seen = off / Math.max(reach, cell * 0.7);
+    if (Math.abs(seen) < 3)
+      this.crack = Math.max(this.crack, on * Math.min(1, (1.6 * reach) / cell) * exp(-seen * seen));
+    // A crest is a quarter as wide as its ridge, and takes a few points to show.
+    const share = on * smoothstep(5, 12, wide / cell);
+    const d = Math.abs(off) / wide;
+    if (share <= 0 || d > 2) return;
+    const side = (d - 0.6) / 0.26;
+    const top = exp(-side * side);
+    const cut = 0.4 * exp(-(d * d) / 0.06);
+    const tall = Math.min(high, steep * wide) * share;
+    // It takes the place of what was there, wholly in its middle and less and less down its foot. A narrow one rides
+    // over a high one, and cuts no trench through it.
+    const gives = share * Math.min(1, (steep * wide) / Math.max(1, Math.abs(this.crackHigh)));
+    const out = 1 - smoothstep(foot[0], foot[1], d);
+    const old = 1 - gives * out;
+    const u = Math.min(1, Math.max(0, (d - foot[0]) / (foot[1] - foot[0])));
+    const outward = off < 0 ? -1 / wide : 1 / wide;
+    const fades = (gives * 6 * u * (1 - u) * outward) / (foot[1] - foot[0]);
+    const k =
+      tall * outward * ((-2 * side * top) / 0.26 + (2 * d * cut) / 0.06) + this.crackHigh * fades;
+    this.crackHigh = this.crackHigh * old + tall * (top - cut);
+    this.lie.x = this.lie.x * old + nx * k;
+    this.lie.y = this.lie.y * old + ny * k;
+    this.lie.z = this.lie.z * old + nz * k;
+  }
+}
+
+/** The lines that go round a whole moon: the direction square to each, and how far its plane lies off the middle. */
+function longLines(seed: number, share: number) {
+  const { long } = TUNING.cracks;
+  const rng = makeRng(derive(seed, 'cracks'));
+  return Array.from({ length: Math.round(long * share) }, () => {
+    const z = rng.range(-1, 1);
+    const a = rng.range(0, 2 * PI);
+    const flat = Math.sqrt(1 - z * z);
+    return {
+      ...{ x: flat * cos(a), y: flat * sin(a), z, off: rng.range(-0.6, 0.6) },
+      ...{ wide: 0.45 + 0.9 * rng.float() * rng.float(), long: rng.range(-0.3, 0.8) },
+    };
+  });
 }

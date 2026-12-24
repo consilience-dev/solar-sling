@@ -35,7 +35,7 @@ const RACE = [
     'ui/race/',
   ],
   ...['render/celestial/', 'sim/bodies/'],
-  ...['render/voyage/', 'sim/ground/', 'sim/voyage/'],
+  ...['render/voyage/', 'sim/ground/', 'sim/planets/', 'sim/voyage/'],
   ...['sim/crossing/', 'sim/flight/', 'sim/ghosts/', 'sim/map/', 'sim/modes/', 'sim/momentum/'],
 ];
 /**

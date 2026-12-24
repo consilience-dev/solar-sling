@@ -1,4 +1,4 @@
-import { smoothstep } from '@/core/dmath';
+import { exp, smoothstep } from '@/core/dmath';
 import type { ForestSpec } from './forest';
 import { newSlope, noise } from './noise';
 
@@ -18,7 +18,17 @@ export interface PaintSpec {
   /** How strongly whole lands differ from each other, for a planet without a picture of its colours. */
   lands?: number;
   /** Ice from this angle from the star on, as the cosine between the two, for a planet that always shows it one side. */
-  ice?: { tone: Tone; from: number; full: number };
+  ice?: {
+    tone: Tone;
+    from: number;
+    full: number;
+    /** On a planet that turns, ice lies round the poles: the two numbers are sines of the latitude. */
+    isPolar?: boolean;
+  };
+  /** What wells up through cracks in the ice. */
+  stain?: Tone;
+  /** Deep water, and how much of it takes the sight of the floor, 1/m. */
+  water?: { tone: Tone; dims: number };
   /** Trees, on a planet that has any. */
   forest?: ForestSpec;
 }
@@ -60,19 +70,23 @@ export interface Lie {
   gully: number;
   /** The cosine between the place and the star, seen from the planet's middle. */
   noon: number;
+  /** How deep it lies under water, m, or less than 0. */
+  depth?: number;
+  /** What came up through cracks, 0 to 1. */
+  crack?: number;
 }
 
-/** The colour of a place, in the unit direction `x, y, z` of a planet of that radius, into `out`. */
+/** The colour of a place, in the unit direction `x, y, z` of a planet of that radius, into `out`. Returns how much ice lies there, 0 to 1. */
 export function paint(
   spec: Readonly<PaintSpec>,
-  { height, slope, gully, noon }: Readonly<Lie>,
+  { height, slope, gully, noon, depth = -1, crack = 0 }: Readonly<Lie>,
   x: number,
   y: number,
   z: number,
   radius: number,
   cell: number,
   out: [number, number, number],
-): void {
+): number {
   const { bare, steep, layers, patches, seen } = TUNING;
   let patch = 0;
   if (spec.lands)
@@ -103,15 +117,24 @@ export function paint(
   const isBare = smoothstep(bare[0], bare[1], slope + 0.1 * patch);
   const isSand = smoothstep(-0.05, 0.4, 0.75 * patch + 0.5 * gully * isBare);
   const second = smoothstep(-0.25, 0.25, layer);
-  const isIce = spec.ice ? smoothstep(spec.ice.from, spec.ice.full, noon + 0.1 * patch) : 0;
+  const isIce = spec.ice
+    ? spec.ice.isPolar
+      ? smoothstep(spec.ice.from, spec.ice.full, Math.abs(y) + 0.05 * patch)
+      : smoothstep(spec.ice.from, spec.ice.full, noon + 0.1 * patch)
+    : 0;
   const light = 1 - 0.35 * Math.max(-1, Math.min(1, patch)) - 0.12 * Math.max(0, gully);
+  // Wet sand is darker already at the edge.
+  const deep = depth > 0 && spec.water ? 1 - 0.45 * exp(-depth * spec.water.dims) : 0;
   for (let k = 0; k < 3; k++) {
     const flat = spec.dust[k]! + (spec.sand[k]! - spec.dust[k]!) * isSand;
     const stone = spec.rock[k]! + (spec.rock2[k]! - spec.rock[k]!) * second;
     let c = flat + (spec.scree[k]! - flat) * isBare;
     c += (stone - c) * isRock;
     c *= light;
+    if (crack > 0 && spec.stain) c += (spec.stain[k]! - c) * 0.8 * crack;
+    if (deep > 0) c += (spec.water!.tone[k]! - c) * deep;
     if (isIce > 0) c += (spec.ice!.tone[k]! * (1 - 0.5 * isRock) - c) * isIce;
     out[k] = Math.max(0, Math.min(1, c));
   }
+  return isIce;
 }
