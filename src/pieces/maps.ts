@@ -23,9 +23,13 @@ const lesson = (
   name: string,
   line: string,
   has: readonly MapHas[],
-  { flights = 1, bodies = [] }: { flights?: 1 | 2; bodies?: readonly string[] } = {},
+  {
+    flights = 1,
+    bodies = [],
+    version = 1,
+  }: { flights?: 1 | 2; bodies?: readonly string[]; version?: number } = {},
 ): MapPiece => ({
-  ...{ id: lessonMap(id), version: 1, name, line, kmPerCu, has, bodies },
+  ...{ id: lessonMap(id), version, name, line, kmPerCu, has, bodies },
   seeds: flights === 1 ? [1] : [1, 2],
   options: {},
   async load() {
@@ -233,7 +237,7 @@ export const MAPS: readonly MapPiece[] = [
     'Light',
     'One loop of a white dwarf, until its light opens the gate.',
     ['starlight', 'gate'],
-    { bodies: ['white-dwarf'] },
+    { bodies: ['white-dwarf'], version: 2 },
   ),
 ];
 
