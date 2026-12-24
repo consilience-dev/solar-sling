@@ -4,11 +4,7 @@ import type { SystemChart } from '@/ui/race/approach';
 import { chartOf } from './chart';
 
 /** The star that the crossing's own page goes to. In a run the plan says which it is. */
-const TUNING = {
-  map: 'lighthouse',
-  /** Nearer to the line through the star's middle, it pulls in ships that nobody flies. The map's next version has it, cu. */
-  ring: 650,
-};
+const TUNING = { map: 'lighthouse' };
 
 /** Where a map lets a ship arrive that comes out of a crossing, or null for one that is entered only at its start. */
 export const arrivalOf = (leg: momentum.FlightLeg): crossing.ArrivalShell | null =>
@@ -41,10 +37,5 @@ export function starBeside(
 export async function fetchNextStar(): Promise<NextStar> {
   await fetchMap(TUNING.map);
   const { name, seeds } = mapOf(TUNING.map)!;
-  const leg = fetchedMap(TUNING.map)!.build(seeds?.[0] ?? 1, {});
-  const { own, ...shell } = arrivalOf(leg)!;
-  // The computer's own place stays where it is.
-  const by = shell.radius / TUNING.ring;
-  const wide = { ...shell, radius: TUNING.ring, own: { right: own.right * by, up: own.up * by } };
-  return { shell: wide, chart: chartOf(name, leg, wide) };
+  return nextStarOf(name, fetchedMap(TUNING.map)!.build(seeds?.[0] ?? 1, {}))!;
 }

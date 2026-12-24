@@ -3,7 +3,8 @@ import { fetchedMap } from '@/pieces';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { crossing, momentum, starRun } from '@/sim';
 import { arrivalOf } from '../crossing/next-star';
-import { buildSystem, FIRST_RUN, RACE, RunSession, runLine, runTuning } from './session';
+import { applySettings, DEFAULTS } from '../proto/tune';
+import { buildSystem, FIRST_RUN, RACE, RunSession, runLine, runTuning, setDown } from './session';
 
 const FRAME = 1 / 60;
 type Hands = (s: momentum.Flight) => momentum.FlightInput;
@@ -97,6 +98,17 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(session.before).toBe(results);
   });
 
+  it('gives the crew the ship that the player has: no keel, and no boosts on arrival', () => {
+    const crew = runTuning();
+    const { keelBite, startCharges, thrust } = crew;
+    for (const device of ['pad', 'keys'] as const) {
+      const player = runTuning();
+      applySettings(DEFAULTS, player, device);
+      expect(player).toMatchObject({ keelBite, startCharges, thrust });
+    }
+    expect([keelBite, startCharges]).toEqual([0, 0]);
+  });
+
   it('shows the coast in two seconds, and counts all of it', () => {
     const session = new RunSession(FIRST_RUN, runTuning());
     const pilot = momentum.linePilot(lines.legend);
@@ -161,6 +173,7 @@ describe('the race of two systems', () => {
   });
 
   it.each([
+    ['right', 1, 0],
     ['over', 0, 1],
     ['under', 0, -1],
     ['left', -1, 0],
@@ -176,4 +189,18 @@ describe('the race of two systems', () => {
     expect(session.run.results[3]!.mark).toBeUndefined();
     expect(starRun.galaxyClock(session.run).years).toBeCloseTo(8.4, 9);
   });
+
+  it.each(['lighthouse', 'pair'])(
+    'brings a ship that nobody flies through the gate from every side: %s',
+    (id) => {
+      const leg = fetchedMap(id)!.build(1, {});
+      for (let side = 0; side < 360; side += 15) {
+        const angle = (side * Math.PI) / 180;
+        const flight = setDown(leg, runTuning(), { right: Math.cos(angle), up: Math.sin(angle) });
+        while (flight.outcome === null && flight.seconds < 40)
+          momentum.stepFlight(flight, momentum.idle(), 1 / 120);
+        expect([side, flight.outcome, flight.hits]).toEqual([side, 'arrived', 0]);
+      }
+    },
+  );
 });
