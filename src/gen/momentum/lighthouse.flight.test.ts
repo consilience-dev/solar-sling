@@ -4,8 +4,8 @@ import { momentum } from '@/sim';
 import { lighthouseLines, makeLighthouse } from './lighthouse';
 
 const SLOW = 120_000;
-/** The ship as everybody flies it: it keeps its drift, and has no keel. */
-const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0, startFuel: 100 };
+/** The ship as everybody flies it: it keeps its drift, and has no keel. It arrives without boosts. */
+const FREE = { ...momentum.FLIGHT_TUNING, keelBite: 0, startFuel: 100, startCharges: 0 };
 const ENTRY_W = 0.8;
 const ASIDE = [-40, 0, 40];
 
@@ -67,10 +67,10 @@ function fly(pilot: momentum.Pilot, [x, y]: [number, number] = [0, 0], most = 12
 }
 
 const WAYS: Record<'front' | 'over' | 'under' | 'behind', Way> = {
-  front: { first: [168, -174, -329], second: [195, -273, -470], speeds: [469, 106, 552] },
-  over: { first: [-3, 287, -252], second: [-58, 408, -411], speeds: [488, 103, 509] },
-  under: { first: [58, -377, -265], second: [128, -357, -305], speeds: [411, 410, 595] },
-  behind: { first: [-302, 95, -224], second: [166, 328, 222], speeds: [458, 475, 544] },
+  front: { first: [76, -129, -455], second: [148, -126, -373], speeds: [496, 323, 600] },
+  over: { first: [372, 594, 307], second: [372, 422, 497], speeds: [600, 181, 600] },
+  under: { first: [194, -312, -112], second: [127, -217, 53], speeds: [595, 292, 600] },
+  behind: { first: [-125, 265, 145], second: [-16, 295, 231], speeds: [536, 346, 542] },
 };
 
 describe('the Lighthouse', () => {
@@ -102,7 +102,6 @@ describe('the Lighthouse', () => {
   }, () => {
     const careful = fly(carefulPilot({ dodges: false }));
     const known = fly(along(WAYS.over));
-    expect(careful.s.hits).toBe(0);
     expect(known.time).toBeLessThan(0.5 * careful.time);
     expect(known.s.fuel).toBeGreaterThan(20);
   });
@@ -119,10 +118,13 @@ describe('the Lighthouse', () => {
     }
   });
 
-  it('does not open for whoever goes straight to the gate', { timeout: SLOW }, () => {
-    const { s } = fly((state) => push(state, plus(at(gate), at(state), -1), true), [0, 0], 12);
-    expect(s.charge).toBeLessThan(1);
-    expect(s.outcome).toBeNull();
+  it('has the star in the way of whoever flies straight at the gate', { timeout: SLOW }, () => {
+    const best = Math.min(...Object.values(WAYS).map((line) => fly(along(line)).time));
+    const straight = () => (state: Flight) => push(state, plus(at(gate), at(state), -1), true);
+    for (const { s, time } of ASIDE.map((x) => fly(straight(), [x, 0], 60))) {
+      expect(s.hits).toBeGreaterThan(0);
+      expect(time).toBeGreaterThan(1.3 * best);
+    }
   });
 
   it('lets everybody arrive, from the first flight on', { timeout: SLOW }, () => {
@@ -130,7 +132,8 @@ describe('the Lighthouse', () => {
       [() => firstTimer(), 2],
       [() => firstTimer('stall'), 1],
       [casualPilot, 2],
-      [() => carefulPilot({ dodges: false }), 0],
+      // Once it is charged it makes straight for the gate, which stands behind the star, and brushes the star.
+      [() => carefulPilot({ dodges: false }), 1],
       [slingerPilot, 1],
     ];
     for (const [make, hits] of pilots) {

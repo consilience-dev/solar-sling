@@ -19,8 +19,8 @@ const TUNING = {
     /** Throws a ship that touches it clear of the strong pull, cu/s. */
     shove: 270,
   },
-  /** One pass at full speed 60 cu over the star gathers just about all of it. */
-  light: { at: 300, rate: 0.66 },
+  /** One pass at 550 cu/s, 60 cu over the star, gathers all of it. */
+  light: { at: 300, rate: 0.72 },
   /**
    * The safe road, first part. With thrust held a ship settles below 190 cu/s in it.
    */
@@ -42,8 +42,8 @@ const TUNING = {
     half: 60,
     /** Round at the speed of an orbit, and slowly inward as far as the shelf, where the pull is half an engine. */
     rounds: [
-      { at: 300, round: 300, inward: -20 },
-      { at: 376, round: 260, inward: 0 },
+      { at: 300, round: 168, inward: -20 },
+      { at: 376, round: 150, inward: 0 },
       { at: 420, round: 142, inward: 25 },
       { at: 600, round: 119, inward: 25 },
       { at: 860, round: 99, inward: 25 },
@@ -52,18 +52,18 @@ const TUNING = {
     gas: { drag: 0.7, pull: 220, fuel: 2, edge: 30 },
   },
   /**
-   * A stream that the star throws off over its top. It is narrow and fast, and falls toward the gate: whoever comes over
-   * the star and meets it leaves at speed.
+   * A stream that the star throws off over its top, faster than the engine. Whoever comes over the star and meets it leaves
+   * at speed. It ends above the gate, and who does not turn in time has to come back.
    */
   arch: {
     line: [
       [-230, 350, -200],
-      [0, 480, 190],
-      [450, 680, 580],
-      [1200, 780, 960],
-      [2000, 850, 1460],
+      [0, 480, 150],
+      [470, 674, 456],
+      [1128, 846, 886],
+      [1880, 974, 1376],
     ] as Vec[],
-    flow: [600, 720, 760, 760, 760],
+    flow: [600, 640, 640, 640, 640],
     radius: 120,
     gas: { drag: 1.4, pull: 320, fuel: 2, edge: 50 },
   },
@@ -72,12 +72,12 @@ const TUNING = {
     line: [
       [-330, 90, 180],
       [-120, 160, 420],
-      [300, 330, 700],
-      [1000, 560, 1050],
-      [2000, 830, 1500],
+      [380, 434, 659],
+      [1080, 718, 994],
+      [1880, 974, 1376],
     ] as Vec[],
-    flow: [600, 720, 760, 760, 760],
-    radius: 150,
+    flow: [600, 720, 720, 720, 720],
+    radius: 160,
     gas: { drag: 1.4, pull: 320, fuel: 2, edge: 50 },
   },
   /** The safe road, last part: off the far side of the whirlpool to the gate. */
@@ -93,8 +93,8 @@ const TUNING = {
    */
   harbour: { long: 380, flow: 70, radius: 420, gas: { drag: 1.2, pull: 260, fuel: 2, edge: 120 } },
   /**
-   * It faces the next star. Round the far side of the star the pull helps with the turn and the light is strong. In front
-   * of the star the way is shorter, against the pull.
+   * It faces the next star, and stands beyond this one, so that nobody sees it from the start and every way bends round
+   * the star.
    */
   gate: { at: [2350, 930, 1720] as Vec, along: [0.76, 0.3, 0.57] as Vec, radius: 160 },
   /**
@@ -112,8 +112,8 @@ const TUNING = {
     // Beside the gate.
     { kind: 'long', at: [2600, 420, 950], radius: 180, along: [0.5, 0.3, -0.8] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
-  /** The careful pilot's 35 s and a quarter more, s. */
-  par: 44,
+  /** The careful pilot's 34 s and a quarter more, s. */
+  par: 43,
   /** The safe way as the ship's computer draws it, round the far side of the star where the gas goes. */
   guide: [
     [-720, -260, -1800],
@@ -137,14 +137,24 @@ const TUNING = {
    * the first from buoy to buoy. There are quicker ways, which are for people to find.
    */
   lines: {
-    behind: {
-      first: [-302, 95, -224] as Vec,
-      second: [166, 328, 222] as Vec,
-      speeds: [458, 475, 544],
+    legend: {
+      first: [-330, 120, 100] as Vec,
+      second: [-60, 220, 380] as Vec,
+      speeds: [520, 420, 600],
+      delay: 0,
     },
-    legend: { share: 1, delay: 0 },
-    ace: { share: 0.92, delay: 0.1 },
-    pilot: { share: 0.8, delay: 0.1 },
+    ace: {
+      first: [-300, 40, -60] as Vec,
+      second: [-100, 180, 360] as Vec,
+      speeds: [475, 361, 570],
+      delay: 0.1,
+    },
+    pilot: {
+      first: [-300, 40, -60] as Vec,
+      second: [-100, 180, 360] as Vec,
+      speeds: [350, 266, 420],
+      delay: 0.1,
+    },
     cadet: { speed: 300, delay: 0.25, room: 150 },
   },
   /** Room round everything before the current carries a ship back in, cu. */
@@ -189,7 +199,8 @@ const still = { vx: 0, vy: 0, vz: 0 };
  * slow or close. It is a fixed place, so it takes no seed.
  */
 export function makeLighthouse(): LighthouseMap {
-  const { start, star, light, river, whirlpool, arch, tail, plume, harbour, gate, giants, room } = TUNING;
+  const { start, star, light, river, whirlpool, arch, tail, plume, harbour, gate, giants, room } =
+    TUNING;
   const middle = place([0, 0, 0]);
   const normal = unit(gate.along);
   const end = place(gate.at);
@@ -270,15 +281,14 @@ export function makeLighthouse(): LighthouseMap {
 
 /** What `momentum.linePilot` flies for each of the four ghosts, from the slowest to the quickest. */
 export function lighthouseLines(): Record<'cadet' | 'pilot' | 'ace' | 'legend', momentum.Line> {
-  const { behind, cadet } = TUNING.lines;
   const { guide, destination: gate } = makeLighthouse();
   const { x, y, z } = gate;
   const line = (who: 'pilot' | 'ace' | 'legend'): momentum.Line => {
-    const { share, delay } = TUNING.lines[who];
-    const places = [place(behind.first), place(behind.second), { x, y, z }];
-    return { delay, stops: places.map((p, i) => ({ ...p, speed: behind.speeds[i]! * share })) };
+    const { first, second, speeds, delay } = TUNING.lines[who];
+    const places = [place(first), place(second), { x, y, z }];
+    return { delay, stops: places.map((p, i) => ({ ...p, speed: speeds[i]! })) };
   };
-  const { speed, delay, room } = cadet;
+  const { speed, delay, room } = TUNING.lines.cadet;
   return {
     cadet: { delay, room, stops: guide.map((p) => ({ ...p, speed })) },
     pilot: line('pilot'),
