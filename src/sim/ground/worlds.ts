@@ -65,6 +65,12 @@ export const WORLD_GROUNDS: Readonly<Record<string, WorldGround>> = {
       ...{ rock: [0.12, 0.105, 0.098], rock2: [0.075, 0.07, 0.072] },
       lands: 1,
       ice: { tone: [0.72, 0.77, 0.8], from: 0.3, full: 0.12 },
+      // A guess, like all of its ground. Its star gives little of the light that plants live on, so the leaves keep
+      // nearly all of it and are almost black.
+      forest: {
+        ...{ share: 0.62, low: 3000, high: 7000, slopes: [0.34, 0.62], warm: [0.3, 0.6] },
+        ...{ roof: [0.03, 0.038, 0.018], tall: 17, glades: [[1.469, 12.241, 230]] },
+      },
     },
   },
   'proxima-d': {

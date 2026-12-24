@@ -18,6 +18,11 @@ centroid in vec3 vAirLight;
 centroid in vec3 vAirLeft;
 centroid in vec3 vUp;
 centroid in float vFar;
+#ifdef FOREST
+centroid in float vCover;
+uniform vec2 uTreesEnd;   // m from the eye: where single trees begin to give way to a roof of leaves, and the last one
+uniform vec3 uLitter;     // the floor of the woods
+#endif
 centroid in float vCell;
 centroid in float vHeight;
 uniform vec3 uWall;       // slopes where bare rock begins and is all there is, and how clearly its beds stand out
@@ -107,6 +112,28 @@ vec4 stones(vec3 p, int period, float often) {
   return best;
 }
 
+#ifdef FOREST
+#define WAVE (6.28318531 / 512.0)
+// The roof of a wood from above: crowns beside each other, with dark gaps. How high the place lies on one, 0 to 1, or
+// -1 between them, and the slope of its side.
+vec4 crowns(vec3 p, int period, float cover) {
+  ivec3 i = ivec3(floor(p - 0.5));
+  vec4 best = vec4(-1.0, 0.0, 0.0, 0.0);
+  for (int c = 0; c < 8; c++) {
+    ivec3 o = i + ivec3(c & 1, (c >> 1) & 1, c >> 2);
+    if (cell(o + 31, period) > cover) continue;
+    vec3 r = lean(o + 19, period) * 0.5 + 0.5;
+    vec3 off = p - vec3(o) - 0.3 - 0.4 * r;
+    float wide = 0.45 + 0.25 * r.z;
+    float d = length(off) / wide;
+    if (d >= 1.0) continue;
+    float high = sqrt(1.0 - d * d);
+    if (high > best.x) best = vec4(high, off / wide / max(high, 0.3));
+  }
+  return best;
+}
+#endif
+
 void main() {
   vec3 n = normalize(vNormal);
   // Ground seen at a flat angle is squeezed, and its finest sizes would only flicker.
@@ -158,6 +185,28 @@ void main() {
     period *= 2;
   }
   slope *= uGrain.x;
+  float gap = 0.0;
+#ifdef FOREST
+  // Far away the wood is a roof of leaves. Near by it is trees, and this is the floor between them.
+  float roof = vCover * smoothstep(uTreesEnd.x, uTreesEnd.y, vFar);
+  float under = vCover - roof;
+  if (roof > 0.0) {
+    for (int k = 0; k < 2; k++) {
+      float size = k == 0 ? 11.0 : 44.0;
+      float show = roof * smoothstep(0.8, 3.0, size / foot) * (k == 0 ? 1.0 : 0.45);
+      if (show <= 0.0) continue;
+      vec3 p = vPattern / (k == 0 ? 8.0 : 32.0);
+      // Pushed about a little, or a flat cut through the crowns shows them in rows. Both waves fit the period.
+      p += 0.55 * sin(p.yzx * (138.0 * WAVE) + 2.1 * sin(p.zxy * (73.0 * WAVE)));
+      vec4 g = crowns(p, PATTERN / (k == 0 ? 8 : 32), min(1.0, vCover * 1.2));
+      slope += g.yzw * show * 0.5 / max(uGrain.x, 0.1);
+      // Seen from the side, one crown hides the gap behind it.
+      float seen = 0.25 + 0.75 * smoothstep(0.1, 0.8, dot(n, vToEye));
+      gap = max(gap, show * seen * (g.x < 0.0 ? 1.0 : 0.45 * (1.0 - g.x)));
+    }
+    shade *= 1.0 - 0.6 * roof;
+  }
+#endif
   // Below a few metres there are stones on the sand.
   wide = 8.0;
   period = PATTERN / 8;
@@ -174,7 +223,14 @@ void main() {
   }
   slope -= n * dot(slope, n);
   vec3 bent = normalize(n - slope);
-  vec3 tone = vTone * clamp(1.0 + shade * uGrain.y, 0.35, 1.8);
+  vec3 ground = vTone;
+#ifdef FOREST
+  ground = mix(ground, uLitter, under);
+  // The colour of the roof has its gaps in it, so what is lit is a little brighter.
+  ground *= 1.0 + 0.5 * roof - 1.25 * gap;
+  dark *= 1.0 - 0.72 * under;
+#endif
+  vec3 tone = ground * clamp(1.0 + shade * uGrain.y, 0.35, 1.8);
   // Steep ground sheds its dust. The beds of rock in it lie level, and are one all along a canyon.
   float rise = dot(normalize(n - slope * 0.35), normalize(vUp));
   float steep = sqrt(max(0.0, 1.0 - rise * rise)) / max(rise, 0.2);
@@ -193,6 +249,9 @@ void main() {
     thick *= 0.38;
     weight *= 0.85;
   }
+#ifdef FOREST
+  wall *= 1.0 - vCover;
+#endif
   tone *= mix(vec3(1.12, 1.1, 1.06), vec3(0.62, 0.64, 0.7) * exp(beds * uWall.z), wall);
   tone = mix(tone, vec3(dot(tone, vec3(0.4))) * vec3(0.95, 0.8, 0.72), 0.7 * bare);
 
@@ -208,8 +267,8 @@ void main() {
   float below = dot(off, uShipDown);
   // The ship's shadow falls along the light, and the sky's light is missing right below it.
   float along = -below / max(0.12, dot(uAirSun, uShipDown));
-  float gap = length(off + uAirSun * along);
-  float hidden = uShip.w > 0.0 ? 1.0 - smoothstep(uShip.w * 0.82, uShip.w * 1.12 + 0.012 * along, gap) : 0.0;
+  float beside = length(off + uAirSun * along);
+  float hidden = uShip.w > 0.0 ? 1.0 - smoothstep(uShip.w * 0.82, uShip.w * 1.12 + 0.012 * along, beside) : 0.0;
   hidden *= step(0.0, along) * smoothstep(-0.1, 0.05, dot(uAirSun, uShipDown));
   float near = uShip.w > 0.0 ? exp(-dot(off, off) / (uShip.w * uShip.w * 1.4)) : 0.0;
 

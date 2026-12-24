@@ -11,7 +11,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { FrameInfo, LegSpec, QualitySettings } from '@/contracts';
-import { type ground, momentum, voyage } from '@/sim';
+import { ground, momentum, voyage } from '@/sim';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
@@ -45,7 +45,7 @@ import { GROUND_LOOKS } from './looks';
 import { METRES } from './scale';
 import type { TileSource, Wish } from './source';
 
-export { OwnTiles, type Planetary, sunOf, type TileSource, type Wish } from './source';
+export { type Built, OwnTiles, type Planetary, sunOf, type TileSource, type Wish } from './source';
 
 const TUNING = {
   near: 0.5,
@@ -206,7 +206,10 @@ export function createVoyageView(host: ViewHost): VoyageView {
   function askForGround(): void {
     if (!tiles) return;
     wishes.length = 0;
-    for (const planet of planets) if (planet.terrain) wishes.push(...planet.terrain.wanted());
+    for (const { terrain, trees } of planets) {
+      if (terrain) wishes.push(...terrain.wanted());
+      if (trees) wishes.push(...trees.wanted());
+    }
     wishes.sort((a, b) => a.score - b.score);
     status.waiting = wishes.length;
     tiles.want(wishes.slice(0, TUNING.wishes).map((w) => w.wish));
@@ -215,12 +218,14 @@ export function createVoyageView(host: ViewHost): VoyageView {
     for (let i = 0; i < (tiles?.perFrame ?? TUNING.uploads); i++) {
       const got = tiles?.take();
       if (!got) return;
-      planets.find((p) => p.body.id === got.body)?.terrain?.add(got.key, got.tile);
+      const planet = planets.find((p) => p.body.id === got.body);
+      if (got.tile) planet?.terrain?.add(got.key, got.tile);
+      if (got.grove) planet?.trees?.add(got.key, got.grove);
     }
   }
 
   const sight: Sight = {
-    ...{ at: [0, 0, 0], v: [0, 0, 0], camera, frame: { alpha: 1, dt: 0, time: 0 } },
+    ...{ at: [0, 0, 0], v: [0, 0, 0], ground: 0, camera, frame: { alpha: 1, dt: 0, time: 0 } },
     ...{ course, boost: 1, pixel: 0.001 },
   };
 
@@ -240,8 +245,9 @@ export function createVoyageView(host: ViewHost): VoyageView {
         for (const body of system.bodies) {
           if (body === star) continue;
           const url = GROUND_LOOKS[body.id]?.map?.url;
+          const forest = ground.WORLD_GROUNDS[body.id]?.paint.forest;
           const map = (url && parts.maps[url]) || null;
-          planets.push(new Planet(ctx, body, star, map, depth, parts.heights?.[body.id]));
+          planets.push(new Planet(ctx, body, star, map, depth, parts.heights?.[body.id], forest));
         }
       }
       for (const body of [...stars, ...planets]) scene.add(...(body.parts as Object3D[]));
@@ -289,6 +295,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
       const lines = ctx.shared.uResolution.value.y || 1080;
       sight.at = state.at;
       sight.v = state.v;
+      sight.ground = state.ground;
       sight.frame = frame;
       sight.boost = boost.value;
       sight.pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / lines;
@@ -311,7 +318,10 @@ export function createVoyageView(host: ViewHost): VoyageView {
       }
       askForGround();
       status.drawn = own.reduce((n, p) => n + (p.terrain?.drawn ?? 0), 0);
-      status.missing = own.reduce((n, p) => n + (p.terrain?.missing ?? 0), 0);
+      status.missing = own.reduce(
+        (n, p) => n + (p.terrain?.missing ?? 0) + (p.trees?.missing ?? 0),
+        0,
+      );
 
       // How bright the picture is with day in it.
       up.set(...fromMiddle(state)).normalize();
