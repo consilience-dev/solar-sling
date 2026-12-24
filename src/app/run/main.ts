@@ -318,8 +318,7 @@ async function start(): Promise<void> {
   }
 
   function drawCrossing(dt: number, took: number): void {
-    const { run, flight } = session;
-    const { showing } = session;
+    const { run, showing } = session;
     const isThere = starRun.isOver(run);
     if (isThere) since += dt;
     fillMoment(moment, showing, run.moment, isThere ? showing.total + since : session.shown);

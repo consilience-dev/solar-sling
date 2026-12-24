@@ -13,6 +13,8 @@ export interface CrossingPicture {
   load(lightYears: number): Promise<void>;
   /** The next frame starts a crossing. */
   restart(): void;
+  /** Which of the two views is drawn, from the next frame on, also in the middle of a crossing. */
+  setLook: CrossingView['setLook'];
   /** Where the ship arrives beside the next star, as in the crossing's view. */
   arriveAt: CrossingView['arriveAt'];
   /** Draws one frame. `look` is the camera stick, right and pulled back positive, -1 to 1. */
@@ -36,6 +38,7 @@ async function openReal(host: HTMLElement): Promise<CrossingPicture> {
     return {
       load: (distance) => view.load({ distance }),
       restart: () => view.jump(),
+      setLook: (look) => view.setLook(look),
       arriveAt: (mark, disc) => view.arriveAt(mark, disc),
       resize,
       update(moment, [x, y], dt) {

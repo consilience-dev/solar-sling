@@ -12,6 +12,8 @@ import {
   DISTANCES,
   displayNow,
   displayPlan,
+  LOOKS,
+  type Look,
   markFor,
   PUSHES,
   planOf,
@@ -36,14 +38,15 @@ const TUNING = {
   drag: 0.5,
 };
 
-type Command = 'go' | 'choices' | 'mute';
+type Command = 'go' | 'choices' | 'mute' | 'look';
 const COMMANDS: Commands<Command> = {
-  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices', KeyM: 'mute' },
-  pad: { 0: 'go', 8: 'go', 1: 'choices' },
+  keys: { Enter: 'go', KeyR: 'go', Escape: 'choices', KeyM: 'mute', KeyV: 'look' },
+  pad: { 0: 'go', 8: 'go', 1: 'choices', 3: 'look' },
   shared: {},
 };
 
 const QUESTIONS = [
+  'Which view of light speed is better, the colorful sky or the true dot? Turn the sound on for this one.',
   'Fly it with the harder push and with the softer one. Which feels right?',
   'Is the coast better in two seconds, or as long as it is aboard?',
   'After three crossings: what is a level?',
@@ -67,6 +70,7 @@ const choices: Choices = {
   k: crossing.CROSSING_TUNING.k,
   mark: crossing.CROSSING_TUNING.mark,
   isCruise: true,
+  look: 'sky',
 };
 
 const page = document.getElementById('page')!;
@@ -175,11 +179,38 @@ function tellAhead(): void {
   );
 }
 
+function setLook(look: Look): void {
+  choices.look = look;
+  picture.setLook(look);
+  switchLook.textContent = lookText();
+  for (const retick of reticks) retick();
+}
+/** The button in flight names the view that is on. */
+const lookText = () => `${LOOKS.find(({ look }) => look === choices.look)!.name} (V)`;
+const switchLook = make('button', { type: 'button' }, lookText());
+const otherLook = () => {
+  switchLook.blur();
+  setLook(choices.look === 'sky' ? 'dot' : 'sky');
+};
+switchLook.onclick = otherLook;
+
 const count = (value: number) => value.toLocaleString('en-US');
 const card = make(
   'section',
   { className: 'card' },
   make('h1', {}, 'Cross to another star'),
+  row(
+    'Near light speed',
+    'look',
+    LOOKS.map(({ look }) => look),
+    (look) => LOOKS.find((one) => one.look === look)!.name,
+    setLook,
+  ),
+  make(
+    'p',
+    { className: 'keys' },
+    'Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y changes between them at any moment.',
+  ),
   row('Light-years', 'lightYears', DISTANCES, count),
   row('Charge held at the gate', 'charge', CHARGES, (c) => (c === 'full' ? 'Full burn' : `${c}`)),
   row(
@@ -232,6 +263,7 @@ const result = make('div', { className: 'result' }, line, copy);
 const again = make(
   'div',
   { className: 'again' },
+  switchLook,
   make('button', { type: 'button', onclick: () => void go() }, 'Again (R)'),
   make('button', { type: 'button', onclick: () => choose() }, 'Choices (Esc)'),
 );
@@ -323,6 +355,7 @@ function frame(dt: number, took = dt): void {
   controls.read(held);
   for (const command of controls.commands()) {
     if (command === 'mute') sound.toggle();
+    else if (command === 'look') otherLook();
     else if (command === 'go') void go();
     else choose();
   }
