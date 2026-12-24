@@ -19,6 +19,7 @@ export {
   redGiantAndDwarf,
   SYSTEMS,
   scaleFor,
+  sharedSkin,
   spinRate,
   touchingStars,
   twoSuns,

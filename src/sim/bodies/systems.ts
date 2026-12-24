@@ -2,7 +2,7 @@ import { TAU } from '@/core/dmath';
 import type { Dir } from '../flight/index';
 import { addMoves, type Orbit } from '../map/index';
 import { bodyOf } from './catalogue';
-import { degrees, dwarfRadius, orbitApart, orbitSeconds, surfacePull } from './laws';
+import { degrees, dwarfRadius, lobeOf, orbitApart, orbitSeconds, surfacePull } from './laws';
 import type { Body, BodySystem, Node, Pair, Scale } from './types';
 
 /** A body of a system with the way it goes, in cu and seconds of the flight. */
@@ -112,10 +112,14 @@ export function around(middle: Node, ...rest: [node: Node, apart: number, more?:
 const TRUE: Scale = { km: 25, pace: 1 };
 const DAY = 86_400;
 
-/** Two white dwarfs that go round each other every 321.5 s, the quickest pair known: HM Cancri. */
+/**
+ * Two white dwarfs that go round each other every 321.5 s, the quickest pair known: HM Cancri. The light one is swollen
+ * and full to the brim, and its gas falls straight on the heavy one.
+ */
 export function whiteDwarfPair(): BodySystem {
   const heavy = { mass: 0.55, radius: dwarfRadius(0.55), kelvin: 32_000 };
-  const light = { mass: 0.27, radius: dwarfRadius(0.27), kelvin: 18_000 };
+  const apart = orbitApart(heavy.mass + 0.27, 321.5);
+  const light = { mass: 0.27, radius: apart * lobeOf(0.27 / heavy.mass), kelvin: 18_000 };
   return {
     ...{ id: 'white-dwarf-pair', version: 1, scale: TRUE, charge: 2.7 },
     bodies: {
@@ -123,7 +127,7 @@ export function whiteDwarfPair(): BodySystem {
         bodyOf('white-dwarf', 'heavy', { ...heavy, seed: 7 }),
         bodyOf('white-dwarf', 'light', { ...light, seed: 21 }),
       ],
-      apart: orbitApart(heavy.mass + light.mass, 321.5),
+      apart,
     },
   };
 }
@@ -143,6 +147,20 @@ export function touchingStars(): BodySystem {
     ...{ id: 'touching-stars', version: 1, charge: 0.00002 },
     scale: scaleFor(giver, 600, 60),
     bodies: { pair: [giver, taker], apart: orbitApart(mass + other, 12.94 * DAY) },
+  };
+}
+
+/** Two yellow stars so close that they share one skin, and go round in eight hours: W Ursae Majoris. */
+export function sharedSkin(): BodySystem {
+  const [mass, other] = [1.14, 0.55];
+  const apart = orbitApart(mass + other, 0.3336 * DAY);
+  const one = (id: string, own: number, rest: number, kelvin: number, seed: number) =>
+    bodyOf('yellow-star', id, { mass: own, radius: apart * lobeOf(own / rest), kelvin, seed });
+  const large = one('large', mass, other, 5950, 5);
+  return {
+    ...{ id: 'shared-skin', version: 1, charge: 0.002 },
+    scale: scaleFor(large, 800, 70),
+    bodies: { pair: [large, one('small', other, mass, 6150, 8)], apart },
   };
 }
 
@@ -205,6 +223,7 @@ export function twoSuns(): BodySystem {
 export const SYSTEMS = {
   'white-dwarf-pair': whiteDwarfPair,
   'touching-stars': touchingStars,
+  'shared-skin': sharedSkin,
   'red-giant-and-dwarf': redGiantAndDwarf,
   'black-hole-pair': blackHolePair,
   'two-suns': twoSuns,
