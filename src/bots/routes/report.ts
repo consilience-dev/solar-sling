@@ -98,10 +98,13 @@ export interface Report {
 }
 
 export function describe({ shape }: Tried): string {
-  const { star, isBoth, side, height, speed, swept } = shape;
+  const { star, other, isGap, side, height, speed, swept } = shape;
   const laps = Math.floor(swept / 360);
   const more = laps > 0 ? `, ${laps} ${laps === 1 ? 'lap' : 'laps'} first` : '';
-  const by = star ? `${star}${isBoth ? ' and close past the other' : ''}, ` : '';
+  if (isGap)
+    return `through the gap between the stars, ${height.toFixed(0)} cu from ${star} at ${speed.toFixed(0)} cu/s${more}`;
+  const both = other === 'none' ? '' : ` and close past the other ${other} it`;
+  const by = star ? `${star}${both}, ` : '';
   return `${by}${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
 }
 

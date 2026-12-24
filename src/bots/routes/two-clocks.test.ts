@@ -8,7 +8,8 @@ const run = (finish: number, charge: number): Run => ({
   shape: {
     star: '',
     bright: 300,
-    isBoth: false,
+    other: 'none' as const,
+    isGap: false,
     hasMirror: true,
     side: 90,
     height: 67,

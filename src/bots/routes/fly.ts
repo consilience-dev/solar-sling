@@ -1,13 +1,15 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
-import { dot, length, times, unit, type Vec } from './maths';
+import { dot, length, minus, times, unit, type Vec } from './maths';
 import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
-  /** The name of the star, and whether the flight also went close past another. */
+  /** The name of the star, and whether the flight also went close past another, before it or after. */
   star: string;
-  isBoth: boolean;
+  other: 'none' | 'before' | 'after';
+  /** It went through the middle of the gap between two stars and near neither. `star` is the larger of them. */
+  isGap: boolean;
   /** How far from the middle of the star its bright light reaches, cu. */
   bright: number;
   /** Whether its mirror image is as good. */
@@ -50,6 +52,8 @@ const TUNING = {
   falls: 5,
   /** So near to the surface of a second star is close, cu. */
   close: 300,
+  /** The middle of a gap is this share of it. */
+  gap: 0.5,
 };
 export const LONGEST = TUNING.most;
 
@@ -80,6 +84,7 @@ export function fly(
   const path: Flown['path'] = [];
   let [top, slowing, braking, reversed] = [0, 0, 0, 0];
   const passes = place.stars.map((star) => passOf(star, s));
+  const gaps = gapsOf(place);
   let was = length([s.vx, s.vy, s.vz]);
   for (let i = 0; s.outcome === null && s.seconds < most; i++) {
     if (i % TUNING.trace === 0) path.push({ x: s.x, y: s.y, z: s.z });
@@ -93,6 +98,7 @@ export function fly(
     was = speed;
     if (i % TUNING.look !== 0) continue;
     for (const pass of passes) pass.look(s, speed);
+    for (const gap of gaps) gap.look(s, speed);
   }
   path.push({ x: s.x, y: s.y, z: s.z });
   return {
@@ -102,7 +108,7 @@ export function fly(
     hits: s.hits,
     fuel: s.fuel,
     top,
-    shape: shapeOf(place, passes),
+    shape: shapeOf(place, passes, gaps),
     slowing: slowing / s.seconds,
     braking: braking / s.seconds,
     stalls: s.stalls,
@@ -116,11 +122,14 @@ export function fly(
 interface Pass {
   look: (s: momentum.Flight, speed: number) => void;
   tell: () => Pick<Shape, 'side' | 'height' | 'speed' | 'swept'>;
+  /** When it was nearest, s. */
+  when: () => number;
 }
 
 function passOf(star: Star, begin: momentum.Flight): Pass {
   let nearest = Number.POSITIVE_INFINITY;
   let speedThere = 0;
+  let when = 0;
   let swept = 0;
   let last = unit(fromStar(star, begin));
   let side: number | null = null;
@@ -132,6 +141,7 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
       if (far < nearest) {
         nearest = far;
         speedThere = speed;
+        when = s.seconds;
       }
       const now = times(here, 1 / far);
       swept += acos(clamp(dot(now, last), -1, 1));
@@ -146,16 +156,64 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
       speed: speedThere,
       swept: (swept * 180) / PI,
     }),
+    when: () => when,
   };
 }
 
-/** The pass that says the most is the one nearest to the surface of a star. */
-function shapeOf({ stars, hasMirror }: Place, passes: readonly Pass[]): Shape {
+/** Keeps an eye on how near a ship comes to the middle of the gap between two stars. */
+interface Gap {
+  look: (s: momentum.Flight, speed: number) => void;
+  /** How far from the larger star it went through, and how fast, or null if it did not. `nearest` is to any star. */
+  through: (nearest: number) => { star: number; height: number; speed: number } | null;
+}
+
+function gapsOf({ stars }: Place): Gap[] {
+  return stars.flatMap((_, i) => stars.slice(i + 1).map((_, k) => gapOf(stars, i, i + 1 + k)));
+}
+
+function gapOf(stars: readonly Star[], i: number, k: number): Gap {
+  const [star, other] = stars[i]!.radius >= stars[k]!.radius ? [i, k] : [k, i];
+  const [a, b] = [stars[star]!, stars[other]!];
+  let nearest = Number.POSITIVE_INFINITY;
+  let [height, speedThere, half] = [0, 0, 0];
+  return {
+    look: (s, speed) => {
+      const here = fromStar(a, s);
+      const across = minus(here, fromStar(b, s));
+      const far = length(across);
+      const wide = (far - a.radius - b.radius) / 2;
+      const off = length(minus(here, times(across, (a.radius + wide) / far)));
+      if (wide <= 0 || off >= nearest) return;
+      [nearest, height, speedThere, half] = [off, length(here) - a.radius, speed, wide];
+    },
+    through: (least) =>
+      nearest <= TUNING.gap * half && least >= TUNING.gap * half
+        ? { star, height, speed: speedThere }
+        : null,
+  };
+}
+
+/** The pass that says the most is the one nearest to the surface of a star, unless it went through a gap and near neither. */
+function shapeOf(
+  { stars, hasMirror }: Place,
+  passes: readonly Pass[],
+  gaps: readonly Gap[],
+): Shape {
   const all = passes.map((p) => p.tell());
   const star = all.reduce((best, p, i) => (p.height < all[best]!.height ? i : best), 0);
-  const isBoth = all.some((p, i) => i !== star && p.height < TUNING.close);
+  const close = all.findIndex((p, i) => i !== star && p.height < TUNING.close);
+  const isBefore = close >= 0 && passes[close]!.when() < passes[star]!.when();
+  const other = close < 0 ? 'none' : isBefore ? 'before' : 'after';
+  for (const gap of gaps) {
+    const through = gap.through(all[star]!.height);
+    if (!through) continue;
+    const { name, bright } = stars[through.star]!;
+    const { swept } = all[through.star]!;
+    const { height, speed } = through;
+    return { star: name, bright, other, isGap: true, hasMirror, side: 0, height, speed, swept };
+  }
   const { name, bright } = stars[star]!;
-  return { star: name, bright, isBoth, hasMirror, ...all[star]! };
+  return { star: name, bright, other, isGap: false, hasMirror, ...all[star]! };
 }
 
 const sideOf = ({ inside, up }: Star, here: Vec): number =>

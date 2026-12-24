@@ -2,8 +2,20 @@ import { acos, clamp, cos, exp, PI, sin, TAU } from '@/core/dmath';
 import { makeRng } from '@/core/prng';
 import { crossingSeconds, FULL_CHARGE } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
-import { beside, cross, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
-import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
+import {
+  beside,
+  cross,
+  dot,
+  length,
+  mean,
+  minus,
+  plus,
+  swung,
+  times,
+  unit,
+  type Vec,
+} from './maths';
+import { FLAT_OUT, PERFECT, type Plan, routePilot, type SecondTurn, type Skill } from './pilot';
 import { lightOn, type Mark, onRing, type Place, SHIP, type Star } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
@@ -82,6 +94,12 @@ const TUNING = {
     [3, 0, 0],
   ] as Vec[],
   leastArc: 12,
+  /** Roads that turn round one star and then round another: heights, speeds round both, and charges. */
+  double: { heights: [60, 200], speeds: [280, 560], charges: [1, 4] },
+  /** Of the plans that go on to the next round so large a share more are of the best that turn twice, so that they get their turn. */
+  doubles: 0.35,
+  /** How often a change to a road that turns twice is one to its second turn. */
+  atSecond: 0.45,
   /** The obvious way: how high over the star, how far round it the ship arrives, degrees, and how fast it comes. */
   obvious: {
     heights: [60, 120, 180, 240],
@@ -194,7 +212,10 @@ function isSamePlace(a: Shape, b: Shape): boolean {
 function isSameSide(a: Shape, b: Shape): boolean {
   const turn = Math.abs(a.side - b.side) % 360;
   return (
-    a.star === b.star && a.isBoth === b.isBoth && Math.min(turn, 360 - turn) <= TUNING.same.side
+    a.star === b.star &&
+    a.other === b.other &&
+    a.isGap === b.isGap &&
+    Math.min(turn, 360 - turn) <= TUNING.same.side
   );
 }
 
@@ -225,30 +246,32 @@ export function routesOf(all: readonly Tried[], clock: Clock): Tried[] {
   return routes;
 }
 
-/** An arc round the star from beside `out` to where the way to the gate just clears it. */
+/** An arc round the star from beside `out` to where the way to the gate, or to another place, just clears it. */
 export function arc(
   { radius: surface, gate }: Star,
   out: Vec,
   height: number,
   isLong: boolean,
+  to: Vec = gate,
 ): Pick<Plan, 'first' | 'last' | 'isLong'> {
   const radius = surface + height;
-  const goal = unit(gate);
+  const goal = unit(to);
   const side = beside(out, goal);
   const between = acos(clamp(dot(out, goal), -1, 1));
-  const leaves = acos(Math.min(1, radius / length(gate)));
+  const leaves = acos(Math.min(1, radius / length(to)));
   const least = (TUNING.leastArc * PI) / 180;
   const angle = Math.max(least, (isLong ? TAU - between : between) - leaves);
   const last = swung(out, times(side, isLong ? -1 : 1), angle);
   return { first: times(out, radius), last: times(last, radius), isLong: angle > PI };
 }
 
-const PLAIN: Pick<Plan, 'mark' | 'laps' | 'stays' | 'brake' | 'turns'> = {
+const PLAIN: Pick<Plan, 'mark' | 'laps' | 'stays' | 'brake' | 'turns' | 'second'> = {
   mark: null,
   laps: 0,
   stays: 'round',
   brake: 'engine',
   turns: ['engine', 'engine'],
+  second: null,
 };
 
 /** Where to arrive for a pass on this side of the star: at the computer's own place, or out on that side. */
@@ -266,16 +289,55 @@ function marksToward({ track: { arrival } }: Place, aside: Vec): (Mark | null)[]
 /** Every plan of the coarse grid. */
 export function* grid(place: Place): Generator<Plan> {
   for (const [i, star] of place.stars.entries()) yield* gridAt(place, star, i);
+  for (const i of place.stars.keys())
+    for (const k of place.stars.keys()) if (i !== k) yield* gridTwice(place, i, k);
+}
+
+/** The sides on which to pass a star, square to the way back to where the ship comes from. */
+function sidesOf(back: Vec, star: Star): Vec[] {
+  const right = beside(back, star.inside);
+  const up = beside(back, star.up);
+  return Array.from({ length: TUNING.sides }, (_, i) => {
+    const turn = (i * TAU) / TUNING.sides;
+    return unit(plus(times(right, cos(turn)), up, sin(turn)));
+  });
+}
+
+/** Round one star, then round another, then to the gate. */
+function* gridTwice(place: Place, star: number, other: number): Generator<Plan> {
+  const { heights, speeds, charges } = TUNING.double;
+  const [a, b] = [place.stars[star]!, place.stars[other]!];
+  const over = minus(b.middle, a.middle);
+  const both = [false, true];
+  const seconds = sidesOf(unit(times(over, -1)), b).flatMap((out) =>
+    heights.flatMap((height) => both.map((isLong) => arc(b, out, height, isLong))),
+  );
+  for (const aside of sidesOf(unit(a.start), a))
+    for (const height of heights)
+      for (const isLong of both) {
+        const way = arc(a, aside, height, isLong, over);
+        const mark = marksToward(place, aside).at(-1)!;
+        for (const next of seconds)
+          for (const speed of speeds)
+            for (const charge of charges)
+              yield {
+                ...PLAIN,
+                ...way,
+                star,
+                mark,
+                speeds: [FLAT_OUT, speed, TUNING.speedOut],
+                charge,
+                isEarly: speed < FLAT_OUT,
+                boosts: [0, 0, 0],
+                second: { ...next, star: other, speed, turns: ['engine', 'engine'] },
+              };
+      }
 }
 
 function* gridAt(place: Place, star: Star, number: number): Generator<Plan> {
   const T = TUNING;
   const back = unit(star.start);
-  const right = beside(back, star.inside);
-  const up = beside(back, star.up);
-  for (let i = 0; i < T.sides; i++) {
-    const turn = (i * TAU) / T.sides;
-    const aside = unit(plus(times(right, cos(turn)), up, sin(turn)));
+  for (const aside of sidesOf(back, star)) {
     for (const mark of marksToward(place, aside))
       for (const early of T.early)
         for (const height of T.heights)
@@ -386,7 +448,15 @@ const otherStay = (plan: Plan): Plan => ({
 const TURNS = ['engine', 'sling', 'dodge'] as const;
 /** The same plan with every other way to turn at the two ends of its arc. */
 const withHelp = ({ plan }: Tried): Plan[] =>
-  TURNS.flatMap((a) => TURNS.map((b): Plan => ({ ...plan, turns: [a, b] }))).slice(1);
+  TURNS.flatMap((a) =>
+    TURNS.map(
+      (b): Plan => ({
+        ...plan,
+        turns: [a, b],
+        second: plan.second && { ...plan.second, turns: [a, b] },
+      }),
+    ),
+  ).slice(1);
 
 function changed(
   { track: { arrival }, ship }: Place,
@@ -408,6 +478,10 @@ function changed(
     const by = () => (some() * stride) / T.markStride;
     const [right, up] = plan.mark;
     next.mark = onRing(arrival, [right + by(), up + by()]);
+    return next;
+  }
+  if (plan.second && random() < T.atSecond) {
+    next.second = changedTurn(plan.second, moved, share, random);
     return next;
   }
   const what = random();
@@ -439,6 +513,34 @@ function changed(
     for (let i = 0; i < 3; i++) next.boosts[Math.floor(random() * 3) as 0 | 1 | 2] += 1;
   }
   return next;
+}
+
+/** The second turn with one small change. */
+function changedTurn(
+  turn: SecondTurn,
+  moved: (v: Vec) => Vec,
+  share: number,
+  random: () => number,
+): SecondTurn {
+  const what = random();
+  if (what < 0.3) return { ...turn, first: moved(turn.first) };
+  if (what < 0.6) return { ...turn, last: moved(turn.last) };
+  if (what < 0.75) return { ...turn, first: moved(turn.first), last: moved(turn.last) };
+  if (what < 0.9)
+    return { ...turn, speed: clamp(turn.speed * share, TUNING.slowest, TUNING.fastest) };
+  const [a, b] = turn.turns;
+  const other = TURNS[Math.floor(random() * TURNS.length)]!;
+  return { ...turn, turns: random() < 0.5 ? [other, b] : [a, other] };
+}
+
+/** The best routes on a clock, and after them the best of those that turn twice and are not among them. */
+export function bestOf(all: readonly Tried[], clock: Clock, count: number): Tried[] {
+  const best = routesOf(all, clock).slice(0, count);
+  const twice = routesOf(
+    all.filter((t) => t.plan.second),
+    clock,
+  ).slice(0, Math.ceil(count * TUNING.doubles));
+  return [...best, ...twice.filter((t) => !best.includes(t))];
 }
 
 /** A piece of the work, which needs nothing but the track, so that several can be done at once. */
@@ -555,29 +657,23 @@ export async function searchRoutes(
     return { finish: all.slice(0, a.length).flat(), ship: all.slice(a.length).flat() };
   };
   const helped = await both((c) =>
-    inBatches(routesOf(coarse, c).slice(0, effort.helped).flatMap(withHelp), (plans) => ({
+    inBatches(bestOf(coarse, c, effort.helped).flatMap(withHelp), (plans) => ({
       kind: 'try',
       plans,
     })),
   );
   const begun = [...coarse, ...helped.finish, ...helped.ship];
   const better = await both((c) =>
-    climbs(routesOf(begun, c).slice(0, effort.climbs), c, effort.tries, seed, 'perfect'),
+    climbs(bestOf(begun, c, effort.climbs), c, effort.tries, seed, 'perfect'),
   );
   const done = await both((c) =>
-    climbs(
-      routesOf(better[c], c).slice(0, effort.finals),
-      c,
-      effort.finalTries,
-      seed / 2,
-      'perfect',
-    ),
+    climbs(bestOf(better[c], c, effort.finals), c, effort.finalTries, seed / 2, 'perfect'),
   );
   // The leaders set out several more times, each with other dice.
   const again = await both((c) =>
     Array.from({ length: effort.rounds }, (_, i) =>
       climbs(
-        routesOf(done[c], c).slice(0, effort.leaders),
+        bestOf(done[c], c, effort.leaders),
         c,
         effort.finalTries,
         seed + (i + 1) * effort.finals,
@@ -597,18 +693,12 @@ export async function searchRoutes(
   // What a perfect pilot found, and the plainer plans that it began with, are tried by the steady one.
   const plain = await both((c) =>
     inBatches(
-      [...pool, ...routesOf(coarse, c).slice(0, effort.climbs)].map((t) => t.plan),
+      [...pool, ...bestOf(coarse, c, effort.climbs)].map((t) => t.plan),
       (plans) => ({ kind: 'steady', plans, starts: 'few' }),
     ),
   );
   const firm = await both((c) =>
-    climbs(
-      routesOf(plain[c], c).slice(0, effort.steadyClimbs),
-      c,
-      effort.steadyTries,
-      seed,
-      'steady',
-    ),
+    climbs(bestOf(plain[c], c, effort.steadyClimbs), c, effort.steadyTries, seed, 'steady'),
   );
   const held = await both((c) =>
     inBatches(
