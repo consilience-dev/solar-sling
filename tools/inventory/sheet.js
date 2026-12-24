@@ -1,6 +1,6 @@
 /* Draws the inventory from `data.js`, which `npm run inventory` writes. It has no build step. */
 {
-  const { kinds, does, happenings, parts, steps, assets, stills, laser } = window.INVENTORY;
+  const { kinds, does, happenings, checks, parts, steps, assets, stills, laser } = window.INVENTORY;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const byId = new Map(assets.map((a) => [a.id, a]));
@@ -25,15 +25,16 @@
     const n = Object.keys(steps).indexOf(step) + 1;
     return `<span class="pips" aria-hidden="true">${[1, 2, 3].map((i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
   };
-  const picture = (a, big) => {
-    const file = a.still && stills[a.still];
+  const picture = (a, big, still = a.still) => {
+    const file = still && stills[still];
     if (file)
       return `<img class="shot" src="${file}" alt="${esc(a.name)}" ${big ? '' : 'loading="lazy"'} width="640" height="360">`;
     return `<span class="shot">No picture yet</span>`;
   };
 
   // The sheet.
-  const LENSES = { step: 'how finished it is', about: 'what it is' };
+  const LENSES = { step: 'how finished it is', about: 'what it is', owner: 'who looks after it' };
+  for (const [id, { ask }] of Object.entries(checks)) LENSES[`checks.${id}`] = ask.toLowerCase();
   for (const [id, { ask }] of Object.entries(does))
     LENSES[`does.${id}`] = `does it: ${ask.toLowerCase()}`;
   for (const [id, { ask }] of Object.entries(happenings))
@@ -45,10 +46,15 @@
   /** What the lens says of an asset, or null where it has nothing to say. */
   function seen(a, lens) {
     if (lens === 'step')
-      return `${pips(a.step)}${a.step[0].toUpperCase()}${a.step.slice(1)}${a.missing ? `, ${a.missing} missing` : ''}`;
+      return (
+        a.step &&
+        `${pips(a.step)}${a.step[0].toUpperCase()}${a.step.slice(1)}${a.missing ? `, ${a.missing} missing` : ''}`
+      );
     if (lens === 'about') return esc(a.about);
+    if (lens === 'owner') return esc(a.owner);
     if (lens === 'variety') return says(a.variety);
     const [what, id] = lens.split('.');
+    if (what === 'checks') return a.checks?.[id] ? says(a.checks[id]) : null;
     if (!a.happens) return null;
     if (what === 'does') return says(a.does[id]);
     const three = a.happens[id];
@@ -68,7 +74,7 @@
   let shown = [];
   function drawSheet() {
     const lens = $('lens').value;
-    const open = assets.filter((a) => matches(a) && seen(a, lens) !== null);
+    const open = assets.filter((a) => matches(a) && (seen(a, lens) ?? null) !== null);
     $('kinds').innerHTML = [['', 'All'], ...Object.entries(kinds)]
       .map(([id, name]) => [id, name, count(open, (a) => !id || a.kind === id)])
       .filter(([id, , n]) => n || id === kind)
@@ -84,8 +90,10 @@
             .map(([s, t]) => `${pips(s)}${esc(t)}`)
             .join(' &nbsp; ')
         : id
-          ? esc((what === 'does' ? does : happenings)[id].long) +
-            ' Only things that stand in space answer this.'
+          ? esc({ does, happens: happenings, checks }[what][id].long) +
+            (id === 'flight'
+              ? ' Things that stand in space, maps and modes answer this.'
+              : ' Only things that stand in space answer this.')
           : '';
     shown = [];
     $('sheet').innerHTML =
@@ -153,8 +161,26 @@
       <h2 id="card-name">${esc(a.name)}</h2>
       <p>${esc(a.about)}</p>
       <p class="says">${esc(kinds[a.kind])}. ${a.places.map((p) => PLACES[p]).join(', ')}.</p>
-      <p class="says">${pips(a.step)}${esc(steps[a.step])}.</p>
+      ${a.step ? `<p class="says">${pips(a.step)}${esc(steps[a.step])}.</p>` : ''}
+      <p class="says">Looked after by “${esc(a.owner)}”.</p>
       ${n ? `<p class="says">${n.radius >= 1e6 ? big(n.radius) : n.radius.toLocaleString('en')} km in radius, ${big(n.mass)} times the mass of the Earth.${n.energy ? ` To blow it apart takes about ${big(n.energy)} times what the Earth would.` : ''}</p>` : ''}
+      ${
+        a.checks
+          ? `<h3>How far it has come</h3>${
+              a.far || a.near
+                ? `<div class="two">${['far', 'near']
+                    .filter((d) => a[d])
+                    .map(
+                      (d) =>
+                        `<figure>${picture(a, true, a[d])}<figcaption>From ${d === 'far' ? 'afar' : 'near'}</figcaption></figure>`,
+                    )
+                    .join('')}</div>`
+                : ''
+            }<table class="stack"><tbody>${Object.entries(a.checks)
+              .map(([c, x]) => `<tr><td class="name">${checks[c].ask}</td><td>${says(x)}</td></tr>`)
+              .join('')}</tbody></table>`
+          : ''
+      }
       <h3>Many of it?</h3><p>${says(a.variety)}</p>
       ${rows ? `<h3>What it does, and what can happen to it</h3><table class="stack"><tbody>${rows}</tbody></table>` : ''}
       <h3>What it is made of</h3>
@@ -250,8 +276,9 @@
       .join('');
   }
 
+  const checked = things.filter((a) => a.step !== 'listed');
   $('sum').textContent =
-    `${assets.length} assets. ${things.length} of them stand in space and can be flown at. ${count(assets, (a) => a.step === 'listed')} are made and in no map yet. ${count(assets, (a) => a.step === 'complete') || 'None'} can answer every question yet.`;
+    `${assets.length} assets. ${things.length} of them stand in space and can be flown at. ${count(things, (a) => a.checks.physics[0] === 'yes')} of these have their physics checked, ${count(things, (a) => a.checks.flight[0] === 'yes')} are accepted in flight, and ${checked.length} are both. ${count(things, (a) => a.step === 'complete') || 'None'} can answer every question yet.`;
   function route() {
     const at = ['ability', 'looks'].includes(location.hash.slice(1))
       ? location.hash.slice(1)

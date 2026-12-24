@@ -9,6 +9,7 @@ export {
   type Track,
 } from './orbit';
 export { flyAhead, type PathPoint, predictPath } from './predict';
+export { MOST_SCARS, type Scar, scarHeat, scarRadius } from './scars';
 export {
   createVisitor,
   crossedAt,

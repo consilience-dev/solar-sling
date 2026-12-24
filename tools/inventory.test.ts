@@ -5,10 +5,15 @@ import { ARCHETYPE_IDS } from '../src/contracts';
 import { MAPS } from '../src/pieces';
 import {
   ASSETS,
+  CHECKS,
   DOES,
+  type FlightAnswer,
   HAPPENINGS,
+  isCourse,
   isThing,
+  OWNERS,
   PARTS,
+  type PhysicsAnswer,
   PLUMBING,
   partOf,
   verdictOf,
@@ -59,6 +64,7 @@ describe('the inventory has everything', () => {
     const answers = things.flatMap((t) =>
       [
         ...all(DOES).map((d) => t.answers[d]),
+        ...all(CHECKS).map((c) => t.checks[c]),
         ...all(HAPPENINGS).flatMap((h) => all(PARTS).map((p) => partOf(t.answers[h], p))),
       ].map((a) => ({ id: t.id, says: wordsOf(a), verdict: verdictOf(a) })),
     );
@@ -99,11 +105,36 @@ describe('the inventory tells the truth', () => {
       previews.includes(`PREVIEWS[\`${name.split('-')[0]}-\${`);
     const known = (still: string) =>
       still.startsWith('ui:') ? hasPreview(still.slice(3)) : shots.has(still);
-    expect(ASSETS.filter((a) => a.still && !known(a.still)).map((a) => [a.id, a.still])).toEqual(
-      [],
+    const shown = ASSETS.flatMap((a) =>
+      [a.still, ...(isThing(a) ? [a.far, a.near] : [])].map((still) => ({ id: a.id, still })),
     );
+    expect(shown.filter(({ still }) => still && !known(still))).toEqual([]);
     // Everything that stands in space can be seen on the sheet, but for the system that no picture holds.
     expect(things.filter((t) => !t.still).map((t) => t.id)).toEqual(['system/two-suns']);
+  });
+  it('takes no yes for a check without the place where it stands', () => {
+    // These lines are the test: `npm run typecheck` fails once one of them compiles.
+    // @ts-expect-error: which part of the rulebook?
+    const physics: PhysicsAnswer = 'yes: Its size is right.';
+    // @ts-expect-error: which section of the flight notes?
+    const flight: FlightAnswer = 'yes: It flies well.';
+    expect([physics, flight].map((a) => verdictOf(a))).toEqual(['yes', 'yes']);
+  });
+  it('says of each map and mode whether it is accepted in flight, and of each asset who has it', () => {
+    const flown = ASSETS.filter((a) => a.kind === 'map' || a.kind === 'mode');
+    expect(flown.filter((a) => !isCourse(a) || !/^[A-Z].+\.$/.test(wordsOf(a.flight)))).toEqual([]);
+    expect(ASSETS.filter((a) => !OWNERS[a.owner])).toEqual([]);
+  });
+  it('calls a thing flown once physics and flight have both said yes, and not before', () => {
+    for (const t of things) {
+      const isYes = [t.checks.physics, t.checks.flight].every((a) =>
+        ['yes', 'never'].includes(verdictOf(a)),
+      );
+      expect([t.id, stepOf(t) !== 'listed']).toEqual([t.id, isYes]);
+    }
+    expect(stepOf(things.find((t) => t.id === 'body/white-dwarf')!)).toBe('flown');
+    expect(stepOf(things.find((t) => t.id === 'body/red-giant')!)).toBe('listed');
+    expect(stepOf(ASSETS.find((a) => a.kind === 'sound')!)).toBeUndefined();
   });
   it('calls an asset complete only when nothing is missing', () => {
     for (const t of things.filter((t) => stepOf(t) === 'complete')) {

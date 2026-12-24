@@ -2,11 +2,15 @@
 import {
   ASSETS,
   type Asset,
+  CHECKS,
+  type Check,
   DOES,
   type Does,
   HAPPENINGS,
   type HappeningId,
+  isCourse,
   isThing,
+  OWNERS,
   PARTS,
   type Part,
   PICTURES,
@@ -23,18 +27,16 @@ import { coloursOf, madeOf, sharedBy } from './inventory-files';
 const G = 6.674e-11;
 const EARTH = { gm: 3.986e14, radius: 6.371e6 };
 
-/**
- * How finished it is. `listed`: it is here, and nobody meets it in a flight. `flown`: a player meets it. `complete`:
- * nothing that it could do, or that could happen to it, is left without its rule, look and sound.
- */
+/** How finished it is. `complete`: nothing that it could do, be or suffer is left without its rule, look and sound. */
 export const STEPS = {
-  listed: 'Made, but in no map or mode yet',
-  flown: 'In a map or mode, with answers still missing',
-  complete: 'In a map or mode, with nothing missing',
+  listed: 'Made. Its physics is not checked, or nobody accepted it in flight',
+  flown: 'Physics checked and accepted in flight, with other answers still missing',
+  complete: 'Checked, accepted in flight, and nothing is missing',
 } as const;
 export type Step = keyof typeof STEPS;
 
 const DOES_IDS = Object.keys(DOES) as Does[];
+const CHECK_IDS = Object.keys(CHECKS) as Check[];
 const HAPPENING_IDS = Object.keys(HAPPENINGS) as HappeningId[];
 const PART_IDS = Object.keys(PARTS) as Part[];
 
@@ -42,9 +44,11 @@ const PART_IDS = Object.keys(PARTS) as Part[];
 export function missingIn(asset: Asset): string[] {
   const isOpen = (v: Verdict) => v === 'no' || v === 'part';
   const about = isOpen(verdictOf(asset.variety)) ? ['variety'] : [];
+  if (isCourse(asset)) return isOpen(verdictOf(asset.flight)) ? [...about, 'flight'] : about;
   if (!isThing(asset)) return about;
   return [
     ...about,
+    ...CHECK_IDS.filter((c) => isOpen(verdictOf(asset.checks[c]))),
     ...DOES_IDS.filter((d) => isOpen(verdictOf(asset.answers[d]))),
     ...HAPPENING_IDS.flatMap((h) =>
       PART_IDS.filter((p) => isOpen(verdictOf(partOf(asset.answers[h], p)))).map(
@@ -53,10 +57,13 @@ export function missingIn(asset: Asset): string[] {
     ),
   ];
 }
-export function stepOf(asset: Asset): Step {
-  if (asset.places.every((p) => p === 'shelf')) return 'listed';
-  // Whether a sky, a sound or a map is finished is for people to say: no answers here could tell.
-  return !isThing(asset) || missingIn(asset).length > 0 ? 'flown' : 'complete';
+/** None for a sky or a sound: whether one is finished is for people to say, and no answer here could tell. */
+export function stepOf(asset: Asset): Step | undefined {
+  const missing = missingIn(asset);
+  if (isCourse(asset)) return missing.includes('flight') ? 'listed' : 'flown';
+  if (!isThing(asset)) return undefined;
+  if (missing.includes('physics') || missing.includes('flight')) return 'listed';
+  return missing.length > 0 ? 'flown' : 'complete';
 }
 
 /** Joules that take a ball apart against its own weight, if it is equally dense all through. Truly dense cores need more. */
@@ -107,6 +114,7 @@ export function rowOf(asset: Asset) {
   const numbers = NUMBERS.get(id);
   return {
     ...{ id, kind, name, about, places, files, still },
+    owner: OWNERS[asset.owner],
     step: stepOf(asset),
     missing: missingIn(asset).length,
     variety: told(asset.variety),
@@ -114,7 +122,10 @@ export function rowOf(asset: Asset) {
     shaders: madeOf(asset).filter((f) => f.endsWith('.glsl')).length,
     colours: coloursOf(asset),
     numbers: numbers && short(numbers),
+    ...(isCourse(asset) && { checks: { flight: told(asset.flight) } }),
     ...(isThing(asset) && {
+      ...{ far: asset.far, near: asset.near },
+      checks: Object.fromEntries(CHECK_IDS.map((c) => [c, told(asset.checks[c])])),
       does: Object.fromEntries(DOES_IDS.map((d) => [d, told(asset.answers[d])])),
       happens: Object.fromEntries(
         HAPPENING_IDS.map((h) => [h, PART_IDS.map((p) => told(partOf(asset.answers[h], p)))]),
@@ -125,6 +136,6 @@ export function rowOf(asset: Asset) {
 export type Row = ReturnType<typeof rowOf>;
 export const everything = () => ({
   ...{ kinds: { ...THINGS, ...PICTURES }, does: DOES, happenings: HAPPENINGS, parts: PARTS },
-  steps: STEPS,
+  ...{ checks: CHECKS, steps: STEPS },
   assets: ASSETS.map(rowOf),
 });

@@ -3,63 +3,20 @@
 // outGas: hydrogen, oxygen, how much dust hides the far stars, starlight scattered by dust.
 #include <common>
 #include <noise>
-uniform vec3 uShip;       // thousands of light-years from the galactic centre
-uniform vec3 uSeed;
-uniform float uArmTurn;
+uniform sampler2D uStars; // what march.frag.glsl summed up: old starlight and its heat, young starlight and its heat
+uniform sampler2D uDust;  // and gas, how much dust is in the way, light scattered by it
+uniform vec2 uSummed;     // scale from a pixel here to a place in those two, and the offset of the border around them
 uniform vec2 uGain;       // brings the light of this place into display range, and the level below which it sinks
 uniform vec2 uClouds;     // strength of the painted hydrogen and oxygen clouds
 uniform vec4 uPieceAt[PIECES];   // direction, angular radius
 uniform vec4 uPieceLook[PIECES]; // kind, seed, tilt, strength
 uniform vec3 uMood;       // factors on the painted clouds, the glow of the galaxy, and its dust lanes
-uniform vec2 uCentre;     // width and height of the galaxy's glow in this sky, 1 = as the model has it
 uniform vec4 uHeroAt;     // the subject of this place: direction, angular radius
 uniform vec4 uHeroLook;   // its number, noise offset, tilt, flattening
 uniform vec2 uHeroStars;  // temperature of its stars in 10,000 K, a random number
 in vec3 vRay;
 layout(location = 0) out vec4 outLight;
 layout(location = 1) out vec4 outGas;
-
-#include <galaxy>
-
-
-// One series of stops is spaced for the clouds around the ship, the other crowds around the point
-// nearest to the galactic centre. The march takes them in order.
-struct Sum { float old; float oldHeat; float young; float youngHeat; float gas; float tau; float haze; };
-
-void march(vec3 d, out Sum s) {
-  s = Sum(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-  float closest = -dot(uShip, d);
-  float miss = max(length(uShip + d * closest), MISS_MIN);
-  float a0 = asinh(-closest / miss);
-  float a1 = asinh((MARCH_FAR - closest) / miss);
-  float nearSize = MARCH_NEAR * (length(uShip) + CLOUD_CORE);
-  float nearSpan = log(1.0 + MARCH_FAR / nearSize);
-  float i = 1.0;
-  float j = 1.0;
-  float t = 0.0;
-  for (int n = 0; n < 2 * HALF_STEPS - 1; n++) {
-    float ti = nearSize * (exp(i / float(HALF_STEPS) * nearSpan) - 1.0);
-    float tj = closest + miss * sinh(mix(a0, a1, j / float(HALF_STEPS)));
-    float next;
-    if (ti < tj) { next = ti; i += 1.0; } else { next = tj; j += 1.0; }
-    float dt = max(next - t, 0.0);
-    Galaxy g = galaxyAt(uShip + d * (t + 0.5 * dt));
-    float block = g.dust * dt;
-    // The nearest stars are drawn as points, so only light from farther away counts as glow.
-    float far = (t + 0.5 * dt) / (t + 0.5 * dt + RESOLVED * nearSize / MARCH_NEAR);
-    float seen = exp(-s.tau - 0.5 * block) * dt * far * far;
-    // Dust takes blue light first, which looks like a lower temperature.
-    float cooled = 1.0 - REDDEN * (1.0 - exp(-s.tau));
-    s.old += g.old * seen;
-    s.oldHeat += g.old * seen * g.oldK * 1e-4 * cooled;
-    s.young += g.young * seen;
-    s.youngHeat += g.young * seen * YOUNG_K * 1e-4 * cooled;
-    s.gas += g.gas * seen;
-    s.haze += exp(-s.tau) * (1.0 - exp(-block)) * (g.old + 2.0 * g.young);
-    s.tau += block;
-    t = next;
-  }
-}
 
 // Tangent-plane coordinates of d around a set piece, in units of its radius. z is 0 behind it.
 vec3 pieceSpace(vec3 d, vec4 at, float tilt) {
@@ -102,22 +59,21 @@ void addPiece(vec3 d, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
   }
 }
 
+#include <skybrush>
 #include <skyhero>
 
 void main() {
   vec3 d = normalize(vRay);
-  // Brush texture: bend the line of sight a little, in streaks along the band.
-  vec3 stroke = vec3(d.x, d.y * 2.6, d.z) * STROKE_SCALE + uSeed.zxy;
-  vec3 bend = vec3(snoise(stroke), snoise(stroke + 31.7), snoise(stroke + 67.1)) +
-              0.5 * vec3(snoise(stroke * 2.3 + 11.0), snoise(stroke * 2.3 + 43.0), snoise(stroke * 2.3 + 83.0));
-  Sum s;
-  march(normalize(d / vec3(uCentre, 1.0) + STROKE * bend), s);
+  vec3 bend = brush(d);
+  vec2 summed = gl_FragCoord.xy * uSummed.x + uSummed.y;
+  vec4 stars = textureLod(uStars, summed, 0.0);
+  vec3 dust = textureLod(uDust, summed, 0.0).xyz;
 
   // A painter's contrast: the darkest parts of the glow sink a little, the bright ones stay.
-  float level = uGain.x * (s.old + s.young);
+  float level = uGain.x * (stars.x + stars.z);
   float gain = uGain.x * pow(level / (level + uGain.y), CONTRAST);
-  vec4 light = uMood.y * gain * vec4(s.old, s.oldHeat, s.young, s.youngHeat);
-  vec4 gas = vec4(uMood.y * uGain.x * s.gas, 0.0, GALAXY_HIDE * s.tau, uMood.y * gain * s.haze);
+  vec4 light = uMood.y * gain * stars;
+  vec4 gas = vec4(uMood.y * uGain.x * dust.x, 0.0, GALAXY_HIDE * dust.y, uMood.y * gain * dust.z);
 
   // Brushed dust lanes along the band, in front of the glow.
   vec3 along = vec3(d.x, d.y * LANE_STRETCH, d.z) * LANE_SCALE + 0.35 * bend + uSeed.yxz;
@@ -144,6 +100,15 @@ void main() {
   gas.y += uClouds.y * cloud * lit * (0.1 + 2.8 * vein) * hot;
   gas.w += CLOUD_HAZE * mix(0.012, 1.0, uMood.x) * smoothstep(0.35, 0.8, body) * (0.15 + 0.85 * cover) * (0.3 + 1.6 * vein);
 
+  // Threads and torn edges down to what a fine display can show, along the folds that the clouds have already.
+  vec3 q = p * THREAD_SCALE + 0.6 * bend;
+  float thread = ridgedFbm(q + 0.8 * vec3(fbm(q * 0.7 + 3.0, 3), fbm(q * 0.7 + 19.0, 3), 0.0), 6);
+  float torn = fbm(q * 2.6 + 41.0, 5);
+  // Some of the gas stays calm: a sky that is busy everywhere has nothing to look at.
+  float calm = smoothstep(0.38, 0.6, fbm(d * 1.4 + uSeed.zyx + 9.0, 3));
+  float fine = mix(1.0, (0.3 + THREAD_GAIN * thread * thread) * (0.55 + 0.9 * smoothstep(0.3, 0.7, torn)), THREADS * mix(0.3, 1.0, calm));
+  gas.xyw *= fine;
+
   vec4 farLight = vec4(0.0);
   vec4 farGas = vec4(0.0);
   for (int i = 0; i < PIECES; i++) {
@@ -159,7 +124,7 @@ void main() {
     farGas.x += COMPANION * 0.7 * bar * smoothstep(0.6, 0.72, n);
   }
   addHero(d, light, gas);
-  float clear = exp(-s.tau);
+  float clear = exp(-dust.y);
   light += farLight * clear;
   gas.xyw += farGas.xyw * clear;
 

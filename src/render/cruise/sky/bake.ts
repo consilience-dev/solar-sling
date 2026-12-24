@@ -5,7 +5,6 @@ import {
   LinearMipmapLinearFilter,
   Matrix3,
   Mesh,
-  NearestFilter,
   NoBlending,
   OrthographicCamera,
   PlaneGeometry,
@@ -29,24 +28,41 @@ import {
   skyPieces,
 } from './galaxy';
 import bakeFrag from './glsl/bake.frag.glsl?raw';
+import brushChunk from './glsl/brush.glsl?raw';
 import copyFrag from './glsl/copy.frag.glsl?raw';
 import faceVert from './glsl/face.vert.glsl?raw';
 import galaxyChunk from './glsl/galaxy.glsl?raw';
 import heroChunk from './glsl/hero.glsl?raw';
+import marchFrag from './glsl/march.frag.glsl?raw';
 import { type PlaceLook, placeLook } from './place';
 
-/** `bands`: a face is baked in this many strips, one per frame, so that no frame does much work. */
+interface BakeSpec {
+  size: number;
+  light: number;
+  steps: number;
+  octaves: number;
+  sumBands: number;
+  bands: number;
+}
+
+/**
+ * `size` is that of the gas, `light` that of the starlight, which is smooth and gets by with less. `sumBands` and
+ * `bands`: the starlight of a face is summed in this many strips, then its gas is painted in that many, one strip per
+ * frame, so that no frame does much work.
+ */
 export const BAKE_TIERS = {
-  low: { size: 256, steps: 24, octaves: 2, bands: 1 },
-  medium: { size: 512, steps: 24, octaves: 3, bands: 2 },
-  high: { size: 512, steps: 40, octaves: 3, bands: 2 },
-  ultra: { size: 1024, steps: 40, octaves: 4, bands: 8 },
-} satisfies Record<QualityTier, { size: number; steps: number; octaves: number; bands: number }>;
+  low: { size: 256, light: 256, steps: 24, octaves: 2, sumBands: 1, bands: 1 },
+  medium: { size: 768, light: 384, steps: 24, octaves: 3, sumBands: 1, bands: 3 },
+  high: { size: 1024, light: 512, steps: 40, octaves: 3, sumBands: 2, bands: 4 },
+  ultra: { size: 1536, light: 768, steps: 40, octaves: 4, sumBands: 4, bands: 8 },
+} satisfies Record<QualityTier, BakeSpec>;
 
 /** A small quick version, drawn at once so the leg can start before the real one is ready. */
-const PREVIEW = { size: 64, steps: 24, octaves: 2, bands: 1 };
+const PREVIEW = { size: 64, light: 64, steps: 24, octaves: 2, sumBands: 1, bands: 1 };
 
 const TUNING = {
+  /** Pixels around a face of summed starlight, so that a sample at its edge agrees with the next face. */
+  border: 2,
   seedSpread: 40,
   /** Strength of the painted hydrogen and oxygen clouds per region, by distance from the centre in ly. */
   clouds: [
@@ -123,6 +139,10 @@ const MODEL = {
   CLOUD_LATITUDE: '7.0',
   THIN_GAS: '0.028',
   CLOUD_HAZE: '0.45',
+  /** Fine threads in the painted clouds: how many, how bright against the gaps, and how much of all this there is. */
+  THREAD_SCALE: '4.5',
+  THREAD_GAIN: '3.0',
+  THREADS: '0.85',
   CLUSTER_K: '0.52',
   SPIRAL_TILT: '0.5',
   COMPANION: '0.4',
@@ -148,13 +168,24 @@ export interface SkyMaps {
 
 interface Job {
   maps: SkyMaps;
-  spec: { size: number; steps: number; octaves: number; bands: number };
+  spec: BakeSpec;
   radiusLy: number;
   lateral: number;
   look: PlaceLook;
   step: number;
   done: boolean;
 }
+
+/** WebGL can draw to two textures at once, but three.js cannot do that for cube faces. */
+const makePair = (size: number): WebGLRenderTarget =>
+  new WebGLRenderTarget(size, size, {
+    count: 2,
+    format: RGBAFormat,
+    type: HalfFloatType,
+    minFilter: LinearFilter,
+    magFilter: LinearFilter,
+    depthBuffer: false,
+  });
 
 export const makeCube = (size: number): WebGLCubeRenderTarget => {
   const cube = new WebGLCubeRenderTarget(size, {
@@ -179,6 +210,8 @@ export class SkyBaker {
   private readonly jobs: Job[];
   private readonly pieces: SkyPiece[];
   private readonly scratch: WebGLRenderTarget;
+  private readonly sums: WebGLRenderTarget;
+  private readonly march: ShaderMaterial;
   private readonly bake: ShaderMaterial;
   private readonly copy: ShaderMaterial;
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -190,10 +223,13 @@ export class SkyBaker {
     from?: SkyPlace,
   ) {
     const spec = BAKE_TIERS[ctx.quality.tier];
-    const maps = (size: number): SkyMaps => ({ light: makeCube(size), gas: makeCube(size) });
-    this.preview = maps(PREVIEW.size);
-    this.start = maps(spec.size);
-    this.end = maps(spec.size);
+    const maps = ({ size, light }: BakeSpec): SkyMaps => ({
+      light: makeCube(light),
+      gas: makeCube(size),
+    });
+    this.preview = maps(PREVIEW);
+    this.start = maps(spec);
+    this.end = maps(spec);
     this.pieces = skyPieces(backdrop.seed);
     const start = {
       radiusLy: backdrop.radiusLyFrom,
@@ -210,57 +246,60 @@ export class SkyBaker {
       { maps: this.start, spec, ...start, step: 0, done: false },
       { maps: this.end, spec, ...end, step: 0, done: false },
     ];
-    // WebGL can draw to two textures at once, but three.js cannot do that for cube faces.
-    this.scratch = new WebGLRenderTarget(spec.size, spec.size, {
-      count: 2,
-      format: RGBAFormat,
-      type: HalfFloatType,
-      minFilter: NearestFilter,
-      magFilter: NearestFilter,
-      depthBuffer: false,
-    });
+    this.scratch = makePair(spec.size);
+    this.sums = makePair(spec.light + 2 * TUNING.border);
 
     ctx.registerChunk('galaxy', galaxyChunk);
+    ctx.registerChunk('skybrush', brushChunk);
     ctx.registerChunk('skyhero', heroChunk);
     const rng = makeRng(backdrop.seed).fork('sky');
     const spread = TUNING.seedSpread;
     const slots = pieceUniforms([]);
-    this.bake = new ShaderMaterial({
-      glslVersion: GLSL3,
-      vertexShader: faceVert,
-      fragmentShader: ctx.glsl(bakeFrag),
-      uniforms: {
-        uFace: { value: new Matrix3() },
+    const uSeed = {
+      value: new Vector3(rng.range(0, spread), rng.range(0, spread), rng.range(0, spread)),
+    };
+    const pass = (fragmentShader: string, uniforms: ShaderMaterial['uniforms'], defines = {}) =>
+      new ShaderMaterial({
+        glslVersion: GLSL3,
+        vertexShader: faceVert,
+        fragmentShader,
+        uniforms: { uFace: { value: new Matrix3() }, uWide: { value: 1 }, ...uniforms },
+        defines,
+        depthTest: false,
+        depthWrite: false,
+        blending: NoBlending,
+      });
+    const model = { ...MODEL, PIECES: MAX_PIECES, HALF_STEPS: 1, CLOUD_OCTAVES: 1 };
+    this.march = pass(
+      ctx.glsl(marchFrag),
+      {
+        uSeed,
         uShip: { value: new Vector3() },
-        uSeed: {
-          value: new Vector3(rng.range(0, spread), rng.range(0, spread), rng.range(0, spread)),
-        },
         // The arms belong to the galaxy, not to the leg.
         uArmTurn: { value: 0.55 },
+        uCentre: { value: new Vector2(1, 1) },
+      },
+      { ...model },
+    );
+    this.bake = pass(
+      ctx.glsl(bakeFrag),
+      {
+        uSeed,
+        uStars: { value: this.sums.textures[0] },
+        uDust: { value: this.sums.textures[1] },
+        uSummed: { value: new Vector2() },
         uGain: { value: new Vector2() },
         uClouds: { value: new Vector2() },
         uPieceAt: { value: slots.at },
         uPieceLook: { value: slots.look },
         uMood: { value: new Vector3() },
-        uCentre: { value: new Vector2(1, 1) },
         uHeroAt: { value: new Vector4() },
         uHeroLook: { value: new Vector4() },
         uHeroStars: { value: new Vector2() },
       },
-      defines: { ...MODEL, PIECES: MAX_PIECES, HALF_STEPS: 1, CLOUD_OCTAVES: 1 },
-      depthTest: false,
-      depthWrite: false,
-      blending: NoBlending,
-    });
-    this.copy = new ShaderMaterial({
-      glslVersion: GLSL3,
-      vertexShader: faceVert,
-      fragmentShader: copyFrag,
-      uniforms: { uFace: { value: new Matrix3() }, uSource: { value: null } },
-      depthTest: false,
-      depthWrite: false,
-      blending: NoBlending,
-    });
+      { ...model },
+    );
+    this.copy = pass(copyFrag, { uSource: { value: null }, uShare: { value: new Vector2() } });
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.bake);
     this.quad.frustumCulled = false;
   }
@@ -276,10 +315,21 @@ export class SkyBaker {
   advance(): boolean {
     const job = this.jobs.find((j) => !j.done);
     if (!job) return false;
-    const { bands } = job.spec;
-    this.strip(job, Math.floor(job.step / bands), job.step % bands);
+    const { sumBands, bands } = job.spec;
+    const strips = sumBands + bands;
+    const face = Math.floor(job.step / strips);
+    const strip = job.step % strips;
+    const { renderer } = this.ctx;
+    const before = renderer.getRenderTarget();
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    if (strip < sumBands) this.sum(job, face, strip);
+    else this.paint(job, face, strip - sumBands);
+    if (strip === strips - 1) this.keep(job, face);
+    renderer.setRenderTarget(before);
+    renderer.autoClear = autoClear;
     job.step++;
-    job.done = job.step === 6 * bands;
+    job.done = job.step === FACES.length * strips;
     return true;
   }
 
@@ -303,52 +353,74 @@ export class SkyBaker {
     }
   }
 
-  private strip(job: Job, face: number, band: number): void {
-    const { renderer } = this.ctx;
-    const { bake, copy, quad, scratch } = this;
-    const { size, steps, octaves, bands } = job.spec;
-    const before = renderer.getRenderTarget();
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = false;
+  /** Draws one of a target's strips. The preview fills only a corner of it. */
+  private strip(
+    material: ShaderMaterial,
+    target: WebGLRenderTarget,
+    { steps, octaves }: BakeSpec,
+    [size, band, bands]: readonly [number, number, number],
+  ): void {
+    const defines = material.defines!;
+    if (defines.HALF_STEPS !== steps / 2 || defines.CLOUD_OCTAVES !== octaves) {
+      defines.HALF_STEPS = steps / 2;
+      defines.CLOUD_OCTAVES = octaves;
+      material.needsUpdate = true;
+    }
+    const height = size / bands;
+    target.viewport.set(0, 0, size, size);
+    target.scissor.set(0, band * height, size, height);
+    target.scissorTest = true;
+    this.quad.material = material;
+    this.ctx.renderer.setRenderTarget(target);
+    this.ctx.renderer.render(this.quad, this.camera);
+  }
 
-    const u = bake.uniforms;
+  /** The light of the galaxy's stars and the dust in front of it: most of the work. */
+  private sum(job: Job, face: number, band: number): void {
+    const { light, sumBands } = job.spec;
+    const u = this.march.uniforms;
+    const wide = light + 2 * TUNING.border;
     (u.uFace!.value as Matrix3).fromArray([...FACES[face]!]);
+    u.uWide!.value = wide / light;
     galacticPosition(job.radiusLy, job.lateral, u.uShip!.value as Vector3);
+    u.uCentre!.value = job.look.centre;
+    this.strip(this.march, this.sums, job.spec, [wide, band, sumBands]);
+  }
+
+  /** Everything that is painted over that: clouds, clusters, other galaxies, the subject of the place. */
+  private paint(job: Job, face: number, band: number): void {
+    const { size, light, bands } = job.spec;
+    const u = this.bake.uniforms;
+    (u.uFace!.value as Matrix3).fromArray([...FACES[face]!]);
+    const across = this.sums.width;
+    (u.uSummed!.value as Vector2).set(light / size / across, TUNING.border / across);
     skyGain(job.radiusLy, u.uGain!.value as Vector2);
     cloudStrength(job.radiusLy, u.uClouds!.value as Vector2);
     const slots = pieceUniforms(job.look.pieces);
     u.uPieceAt!.value = slots.at;
     u.uPieceLook!.value = slots.look;
     u.uMood!.value = job.look.mood;
-    u.uCentre!.value = job.look.centre;
     u.uHeroAt!.value = job.look.heroAt;
     u.uHeroLook!.value = job.look.heroLook;
     u.uHeroStars!.value = job.look.heroStars;
-    if (bake.defines!.HALF_STEPS !== steps / 2 || bake.defines!.CLOUD_OCTAVES !== octaves) {
-      bake.defines!.HALF_STEPS = steps / 2;
-      bake.defines!.CLOUD_OCTAVES = octaves;
-      bake.needsUpdate = true;
-    }
-    const height = size / bands;
-    scratch.viewport.set(0, 0, size, size);
-    scratch.scissor.set(0, band * height, size, height);
-    scratch.scissorTest = true;
-    quad.material = bake;
-    renderer.setRenderTarget(scratch);
-    renderer.render(quad, this.camera);
+    this.strip(this.bake, this.scratch, job.spec, [size, band, bands]);
+  }
 
-    if (band === bands - 1) {
-      quad.material = copy;
-      [job.maps.light, job.maps.gas].forEach((cube, i) => {
-        copy.uniforms.uSource!.value = scratch.textures[i];
-        // The smaller levels are made once, after the last face.
-        cube.texture.generateMipmaps = face === FACES.length - 1;
-        renderer.setRenderTarget(cube, face);
-        renderer.render(quad, this.camera);
-      });
-    }
-    renderer.setRenderTarget(before);
-    renderer.autoClear = autoClear;
+  /** Copies a finished face into the cubes. */
+  private keep(job: Job, face: number): void {
+    const { copy, quad, scratch } = this;
+    const { renderer } = this.ctx;
+    quad.material = copy;
+    [job.maps.light, job.maps.gas].forEach((cube, i) => {
+      copy.uniforms.uSource!.value = scratch.textures[i];
+      (copy.uniforms.uShare!.value as Vector2).setScalar(
+        job.spec.size / cube.width / scratch.width,
+      );
+      // The smaller levels are made once, after the last face.
+      cube.texture.generateMipmaps = face === FACES.length - 1;
+      renderer.setRenderTarget(cube, face);
+      renderer.render(quad, this.camera);
+    });
   }
 
   dispose(): void {
@@ -357,6 +429,8 @@ export class SkyBaker {
       maps.gas.dispose();
     }
     this.scratch.dispose();
+    this.sums.dispose();
+    this.march.dispose();
     this.bake.dispose();
     this.copy.dispose();
     this.quad.geometry.dispose();

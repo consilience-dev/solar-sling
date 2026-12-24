@@ -29,6 +29,7 @@ export class AutoQuality {
   tier: QualityTier = 'high';
   private chosen: QualityTier = 'high';
   private start = 1;
+  private display = 1;
   private readonly resolution = new DynamicResolution(1, 1);
   private average = 0;
   private slowestMs = 0;
@@ -38,11 +39,34 @@ export class AutoQuality {
   private holdMs = TUNING.holdMs;
   private hasTried = false;
 
+  /** Not `isMeasured`: nothing tells whether the machine has room, so everything is drawn from the start. */
+  constructor(private readonly isMeasured = true) {}
+
+  /** Share of the world's own pixels that is drawn. */
   get scale(): number {
     return this.resolution.scale;
   }
+  /** Pixels of the world for each CSS pixel. */
+  get density(): number {
+    return this.scale * this.ownDensity(this.tier);
+  }
   get isLowered(): boolean {
     return this.tier !== this.chosen;
+  }
+
+  /** The display's pixels for each CSS pixel. */
+  setDisplay(dpr: number): void {
+    if (dpr === this.display) return;
+    this.display = dpr;
+    this.enter(this.tier, this.firstScale(this.tier));
+  }
+
+  /** A fine display starts as a plain one does and gets its pixels when the machine turns out to have room for them. */
+  private firstScale(tier: QualityTier): number {
+    return this.isMeasured ? Math.min(this.start, 1 / this.ownDensity(tier)) : this.start;
+  }
+  private ownDensity(tier: QualityTier): number {
+    return Math.min(this.display, TIERS[tier].maxWorldDpr);
   }
 
   /** Start over from what the player chose. */
@@ -81,7 +105,7 @@ export class AutoQuality {
       return this.restore();
     }
     const next = TUNING.order[TUNING.order.indexOf(this.tier) - 1];
-    if (next) return this.enter(next, this.scale);
+    if (next) return this.enter(next, this.density / this.ownDensity(next));
     if (!isFutile) return 'none';
     this.heldMs = this.holdMs;
     this.holdMs *= 2;
@@ -97,17 +121,18 @@ export class AutoQuality {
   private raise(): QualityChange {
     this.raiseAfterMs *= 2;
     const next = TUNING.order[TUNING.order.indexOf(this.tier) + 1]!;
-    return this.enter(next, TIERS[next].resolution.min);
+    return this.enter(next, 0);
   }
 
   private restore(): QualityChange {
     this.slowestMs = 0;
     this.average = 0;
-    return this.enter(this.chosen, this.start);
+    return this.enter(this.chosen, this.firstScale(this.chosen));
   }
 
   private enter(tier: QualityTier, scale: number): QualityChange {
-    const { min, max } = TIERS[tier].resolution;
+    const { max } = TIERS[tier].resolution;
+    const min = Math.min(max, TIERS[tier].resolution.min / Math.max(1, this.ownDensity(tier)));
     const isSame = tier === this.tier;
     this.tier = tier;
     this.idleMs = 0;
