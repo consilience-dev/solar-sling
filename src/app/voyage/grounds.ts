@@ -7,6 +7,13 @@ import { ground, voyage } from '@/sim';
  * A file of the page, unpacked by the browser itself. It holds its bytes as base64 text, because the host of the page
  * refuses to hand out binary files of a kind that it does not know.
  */
+const files = new Map<string, Promise<Uint8Array>>();
+/** Each file is fetched once, for the ground of Mars stays when another star is opened. */
+function inflated(url: string): Promise<Uint8Array> {
+  const known = files.get(url) ?? inflate(url);
+  files.set(url, known);
+  return known;
+}
 async function inflate(url: string): Promise<Uint8Array> {
   const answer = await fetch(url);
   if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
@@ -42,10 +49,10 @@ export async function loadGrounds(tell: (share: number) => void): Promise<Loaded
     return x;
   };
   const planets = await Promise.all(
-    worlds.map(async ([body, { files, paint, ...rest }]): Promise<Planetary> => {
+    worlds.map(async ([body, { files: parts, paint, ...rest }]): Promise<Planetary> => {
       const maps = await Promise.all(
-        files.map(async ({ file, ...head }) =>
-          step(ground.unpackHeights(await inflate(`./ground/${file}`), head)),
+        parts.map(async ({ file, ...head }) =>
+          step(ground.unpackHeights(await inflated(`./ground/${file}`), head)),
         ),
       );
       return { body: body.id, paint, spec: { ...rest, maps }, sun: sunOf(body) };

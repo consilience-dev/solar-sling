@@ -78,12 +78,12 @@ const loading = make('div', { className: 'loading' }, 'Fetching Mars', make('b',
 page.append(loading);
 /** `#1-abc` in the address of the page is another star to fly to. Every one that anybody can write down is there. */
 const wanted = /#(1-[0-9a-z]{1,7})/.exec(location.hash)?.[1] ?? TUNING.system;
-voyage.openSystem(wanted);
-const made = voyage.SYSTEMS.at(-1)!;
-/** Its best place to go: a living world, or else one with ground, or else a giant. */
-const best = [...made.bodies]
-  .filter((b) => b.kind !== 'star')
-  .sort((a, b) => worth(b) - worth(a))[0]!;
+let made = voyage.openSystem(wanted);
+let best = bestOf(made);
+/** The best place to go: a living world, or else one with ground, or else a giant. */
+function bestOf(system: voyage.StarSystem): voyage.Body {
+  return system.bodies.filter((b) => b.kind !== 'star').sort((a, b) => worth(b) - worth(a))[0]!;
+}
 function worth(body: voyage.Body): number {
   const world = body.world;
   return world?.hasLife ? 3 : body.kind === 'rock' ? (world?.air ? 2 : 1) : 0;
@@ -91,20 +91,26 @@ function worth(body: voyage.Body): number {
 const isStepped = location.hash.includes('step');
 
 const { game, view } = await openVoyage(canvas, defaultQuality('high'));
-const loaded = await loadGrounds((share) => {
-  bar.style.width = `${100 * share}%`;
-});
+const fetchGrounds = () =>
+  loadGrounds((share) => {
+    bar.style.width = `${100 * share}%`;
+  });
+let loaded = await fetchGrounds();
 let tiles: TileSource;
-const own = () => {
-  tiles = new OwnTiles(loaded.planets, isStepped ? 1000 : 1);
-  view.load({ ...loaded, tiles });
-};
-if (isStepped) own();
-else {
+function useGrounds(): void {
+  const own = () => {
+    tiles = new OwnTiles(loaded.planets, isStepped ? 1000 : 1);
+    view.load({ ...loaded, tiles });
+  };
+  if (isStepped) {
+    own();
+    return;
+  }
   // A browser that refuses helpers still gets its ground, a piece in each frame.
   tiles = new HelperTiles(loaded.planets, own);
   view.load({ ...loaded, tiles });
 }
+useGrounds();
 
 const resize = () =>
   game.resize(
@@ -115,12 +121,15 @@ const resize = () =>
 addEventListener('resize', resize);
 resize();
 
-const bodies = voyage.SYSTEMS.flatMap((s) => s.bodies.map((b) => ({ body: b, system: s.name })));
+const listBodies = () => voyage.SYSTEMS.flatMap((s) => s.bodies.map((body) => ({ body })));
+let bodies = listBodies();
 let target = TUNING.target;
 let state = voyage.createVoyage(TUNING.start, loaded.grounds, 0, undefined, TUNING.toward);
 let shown = state;
 const last = { at: [...state.at], nose: [...state.nose], up: [...state.up], system: state.system };
 let isWatching = false;
+/** While the worlds of another star are being built, nothing flies. */
+let isOpening = false;
 let watched = 0;
 let time = 0;
 let left = 0;
@@ -142,13 +151,19 @@ const mark = make('div', { className: 'mark' }, make('i'), make('span'));
 const note = make('div', { className: 'note' });
 const proof = make('div', { className: 'proof' });
 const pick = make('select', { ariaLabel: 'Where to' });
-for (const system of voyage.SYSTEMS) {
-  const group = make('optgroup', { label: `System of ${system.name}` });
-  for (const { body } of bodies.filter((b) => b.system === system.name))
-    group.append(make('option', { value: body.id }, body.name));
-  pick.append(group);
+function fillPick(): void {
+  pick.replaceChildren(
+    ...voyage.SYSTEMS.map((system) =>
+      make(
+        'optgroup',
+        { label: `System of ${system.name}` },
+        ...system.bodies.map((body) => make('option', { value: body.id }, body.name)),
+      ),
+    ),
+  );
+  pick.value = target;
 }
-pick.value = target;
+fillPick();
 pick.onchange = () => {
   target = pick.value;
   pick.blur();
@@ -165,15 +180,18 @@ const tools = make(
   button('Start again', 'R', 'again'),
   button('Keys', 'H', 'help'),
 );
+const about = make('p');
+const toMade = make('button', { type: 'button', onclick: () => watch(best.id) });
+function tellOfMade(): void {
+  about.textContent = `One flight without a break. Mars is real and measured, and so are the sizes and distances of the known planets. ${made.name} is made up from what is known of real planets, and there are as many more as you want. The higher you are, the faster you can go.`;
+  toMade.textContent = `Watch: ${best.name}`;
+}
+tellOfMade();
 const card = make(
   'section',
   { className: 'card' },
   make('h1', {}, 'From the ground of Mars to any other world'),
-  make(
-    'p',
-    {},
-    `One flight without a break. Mars is real and measured, and so are the sizes and distances of the known planets. ${made.name} is made up from what is known of real planets, like as many other stars as you want. The higher you are, the faster you can go.`,
-  ),
+  about,
   make(
     'div',
     { className: 'go' },
@@ -183,7 +201,7 @@ const card = make(
       { type: 'button', onclick: () => watch(TUNING.giant) },
       'Watch: down into Jupiter',
     ),
-    make('button', { type: 'button', onclick: () => watch(best.id) }, `Watch: ${best.name}`),
+    toMade,
     make('button', { type: 'button', onclick: () => hideCard() }, 'Fly it yourself'),
     make('button', { type: 'button', onclick: () => another(true) }, 'Another living world'),
     make('button', { type: 'button', onclick: () => another(false) }, 'Any other star'),
@@ -252,15 +270,39 @@ function watch(body: string): void {
   pick.value = target;
   isWatching = true;
 }
-/** Opens the page again with a star that nobody has seen yet. */
-function another(isLiving: boolean): void {
+/** Puts a star that nobody has seen yet in the place of the made one. The ship begins again on Mars. */
+async function another(isLiving: boolean): Promise<void> {
+  if (isOpening) return;
   let star = '';
   for (let i = 0; i < TUNING.tries; i++) {
     star = `1-${Math.floor(Math.random() * TUNING.stars).toString(36)}`;
     if (!isLiving || voyage.hasLife(star)) break;
   }
-  location.hash = `#${star}`;
-  location.reload();
+  await openStar(star);
+}
+async function openStar(star: string): Promise<void> {
+  isOpening = true;
+  loading.firstChild!.textContent = 'Building the worlds of a new star';
+  page.append(loading);
+  // The picture of that has to be there before the work begins.
+  await new Promise((go) => setTimeout(go, 50));
+  voyage.SYSTEMS.splice(voyage.SYSTEMS.indexOf(made), 1);
+  made = voyage.openSystem(star);
+  best = bestOf(made);
+  bodies = listBodies();
+  target = best.id;
+  fillPick();
+  tellOfMade();
+  if (tiles instanceof HelperTiles) tiles.close();
+  loaded = await fetchGrounds();
+  useGrounds();
+  begin();
+  if (isStepped) frame(0);
+  else await getReady();
+  view.jump();
+  loading.remove();
+  before = null;
+  isOpening = false;
 }
 function run(command: Command): void {
   if (command === 'help') {
@@ -435,13 +477,16 @@ let before: number | null = null;
 const loop = (ms: number) => {
   const dt = before === null ? 0 : (ms - before) / 1000;
   before = ms;
-  frame(dt > TUNING.longestFrame ? 0 : dt, dt * 1000);
+  if (!isOpening) frame(dt > TUNING.longestFrame ? 0 : dt, dt * 1000);
   requestAnimationFrame(loop);
 };
 // For checks without a graphics card: the page flies and draws only when told to.
 Object.assign(window, {
   voyage: {
-    best: best.id,
+    get best() {
+      return best.id;
+    },
+    openStar,
     watch,
     frame,
     run,
