@@ -4,35 +4,35 @@ import { type ApproachNow, type ApproachPlan, createApproachDisplay } from './in
 const PLAN: ApproachPlan = {
   chart: {
     name: 'The next star',
-    star: { x: 0, y: 0, radius: 0.18 },
-    light: 0.23,
-    gate: { x: 1.58, y: 0.62, radius: 0.12 },
+    star: { x: 0, y: 0, radius: 0.58 },
+    light: 0.75,
+    gate: { x: 5.13, y: 2.02, radius: 0.39 },
     rocks: [
-      { x: 0.58, y: 0.35, radius: 0.16 },
-      { x: -1.08, y: 0.2, radius: 0.2 },
+      { x: 1.88, y: 1.14, radius: 0.52 },
+      { x: -3.51, y: 0.65, radius: 0.65 },
     ],
     roads: [
       {
         line: [
-          { x: -0.55, y: -0.2 },
-          { x: -0.49, y: -0.18 },
+          { x: -1.79, y: -0.65 },
+          { x: -1.59, y: -0.58 },
         ],
-        radius: 0.11,
+        radius: 0.36,
       },
       {
         line: [
-          { x: 0.35, y: 0.13 },
-          { x: 1.4, y: 0.55 },
+          { x: 1.14, y: 0.42 },
+          { x: 4.55, y: 1.79 },
         ],
-        radius: 0.17,
+        radius: 0.55,
       },
     ],
-    discs: [{ x: 0, y: 0, long: 0.66, short: 0.05, turned: 20 }],
+    discs: [{ x: 0, y: 0, long: 2.15, short: 0.16, turned: 20 }],
   },
   others: [{ name: 'Last time', color: '#9fe8ff' }],
   keys: ['W', 'A', 'S', 'D'],
 };
-const NOW: ApproachNow = { mark: { right: -0.55, up: -0.2 }, isLocked: false, others: [null] };
+const NOW: ApproachNow = { mark: { right: -0.8, up: -0.3 }, isLocked: false, others: [null] };
 
 const show = (now: Partial<ApproachNow>) => (mount: HTMLElement) => {
   const display = createApproachDisplay(mount);

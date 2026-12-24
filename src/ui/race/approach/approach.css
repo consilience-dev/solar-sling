@@ -69,8 +69,11 @@
   fill: var(--c-accent);
   opacity: 0.35;
 }
+/* Dim enough that a mark in front of it can be seen. */
 .chart-star {
-  fill: #eef6ff;
+  fill: #7f93c4;
+  stroke: #eef6ff;
+  stroke-width: 2;
 }
 .chart-rock {
   fill: #6f6a96;
@@ -79,6 +82,9 @@
   fill: none;
   stroke: var(--c-gain);
   stroke-width: 3;
+}
+.chart-gate path {
+  fill: var(--c-gain);
 }
 .approach-card text {
   fill: currentColor;

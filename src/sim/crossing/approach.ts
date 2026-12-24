@@ -10,7 +10,7 @@ export const APPROACH_TUNING = {
   lock: 0.5,
   /** With the stick held right over, shell radii a second. */
   pace: 0.9,
-  /** A mark is written down in whole steps of one part in so many of the shell's radius, 1.45 cu at 1,450. */
+  /** A mark is written down in whole steps of one part in so many of the shell's radius, 0.4 cu at 400. */
   steps: 1000,
   /** cu/s along the crossing's line at the arrival. */
   speed: 160,
@@ -24,11 +24,17 @@ export interface Mark {
   up: number;
 }
 
-/** Where a system can be entered: the half sphere round its star that faces the incoming ship. Data of the map. */
+/**
+ * Where a system can be entered: a disc before its star, square to the way in. It is only wide enough to choose a side
+ * of the star and how wide of it to pass. A pilot who could arrive anywhere round the star would arrive straight across
+ * it from the gate, and nothing would be left of the turn. Data of the map.
+ */
 export interface ArrivalShell {
   /** The star's middle, in the map's own axes. */
   readonly middle: Vec;
-  /** cu. No point of the shell is nearer than 1,200 cu to a solid body: see `nearestSolid`. */
+  /** From the disc to the star's middle, cu. No point of it is nearer than 1,200 cu to a solid body: `nearestSolid`. */
+  readonly before: number;
+  /** The farthest that a mark lies to the side of the line through the star's middle, cu. */
   readonly radius: number;
   /** The way the ship comes in, and its roof. Units, and square to each other. */
   readonly course: Vec;
@@ -87,18 +93,13 @@ export const rightOf = ({ course: c, up: u }: Pick<ArrivalShell, 'course' | 'up'
   u[0] * c[1] - u[1] * c[0],
 ];
 
-/** How far in front of the star's middle the mark lies, in shares of the radius. */
-export const depthOf = ({ right, up }: Readonly<Mark>): number =>
-  Math.sqrt(Math.max(0, 1 - right * right - up * up));
-
 /** Where the ship is as it arrives and how it moves, in the map's axes, cu and cu/s. */
 export function arrivalAt(shell: ArrivalShell, mark: Readonly<Mark>) {
-  const { middle, radius, course, up } = shell;
+  const { middle, before, radius, course, up } = shell;
   const right = rightOf(shell);
-  const depth = depthOf(mark);
   const { speed } = APPROACH_TUNING;
   const place = (i: 0 | 1 | 2) =>
-    middle[i] + radius * (mark.right * right[i] + mark.up * up[i] - depth * course[i]);
+    middle[i] - before * course[i] + radius * (mark.right * right[i] + mark.up * up[i]);
   return {
     ...{ x: place(0), y: place(1), z: place(2) },
     ...{ vx: course[0] * speed, vy: course[1] * speed, vz: course[2] * speed },
@@ -110,17 +111,17 @@ export function arrivalAt(shell: ArrivalShell, mark: Readonly<Mark>) {
  * more: the drive covers that much in its last 0.19 s at a push of k = 0.2 s, so the computer aims no nearer.
  */
 export function nearestSolid(
-  { middle, radius, course }: ArrivalShell,
+  { middle, before, radius, course }: ArrivalShell,
   bodies: readonly Readonly<{ x: number; y: number; z: number; radius: number }>[],
 ): number {
   let nearest = Number.POSITIVE_INFINITY;
   for (const body of bodies) {
     const [x, y, z] = [body.x - middle[0], body.y - middle[1], body.z - middle[2]];
-    const far = Math.sqrt(x * x + y * y + z * z);
     const along = x * course[0] + y * course[1] + z * course[2];
-    // Beyond the star the rim is the nearest part of the half sphere.
-    const beside = Math.sqrt(Math.max(0, far * far - along * along)) - radius;
-    const away = along <= 0 ? Math.abs(far - radius) : Math.sqrt(beside * beside + along * along);
+    const aside = Math.sqrt(Math.max(0, x * x + y * y + z * z - along * along));
+    const beside = Math.max(0, aside - radius);
+    const ahead = along + before;
+    const away = Math.sqrt(beside * beside + ahead * ahead);
     nearest = Math.min(nearest, away - body.radius);
   }
   return nearest;

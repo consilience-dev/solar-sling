@@ -9,11 +9,12 @@ import type { ApproachNow, ApproachPlan, ChartMark, Round, Spot, SystemChart } f
 export type * from './model';
 
 const TUNING = {
-  /** Units of the drawing in one shell radius. */
-  unit: 100,
-  /** Free room round the shell and the gate, shell radii. */
-  room: 0.12,
-  /** The drawing is at least so much wider than high. */
+  /** Units of the drawing in one shell radius, and its width in them. The star is in the middle. */
+  unit: 84,
+  width: 340,
+  /** A gate beyond the edge is shown by an arrow so far inside it. */
+  inside: 26,
+  /** The drawing is so much wider than high. */
   aspect: 1.25,
   mark: { ring: 9, dot: 2.5, tick: 6 },
   other: 5,
@@ -36,23 +37,35 @@ export interface ApproachDisplay {
   dispose(): void;
 }
 
-const { unit } = TUNING;
+const { unit, width } = TUNING;
+const high = width / TUNING.aspect;
+const BOX = [-width / 2, -high / 2, width, high].join(' ');
 /** On a drawing y runs down. */
 const at = ({ x, y }: Spot) => ({ cx: x * unit, cy: -y * unit });
 const placed = (mark: Readonly<ChartMark> | null): string =>
   mark ? `translate(${(mark.right * unit).toFixed(1)} ${(-mark.up * unit).toFixed(1)})` : '';
 
-/** Holds the shell and the gate, and no more of the system than that. */
-function boxOf({ gate }: SystemChart): string {
-  const { room, aspect } = TUNING;
-  const spots: Round[] = [{ x: 0, y: 0, radius: 1 }, ...(gate ? [gate] : [])];
-  const from = (axis: 'x' | 'y') => Math.min(...spots.map((s) => s[axis] - s.radius)) - room;
-  const to = (axis: 'x' | 'y') => Math.max(...spots.map((s) => s[axis] + s.radius)) + room;
-  const high = to('y') - from('y');
-  const wide = Math.max(to('x') - from('x'), high * aspect);
-  const left = (to('x') + from('x') - wide) / 2;
-  return [left, -to('y'), wide, high].map((v) => (v * unit).toFixed(1)).join(' ');
-}
+/** The gate where it is, or an arrow at the edge toward it. */
+const Gate = ({ gate }: { gate: Round }) => {
+  const { inside } = TUNING;
+  const { cx, cy } = at(gate);
+  const over = Math.max(Math.abs(cx) / (width / 2 - inside), Math.abs(cy) / (high / 2 - inside));
+  const isOut = over > 1;
+  const [x, y] = isOut ? [cx / over, cy / over] : [cx, cy];
+  return (
+    <g class="chart-gate" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}>
+      {isOut ? (
+        <path
+          d="M20 0L-8 -7L-3 0L-8 7Z"
+          transform={`rotate(${((Math.atan2(cy, cx) * 180) / Math.PI).toFixed(1)})`}
+        />
+      ) : (
+        <circle r={gate.radius * unit} />
+      )}
+      <text y={isOut ? 26 : gate.radius * unit + 16}>gate</text>
+    </g>
+  );
+};
 
 const Bodies = ({ chart }: { chart: SystemChart }) => (
   <>
@@ -78,14 +91,7 @@ const Bodies = ({ chart }: { chart: SystemChart }) => (
       <circle key={i} class="chart-rock" {...at(rock)} r={rock.radius * unit} />
     ))}
     <circle class="chart-star" {...at(chart.star)} r={chart.star.radius * unit} />
-    {chart.gate && (
-      <g class="chart-gate">
-        <circle {...at(chart.gate)} r={chart.gate.radius * unit} />
-        <text x={chart.gate.x * unit} y={-(chart.gate.y - chart.gate.radius) * unit + 16}>
-          gate
-        </text>
-      </g>
-    )}
+    {chart.gate && <Gate gate={chart.gate} />}
   </>
 );
 
@@ -102,7 +108,7 @@ const Chart = ({ shows, plan }: { shows: Shows; plan: ApproachPlan }) => {
         <b>Where do we arrive?</b>
         <span class="race-label">{plan.chart.name}</span>
       </h2>
-      <svg viewBox={boxOf(plan.chart)} aria-hidden="true">
+      <svg viewBox={BOX} aria-hidden="true">
         <Bodies chart={plan.chart} />
         <circle class="chart-shell" r={unit} />
         {plan.others.map(({ name, color }, i) => {

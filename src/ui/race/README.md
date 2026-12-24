@@ -55,7 +55,8 @@ const display = createCrossingDisplay(host);
 
 ## The chart of the approach
 
-`approach/` is the plain chart of the system ahead, on which the pilot moves one mark. `start(plan)` puts it up,
+`approach/` is the plain chart of the system ahead, on which the pilot moves one mark over a disc
+before the star. A gate beyond the edge is an arrow. `start(plan)` puts it up,
 `update(now)` on every frame, `show(false)` takes it away. It never tells a time for a mark.
 To look at it: `node tools/ui-shots.mjs --filter approach- --size 1280x720,800x450,390x844`.
 

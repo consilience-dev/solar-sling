@@ -12,15 +12,9 @@ export interface OtherMark {
 
 /** What a picture of the crossing has to do for it. */
 interface Picture {
-  arriveAt(mark: Readonly<crossing.Mark>, radius: number): void;
+  arriveAt(mark: Readonly<crossing.Mark>, shell: crossing.ArrivalShell): void;
 }
 
-const TUNING = {
-  /** A star farther than this off the way ahead would leave the picture, so the camera turns by what is above it, rad. */
-  inSight: 0.45,
-  /** The camera stick held right over turns the view so far to the side, and so far up, rad. */
-  look: { side: Math.PI / 2, up: 0.75 },
-};
 const OTHER = '#9fe8ff';
 const STICK = 'left stick';
 
@@ -35,29 +29,6 @@ const movers = (
           .slice(0, 1)
           .map(({ name }) => name),
       );
-
-/**
- * The camera stick, or in its place a look toward the star once the mark is locked. A ship that arrives far to one side
- * would otherwise not see where it is.
- */
-export function lookAtStar(
-  { mark }: Readonly<crossing.Approach>,
-  { secondsLeft }: Readonly<crossing.CrossingState>,
-  stick: readonly [number, number],
-): readonly [number, number] {
-  if (secondsLeft > crossing.APPROACH_TUNING.lock || stick[0] !== 0 || stick[1] !== 0) return stick;
-  const { inSight, look } = TUNING;
-  const depth = crossing.depthOf(mark);
-  const beyond = (share: number, ahead: number, most: number) => {
-    const angle = Math.atan2(share, ahead);
-    return (Math.sign(angle) * Math.max(0, Math.abs(angle) - inSight)) / most;
-  };
-  // The star is on the other side of the ship than the mark is of the star. The camera only tilts up, never down.
-  return [
-    -beyond(mark.right, depth, look.side),
-    Math.max(-1, Math.min(0, beyond(mark.up, Math.hypot(mark.right, depth), look.up))),
-  ];
-}
 
 /** The chart of the approach on a page: up from the flip to the arrival, and in step with the picture. */
 export class Approaching {
@@ -92,7 +63,7 @@ export class Approaching {
     picture: Picture,
   ): void {
     const { shell, mark } = approach;
-    picture.arriveAt(mark, shell.radius);
+    picture.arriveAt(mark, shell);
     const isWanted = now.turned > 0 && now.part !== 'arrived';
     if (isWanted && !this.isUp) {
       const others = this.others.map(({ name }) => ({ name, color: OTHER }));

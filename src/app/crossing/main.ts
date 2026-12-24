@@ -4,7 +4,7 @@ import { crossing } from '@/sim';
 import { createCrossingDisplay } from '@/ui/race/crossing';
 import { type Commands, DEFAULT_KEYS } from '../controls/bindings';
 import { Controls, nothingHeld } from '../controls/input';
-import { Approaching, lookAtStar, type OtherMark } from './approaching';
+import { Approaching, type OtherMark } from './approaching';
 import {
   CHARGES,
   type Choices,
@@ -326,7 +326,7 @@ function frame(dt: number, took = dt): void {
   if (isFlying) crossing.moveMark(approach, state, held, dt);
   approaching.update(approach, state, DEFAULT_KEYS, picture);
   fillMoment(moment, showing, state, seconds);
-  picture.update(moment, dragFrom ? drag : lookAtStar(approach, state, controls.look()), dt);
+  picture.update(moment, dragFrom ? drag : controls.look(), dt);
   if (!isFlying) return;
   joins.see(showing, seconds, took);
   const [you] = racers;

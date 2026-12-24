@@ -10,7 +10,7 @@ import { createCrossingDisplay } from '@/ui/race/crossing';
 import { createTimeline } from '@/ui/race/timeline';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
-import { Approaching, lookAtStar } from '../crossing/approaching';
+import { Approaching } from '../crossing/approaching';
 import { displayNow, displayPlan } from '../crossing/choices';
 import { Joins } from '../crossing/joins';
 import { fillMoment, newMoment } from '../crossing/moment';
@@ -313,8 +313,7 @@ async function start(): Promise<void> {
     joins.see(showing, moment.seconds, took);
     const frame = { alpha: 1, dt, time: clock };
     const { approach } = run;
-    const stick = controls.look();
-    view.crossing.look(...(approach ? lookAtStar(approach, run.moment, stick) : stick));
+    view.crossing.look(...controls.look());
     if (approach) approaching.update(approach, run.moment, settings.keys, view.crossing);
     view.cross(moment, frame);
     const isBurning = run.moment.part === 'burn' || run.moment.part === 'brake';

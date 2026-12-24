@@ -14,7 +14,8 @@ import {
 
 const SHELL: ArrivalShell = {
   middle: [720, 260, 2100],
-  radius: 1300,
+  before: 1440,
+  radius: 400,
   course: [0, 0, 1],
   up: [0, 1, 0],
   own: { right: -0.5, up: -0.2 },
@@ -61,21 +62,28 @@ describe('the approach', () => {
     expect(right).toBeGreaterThan(0.8);
   });
 
-  it('puts the ship on the mark, on the near side, flying in', () => {
-    const { x, y, z, ...velocity } = arrivalAt(SHELL, { right: 0.6, up: 0 });
-    expect([x, y, z]).toEqual([720 + 780, 260, 2100 - 1040]);
-    expect(velocity).toEqual({ vx: 0, vy: 0, vz: 160 });
-    const rim = arrivalAt(SHELL, { right: 0, up: 1 });
-    expect([rim.x, rim.y, rim.z]).toEqual([720, 1560, 2100]);
+  it('puts the ship on the mark, before the star, flying along the line whatever the mark', () => {
+    for (const [right, up] of [
+      [0, 0],
+      [0.6, -0.8],
+      [-1, 0],
+    ] as const) {
+      const { x, y, z, ...velocity } = arrivalAt(SHELL, { right, up });
+      expect(x).toBeCloseTo(720 + 400 * right, 9);
+      expect(y).toBeCloseTo(260 + 400 * up, 9);
+      expect(z).toBe(2100 - 1440);
+      expect(velocity).toEqual({ vx: 0, vy: 0, vz: 160 });
+    }
   });
 
-  it('knows how near its shell comes to something solid', () => {
+  it('knows how near its disc comes to something solid', () => {
     const [x, y, z] = SHELL.middle;
     const body = (dx: number, dz: number, radius: number) => ({ x: x + dx, y, z: z + dz, radius });
     expect(nearestSolid(SHELL, [])).toBe(Number.POSITIVE_INFINITY);
-    expect(nearestSolid(SHELL, [body(0, 0, 240)])).toBeCloseTo(1060, 9);
-    // In front of the star the shell is near, and behind the star there is none.
-    expect(nearestSolid(SHELL, [body(0, -1500, 100)])).toBeCloseTo(100, 9);
-    expect(nearestSolid(SHELL, [body(0, 1300, 100)])).toBeCloseTo(1300 * Math.SQRT2 - 100, 9);
+    expect(nearestSolid(SHELL, [body(0, 0, 240)])).toBeCloseTo(1200, 9);
+    expect(nearestSolid(SHELL, [body(300, -1640, 100)])).toBeCloseTo(100, 9);
+    // Beside the disc its rim is nearest.
+    expect(nearestSolid(SHELL, [body(1000, -1440, 100)])).toBeCloseTo(500, 9);
+    expect(nearestSolid(SHELL, [body(700, -1040, 100)])).toBeCloseTo(400, 9);
   });
 });

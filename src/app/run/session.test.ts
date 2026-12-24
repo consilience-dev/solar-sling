@@ -122,7 +122,7 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
       return session.run.results[1]!;
     };
     const own = fly({ x: 0, y: 0 });
-    expect(own.mark!.right).toBeCloseTo(-720 / 1450, 2);
+    expect(own.mark!.right).toBe(-0.8);
     expect(own.markAt).toBe(0.5);
     const moved = fly({ x: 1, y: 0 });
     expect(moved.mark!.right).toBeGreaterThan(0.9);
