@@ -1,0 +1,63 @@
+import { momentum } from '@/sim';
+import { across, beside, cross, length, minus, plus, times, unit, type Vec } from './maths';
+
+/** An open map: a start, a star to charge at, and a gate that is shut until the ship is charged. */
+export interface Track extends momentum.FlightLeg {
+  id: string;
+  version: number;
+  /** The way that the ship's computer draws, from the start to the gate. */
+  guide?: momentum.FlightPickup[];
+}
+
+/** The chosen ship: it keeps its drift, has the sling and no keel. */
+export const SHIP: Readonly<momentum.FlightTuning> = {
+  ...momentum.FLIGHT_TUNING,
+  keelBite: 0,
+  startFuel: 100,
+};
+
+/** The same without the three boosts that it starts with. */
+export const WITHOUT_BOOSTS: Readonly<momentum.FlightTuning> = { ...SHIP, startCharges: 0 };
+
+/** The stream's speed counts for nothing here, but a flight has one. */
+export const ENTRY_W = 0.8;
+
+/** A track as the pilots need it: seen from the middle of its star. */
+export interface Place {
+  track: Track;
+  /** The ship that is flown. */
+  ship: Readonly<momentum.FlightTuning>;
+  star: momentum.FlightGate;
+  /** From the star to the start and to the gate, cu. */
+  start: Vec;
+  gate: Vec;
+  /** Unit vectors: from the start to the gate, square to it up, and square to both toward the inside of the bend. */
+  on: Vec;
+  up: Vec;
+  inside: Vec;
+}
+
+export function placeOf(track: Track, ship: Place['ship'] = SHIP): Place {
+  const star = track.gates.find((g) => g.light);
+  if (!star || !track.destination.isShut)
+    throw new Error(
+      `${track.id} is no open map: it needs a star with light and a gate that is shut`,
+    );
+  const middle: Vec = [star.x, star.y, star.z];
+  const start = times(middle, -1);
+  const { x, y, z } = track.destination;
+  const gate = minus([x, y, z], middle);
+  const on = unit(minus(gate, start));
+  // The point of the straight way from start to gate that is nearest to the star.
+  const straight = across(start, on);
+  const inside = length(straight) > star.radius / 2 ? unit(straight) : beside(on, [1, 0, 0]);
+  const over = cross(on, inside);
+  const up = over[1] < 0 ? times(over, -1) : over;
+  return { track, ship, star, start, gate, on, up, inside };
+}
+
+export const toMap = ({ star }: Place, v: Readonly<Vec>): Vec => plus([star.x, star.y, star.z], v);
+export const fromStar = (
+  { star }: Place,
+  at: Readonly<{ x: number; y: number; z: number }>,
+): Vec => [at.x - star.x, at.y - star.y, at.z - star.z];

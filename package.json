@@ -23,6 +23,7 @@
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
+    "route-report": "tsx tools/route-report.ts",
     "doctor": "bash tools/doctor.sh",
     "verify": "npm run typecheck && npm run lint && npm run boundaries && npm run test && npm run build",
     "verify:full": "npm run verify && npm run shots && npm run e2e"
