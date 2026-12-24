@@ -3,6 +3,7 @@ export { type Landing, landingAhead } from './landing';
 export { flyAhead, type PathPoint, predictPath } from './predict';
 export {
   createVisitor,
+  crossedAt,
   crossTargets,
   flyMap,
   isThrough,

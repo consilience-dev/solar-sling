@@ -1,8 +1,8 @@
 import { atan2, lerp, PI } from '@/core/dmath';
 import { type Dir, dodged, type ShipInput, STEP_SECONDS, slingAt } from '../../flight/index';
 import { addPull, approachTo, rockAt } from '../../map/index';
-import { LostWatch, pushWay } from './back';
-import { nextRing } from './step';
+import { pushWay } from './back';
+import { nextRing } from './course';
 import type { Race, RaceInput, Ring } from './types';
 
 /** Test pilots. They measure whether a course is dangerous to a careless pilot and fair to a good one. */
@@ -130,10 +130,9 @@ const TUNING = {
   listenSlow: 250,
   /** Farther aside than this (cosine) a ring is not what the ship is on its way to, and nothing is said of it. */
   listenToward: 0.64,
-  /** The cheat goes so fast, is sure of a ring within this share of its radius, and takes so long to be safe, s. */
+  /** The cheat goes so fast, and is sure of a ring within this share of its radius. */
   cheatCruise: 450,
   cheatAim: 0.8,
-  cheatSpare: 0.02,
   inFront: 1,
   edge: 0.05,
   sideSeconds: 1.2,
@@ -259,44 +258,35 @@ function goingBack(pilot: Pilot, isWanted: (s: Race) => boolean): Pilot {
 
 /** The first-timer who takes the offer of the page to go back when lost, as late as everything else. */
 export function returningFirstTimer(): Pilot {
-  const watch = new LostWatch();
   const delay = Math.round(TUNING.firstDelay / STEP_SECONDS);
   let offered = 0;
   return goingBack(firstTimer(), (s) => {
-    offered = watch.update(s, STEP_SECONDS) ? offered + 1 : 0;
+    offered = s.offer ? offered + 1 : 0;
     return offered > delay;
   });
 }
 
-/** The racer who goes back after a miss and does not come round. */
+/** The racer who goes back as soon as it is offered. */
 export function returningRacer(speed = TUNING.racerCruise): Pilot {
-  let ring: Ring | null = null;
-  let isBound = false;
-  return goingBack(racerPilot(speed), (s) => {
-    const next = nextRing(s);
-    if (next !== ring) isBound = false;
-    ring = next;
-    const v = velocity(s);
-    const way = minus(at(ring), at(s));
-    if (s.sling) return false;
-    if (dot(way, v) > TUNING.listenToward * length(way) * length(v)) isBound = true;
-    // Nearer than its radius it may still go through a ring that it sees from the side.
-    const isMissed = isBound && dot(way, v) < 0 && length(way) > ring.radius;
-    if (isMissed) isBound = false;
-    return isMissed;
-  });
+  return goingBack(racerPilot(speed), (s) => s.offer !== null && !s.sling);
 }
 
 /**
- * The cheat: takes a ring at full speed, whichever way that leads, and is already holding the button to go back, so that
- * it starts out again at once and well aimed. It does so where the way turns by more than this (cosine). The price of
- * going back has to be so high that it loses.
+ * The cheat: takes a ring at full speed, whichever way that leads, and where the way on turns by more than this
+ * (cosine), flies away from the next one until the way back is offered, so that it starts out again well aimed. The
+ * offer has to come so late, and the price of going back has to be so high, that it loses.
  */
 export function cheatingPilot(turn = 1, speed = TUNING.cheatCruise): Pilot {
   const races = racerPilot(speed);
-  const flies: Pilot = (s) => {
+  let rings = 0;
+  let isLost = false;
+  return (s) => {
     const way = minus(at(nextRing(s)), at(s));
     const v = velocity(s);
+    if (s.events.some(({ type }) => type === 'back')) isLost = false;
+    if (s.gates !== rings) isLost = dot(unit(v), unit(way)) < turn;
+    rings = s.gates;
+    if (isLost) return { ...push(s, times(way, -1)), thrust: true, back: true };
     if (s.sling || dot(way, v) <= 0 || missOf(way, v) > TUNING.cheatAim * nextRing(s).radius)
       return races(s);
     const among = rocksNear(s, TUNING.aceSight, TUNING.aceClose);
@@ -305,22 +295,6 @@ export function cheatingPilot(turn = 1, speed = TUNING.cheatCruise): Pilot {
     // Well aimed it has nothing to do but push.
     return rock < 0 ? { ...push(s, way), thrust: true } : races(s);
   };
-  return goingBack(flies, (s) => {
-    const { gates, destination } = s.leg;
-    const ring = nextRing(s);
-    if (ring === destination || s.sling) return false;
-    const next = gates.indexOf(ring);
-    const after = gates.find((g, i) => i > next && !g.isBonus && s.gateTaken[i] === 0);
-    const v = velocity(s);
-    const way = minus(at(ring), at(s));
-    // Where and when it crosses the plane of the ring. It has to be through before the button counts.
-    const normal = ring.normal ?? [0, 0, 1];
-    const soon = dot(way, normal) / dot(v, normal);
-    if (!(soon > 0 && soon < s.tuning.backHold - TUNING.cheatSpare)) return false;
-    if (length(plus(way, v, -soon)) > TUNING.cheatAim * ring.radius) return false;
-    const on = unit(minus(at(after ?? destination), at(ring)));
-    return dot(unit(v), on) < turn;
-  });
 }
 
 /** The ship is about to miss the ring, is flying away from it, or is about to meet a rock. */

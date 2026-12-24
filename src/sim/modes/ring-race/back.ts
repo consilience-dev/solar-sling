@@ -1,33 +1,40 @@
 import type { Dir } from '../../flight/index';
-import { nextRing } from './step';
-import type { Race } from './types';
+import { crossedAt } from '../../map/index';
+import { nextRing, wayToRing } from './course';
+import type { Race, Ring } from './types';
 
-/** What a page can tell a pilot who is lost. */
+/** What there is for a pilot who is lost. */
 
-const TUNING = {
-  /** On a course of rings, lost is who flies away from the next one for so long, s, and is farther from it than this, cu, */
-  away: 2,
-  far: 600,
-  /** or has an empty tank and is slower than this, cu/s. */
-  slow: 60,
-};
-
-/** Watches one flight for the moment to offer the way back to the last ring. */
-export class LostWatch {
-  private away = 0;
-
-  /** Call it once a step, or once a frame with its seconds. True for as long as the pilot is lost. */
-  update(s: Readonly<Race>, dt: number): boolean {
-    const [x, y, z] = wayToRing(s);
-    // A star is swung round, so to fly away from it, or from the gate behind it, is no sign of being lost.
-    const isRace = !s.leg.gates.some(({ light }) => light);
-    const isAway = isRace && x * s.vx + y * s.vy + z * s.vz < 0;
-    this.away = isAway ? this.away + dt : 0;
-    const far = Math.sqrt(x * x + y * y + z * z);
-    if (this.away >= TUNING.away && far > TUNING.far) return true;
-    return s.fuel <= 0 && Math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz) < TUNING.slow;
-  }
+/**
+ * Whether the way back to the last ring is offered after a step that began at `from`, bound for `ring`. It is a net
+ * for a pilot who is lost and no brake for one who is not, so it works at no other time.
+ */
+export function offerBack(s: Race, from: Readonly<Dir>, ring: Ring, dt: number): void {
+  const { backAway, backFar, backNear, backSlow } = s.tuning;
+  const isOnCourse = nextRing(s) !== ring;
+  if (isOnCourse) takeOffer(s);
+  // A star is swung round, so to fly past it or away from it, or from the gate behind it, is no sign of being lost.
+  const isRace = !s.leg.gates.some(({ light }) => light);
+  const [x, y, z] = wayToRing(s);
+  s.awayFor = isRace && x * s.vx + y * s.vy + z * s.vz < 0 ? s.awayFor + dt : 0;
+  // Farther out the plane of a ring says nothing about where a ship is going.
+  s.hasPassed ||= isRace && !isOnCourse && crossedAt(s, from, ring) < backNear * backNear;
+  const far = Math.sqrt(x * x + y * y + z * z);
+  // Past the plane, a ship may still be on its way to a ring that stands askew. Once it is missed, it is missed.
+  if (s.offer === 'missed' || (s.hasPassed && s.awayFor > 0)) s.offer = 'missed';
+  else if (s.awayFor >= backAway && far > backFar) s.offer = 'away';
+  else if (s.fuel <= 0 && speedOf(s) < backSlow) s.offer = 'empty';
+  else s.offer = null;
 }
+
+/** It is over once the ship is back, or has the ring. */
+export function takeOffer(s: Race): void {
+  s.offer = null;
+  s.hasPassed = false;
+  s.awayFor = 0;
+}
+
+const speedOf = ({ vx, vy, vz }: Race): number => Math.sqrt(vx * vx + vy * vy + vz * vz);
 
 /**
  * Where to push to get to the next ring at this speed, as the change of velocity that is missing. The nose belongs
@@ -37,9 +44,4 @@ export function pushWay(s: Readonly<Race>, speed = s.tuning.entrySpeed): Dir {
   const [x, y, z] = wayToRing(s);
   const share = speed / (Math.sqrt(x * x + y * y + z * z) || 1);
   return [x * share - s.vx, y * share - s.vy, z * share - s.vz];
-}
-
-function wayToRing(s: Readonly<Race>): Dir {
-  const ring = nextRing(s);
-  return [ring.x - s.x, ring.y - s.y, ring.z - s.z];
 }

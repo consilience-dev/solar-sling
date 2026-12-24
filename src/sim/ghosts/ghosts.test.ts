@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { acos, cos, hypot, PI, sin } from '@/core/dmath';
 import { hashString, makeRng } from '@/core/prng';
 import { makeLeg } from '../momentum/course';
-import { carefulPilot, casualPilot, idle, type Pilot } from '../momentum/pilots';
+import { carefulPilot, casualPilot, cheatingPilot, idle, type Pilot } from '../momentum/pilots';
 import { clockOf, createFlight, FLIGHT_TUNING, type Flight, stepFlight } from '../momentum/step';
 import type { Dir, FlightInput, FlightLeg, FlightSurface, FlightTuning } from '../momentum/types';
 import { CODE_WORDS, readRunCode, VERSION, writeRunCode } from './code';
@@ -433,18 +433,18 @@ describe('a pasted run code', () => {
 });
 
 describe('a recorded flight that goes back to its last ring', () => {
-  const pilot = carefulPilot();
-  // It holds the button for a second from here on, twice.
-  const isHeld = (seconds: number) => [10, 20].some((at) => seconds >= at && seconds < at + 1);
-  const { run, flight, leg } = fly((s) => ({ ...pilot(s), back: isHeld(s.seconds) }), makeLeg(3));
+  // It flies away from every ring until the way back is offered.
+  const leg = { ...makeLeg(3), rocks: [], isSafe: true };
+  const { run, flight } = fly(cheatingPilot(), leg);
 
   it('keeps the button and what it cost, and is proven by flying it again', () => {
     const again = decoded(run);
     expect(again).toEqual(run);
-    expect(flightHandsAt(again, 10.5, newHands()).back).toBe(true);
-    expect(flightHandsAt(again, 11.5, newHands()).back).toBe(false);
-    expect(flight.returns).toBe(2);
-    expect(run.events.filter(({ name }) => name === 'back')).toHaveLength(2);
+    expect(flight.returns).toBeGreaterThan(0);
+    const backs = run.events.filter(({ name }) => name === 'back');
+    expect(backs).toHaveLength(flight.returns);
+    expect(flightHandsAt(again, (backs[0]!.step - 5) * DT, newHands()).back).toBe(true);
+    expect(flightHandsAt(again, 0, newHands()).back).toBe(false);
     expect(isProven(again, leg)).toBe(true);
   });
 
@@ -453,6 +453,8 @@ describe('a recorded flight that goes back to its last ring', () => {
     expect(clockAt(run)).toBeCloseTo(clockOf(flight), 6);
     expect(resultOf(run, leg).seconds).toBeCloseTo(clockOf(flight), 6);
     expect(clockAt(run, 0)).toBe(0);
-    expect(clockAt(run, 15 / DT)).toBeCloseTo(15 + flight.tuning.backCost, 6);
+    const { step } = run.events.find(({ name }) => name === 'back')!;
+    expect(clockAt(run, step - 1)).toBeCloseTo((step - 1) * DT, 6);
+    expect(clockAt(run, step)).toBeCloseTo(step * DT + flight.tuning.backCost, 6);
   });
 });

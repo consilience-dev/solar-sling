@@ -18,6 +18,8 @@ import {
   MAP_TUNING,
   type MapEvent,
 } from '../../map/index';
+import { offerBack, takeOffer } from './back';
+import { nextRing } from './course';
 import type {
   Mark,
   Race,
@@ -26,20 +28,23 @@ import type {
   RaceInput,
   RaceOutcome,
   RaceTuning,
-  Ring,
 } from './types';
 
 /**
  * Raise it with every change to how a flight goes, or to the starting values, since runs recorded before then no
  * longer fly the same. The test of the stored run fails when it has to be raised.
  */
-export const RULES_VERSION = 15;
+export const RULES_VERSION = 16;
 
 export const RACE_TUNING: Readonly<RaceTuning> = {
   ...SHIP_TUNING,
   ...MAP_TUNING,
   backHold: 0.4,
   backCost: 3,
+  backNear: 600,
+  backAway: 2,
+  backFar: 600,
+  backSlow: 60,
   gateReset: false,
   skimW: 0,
   skimBoosts: 0,
@@ -50,6 +55,9 @@ export const RACE_TUNING: Readonly<RaceTuning> = {
   chainStep: 0.01,
   chainShare: 0.7,
 };
+
+/** The button to go back has done its work, and has to be let go. */
+const SPENT = -1;
 
 const TUNING = {
   hull: 4,
@@ -80,6 +88,9 @@ export function createRace(
     penalty: 0,
     mark: null,
     backHeld: 0,
+    offer: null,
+    hasPassed: false,
+    awayFor: 0,
     rocksBroken: 0,
     flipResets: 0,
     gateResets: 0,
@@ -123,22 +134,20 @@ export function stepRace(s: Race, input: RaceInput, dt = STEP_SECONDS): void {
   const tell = (event: ShipEvent | MapEvent) => judge(s, event);
   s.mark ??= markAt(s, -1, s);
   if (isBackHeld(s, input, dt)) goBack(s, tell);
-  setGoal(s, nextRing(s));
+  const ring = nextRing(s);
+  setGoal(s, ring);
   const from: Dir = flyMap(s, input, tell, dt);
   drainChain(s, dt);
   crossTargets(s, from, tell);
   if (s.hull <= 0) finish(s, 'wrecked', 'wreck');
   else if (isOpen(s) && isThrough(s, from, s.leg.destination)) finish(s, 'arrived', 'arrive');
+  if (s.outcome === null) offerBack(s, from, ring, dt);
+  else takeOffer(s);
 }
 
 /** A gate that is shut opens once everything that the course asks for is taken. */
 export function isOpen({ leg, gateTaken }: Race): boolean {
   return !leg.destination.isShut || leg.gates.every((g, i) => g.isBonus || gateTaken[i] === 1);
-}
-
-/** The first ring of the course that is not taken yet, bonus rings aside, or the destination. */
-export function nextRing(s: Race): Ring {
-  return s.leg.gates.find((g, i) => !g.isBonus && s.gateTaken[i] === 0) ?? s.leg.destination;
 }
 
 /** What a skim was of, and where the ship was. */
@@ -156,13 +165,14 @@ function judge(s: Race, event: ShipEvent | MapEvent): void {
   if (event.type === 'glide') land(s, event.surface);
 }
 
-/** It counts once until it is let go. */
+/** It counts for as long as the way back is offered, and once until it is let go. */
 function isBackHeld(s: Race, { back = false }: RaceInput, dt: number): boolean {
-  const before = s.backHeld;
-  s.backHeld = back ? before + dt : 0;
+  if (!back) s.backHeld = 0;
+  else if (s.backHeld !== SPENT) s.backHeld = s.offer ? s.backHeld + dt : 0;
   // A step may end a hair short of it.
-  const long = s.tuning.backHold - dt / 2;
-  return before < long && s.backHeld >= long;
+  if (s.backHeld === SPENT || s.backHeld < s.tuning.backHold - dt / 2) return false;
+  s.backHeld = SPENT;
+  return true;
 }
 
 const markAt = ({ fuel, boostCharges, dodgeReady }: Race, ring: number, p: Point): Mark => {
@@ -180,6 +190,7 @@ function goBack(s: Race, tell: (event: ShipEvent) => void): void {
   stockShip(s, mark);
   // A rock that swings through the ring just then does no harm.
   s.invuln = Math.max(s.invuln, s.tuning.invulnSeconds);
+  takeOffer(s);
   s.returns += 1;
   s.penalty += s.tuning.backCost;
   drainChain(s, s.tuning.backCost);

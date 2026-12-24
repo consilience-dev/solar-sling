@@ -119,7 +119,7 @@ describe('going back to the last ring', () => {
       return s;
     });
 
-  it('costs so much that nobody gains by doing it at every ring', () => {
+  it('comes so late and costs so much that nobody gains by flying away for it', () => {
     // Nine starts beside each other, as one flight may go wrong for an honest pilot.
     const starts = [-40, 0, 40].flatMap((x) => [-40, 0, 40].map((y) => [x, y] as const));
     const middle = (leg: momentum.FlightLeg, pilot: () => momentum.Pilot): number => {
@@ -133,7 +133,9 @@ describe('going back to the last ring', () => {
       return clocks.sort((p, q) => p - q)[4]!;
     };
     for (const leg of courses) {
-      const cheat = middle(leg, momentum.cheatingPilot);
+      // At every ring, or only where the way on turns by more than 60 degrees.
+      const cheats = [1, 0.5].map((turn) => middle(leg, () => momentum.cheatingPilot(turn)));
+      const cheat = Math.min(...cheats);
       const slinger = middle(leg, momentum.slingerPilot);
       console.log(`cheat ${cheat.toFixed(1)} s, slinger ${slinger.toFixed(1)} s, at ${backCost} s`);
       expect(cheat).toBeLessThan(LONG);
