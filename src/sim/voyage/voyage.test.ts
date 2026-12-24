@@ -248,3 +248,11 @@ describe('a system by its address', () => {
     expect(sun / r / lengthOf([...body.at])).toBeGreaterThan(0.3);
   });
 });
+
+describe('the stars of the flight', () => {
+  it('weigh what the list of bodies says', () => {
+    expect(findBody('sun').body.pull).toBeCloseTo(274, 0);
+    // 0.122 Suns within 0.154 of its width.
+    expect(Math.abs(findBody('proxima').body.pull / 1408 - 1)).toBeLessThan(0.02);
+  });
+});

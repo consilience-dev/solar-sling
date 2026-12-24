@@ -3,7 +3,9 @@ import { layOut } from '../bodies/index';
 import { buildTile, directionOf, Ground, TILE, tileCell } from '../ground/index';
 import {
   asNode,
+  cloudsOf,
   EARTH_MASS,
+  liftOf,
   type PlanetBody,
   type PlanetSystem,
   type Sun,
@@ -266,5 +268,35 @@ describe('star systems by their address', () => {
     const count = s.planets.reduce((n, p) => n + 1 + p.moons.length, 1);
     expect(bodies).toHaveLength(count);
     expect(bodies[0]!.body).toBe(s.star);
+  });
+});
+
+describe('clouds', () => {
+  it('are there where there is a sea or deep gas, and nowhere else', () => {
+    for (const w of [mercury, moon, mars, europa]) expect(cloudsOf(w)).toBeNull();
+    expect(cloudsOf(earth)!.kind).toBe('weather');
+    expect(cloudsOf(jupiter)!.kind).toBe('bands');
+  });
+
+  it('of Jupiter lie in the order that the chemistry gives, ammonia on top and water below', () => {
+    const { layers } = cloudsOf(jupiter)!;
+    expect(layers.map((l) => l.of)).toEqual(['ammonia', 'sulfide', 'water']);
+    for (const [i, l] of layers.entries()) {
+      expect(l.top).toBeGreaterThan(l.base);
+      if (i > 0) expect(l.base).toBeLessThan(layers[i - 1]!.base);
+    }
+  });
+
+  it('of the Earth begin over the ground and end below 15 km', () => {
+    const [layer] = cloudsOf(earth)!.layers;
+    expect(layer!.base).toBeGreaterThan(0.5);
+    expect(layer!.top).toBeLessThan(15);
+  });
+
+  it('ride over highlands and lie low over the sea', () => {
+    const lift = liftOf(earth, 32, 16);
+    expect(Math.min(...lift)).toBe(0);
+    expect(Math.max(...lift)).toBeGreaterThan(0.1);
+    expect(Math.max(...lift)).toBeLessThanOrEqual(1);
   });
 });

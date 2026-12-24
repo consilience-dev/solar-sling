@@ -1,4 +1,5 @@
 import { cos, PI, sin } from '@/core/dmath';
+import { CATALOGUE } from '../bodies/index';
 import { type PlanetBody, pullOf, sunOver, type World, worldOf } from '../planets';
 import { AU, LIGHT_YEAR } from './laws';
 
@@ -78,7 +79,13 @@ const JUPITER = orbit(5.2, 72);
 /** The Sun stands 8.6 degrees south of its rings in the last days of 2026. */
 const SATURN = litAt(30, -8.6, 9.54 * AU);
 
-const SOLAR = { id: 'sun', kind: 'star', mass: 1, radius: 695_700, kelvin: 5772 } as const;
+const SOLAR = { id: 'sun', ...CATALOGUE['yellow-star'].body };
+const PROXIMA = CATALOGUE['red-dwarf'].body;
+/** What the flight wants to know of a star. There is one list of stars, and it is not here. */
+const starOf = ({ radius, kelvin, mass }: Pick<PlanetBody, 'radius' | 'kelvin' | 'mass'>) => ({
+  ...{ kind: 'star' as const, radius: radius * 1000, pull: pullOf({ mass, radius }) },
+  ...{ at: [0, 0, 0] as Vec, tempK: kelvin ?? 5772 },
+});
 
 /** A real body, whose measured numbers go through the same rules as those of a made one. */
 function measured(numbers: PlanetBody, au: number, name: string, at: Vec): Body {
@@ -103,15 +110,7 @@ const sun: StarSystem = {
   name: 'Sun',
   at: [0, 0, 0],
   bodies: [
-    {
-      id: 'sun',
-      name: 'Sun',
-      kind: 'star',
-      radius: 6.957e8,
-      pull: 274,
-      at: [0, 0, 0],
-      tempK: 5772,
-    },
+    { id: 'sun', name: 'Sun', ...starOf(SOLAR) },
     {
       id: 'mercury',
       name: 'Mercury',
@@ -172,10 +171,7 @@ const proxima: StarSystem = {
   name: 'Proxima Centauri',
   at: placeAt(313.94, -1.93, 4.2465),
   bodies: [
-    {
-      ...{ id: 'proxima', name: 'Proxima Centauri', kind: 'star', radius: 1.073e8, pull: 1407 },
-      ...{ at: [0, 0, 0] as Vec, tempK: 2990 },
-    },
+    { id: 'proxima', name: 'Proxima Centauri', ...starOf(PROXIMA) },
     {
       // Only its least mass and its orbit are known. Its size, its ground and its air are made up to fit them.
       ...{ id: 'proxima-b', name: 'Proxima b', kind: 'rock', radius: 6.6e6, pull: 10.4 },

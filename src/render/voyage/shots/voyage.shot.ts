@@ -10,6 +10,9 @@ const FRAMES = 40;
 /** Budget of the flight view, docs/plan/02-tech-architecture.md section 6, and room for the ground. */
 const MAX_DRAW_CALLS = 420;
 
+/** A star that nobody drew, with a living world and a giant. */
+const MADE = '1-1597';
+
 interface Take {
   body: string;
   height: number;
@@ -24,12 +27,17 @@ interface Take {
 
 /** Without the measured maps, which are files of the page: the ground here is what the rules make up by themselves. */
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
+  voyage.openSystem(MADE);
   const { game, view } = await openVoyage(shot.canvas, defaultQuality('high'), shot.renderer);
   game.resize(shot.width, shot.height, 1);
-  const planets = Object.entries(ground.WORLD_GROUNDS).map(([body, { files: _, ...w }]) => ({
-    ...{ body, paint: w.paint, sun: sunOf(voyage.findBody(body).body) },
-    spec: { ...w, maps: [] },
-  }));
+  const planets = voyage.SYSTEMS.flatMap(({ bodies }) =>
+    bodies.flatMap((body) => {
+      const world = ground.groundFor(body);
+      if (!world) return [];
+      const { files: _, paint, ...spec } = world;
+      return { ...{ body: body.id, paint, sun: sunOf(body) }, spec: { ...spec, maps: [] } };
+    }),
+  );
   const own = new Map(planets.map((p) => [p.body, new ground.Ground(p.spec)]));
   const grounds = (id: string) => own.get(id);
   view.load({ tiles: new OwnTiles(planets, PIECES), maps: {}, grounds });
@@ -77,5 +85,11 @@ export default [
   take('proxima-ball', { body: 'proxima-b', height: 9e6, down: 70 }),
   take('moon', { body: 'moon', height: 60_000, down: 15 }),
   take('jupiter', { body: 'jupiter', height: 9e7, down: 60 }),
+  take('jupiter-clouds', { body: 'jupiter', height: 45_000, down: 14, place: [-60, 20] }),
+  take('jupiter-inside', { body: 'jupiter', height: -60_000, place: [-60, 20] }),
+  take('saturn', { body: 'saturn', height: 2.6e8, down: 80, place: [-20, 12] }),
+  take('europa', { body: 'europa', height: 40_000, down: 25, place: [-150, 10] }),
+  take('living-ball', { body: `${MADE}-4`, height: 9e6, down: 70 }),
+  take('living-low', { body: `${MADE}-4`, height: 1200, down: 10 }),
   take('fast', { body: 'mars', height: 3e8, speed: 5e8 }),
 ] satisfies ShotDef[];

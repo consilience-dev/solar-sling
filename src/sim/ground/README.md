@@ -8,7 +8,8 @@ picture both ask it, so what is seen is what is hit.
   so that a mountain has one shape from orbit and from its foot.
 - `ground.ts`: puts them together for one planet. `cell` is how far apart the caller's points are, m: detail that they
   could not show is left out, which keeps far ground calm and cheap.
-- `worlds.ts`: which ground each planet has: its measured maps, its made-up detail, and its colours.
+- `worlds.ts`: which ground each planet has: its measured maps, its made-up detail, and its colours. `groundFor(body)` also
+  knows the worlds of `sim/planets`.
 - `forest.ts`: how much of a place is under trees, and every single tree of a square of land. The colour of the ground and
   the trees ask the same rule, so a dark land from orbit is that forest on landing. Trees are not solid.
 - `paint.ts`: the colour of the ground from its slope, height, layers and ice.

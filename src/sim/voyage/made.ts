@@ -52,7 +52,8 @@ export function siteOf(world: World, toStar: Readonly<Vec>): Place | undefined {
     const height = ground.height(x, y, z, cell);
     if (world.sea > 0 && ground.depth > -8) return Number.POSITIVE_INFINITY;
     const dry = world.sea > 0 ? Math.abs(height - shore) / 150 : 0;
-    return (ground.slope / steep) ** 2 + dry + Math.max(0, height) / 9000;
+    const lean = ground.slope / steep;
+    return lean * lean + dry + Math.max(0, height) / 9000;
   };
   const found = Array.from(
     { length: places },
