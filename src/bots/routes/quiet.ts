@@ -2,7 +2,7 @@ import { acos, clamp, PI } from '@/core/dmath';
 import { flight, map, momentum } from '@/sim';
 import { LONGEST, startAt } from './fly';
 import { dot, length, minus, unit, type Vec } from './maths';
-import { fromStar, type Mark, type Place } from './track';
+import { above, fromStar, type Mark, type Place } from './track';
 
 const TUNING = {
   /** The four-second rule looks at a flight every so many steps. */
@@ -51,19 +51,18 @@ export function watch(
   const dt = flight.STEP_SECONDS;
   const { stars } = place;
   /** From the surface of the nearest star. */
-  const above = (): number =>
-    Math.min(...stars.map((star) => length(fromStar(star, s)) - star.radius));
+  const height = (): number => Math.min(...stars.map((star) => above(star, s)));
   const isLit = (share: number): boolean =>
     stars.some((star) => length(fromStar(star, s)) <= share * star.bright);
-  let best: Omit<Quiet, 'isBefore'> = { from: 0, to: 0, heights: [above(), above()] };
-  let since = { at: 0, height: above() };
+  let best: Omit<Quiet, 'isBefore'> = { from: 0, to: 0, heights: [height(), height()] };
+  let since = { at: 0, height: height() };
   let nose: Vec = [...s.nose];
   let { charge } = s;
   let isBusy = false;
   let isBurning = false;
   let aside = { seconds: 0, most: 0 };
   let off = 0;
-  let nearest = { at: 0, height: above() };
+  let nearest = { at: 0, height: height() };
   let lit = 0;
   for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
     momentum.stepFlight(s, pilot(s), dt);
@@ -75,9 +74,9 @@ export function watch(
     const turned = (acos(clamp(dot(nose, s.nose), -1, 1)) * 180) / PI;
     if (turned > TUNING.turns * seconds || s.charge - charge > TUNING.charges * seconds)
       isBusy = true;
-    const height = above();
-    const isComing = height < nearest.height;
-    if (isComing) nearest = { at: s.seconds, height };
+    const now = height();
+    const isComing = now < nearest.height;
+    if (isComing) nearest = { at: s.seconds, height: now };
     if (isLit(1)) lit = s.seconds;
     const lean = (acos(clamp(dot(s.nose, unit([s.vx, s.vy, s.vz])), -1, 1)) * 180) / PI;
     // A nose that wanders while the ship coasts does no harm: what counts is a burn to the side.
@@ -92,9 +91,9 @@ export function watch(
         seconds: Math.max(aside.seconds, off),
         most: isBurning ? Math.max(aside.most, lean) : aside.most,
       };
-    if (isBusy || isNear(place, s)) since = { at: s.seconds, height };
+    if (isBusy || isNear(place, s)) since = { at: s.seconds, height: now };
     else if (s.seconds - since.at > best.to - best.from)
-      best = { from: since.at, to: s.seconds, heights: [since.height, height] };
+      best = { from: since.at, to: s.seconds, heights: [since.height, now] };
     nose = [...s.nose];
     charge = s.charge;
     isBusy = false;

@@ -89,6 +89,8 @@ export interface Star {
   bright: number;
   /** Where its middle is at a time of the flight. */
   at: (seconds: number) => Vec;
+  /** More balls that fill the shape of a star that is no ball. */
+  parts: { radius: number; at: (seconds: number) => Vec }[];
   /** The same when a ship comes past. */
   middle: Vec;
   /** From there to the start and to the gate. */
@@ -137,12 +139,14 @@ export function placeOf(track: Track, ship: Place['ship'] = SHIP): Place {
           radius: track.rocks[lamp.rock ?? -1]?.radius ?? 0,
           bright: lamp.light.at * Math.sqrt(lamp.light.rate / TUNING.bright),
           at: (seconds: number): Vec => map.placeAt(lamp, seconds, [0, 0, 0]),
+          parts: partsOf(track, lamp.rock),
         }))
       : [
           {
             radius: target.radius,
             bright: target.light!.at,
             at: (): Vec => [target.x, target.y, target.z],
+            parts: [],
           },
         ];
   const largest = Math.max(...seen.map((s) => s.radius));
@@ -152,6 +156,26 @@ export function placeOf(track: Track, ship: Place['ship'] = SHIP): Place {
     return { ...star, name, ...viewFrom(star, gate) };
   });
   return { track, ship, stars, gate, hasMirror: isFlat(track, stars) };
+}
+
+/** The rocks that say that they are a part of this one. */
+function partsOf({ rocks }: Track, whole: number | undefined): Star['parts'] {
+  return rocks
+    .filter((rock: (typeof rocks)[number] & { of?: number }) => {
+      return rock.of !== undefined && rock.of === whole;
+    })
+    .map((rock) => ({ radius: rock.radius, at: (t) => map.rockAt(rock, t, [0, 0, 0]) }));
+}
+
+/** From the nearest part of a star's surface, cu. */
+export function above(
+  star: Star,
+  ship: Readonly<{ x: number; y: number; z: number; t: number }>,
+): number {
+  let least = length(fromStar(star, ship)) - star.radius;
+  for (const { radius, at } of star.parts)
+    least = Math.min(least, length(minus([ship.x, ship.y, ship.z], at(ship.t))) - radius);
+  return least;
 }
 
 function viewFrom(

@@ -308,6 +308,21 @@ describe('a system with two stars', () => {
     expect([...grid(place)].some((p) => p.second)).toBe(false);
   });
 
+  it('measures from the nearest part of a star that is no ball', () => {
+    const plain = tryPlan(two, KNOWN).shape;
+    // The large star, with a ball of the same size beside its middle, toward the way that the ship takes.
+    const drawn = [...pair.rocks, { ...sun!, x: sun!.x + 40, of: 0 }];
+    const wide = tryPlan(placeOf({ ...pair, rocks: drawn }), KNOWN).shape;
+    expect(wide.star).toBe('the large star');
+    expect(wide.height).toBeLessThan(plain.height - 5);
+    // A rock that is no part of it changes nothing.
+    const other = tryPlan(
+      placeOf({ ...pair, rocks: [...pair.rocks, { ...sun!, x: 5000 }] }),
+      KNOWN,
+    );
+    expect(other.shape.height).toBe(plain.height);
+  });
+
   it('measures how far a road turns at each star, and names it by the star that it turns round', () => {
     const turns = ({ shape }: { shape: Shape }) => shape.past.map((p) => p.turn);
     // This one goes far out past the small star, comes back, and flies nearly straight past both.

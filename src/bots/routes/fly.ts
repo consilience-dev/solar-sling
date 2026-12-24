@@ -1,7 +1,7 @@
 import { acos, atan2, clamp, PI } from '@/core/dmath';
 import { flight, momentum } from '@/sim';
 import { cross, dot, length, minus, plus, times, unit, type Vec } from './maths';
-import { ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
+import { above, ENTRY_W, fromStar, type Mark, type Place, type Star, shifted } from './track';
 
 /** How a flight went past its star. */
 export interface Shape {
@@ -155,13 +155,14 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
     look: (s, speed) => {
       const here = fromStar(star, s);
       const far = length(here);
-      if (far < nearest) {
-        nearest = far;
+      const height = above(star, s);
+      if (height < nearest) {
+        nearest = height;
         speedThere = speed;
         when = s.seconds;
       }
       const heading = unit([s.vx, s.vy, s.vz]);
-      if (far - star.radius <= TUNING.reach) {
+      if (height <= TUNING.reach) {
         const axis = cross(course, heading);
         const angle = acos(clamp(dot(course, heading), -1, 1));
         if (length(axis) > 0) turn = plus(turn, unit(axis), angle);
@@ -176,7 +177,7 @@ function passOf(star: Star, begin: momentum.Flight): Pass {
     },
     tell: () => ({
       side: side ?? 0,
-      height: nearest - star.radius,
+      height: nearest,
       speed: speedThere,
       swept: (swept * 180) / PI,
     }),
