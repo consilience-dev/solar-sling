@@ -22,8 +22,10 @@ import { crossingAhead } from '../proto/crossing';
 import { el } from '../proto/dom';
 import { Hints } from '../proto/hints';
 import { keyboardRows, padRows, withoutBoosts } from '../proto/hud';
+import { deviceHome } from '../proto/run-home';
 import { Sound } from '../proto/sound';
 import { applySettings, cameraValues, loadSettings } from '../proto/tune';
+import { RaceGhosts, rivalFor, standing } from './ghosts';
 import { flyCrew, racersOf } from './rivals';
 import {
   fetchSystems,
@@ -45,6 +47,8 @@ const TUNING = {
   pixelRatio: 1.5,
   /** The flight's readouts fade for so long before the crossing's come, or its speed would seem to fall, s. */
   readoutsGo: 0.4,
+  /** Where the browser keeps whether all the rivals fly along. */
+  rivalsKey: 'race-rivals',
   /** Full speed of the ship, cu/s, is so much of the speed of light. */
   lightAt: { speed: 600, share: 0.05 },
 };
@@ -52,9 +56,9 @@ const TUNING = {
 /** Which system the ship is in, or turning in to, from 0. */
 const stageOf = ({ results }: starRun.StarRun): number => Math.ceil(results.length / 2);
 
-type Command = 'run' | 'section' | 'go' | 'mute';
+type Command = 'run' | 'section' | 'go' | 'mute' | 'rivals';
 const COMMANDS: Commands<Command> = {
-  keys: { KeyR: 'run', Enter: 'go', KeyT: 'section', KeyM: 'mute' },
+  keys: { KeyR: 'run', Enter: 'go', KeyT: 'section', KeyM: 'mute', KeyG: 'rivals' },
   pad: { 8: 'run', 9: 'section' },
   shared: { 0: 'go' },
 };
@@ -91,6 +95,9 @@ async function start(): Promise<void> {
   const moment = newMoment();
   const joins = new Joins();
   const hints = new Hints();
+  const rivals = new RaceGhosts();
+  const store = deviceHome();
+  let hasAll = store.read(TUNING.rivalsKey) === 'all';
   let pilot: momentum.Pilot | null = null;
   let isFlying = false;
   let section: starRun.Section['type'] | null = null;
@@ -174,6 +181,26 @@ async function start(): Promise<void> {
   go.className = 'go';
   /** The first system's chart, to be read before the race and not in its three seconds. */
   const firstChart = el('div', 'first-chart');
+  const oneRival = el('input');
+  const allRivals = el('input');
+  for (const [input, isAll] of [
+    [oneRival, false],
+    [allRivals, true],
+  ] as const) {
+    Object.assign(input, { type: 'radio', name: 'rivals', checked: isAll === hasAll });
+    input.onchange = () => setRivals(isAll);
+  }
+  const choice = el(
+    'fieldset',
+    '',
+    el('legend', '', 'Rivals beside you (G)'),
+    el(
+      'div',
+      'row',
+      el('label', '', oneRival, el('span', '', 'The next to beat')),
+      el('label', '', allRivals, el('span', '', 'All four')),
+    ),
+  );
   const words = el(
     'div',
     'words',
@@ -185,6 +212,7 @@ async function start(): Promise<void> {
     ),
     el('p', '', 'Fly close to the star to charge the drive. The gate opens when it holds enough.'),
     el('p', '', 'More charge makes the crossing after the gate shorter. Is it worth the time?'),
+    choice,
     go,
   );
   const card = el('section', 'card is-start', el('div', 'start', words, firstChart));
@@ -247,6 +275,7 @@ async function start(): Promise<void> {
       hints.reset();
       race.prompt(null);
       race.show(isFlying);
+      meetRivals();
       return;
     }
     if (session.isThere || !run.crossing || (section === 'crossing' && since >= 0)) return;
@@ -286,6 +315,31 @@ async function start(): Promise<void> {
     const last = session.arrivalBefore;
     approaching.hide();
     if (chart) approaching.start(chart, last ? [{ name: 'Last time', ...last }] : []);
+  }
+
+  /** Who flies along in the system that the ship is in. */
+  function seatRivals(): void {
+    const { run, best, flight } = session;
+    const rival = rivalFor(crew, best);
+    rivals.enter(hasAll ? crew : rival ? [rival] : [], 2 * stageOf(run), flight.seconds);
+  }
+  /** They come in too, and the display says how the one to beat stands in the whole race. */
+  function meetRivals(): void {
+    seatRivals();
+    const { run, best } = session;
+    const rival = rivalFor(crew, best);
+    // The turn is in the times of both, and its rest is still to come.
+    const mine = starRun.shipClock(run) + (run.results.length > 0 ? starRun.turnLeft(run) : 0);
+    if (rival) race.notice({ kind: 'note', text: standing(rival, 2 * stageOf(run), mine) });
+  }
+  function setRivals(isAll: boolean): void {
+    hasAll = isAll;
+    store.write(TUNING.rivalsKey, isAll ? 'all' : 'one');
+    oneRival.checked = !isAll;
+    allRivals.checked = isAll;
+    if (!isFlying || !session.isThere) return;
+    seatRivals();
+    race.notice({ kind: 'note', text: isAll ? 'All four rivals' : 'The next to beat' });
   }
 
   function begin(): void {
@@ -347,6 +401,8 @@ async function start(): Promise<void> {
     view.crossing.idle(frame);
     view.flight.setLock(isOpen ? -1 : 0);
     view.flight.look(...controls.look());
+    const seconds = prev.seconds + (flight.seconds - prev.seconds) * session.alpha;
+    view.flight.setShips(rivals.ships(seconds, flight, starRun.turnLeft(session.run)));
     view.flight.update(prev, flight, frame, events);
     sound.frame(flight, events, 0);
     for (const { type } of events) if (type === 'hit') race.notice({ kind: 'hit' });
@@ -358,12 +414,12 @@ async function start(): Promise<void> {
     if (draws) game.render(frame);
   }
 
-  /** The pilot's own last run, and before there is one the run of the best of the crew. */
+  /** The pilot's own last run, and before there is one the rival's. */
   function toCompare(): OtherRun | null {
     const { before } = session;
     if (before) return { name: 'Last time', isOwn: true, results: before };
-    const [best] = crew;
-    return best ? { name: best.name, isOwn: false, results: best.results } : null;
+    const rival = rivalFor(crew, session.best);
+    return rival && { name: rival.name, isOwn: false, results: rival.results };
   }
 
   function drawCrossing(dt: number, took: number): void {
@@ -398,6 +454,7 @@ async function start(): Promise<void> {
     settle();
     for (const command of controls.commands()) {
       if (command === 'mute') sound.toggle();
+      else if (command === 'rivals') setRivals(!hasAll);
       else if (command === 'run') restart();
       else if (command === 'section') restartSection();
       else if (starRun.isOver(session.run)) restart();

@@ -85,18 +85,28 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
   it('compares a run with the last whole one, not with practice or one given up', () => {
     const session = flyThrough(momentum.linePilot(lines.ace));
     const { results } = session.run;
+    const best = starRun.shipClock(session.run);
     session.restart();
     expect(session.before).toBe(results);
+    expect(session.best).toBe(best);
     session.advance(1, momentum.linePilot(lines.ace));
     session.restart();
     expect(session.before).toBe(results);
     session.restartSection();
     const pilot = momentum.linePilot(lines.cadet);
+    const flyCadet = momentum.linePilot(lines.cadet);
     for (let t = 0; t < 90 && !starRun.isOver(session.run); t += FRAME)
       session.advance(FRAME, pilot);
     expect(starRun.isOver(session.run)).toBe(true);
     session.restart();
     expect(session.before).toBe(results);
+    expect(session.best).toBe(best);
+    // A slower whole run is the last one, and not the best.
+    for (let t = 0; t < 90 && !starRun.isOver(session.run); t += FRAME)
+      session.advance(FRAME, flyCadet);
+    session.restart();
+    expect(session.before).not.toBe(results);
+    expect(session.best).toBe(best);
   });
 
   it('gives the crew the ship that the player has: no keel, and no boosts on arrival', () => {

@@ -117,6 +117,8 @@ export class RunSession {
   readonly events: momentum.FlightEvent[] = [];
   /** The results of the last run flown to its end with no part flown again, to compare the next one with. */
   before: readonly starRun.SectionResult[] | null = null;
+  /** The quickest of those runs on the ship's clock, s. */
+  best: number | null = null;
   /** Where the opening of that run arrived. */
   private openedBefore: starRun.Arrival | null = null;
   /** The start of the system that the ship is turning in to, where the hands get it. */
@@ -137,6 +139,7 @@ export class RunSession {
   restart(): void {
     if (starRun.isOver(this.run) && !this.run.isPractice) {
       this.before = this.run.results;
+      this.best = Math.min(this.best ?? Number.POSITIVE_INFINITY, starRun.shipClock(this.run));
       this.openedBefore = this.run.opened;
     }
     this.run = starRun.createRun(this.plan);
