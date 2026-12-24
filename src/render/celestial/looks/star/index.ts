@@ -197,6 +197,7 @@ class StarPart implements Part {
       uClock: { value: 0 },
       uNear: { value: 1 },
       uStruck: { value: new Vector4() },
+      uToScreen: { value: new Matrix4() },
       uTide: { value: new Vector4(1, 0, 0, shape?.apart ?? 10) },
       uTideAxis: { value: partners?.normal ?? new Vector3(0, 1, 0) },
       uTideSum: { value: new Vector2(shape?.ratio ?? 0, shape?.level ?? 1) },
@@ -282,6 +283,7 @@ class StarPart implements Part {
     own.across.value = view.across(farthest);
     own.wide.value = view.across(style.reach + farthest - 1);
     own.uNear.value = ease(TUNING.near[0], TUNING.near[1], view.away);
+    own.uToScreen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     own.uClock.value = time % TUNING.clock;
     // One of a close pair always shows the other the same side.
     if (other && farthest > 1) {

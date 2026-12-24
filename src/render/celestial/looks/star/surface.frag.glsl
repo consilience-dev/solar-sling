@@ -24,6 +24,11 @@ uniform float uLimb;
 uniform float uBands;
 uniform vec4 uStruck;     // where a stream of gas hits it (unit, world), and how hard
 
+#ifdef TIDE
+uniform float uRadius;
+uniform mat4 uToScreen;
+#endif
+
 in vec3 vRay;
 out vec4 outColor;
 
@@ -111,5 +116,10 @@ void main() {
     float flare = 0.75 + 0.5 * wnNoise(p * 9.0 + vec3(0.0, 0.0, uClock * 1.3)).x;
     color += uStruck.w * flare * (vec3(5.0, 6.0, 8.0) * exp(-off * off * 60.0) + vec3(0.9, 1.3, 2.4) * exp(-off * 5.0));
   }
+#ifdef TIDE
+  // Its true place, not that of a ball, so that gas and the other star go into it where they should.
+  vec4 place = uToScreen * vec4(cameraPosition + ray * m.way * uRadius, 1.0);
+  gl_FragDepth = clamp(0.5 + 0.5 * place.z / place.w, 0.0, 1.0);
+#endif
   outColor = vec4(color * cover, cover);
 }
