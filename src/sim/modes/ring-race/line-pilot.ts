@@ -37,7 +37,7 @@ export function linePilot({ stops, room = TUNING.room, delay = 0 }: Line): Pilot
     } else last = far;
     const goal = times(unit(minus(at(stop), at(s))), stop.speed);
     const pull: Dir = [0, 0, 0];
-    for (const p of s.leg.pulls ?? []) addPull(p, s, pull);
+    for (const p of s.leg.pulls ?? []) addPull(p, s, pull, s.t, [s.vx, s.vy, s.vz]);
     seen.push(plus(times(minus(goal, velocity(s)), 1 / TUNING.settle), pull, -1));
     const need = seen.length > late ? seen.shift()! : seen[0]!;
     const hands = push(s, need);
