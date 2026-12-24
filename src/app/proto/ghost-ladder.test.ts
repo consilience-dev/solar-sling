@@ -3,13 +3,12 @@ import { ghosts, momentum } from '@/sim';
 import { buildCourse, chooseCourse } from './adapter';
 
 const ENTRY_W = 0.8;
-const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100 };
+const TUNING = { ...momentum.FLIGHT_TUNING, startFuel: 100, keelBite: 0 };
 /** More than all the flights of a course together. */
 const MOST_FRAMES = 1000;
 
 function make(number: number, stepsAFrame: number) {
-  // The model's own tuning has a keel, and such a ship has the courses for it.
-  const course = chooseCourse(number, 1, true);
+  const course = chooseCourse(number, 1);
   const leg = buildCourse(course);
   const maker = new ghosts.GhostMaker(leg, course, TUNING, ENTRY_W);
   let frames = 0;

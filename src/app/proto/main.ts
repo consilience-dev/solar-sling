@@ -35,16 +35,7 @@ import {
 } from './adapter';
 import { Ahead } from './approach';
 import { Coach, Drills } from './coach';
-import {
-  type Command,
-  commandsFor,
-  hasKeel,
-  hasSling,
-  isShip,
-  SHAKES,
-  type Ship,
-  shipAfter,
-} from './commands';
+import { type Command, commandsFor, SHAKES } from './commands';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { Hud, type Readout } from './hud';
@@ -212,8 +203,6 @@ class Page {
   private readonly tuning: momentum.FlightTuning = { ...momentum.FLIGHT_TUNING, ...TUNING.model };
   /** A test pilot that flies in place of the hands, for checks and pictures. */
   private pilot: momentum.Pilot | null = null;
-  /** The ship that the player chose for the next flight in the middle of this one. */
-  private nextShip: Ship | null = null;
   private seed = TUNING.courses[window.location.hash] ?? TUNING.firstSeed;
   private flight: Flight;
   private readonly prev: Flight;
@@ -327,7 +316,7 @@ class Page {
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
+    const course = chooseCourse(this.seed, this.settings.rocks);
     const leg = buildCourse(course);
     this.tuning.gateW = ringWorth(leg);
     // Without rings there is nothing for the camera to look at but where the nose points.
@@ -364,7 +353,6 @@ class Page {
 
   private restart(seed: number): void {
     if (seed !== this.seed) this.drilled = 0;
-    if (this.nextShip) this.boardNext(this.nextShip);
     this.seed = seed;
     this.flight = this.newFlight();
     this.lock.reset(this.flight.leg);
@@ -428,42 +416,12 @@ class Page {
   }
 
   private change(settings: Settings): void {
-    const isOther = settings.ship !== this.settings.ship;
     this.settings = settings;
     this.applyRules();
-    if (isOther) {
-      this.nextShip = null;
-      this.changeShip();
-    }
     this.setControls();
     this.showCamera();
     this.view.setPicture(settings.picture);
     saveSettings(settings);
-  }
-
-  /**
-   * A ship with a keel has courses, ghosts and a best of its own. Between flights they change with the ship. In the
-   * middle of one they wait for the next.
-   */
-  private changeShip(): void {
-    const { outcome, seconds } = this.flight;
-    if (seconds === 0) {
-      this.flight = this.newFlight();
-      this.lock.reset(this.flight.leg);
-      copyState(this.prev, this.flight);
-    } else if (outcome !== null) {
-      const course = chooseCourse(this.seed, this.settings.rocks, hasKeel(this.settings.ship));
-      this.race.start(course, { leg: buildCourse(course), tuning: this.tuning });
-    }
-  }
-
-  /** Before a new flight, which then takes its course and its ghosts by the ship. */
-  private boardNext(ship: Ship): void {
-    this.nextShip = null;
-    this.settings = { ...this.settings, ship };
-    this.applyRules();
-    this.hud.setSettings(this.settings);
-    saveSettings(this.settings);
   }
 
   private command(now: number): void {
@@ -488,15 +446,10 @@ class Page {
           if (this.flight.seconds > 0) this.restart(this.seed);
           else this.begin();
         } else if (command === 'next') this.restart(this.seed + 1);
-        else if (command === 'back') this.hud.setShip(shipAfter(this.settings.ship));
-        else if (isShip(command)) this.hud.setShip(command);
       } else if (command === 'go') continue;
       else if (command === 'again') this.restart(this.seed);
       else if (command === 'next') this.restart(this.seed + 1);
-      else if (isShip(command)) {
-        this.nextShip = command === this.settings.ship ? null : command;
-        this.hud.nextShip(command, now);
-      } else if (command === 'camera') {
+      else if (command === 'camera') {
         if (isFreeFlight(this.flight.leg)) continue;
         this.pressCamera();
       } else if (command === 'engine' && this.bothEngines) {
@@ -620,7 +573,6 @@ class Page {
       this.held,
       {
         engine: this.settings.engine,
-        hasSling: hasSling(this.settings.ship),
         invertPitch: this.settings.invertPitch,
         cameraRight: this.view.cameraRight(),
         cameraUp: this.view.cameraUp(),
@@ -867,24 +819,12 @@ class Page {
       dodges: s.dodges,
       stalls: s.stalls,
       driftRemoved: s.driftRemoved,
-      keel:
-        s.tuning.keelBite > 0
-          ? {
-              bite: s.tuning.keelBite,
-              grip: s.tuning.keelGrip,
-              scrubbed: s.scrubbed,
-              drifted: s.driftSeconds,
-            }
-          : null,
-      sling:
-        s.tuning.slingPull > 0
-          ? {
-              pull: s.tuning.slingPull,
-              reach: s.tuning.slingReach,
-              slings: s.slings,
-              fuel: s.slingFuel,
-            }
-          : null,
+      sling: {
+        pull: s.tuning.slingPull,
+        reach: s.tuning.slingReach,
+        slings: s.slings,
+        fuel: s.slingFuel,
+      },
       rocksBroken: s.rocksBroken,
       flipResets: s.flipResets,
       gateResets: s.gateResets,

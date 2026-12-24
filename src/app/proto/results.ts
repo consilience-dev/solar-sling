@@ -27,10 +27,8 @@ export interface FlightReport {
   stalls: number;
   /** Drift that dodges and stalls took away, cu/s. */
   driftRemoved: number;
-  /** The keel as the flight ended, or null without one: how hard it bites, how soon, and what it did. */
-  keel: { bite: number; grip: number; scrubbed: number; drifted: number } | null;
-  /** The sling as the flight ended, or null without one, and what it did. */
-  sling: { pull: number; reach: number; slings: number; fuel: number } | null;
+  /** The sling as the flight ended, and what it did. */
+  sling: { pull: number; reach: number; slings: number; fuel: number };
   /** Rocks that a timed dodge burst. */
   rocksBroken: number;
   /** What brought the dodge back: belly skims, gates, distance. And close passes that did not. */
@@ -106,11 +104,9 @@ export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 's
   return '';
 }
 
-/** The keel or the sling and what it did, or what the moves took from the drift without a keel. */
-const shipText = ({ keel, sling, driftRemoved }: Readonly<FlightReport>): string =>
-  keel
-    ? `keel ${keel.bite} at ${keel.grip}, speed scrubbed ${keel.scrubbed.toFixed(0)}, drift ${one(keel.drifted)} s`
-    : `${sling ? `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel` : 'no keel'}, drift removed ${driftRemoved.toFixed(0)}`;
+/** The sling and what it did, and what the moves took from the drift. */
+const shipText = ({ sling, driftRemoved }: Readonly<FlightReport>): string =>
+  `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel, drift removed ${driftRemoved.toFixed(0)}`;
 
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
