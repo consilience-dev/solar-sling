@@ -1,8 +1,18 @@
-import { Color, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import {
+  Color,
+  HalfFloatType,
+  type Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  type WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
 import type { BodySpec, FrameInfo, LegSpec, QualitySettings, StarVisual } from '@/contracts';
 import { momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
 import { PALETTES } from '../core/palettes';
+import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
 import type { LightInfo } from '../core/types';
 import {
@@ -59,6 +69,8 @@ const TUNING = {
   bar: { least: 0.0012, most: 0.05 },
   kick: { ignite: 9, brake: 5, jolt: 0.35 },
   bloom: { rest: 1, fast: 0.6, level: 3 },
+  /** Size in pixels of the pictures that make everything ready. */
+  warm: 16,
 };
 
 const smooth = (from: number, to: number, x: number) => {
@@ -230,7 +242,43 @@ export function createCrossingView(host: ViewHost): CrossingView {
     onHull.intensity = TUNING.onHull * share * share;
   }
 
-  return {
+  /**
+   * Draws everything once where nobody sees it. Most of a crossing appears in the middle of the shot, and a shader
+   * that is compiled or a star field that is sent to the graphics card then would hold up a frame.
+   */
+  function warm(view: CrossingView): void {
+    const { renderer, quality } = host.ctx;
+    const { from, to } = parts!;
+    const frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
+    const samples = TIERS[quality.tier].msaaSamples;
+    const target = new WebGLRenderTarget(TUNING.warm, TUNING.warm, {
+      type: HalfFloatType,
+      samples,
+    });
+    const before = renderer.getRenderTarget();
+    const total = 8;
+    const still = { total, burn: 3, coast: 2, level: 0, leftLy: 0 };
+    // At the gate, and at the end, where the other sky or the moved stars are.
+    for (const seconds of [0, total]) {
+      view.update({ ...still, seconds }, frame);
+      for (const sky of [from, to]) sky?.prepare(frame, 0);
+      const hidden: Object3D[] = [];
+      for (const root of [from, to, drive, shield, ahead, starGlare, parts!.body])
+        root?.object.traverse((o) => {
+          if (o.visible) return;
+          o.visible = true;
+          hidden.push(o);
+        });
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      for (const o of hidden) o.visible = false;
+    }
+    renderer.setRenderTarget(before);
+    target.dispose();
+    view.jump();
+  }
+
+  const view: CrossingView = {
     scene,
     camera,
 
@@ -245,7 +293,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       standIn = new StandIn(parts.from.spec);
       ship.settle();
       chase.reset();
-      last = null;
+      warm(view);
     },
 
     update(moment, frame) {
@@ -310,7 +358,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       const power = driveAt(moment);
       pointOn(pose, 'engine', engine);
       fire.copy(pose.nose).negate();
-      drive.update(engine, fire, power, time);
+      drive.update(engine, fire, course, power, time);
       shield.update(pose.position, course, level);
       parts.state.thrusting = power > 0.5;
       ship.update(parts.state, pose, camera, time, dt, onHull);
@@ -343,6 +391,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       for (const part of [ship, drive, shield, ahead, starGlare]) part.dispose();
     },
   };
+  return view;
 }
 
 /** The game's renderer with a crossing in place of the flight. Call `game.render(frame)`. */
