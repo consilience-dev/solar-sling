@@ -4,6 +4,8 @@ import {
   Color,
   Float32BufferAttribute,
   GLSL3,
+  type IUniform,
+  MathUtils,
   Mesh,
   PlaneGeometry,
   ShaderMaterial,
@@ -31,6 +33,11 @@ const TUNING = {
   } satisfies StarVisual,
   /** Its glare reaches this many radii, so that it fills a part of the sky from far away. */
   glare: { wide: 5, color: new Color(0.62, 0.8, 1.15) },
+  /**
+   * The visor darkens as the ship comes close, between these distances in radii: how much is left of the light of the
+   * skin and of the glow, and how much stronger its cells show. From far away it stays blinding.
+   */
+  visor: { from: 5, to: 1.9, skin: 0.24, glow: 0.35, cells: 6 },
   /** Its light on the ship, and the color of the gas that it shines on. */
   white: { color: new Color(0.72, 0.86, 1.15), most: 9, gas: new Color(0.62, 0.8, 1) },
   /** The light of the orange one on the ship: a colour, and how strong it is beside the ship's own lamp at the star's skin. */
@@ -132,6 +139,9 @@ export class LandmarkStar {
   private readonly hoops: HoopMesh | null = null;
   private readonly glare: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
   private readonly isDwarf: boolean;
+  /** What the visor darkens: a number of a shader, as it is far away, and its share close by. */
+  private readonly dimmed: { uniform: IUniform<number>; far: number; near: number }[] = [];
+  private readonly eye = new Vector3();
 
   constructor(
     ctx: RenderContext,
@@ -146,6 +156,7 @@ export class LandmarkStar {
     this.object = this.view.object;
     this.object.position.set(at.x, at.y, -at.z);
     if (this.isDwarf) {
+      this.wearVisor();
       const { wide, color } = TUNING.glare;
       const material = new ShaderMaterial({
         ...{ name: 'star-glare', glslVersion: GLSL3 },
@@ -166,8 +177,30 @@ export class LandmarkStar {
     }
   }
 
+  private wearVisor(): void {
+    const { skin, glow, cells } = TUNING.visor;
+    const shares: Record<string, Record<string, number>> = {
+      'star-surface': { uIntensity: skin, uGranContrast: cells, uGlint: glow },
+      'star-glow': { uCoronaGain: glow, uHaloGain: glow },
+    };
+    this.object.traverse((o) => {
+      const { name, uniforms } = (o as Mesh<PlaneGeometry, ShaderMaterial>).material ?? {};
+      for (const [key, near] of Object.entries(shares[name ?? ''] ?? {})) {
+        const uniform = uniforms![key] as IUniform<number>;
+        this.dimmed.push({ uniform, far: uniform.value, near });
+      }
+    });
+  }
+
   update(camera: Parameters<BodyView['update']>[0]['camera'], time: number, dt = DT): void {
     this.view.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+    const { from, to } = TUNING.visor;
+    const away = this.eye
+      .setFromMatrixPosition(camera.matrixWorld)
+      .distanceTo(this.object.position);
+    const close = MathUtils.smoothstep(from - away / this.at.radius, 0, from - to);
+    for (const { uniform, far, near } of this.dimmed)
+      uniform.value = far * MathUtils.lerp(1, near, close);
   }
 
   /** The star as a light on the ship. */

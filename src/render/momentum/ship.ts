@@ -10,6 +10,7 @@ import {
 import type { momentum } from '@/sim';
 import type { LightInfo, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
+import { LightCollector } from './collector';
 import type { FlightPose } from './pose';
 import { GasScoop } from './scoop';
 import { SpinHoops } from './spin-hoops';
@@ -52,6 +53,7 @@ export class TumblingShip {
   private readonly trail: Object3D | undefined;
   private readonly trim: ShipTrim;
   private readonly scoop: GasScoop;
+  private readonly collector: LightCollector;
   private readonly hoops: SpinHoops;
   private readonly body: Object3D;
   private readonly level = new Quaternion();
@@ -91,8 +93,10 @@ export class TumblingShip {
     // The parts sit on the hull itself, so that they move with it.
     this.body = this.ship.object.getObjectByName('hull')?.parent ?? this.ship.object;
     this.scoop = new GasScoop(ctx);
+    this.collector = new LightCollector(ctx);
     this.hoops = new SpinHoops(ctx);
     this.body.add(this.trim.object, this.scoop.object, this.hoops.object);
+    this.body.add(this.collector.object);
     this.trail = this.ship.object.getObjectByName('trail');
   }
 
@@ -121,6 +125,8 @@ export class TumblingShip {
     time: number,
     dt: number,
     star?: LightInfo,
+    /** The course has a star to gather light from. */
+    gathers = false,
   ): void {
     const { look, ship, offset } = this;
     const p = pose.position;
@@ -140,6 +146,7 @@ export class TumblingShip {
     const wave = s.bellyNear ? 1 + 0.6 * Math.sin(time * beat) : 1;
     this.trim.update(this.burn, ready * wave + flash * this.flash);
     this.scoop.update(s.mist, time, dt);
+    this.collector.update(s, gathers, dt);
     this.hoops.update(pose.turn, dt);
     ship.update(look, {
       time,
@@ -170,6 +177,7 @@ export class TumblingShip {
     this.object.removeFromParent();
     this.trim.dispose();
     this.scoop.dispose();
+    this.collector.dispose();
     this.hoops.dispose();
     this.ship.dispose();
   }

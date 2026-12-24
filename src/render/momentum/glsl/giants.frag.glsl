@@ -33,12 +33,12 @@ float ground(vec3 p, float scale) {
 #ifdef SHEET
 void main() {
   // The dust between the stones, in thin lanes.
-  float r = length(vLocal.xz);
+  float r = length(vLocal);
   float t = (r - FROM) / (TO - FROM);
   float lanes = 0.35 + 0.65 * valueNoise(vec3(t * 17.0, 2.0, 5.0)) * step(0.12, abs(t - 0.62));
-  float clumps = 0.6 + 0.8 * fbm(vec3(vLocal.xz * 5.0, 1.0), 3);
+  float clumps = 0.6 + 0.8 * fbm(vLocal * 5.0, 3);
   float light = lanes * clumps * smoothstep(0.0, 0.08, t) * smoothstep(1.0, 0.8, t);
-  outColor = vec4(vec3(0.62, 0.42, 0.34) * 0.42 * light, 1.0);
+  outColor = vec4(vec3(0.62, 0.42, 0.34) * 0.16 * light, 1.0);
 }
 #else
 void main() {
@@ -55,7 +55,7 @@ void main() {
   float pits = valueNoise(vLocal * 17.0);
   // Close by there is a finer grain, which tells how near the ground is.
   float fine = mix(0.5, fbm(vWorld * 0.16, 4), smoothstep(0.03, 0.004, px));
-  float scale = vBody.z > 1.5 ? 5.0 : 3.6;
+  float scale = vBody.z > 1.5 ? 2.9 : 3.6;
   float bowls = craters(vLocal * scale);
   // Leans the normal by the slope of the ground. Far away the slopes are too small to be seen one by one.
   float e = max(0.012, px);
@@ -83,9 +83,8 @@ void main() {
     float veins = max(smoothstep(0.5, 0.85, hot + 0.9 * (worn - 0.5)), min(1.0, cracks * 3.0) * smoothstep(0.02, 0.4, hot));
     glow = mix(vec3(1.0, 0.1, 0.32), vec3(1.0, 0.62, 0.3), veins) * veins * (1.7 + 0.3 * sin(uTime * 0.9 + 6.0 * worn));
   } else {
-    // Pale and cratered, with a rusty belt under its ring.
-    c = mix(vec3(0.5, 0.42, 0.44), vec3(0.66, 0.62, 0.6), worn) * (1.0 + 0.25 * bowls);
-    c = mix(c, vec3(0.42, 0.16, 0.1), 0.8 * smoothstep(0.24, 0.1, abs(vBody.x) + 0.12 * (worn - 0.5)));
+    // A plain rock, brown and grey, full of craters. Its ring tells it apart.
+    c = mix(vec3(0.17, 0.13, 0.12), vec3(0.42, 0.34, 0.29), smoothstep(0.3, 0.7, worn)) * (1.0 + 0.45 * bowls);
   }
   c *= (0.65 + 0.7 * worn) * (0.72 + 0.56 * fine) * (1.0 - 0.45 * cracks);
 
