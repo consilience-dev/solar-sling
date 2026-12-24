@@ -370,9 +370,10 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       for (const old of all.slice(0, Math.max(0, all.length + 1 - TUNING.notices))) drop(old.id);
       const id = nextId++;
       shows.notices.value = [...shows.notices.value, { id, notice }];
+      const own = notice.kind === 'note' ? notice.seconds : undefined;
       timers.set(
         id,
-        setTimeout(() => drop(id), TUNING.noticeMs),
+        setTimeout(() => drop(id), own === undefined ? TUNING.noticeMs : own * 1000),
       );
     },
     prompt(prompt) {

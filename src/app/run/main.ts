@@ -47,6 +47,8 @@ const TUNING = {
   pixelRatio: 1.5,
   /** The flight's readouts fade for so long before the crossing's come, or its speed would seem to fall, s. */
   readoutsGo: 0.4,
+  /** How long the display says how the rival stands. The ship turns meanwhile, and holds the eye at first, s. */
+  standing: 3,
   /** Where the browser keeps whether all the rivals fly along. */
   rivalsKey: 'race-rivals',
   /** Full speed of the ship, cu/s, is so much of the speed of light. */
@@ -330,7 +332,9 @@ async function start(): Promise<void> {
     const rival = rivalFor(crew, best);
     // The turn is in the times of both, and its rest is still to come.
     const mine = starRun.shipClock(run) + (run.results.length > 0 ? starRun.turnLeft(run) : 0);
-    if (rival) race.notice({ kind: 'note', text: standing(rival, 2 * stageOf(run), mine) });
+    if (!rival) return;
+    const text = standing(rival, crew, 2 * stageOf(run), mine);
+    race.notice({ kind: 'note', text, seconds: TUNING.standing });
   }
   function setRivals(isAll: boolean): void {
     hasAll = isAll;
