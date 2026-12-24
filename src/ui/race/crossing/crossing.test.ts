@@ -11,6 +11,7 @@ const NOW: CrossingNow = {
   level: 14.72,
   yearsOutside: 0,
   secondsLeft: 17.93,
+  clock: 3.4,
 };
 
 describe('the words of a crossing', () => {
@@ -69,7 +70,7 @@ describe('the display of a crossing', () => {
     expect(text('.race-arrive')).toBe('Arrive in17.9s');
     expect(text('.crossing-top')).toBe('top 24.6');
     await update({ yearsOutside: 2.14 });
-    expect(text('.crossing-outside')).toBe('time passed outside2.1 years');
+    expect(text('.crossing-outside')).toBe("time passed outside2.1 yearsship's clock3.4 s");
     expect(mount.textContent).not.toContain('%');
   });
 

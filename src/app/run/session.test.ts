@@ -96,6 +96,42 @@ describe('the first run, flown by the four pilots of the Lighthouse', () => {
     expect(session.before).toBe(results);
   });
 
+  it('shows the coast in two seconds, and counts all of it', () => {
+    const session = new RunSession(FIRST_RUN, runTuning());
+    const pilot = momentum.linePilot(lines.legend);
+    while (session.run.system) session.advance(FRAME, pilot);
+    const { aboard, burn, coast } = session.run.crossing!;
+    expect(coast).toBeGreaterThan(4);
+    let watched = session.shown;
+    while (!starRun.isOver(session.run)) {
+      session.advance(FRAME, pilot);
+      watched += FRAME;
+    }
+    expect(Math.abs(watched - 2 * burn - 2)).toBeLessThan(2 * FRAME);
+    expect(session.run.results[1]!.seconds).toBe(aboard);
+  });
+
+  it('arrives where the pilot put the mark, or on the one of the computer', () => {
+    const fly = (stick: { x: number; y: number }) => {
+      const session = new RunSession(FIRST_RUN, runTuning());
+      const pilot = momentum.linePilot(lines.legend);
+      while (!starRun.isOver(session.run)) {
+        session.steer(stick, FRAME);
+        session.advance(FRAME, pilot);
+      }
+      return session.run.results[1]!;
+    };
+    const own = fly({ x: 0, y: 0 });
+    expect(own.mark!.right).toBeCloseTo(-720 / 1300, 2);
+    expect(own.markAt).toBe(0.5);
+    const moved = fly({ x: 1, y: 0 });
+    expect(moved.mark!.right).toBeGreaterThan(0.9);
+    expect(moved.markAt).toBeLessThan(0.6);
+    // Where it arrives changes neither clock.
+    expect(moved.seconds).toBe(own.seconds);
+    expect(JSON.parse(JSON.stringify(moved))).toEqual(moved);
+  });
+
   it('knows its systems by id and version', () => {
     expect(() => buildSystem({ type: 'system', map: 'lighthouse', version: 99 })).toThrow();
     expect(() => buildSystem({ type: 'system', map: 'elsewhere', version: 1 })).toThrow();

@@ -10,7 +10,7 @@ type Crossing = crossing.Crossing;
 
 const FRAME = 1 / 20;
 
-const planOf = (c: Crossing) => displayPlan(crossing, c, null);
+const planOf = (c: Crossing) => displayPlan(crossing, c);
 
 describe('the display of a crossing, fed by its sums', () => {
   let mount: HTMLElement;
@@ -42,7 +42,7 @@ describe('the display of a crossing, fed by its sums', () => {
     for (let t = 0; t < c.aboard + 7; t += FRAME) {
       const now = crossingAt(c, t);
       await act(() =>
-        display.update({ ...now, isTurning: now.turned > 0 && now.turned < 1 }, FRAME),
+        display.update({ ...now, isTurning: now.turned > 0 && now.turned < 1, clock: t }, FRAME),
       );
       const line = text('.crossing-line');
       if (line && line !== lines.at(-1)) lines.push(line);

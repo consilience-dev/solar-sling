@@ -5,11 +5,12 @@ import './crossing.css';
 import { type Signal, signal } from '@preact/signals';
 import { render } from 'preact';
 import { Digits } from '../digits';
-import type { CrossingNow, CrossingPlan } from './model';
+import type { CrossingNow, CrossingPlan, Racer } from './model';
 import {
   type Change,
   computerLine,
   oneDecimal,
+  orderBy,
   outsideText,
   SECTIONS,
   secondsAboard,
@@ -31,6 +32,10 @@ const TUNING = {
   fillSteps: 20,
   /** Marks closer than this share of the ladder would cover each other's words. */
   near: 0.08,
+  /** The boards stay up so long into the brake, to be read, s. */
+  boards: 1.5,
+  /** Height of a line on a board, em. */
+  row: 1.5,
 };
 
 const LONG: ReadonlySet<Change> = new Set<Change>(['leaving', 'arriving', 'there']);
@@ -44,6 +49,10 @@ interface Shows {
   fill: Signal<number>;
   arrive: Signal<string>;
   outside: Signal<string>;
+  clock: Signal<string>;
+  /** The boards are up, and the second one has its own order by now. */
+  hasBoards: Signal<boolean>;
+  isSorted: Signal<boolean>;
   line: Signal<string>;
 }
 
@@ -120,6 +129,51 @@ const Ladder = ({ plan, fill }: { plan: CrossingPlan; fill: Signal<number> }) =>
   );
 };
 
+/** `places` is where each line stands now. The lines keep their place in the page, so that they can be seen to move. */
+const Board = ({
+  title,
+  racers,
+  places,
+  clock,
+}: {
+  title: string;
+  racers: readonly Racer[];
+  places: readonly Racer[];
+  clock: 'gate' | 'arrival';
+}) => (
+  <div class="crossing-board">
+    <h3 class="race-label">{title}</h3>
+    <ol style={{ height: `${racers.length * TUNING.row}em` }}>
+      {racers.map((racer) => {
+        const place = places.indexOf(racer);
+        return (
+          <li
+            key={racer.name}
+            class={racer.isYou ? 'is-you' : ''}
+            style={{ transform: `translateY(${place * TUNING.row}em)` }}
+          >
+            <i>{place + 1}</i>
+            <b>{racer.name}</b>
+            <span>{oneDecimal(racer[clock])}</span>
+          </li>
+        );
+      })}
+    </ol>
+  </div>
+);
+
+/** Who came to the gate first, and who will have aged least. The second board starts as the first and then changes. */
+const Boards = ({ racers, isSorted }: { racers: readonly Racer[]; isSorted: Signal<boolean> }) => {
+  const byGate = orderBy(racers, 'gate');
+  const byShip = isSorted.value ? orderBy(racers, 'arrival') : byGate;
+  return (
+    <section class="crossing-boards race-plate" aria-label="The race">
+      <Board title="to the gate, s" racers={byGate} places={byGate} clock="gate" />
+      <Board title="ship's clock, s" racers={byGate} places={byShip} clock="arrival" />
+    </section>
+  );
+};
+
 const Readouts = ({ shows, plan }: { shows: Shows; plan: CrossingPlan }) => (
   <div class="race-flight">
     <p class="race-arrive race-plate">
@@ -130,7 +184,12 @@ const Readouts = ({ shows, plan }: { shows: Shows; plan: CrossingPlan }) => (
     <div class="race-top race-plate crossing-outside">
       <span class="race-label">time passed outside</span>
       <b>{shows.outside}</b>
+      <span class="race-label">ship's clock</span>
+      <b>{shows.clock}</b>
     </div>
+    {shows.hasBoards.value && plan.racers && (
+      <Boards racers={plan.racers} isSorted={shows.isSorted} />
+    )}
     <div class="race-ship race-plate crossing-ship">
       <Ladder plan={plan} fill={shows.fill} />
       <div class="race-speed">
@@ -215,6 +274,9 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
     fill: signal(0),
     arrive: signal('0.0'),
     outside: signal(''),
+    clock: signal(''),
+    hasBoards: signal(false),
+    isSorted: signal(false),
     line: signal(''),
   };
   const root = document.createElement('div');
@@ -227,6 +289,8 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
   let said: Change | null = null;
   let upFor = 0;
   let waiting: Change[] = [];
+  /** How long the ship has braked, s. */
+  let braked = 0;
   const say = (change: Change | null) => {
     const { value: plan } = shows.plan;
     said = change;
@@ -260,6 +324,8 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       shows.isCard.value = false;
       shows.plan.value = plan;
       waiting = [];
+      braked = 0;
+      shows.hasBoards.value = shows.isSorted.value = false;
       say('leaving');
     },
     update(now, dt = 0) {
@@ -267,6 +333,11 @@ export function createCrossingDisplay(mount: HTMLElement): CrossingDisplay {
       shows.fill.value = Math.round(now.level * TUNING.fillSteps);
       shows.arrive.value = oneDecimal(Math.max(0, now.secondsLeft));
       shows.outside.value = outsideText(now.yearsOutside);
+      shows.clock.value = `${oneDecimal(now.clock)} s`;
+      if (now.part === 'brake') braked += dt;
+      shows.hasBoards.value =
+        now.part === 'coast' || (now.part === 'brake' && braked < TUNING.boards);
+      if (now.isTurning || now.part === 'brake') shows.isSorted.value = true;
       if (now.part !== last.part || now.isTurning !== last.isTurning) tell(now);
       talk(dt);
     },

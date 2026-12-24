@@ -1,8 +1,13 @@
 import {
+  type Approach,
+  type ArrivalShell,
   type Crossing,
   type CrossingState,
   crossingAt,
   type Drive,
+  lockedMark,
+  type Mark,
+  newApproach,
   newCrossingState,
   planCrossing,
 } from '../../crossing/index';
@@ -64,6 +69,9 @@ export interface SectionResult {
   charge: number;
   /** For a crossing. */
   topLevel?: number;
+  /** Where a crossing arrived, and how long before that the pilot last moved the mark, s. */
+  mark?: Mark;
+  markAt?: number;
 }
 
 export interface StarRun {
@@ -78,6 +86,8 @@ export interface StarRun {
   /** s since the drive lit, and that moment. */
   crossed: number;
   moment: CrossingState;
+  /** Where this crossing will arrive. Null when the system ahead gives no choice. */
+  approach: Approach | null;
   /** A section was flown again: no best and no ghost comes from this run. */
   isPractice: boolean;
 }
@@ -101,7 +111,7 @@ export function createRun(plan: RunPlan, drive?: Drive): StarRun {
   if (problem) throw new RangeError(problem);
   return {
     ...{ plan, drive, results: [], system: null, crossing: null, crossed: 0 },
-    ...{ moment: newCrossingState(), isPractice: false },
+    ...{ moment: newCrossingState(), approach: null, isPractice: false },
   };
 }
 
@@ -128,6 +138,12 @@ export function enterSystem(run: StarRun, flight: SystemFlight): void {
   run.crossing = null;
 }
 
+/** The system ahead can be entered anywhere on `shell`. Call it as a crossing begins; the marks are moved on the run. */
+export function approach(run: StarRun, shell: ArrivalShell): void {
+  if (!isUnderway(run)) throw new Error('The run is not in a crossing');
+  run.approach = newApproach(shell);
+}
+
 /**
  * Follows the run for `dt` seconds of the ship's clock. In a system the page steps the flight itself, before this.
  * Returns whether a section has ended.
@@ -140,7 +156,9 @@ export function stepRun(run: StarRun, dt: number): boolean {
   if (run.moment.part !== 'arrived') return false;
   const { aboard, behindLight, lightYears, charge, topLevel } = run.crossing;
   const galaxy = { years: lightYears, seconds: behindLight };
-  run.results.push({ type: 'crossing', seconds: aboard, galaxy, charge, topLevel });
+  const { approach } = run;
+  const arrival = approach && { mark: lockedMark(approach), markAt: approach.setAt };
+  run.results.push({ type: 'crossing', seconds: aboard, galaxy, charge, topLevel, ...arrival });
   return true;
 }
 
@@ -157,9 +175,12 @@ function leaveSystem(run: StarRun, flight: SystemFlight): true {
 }
 
 function setOut(run: StarRun, crossing: Crossing): void {
+  const isAgain = run.crossing === crossing;
   run.crossing = crossing;
   run.crossed = 0;
   crossingAt(crossing, 0, run.moment);
+  // The same crossing again keeps its choice of arrivals, and another one is told its own.
+  run.approach = isAgain && run.approach ? newApproach(run.approach.shell) : null;
 }
 
 /** Back to the start of the section being flown. A system is then waited for again. */

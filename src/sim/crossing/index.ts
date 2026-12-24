@@ -7,6 +7,9 @@
  */
 import { asinh, clamp, cosh, exp, log, sinh, tanh } from '@/core/dmath';
 
+export * from './approach';
+export * from './cruise';
+
 /** Starting values (planner). The crossing page has sliders for the first two. */
 export const CROSSING_TUNING = {
   /** s: the speed of light divided by the main drive's push, here 9e8 m/s². Each k seconds of burn adds 1 rapidity. */

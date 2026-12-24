@@ -1,5 +1,6 @@
 import { fetchedMap, fetchMap, mapOf } from '@/pieces';
-import { ghosts, momentum, starRun } from '@/sim';
+import { crossing, ghosts, momentum, starRun } from '@/sim';
+import { NEXT_SHELL } from '../crossing/next-star';
 import { copyState } from '../proto/copy';
 
 const LIGHTHOUSE = mapOf('lighthouse')!;
@@ -30,10 +31,10 @@ export function buildSystem({ map, version }: starRun.SystemSection): momentum.F
   return file.build(piece.seeds?.[0] ?? 1, {});
 }
 
+/** In a system the sky is at rest: nothing there moves near the speed of light. */
+export const RAPIDITY = 0;
 const TUNING = {
   step: 1 / 120,
-  /** In a system the sky is at rest: nothing there moves near the speed of light. */
-  rapidity: 0,
   startFuel: 100,
 };
 
@@ -85,7 +86,32 @@ export class RunSession {
     return this.carry / TUNING.step;
   }
 
-  /** Flies `dt` seconds. A step that ends a section hands the time left over to the next one. */
+  /** How the crossing is shown: burn and brake second for second, and the coast in two. */
+  get showing(): crossing.Showing {
+    const { crossing: c } = this.run;
+    if (!c) throw new Error('There is no crossing');
+    return crossing.showingOf(c);
+  }
+  /** The player's time since the gate, s. Less than the ship's once the coast has begun. */
+  get shown(): number {
+    return crossing.shownAfter(this.run.crossing!, this.showing, this.run.crossed);
+  }
+
+  /** The stick of the approach for the next `dt` seconds: right and up, -1 to 1. */
+  steer(stick: Readonly<{ x: number; y: number }>, dt: number): void {
+    const { approach, moment } = this.run;
+    if (approach && !this.run.system) crossing.moveMark(approach, moment, stick, dt);
+  }
+
+  private cross(dt: number): void {
+    const { run } = this;
+    if (!run.crossing || starRun.isOver(run)) return;
+    if (!run.approach) starRun.approach(run, NEXT_SHELL);
+    const next = crossing.aboardAfter(run.crossing, this.showing, this.shown + dt);
+    starRun.stepRun(run, next - run.crossed);
+  }
+
+  /** Flies `dt` seconds of the player's time. A step that ends a section hands the time left over to the next one. */
   advance(dt: number, hands: (flight: momentum.Flight) => momentum.FlightInput): void {
     this.carry += dt;
     while (this.run.system && this.carry >= TUNING.step) {
@@ -97,7 +123,7 @@ export class RunSession {
       starRun.stepRun(this.run, 0);
     }
     if (this.run.system) return;
-    starRun.stepRun(this.run, this.carry);
+    this.cross(this.carry);
     this.carry = 0;
     this.enter();
   }
@@ -105,8 +131,8 @@ export class RunSession {
   private enter(): void {
     if (starRun.sectionOf(this.run)?.type !== 'system' || this.run.system) return;
     const next = starRun.awaitedSystem(this.run)!;
-    this.flight = momentum.createFlight(buildSystem(next), TUNING.rapidity, this.tuning);
-    this.prev = momentum.createFlight(this.flight.leg, TUNING.rapidity, this.tuning);
+    this.flight = momentum.createFlight(buildSystem(next), RAPIDITY, this.tuning);
+    this.prev = momentum.createFlight(this.flight.leg, RAPIDITY, this.tuning);
     copyState(this.prev, this.flight);
     this.events.length = 0;
     this.carry = 0;

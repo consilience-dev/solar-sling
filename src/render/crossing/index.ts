@@ -116,6 +116,11 @@ export interface CrossingView extends SceneSource {
   /** The next `update` shows another moment: the camera and the ship begin anew. */
   jump(): void;
   /**
+   * Where the ship arrives: on a shell of `radius` cu round the next star, so many shares of the radius to the right of
+   * the star and above it. It may change on every frame of the brake.
+   */
+  arriveAt(mark: Readonly<{ right: number; up: number }>, radius: number): void;
+  /**
    * The next `update` goes on from the last picture of a flight: at `seconds` 0 ship and camera are where they were
    * there, and in the first second and a half they come onto the crossing's own line. Call it in place of `jump`.
    */
@@ -415,6 +420,16 @@ export function createCrossingView(host: ViewHost): CrossingView {
       last = null;
       join = null;
       left.giveBack();
+    },
+    arriveAt({ right, up }, radius) {
+      if (!parts) return;
+      const depth = Math.sqrt(Math.max(0, 1 - right * right - up * up));
+      parts.next.offset
+        .copy(course)
+        .multiplyScalar(depth)
+        .addScaledVector(side.crossVectors(course, roof), -right)
+        .addScaledVector(roof, -up)
+        .multiplyScalar(radius);
     },
     depart(from) {
       view.jump();

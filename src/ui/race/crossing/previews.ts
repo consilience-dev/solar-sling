@@ -21,6 +21,16 @@ const NOW: CrossingNow = {
   level: 14.7,
   yearsOutside: 0.000132,
   secondsLeft: 17.9,
+  clock: 17.1,
+};
+const RACE: Partial<CrossingPlan> = {
+  coastShown: 2,
+  racers: [
+    { name: 'Legend', isYou: false, gate: 13.8, arrival: 31.3 },
+    { name: 'You', isYou: true, gate: 15.2, arrival: 30.4 },
+    { name: 'Ace', isYou: false, gate: 14.9, arrival: 32.8 },
+    { name: 'Pilot', isYou: false, gate: 17.6, arrival: 35.1 },
+  ],
 };
 
 type Display = ReturnType<typeof createCrossingDisplay>;
@@ -37,6 +47,10 @@ export const CROSSING_PREVIEWS: Record<string, (d: Display) => void> = {
   'crossing-coast': cross(
     { part: 'coast', level: 24.57, yearsOutside: 2.1, secondsLeft: 10.7 },
     { ghost: { ...GHOST, name: 'Last time', topLevel: 24.9, isOwn: true } },
+  ),
+  'crossing-cruise': cross(
+    { part: 'coast', isTurning: true, level: 24.57, yearsOutside: 2.6, secondsLeft: 9.4 },
+    RACE,
   ),
   'crossing-brake': cross({ part: 'brake', level: 9.3, yearsOutside: 4.2, secondsLeft: 2.1 }),
   'crossing-far': cross(

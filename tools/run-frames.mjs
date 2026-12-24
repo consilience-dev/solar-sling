@@ -113,7 +113,7 @@ try {
     if (!(await fly(LONGEST / FRAME, true)))
       throw new Error(`${args.pilot} never gets to the gate.`);
     const gate = frames * FRAME;
-    const aboard = await page.evaluate(() => window.session.run.crossing.aboard);
+    const aboard = await page.evaluate(() => window.session.showing.total);
     await page.keyboard.press('KeyR');
     await page.evaluate(() => window.skip(0));
     await page.waitForTimeout(500);
