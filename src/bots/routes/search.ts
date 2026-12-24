@@ -476,14 +476,8 @@ export interface Found {
   steady: Record<Clock, Tried[]>;
 }
 
-/** Looks for the routes of a track: a coarse grid, then small changes to the best of each kind, for each clock. */
-export async function searchRoutes(
-  place: Place,
-  crew: Crew = alone(place),
-  effort: Effort = FULL,
-  tell: (what: string) => void = () => {},
-): Promise<Found> {
-  const { seed } = effort;
+/** Flies the coarse grid. It has no dice, so that several searches can begin with the same one. */
+export async function flyGrid(place: Place, crew: Crew, effort: Effort): Promise<Tried[]> {
   const { times: often, height } = TUNING.charging;
   // By the star that takes the longest.
   const longest = place.stars.map(({ at, radius, start, gate }) => {
@@ -493,7 +487,19 @@ export async function searchRoutes(
   });
   const most = Math.min(LONGEST, Math.max(...longest));
   const all = [...grid(place)].filter((_, i) => i % effort.sparse === 0);
-  const coarse = (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
+  return (await crew(inBatches(all, (plans) => ({ kind: 'try', plans, most })))).flat();
+}
+
+/** Looks for the routes of a track: a coarse grid, then small changes to the best of each kind, for each clock. */
+export async function searchRoutes(
+  place: Place,
+  crew: Crew = alone(place),
+  effort: Effort = FULL,
+  tell: (what: string) => void = () => {},
+  grid?: readonly Tried[],
+): Promise<Found> {
+  const { seed } = effort;
+  const coarse = [...(grid ?? (await flyGrid(place, crew, effort)))];
   tell(
     `coarse grid: ${coarse.filter((t) => t.flights[0]!.arrived).length} of ${coarse.length} arrive`,
   );

@@ -142,8 +142,13 @@ export async function makeReport(
   crew: Crew = alone(place),
   effort: Effort = FULL,
   tell: (what: string) => void = () => {},
+  grid?: readonly Tried[],
 ): Promise<Report> {
-  const { found, all } = await hunt(await searchRoutes(place, crew, effort, tell), crew, effort);
+  const { found, all } = await hunt(
+    await searchRoutes(place, crew, effort, tell, grid),
+    crew,
+    effort,
+  );
   const plans = obviousPlans(place).filter((_, i) => i % effort.sparse === 0);
   const tried = (await crew([{ kind: 'try', plans }])).flat();
   const clean = tried.filter((t) => t.flights[0]!.hits === 0 && t.flights[0]!.arrived);
