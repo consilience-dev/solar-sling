@@ -50,8 +50,11 @@ export interface DeepGas {
   rise: number;
   /** From the top one down. */
   decks: readonly Deck[];
-  /** Here the gas is as dense as a ship with its field, which floats: km under 1 bar, bar and K. */
-  floats: { depth: number; bar: number; kelvin: number };
+  /**
+   * Here a ship comes to rest: km under 1 bar, bar and K. The gas is as dense there as the ship with its field, or `isHeld`:
+   * the field bears no more, and holds the ship up in gas that is still thinner.
+   */
+  floats: { depth: number; bar: number; kelvin: number; isHeld: boolean };
 }
 
 export interface Air {

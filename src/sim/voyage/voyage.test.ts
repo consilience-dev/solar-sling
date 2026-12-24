@@ -216,6 +216,50 @@ describe('deep gas', () => {
   });
 });
 
+describe('made worlds of gas', () => {
+  const STARS = 24;
+  const worlds = [
+    ...['1-abc', '1-8', '1-26'].flatMap((star) => openSystem(star).bodies),
+    ...Array.from({ length: STARS }, (_, i) => openSystem(`1-${i + 100}`).bodies).flat(),
+  ].filter((body) => floatsAt(body) !== null);
+
+  it('each let the ship come to rest, also close to their star', () => {
+    expect(worlds.map((b) => b.id)).toEqual(expect.arrayContaining(['1-abc-0', '1-8-0', '1-26-0']));
+    const failed = worlds.filter((body) => {
+      const s = createVoyage(body.id, grounds, floatsAt(body)! + 3000);
+      s.order = { kind: 'land', body: body.id, isHere: true };
+      while (!s.landed && s.seconds < 90) stepVoyage(s, hands(), grounds, () => {});
+      return !s.landed || Math.abs(s.height) > 40;
+    });
+    expect(failed.map((b) => b.id)).toEqual([]);
+  });
+
+  it('hold a ship that nobody flies, too', () => {
+    for (const id of ['1-abc-0', '1-8-0', '1-26-0']) {
+      const s = createVoyage(id, grounds, floatsAt(findBody(id).body)! + 3000);
+      until(s, () => s.landed, 200);
+      expect(Math.abs(s.height), id).toBeLessThan(40);
+    }
+  });
+
+  it('stop the ship well before the rules of their gas end', () => {
+    for (const body of worlds) {
+      const { kelvin, floats } = body.world!.gas!;
+      expect(floats.depth, body.id).toBeGreaterThanOrEqual(0);
+      expect(floats.depth * 1000, body.id).toBeLessThan(0.051 * body.radius);
+      expect(floats.kelvin, body.id).toBeLessThan(Math.max(kelvin, 1100) + 1);
+    }
+  });
+
+  it('are reached from one radius up in less than two minutes', () => {
+    for (const id of ['1-abc-3', '1-8-0']) {
+      const s = createVoyage(id, grounds, findBody(id).body.radius);
+      s.order = { kind: 'land', body: id, isHere: true };
+      until(s, () => s.landed, 120);
+    }
+  });
+});
+
 describe('a system by its address', () => {
   const system = openSystem('1-1597');
   it('is there once, with its worlds where they belong', () => {

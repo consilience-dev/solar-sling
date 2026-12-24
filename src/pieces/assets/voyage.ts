@@ -49,7 +49,8 @@ const BALL: Answers = {
 /** Deep gas with clouds in it, and no ground. */
 const GIANT: Answers = {
   ...GROUND,
-  blocks: 'no: A ship flies into it, sinks, and floats where the gas is as heavy as itself.',
+  blocks:
+    'no: A ship flies into it, sinks, and floats where the gas is as heavy as itself, or higher up where its field bears no more heat.',
   carries: 'part: Its gas slows the ship, and carries it deep down. It has no wind.',
   touched: 'never: It has nothing solid. See "Entered".',
   broken: 'no: Nothing breaks it up or blows it away.',

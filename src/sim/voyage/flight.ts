@@ -1,4 +1,4 @@
-import { exp, log, pow } from '@/core/dmath';
+import { exp, log, pow, smoothstep } from '@/core/dmath';
 import { createShip, type Ship, type ShipInput, STEP_SECONDS, steerShip } from '../flight';
 import type { Ground } from '../ground';
 import { cloudsOf, LAWS } from '../planets';
@@ -38,10 +38,19 @@ export const VOYAGE_TUNING = {
   mostDrag: 2,
   /** Below this height the real ground counts and not the smooth ball, m. */
   groundFrom: 90_000,
-  /** In deep gas the nearest cloud is what the engines are geared for, and never as if it were nearer than this, m. */
-  clouds: 6000,
+  /**
+   * In deep gas the nearest cloud is what the engines are geared for, and never as if it were nearer than this share of
+   * the height in which the gas thins out by e: clouds are as thick as that is long. In Jupiter it is 6 km.
+   */
+  clouds: 0.25,
   /** Near the depth where it weighs nothing, m, the field takes the ship there, 1/s, no faster than this, m/s. */
   floats: { from: 12_000, settle: 0.5, most: 200, still: 40 },
+  /**
+   * A body carries the ship along on its way round heavier ones, so that only the difference of their pull is left. It does
+   * so up to this many times the distance where it holds a moon, wholly and then not at all, and never past this share of
+   * the way to the other.
+   */
+  carries: { wholly: 1, ends: 2, share: 0.25 },
   /** Points this far apart give the lie of the ground under the ship, m. */
   footprint: 9,
 };
@@ -177,7 +186,7 @@ function decksOf(body: Body): readonly (readonly [number, number])[] {
   return list;
 }
 
-/** The depth at which a ship in this gas weighs nothing, m over the radius and so less than 0. Null over a ground. */
+/** The depth at which a ship in this gas comes to rest, m over the radius and so less than 0. Null over a ground. */
 export const floatsAt = (body: Body): number | null =>
   body.world?.gas ? -1000 * body.world.gas.floats.depth : null;
 
@@ -211,7 +220,10 @@ export function look(s: Voyage, grounds: Grounds): void {
     let clouds = Number.POSITIVE_INFINITY;
     for (const [base, top] of decksOf(near))
       clouds = Math.min(clouds, Math.max(0, best - top, base - best));
-    s.room = Math.min(Math.max(0, s.height), clouds + VOYAGE_TUNING.clouds);
+    s.room = Math.min(
+      Math.max(0, s.height),
+      clouds + VOYAGE_TUNING.clouds * (near.air?.height ?? 0),
+    );
     return;
   }
   if (best > VOYAGE_TUNING.groundFrom) return;
@@ -335,19 +347,42 @@ function byHand(s: Voyage, input: ShipInput, gear: number, dt: number): void {
 
 /** Every mass of the system pulls, by Newton's rule and at its true strength. */
 function fall(s: Voyage, dt: number): void {
+  const { near } = s;
   for (const body of SYSTEMS[s.system]!.bodies) {
     const x = body.at[0] - s.at[0];
     const y = body.at[1] - s.at[1];
     const z = body.at[2] - s.at[2];
     const d2 = Math.max(body.radius * body.radius * 0.8, x * x + y * y + z * z);
     let k = (body.pull * body.radius * body.radius * dt) / (d2 * Math.sqrt(d2));
-    // Gas as heavy as the ship carries it, and heavier gas lifts it.
-    if (body === s.near && floatsAt(body) !== null)
-      k *= 1 - airAt(body, s.height + s.ground) / LAWS.shipDensity;
+    // The gas where the ship comes to rest carries it, and thicker gas lifts it.
+    const floats = body === near ? floatsAt(body) : null;
+    if (floats !== null) k *= 1 - airAt(body, s.height + s.ground) / airAt(body, floats);
     s.v[0] += x * k;
     s.v[1] += y * k;
     s.v[2] += z * k;
+    if (body !== near) carry(s, body, dt);
   }
+}
+
+/** The nearest body falls toward the others too, and takes a ship near it along. Bodies stand still here, so what it falls is taken off. */
+function carry(s: Voyage, other: Body, dt: number): void {
+  const { near } = s;
+  const x = other.at[0] - near.at[0];
+  const y = other.at[1] - near.at[1];
+  const z = other.at[2] - near.at[2];
+  const d2 = x * x + y * y + z * z;
+  const d = Math.sqrt(d2);
+  const weighs = other.pull * other.radius * other.radius;
+  const own = near.pull * near.radius * near.radius;
+  const { wholly, ends, share } = VOYAGE_TUNING.carries;
+  // Hill's distance: closer than that, a moon stays with its planet.
+  const holds = d * Math.min(share / ends, pow(own / (3 * weighs), 1 / 3));
+  const from = s.height + s.ground + near.radius;
+  const part = 1 - smoothstep(wholly * holds, ends * holds, from);
+  const k = (part * weighs * dt) / (d2 * d);
+  s.v[0] -= x * k;
+  s.v[1] -= y * k;
+  s.v[2] -= z * k;
 }
 
 /** Air holds the ship back a little, and glows on its field at speed. */

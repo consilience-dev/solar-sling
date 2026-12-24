@@ -330,7 +330,7 @@ function hear(event: voyage.VoyageEvent): void {
     const gauge = gaugeWords();
     say(
       gauge
-        ? `The gas is as heavy as the ship here, and carries it: ${gauge}. ${tallied()}`
+        ? `${state.near.world?.gas?.floats.isHeld ? 'The field of the ship goes no deeper than this' : 'The gas is as heavy as the ship here, and carries it'}: ${gauge}. ${tallied()}`
         : `Landed on ${nameOf(event.body)}. ${tallied()}`,
     );
     isWatching = false;

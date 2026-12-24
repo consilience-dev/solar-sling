@@ -25,6 +25,11 @@ export const LAWS = {
   inside: 100,
   /** kg/m³ of a ship with its field round it. Invented, like the ship: in thicker gas it floats. */
   shipDensity: 5,
+  /**
+   * The ship's field goes no deeper than this, whichever comes first: bar, K, and a share of the radius. Invented, like the
+   * field. Farther down, the straight rise of the warmth and the even pull would not be true any more.
+   */
+  bears: { bar: 200, kelvin: 1100, share: 0.05 },
   /** Clouds of these form where the gas has cooled to so many K on its way up. */
   clouds: [
     ['ammonia', 149],
@@ -114,6 +119,15 @@ export function deepGas(body: PlanetBody, sun: Sun): DeepGas {
     .map(([of, k]) => ({ of, kelvin: k, bar: barAt(k), depth: depthAt(k) }));
   // Gas as dense as the ship: p / T grows by the power 1/warms - 1 of the warmth.
   const thin = (1e5 * LAWS.giantMol) / (GAS * kelvin);
-  const k = kelvin * exp(log(LAWS.shipDensity / thin) / (1 / LAWS.warms - 1));
-  return { kelvin, rise, decks, floats: { depth: depthAt(k), bar: barAt(k), kelvin: k } };
+  const light = kelvin * exp(log(LAWS.shipDensity / thin) / (1 / LAWS.warms - 1));
+  const { bears } = LAWS;
+  const most = Math.min(
+    bears.kelvin,
+    kelvin * pow(bears.bar, LAWS.warms),
+    kelvin + rise * bears.share * body.radius,
+  );
+  // Gas that is too hot at 1 bar already carries the ship there.
+  const k = Math.min(light, Math.max(kelvin, most));
+  const floats = { depth: depthAt(k), bar: barAt(k), kelvin: k, isHeld: k < light };
+  return { kelvin, rise, decks, floats };
 }
