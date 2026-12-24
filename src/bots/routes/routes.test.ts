@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { makeLighthouse } from '@/gen/momentum';
 import { momentum } from '@/sim';
 import { fly, nameOfSide } from './fly';
+import { length } from './maths';
 import { PERFECT, type Plan, routePilot } from './pilot';
-import { quietest } from './quiet';
+import { watch } from './quiet';
 import { isSameRoute, obviousPlans, STEADY, secondsOn, tryPlan } from './search';
-import { ENTRY_W, placeOf, SHIP } from './track';
+import { ENTRY_W, fromStar, placeOf, SHIP } from './track';
 
 const lighthouse = placeOf(makeLighthouse());
 
@@ -81,10 +82,10 @@ describe('a searching pilot', () => {
   });
 });
 
-describe('the four-second rule', () => {
+describe('a stretch with nothing to do', () => {
   it('finds the time in which a pilot only coasts', () => {
     // Straight at the star from the start, with hands off until it is near.
-    const { from, to, heights, isBefore } = quietest(lighthouse, () => momentum.idle());
+    const { from, to, heights, isBefore } = watch(lighthouse, () => momentum.idle()).quiet;
     expect(from).toBeLessThan(0.1);
     expect(to).toBeGreaterThan(4);
     expect(heights[1]).toBeLessThan(heights[0]);
@@ -92,8 +93,29 @@ describe('the four-second rule', () => {
   });
 
   it('knows a turn for something to do', () => {
-    const spin = quietest(lighthouse, () => ({ ...momentum.idle(), yaw: 1 }));
+    const { quiet: spin } = watch(lighthouse, () => ({ ...momentum.idle(), yaw: 1 }));
     expect(spin.to - spin.from).toBeLessThan(1);
+  });
+});
+
+describe('a burn to the side', () => {
+  it('counts on the way out only, and a coasting nose does not', () => {
+    const out = (hands: Partial<momentum.FlightInput>) => {
+      const pilot = routePilot(lighthouse, KNOWN);
+      let nearest = Number.POSITIVE_INFINITY;
+      let isOut = false;
+      return watch(lighthouse, (s) => {
+        // This plan passes outside the bright light.
+        const far = length(fromStar(lighthouse, s));
+        isOut ||= far > nearest;
+        nearest = Math.min(nearest, far);
+        const input = pilot(s);
+        return isOut ? { ...momentum.idle(), ...hands } : input;
+      }).aside;
+    };
+    // Hands off, the nose may point anywhere, and nothing burns.
+    expect(out({}).seconds).toBe(0);
+    expect(out({ yaw: 1, thrust: true }).most).toBeGreaterThan(30);
   });
 });
 

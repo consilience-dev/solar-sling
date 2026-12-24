@@ -3,7 +3,8 @@ import { CROSSINGS, crossingSeconds, FULL_CHARGE } from './clocks';
 import { type Flown, fly, nameOfSide, STARTS } from './fly';
 import { mean } from './maths';
 import { routePilot, type Skill } from './pilot';
-import { type Quiet, quietest } from './quiet';
+import { watch } from './quiet';
+import { bar, clockName, percent, type Run, type Runs, secs } from './runs';
 import {
   alone,
   CLOCKS,
@@ -21,16 +22,15 @@ import {
   searchRoutes,
   type Tried,
 } from './search';
+import { surpriseChecks } from './surprise';
 import type { Place } from './track';
-import { clockChecks, FLAT, type Run, type Runs } from './two-clocks';
+import { clockChecks, FLAT } from './two-clocks';
 
 const TUNING = {
-  /** The bars of FB4: N2, Z4 and K3. Those of C4 are in `two-clocks.ts`. */
-  beatsObvious: 0.08,
-  close: 0.03,
-  closeRoutes: 3,
+  /** The bars of FB4: Z4, Z16 and K3. Those of N2 and C4 are in `surprise.ts` and `two-clocks.ts`. */
   slowing: 0.2,
-  quiet: 4,
+  quiet: 3,
+  aside: { degrees: 30, seconds: 1 },
   arrivals: 0.9,
   /** Less of the time than this is a hand that holds its speed, and no braking. */
   noBrakes: 0.02,
@@ -92,25 +92,11 @@ export interface Report {
   checks: Check[];
 }
 
-const percent = (share: number): string => `${(100 * share).toFixed(1)}%`;
-/** For a bar, which is a round number. */
-const bar = (share: number): string => `${Math.round(100 * share)}%`;
-const secs = (s: number): string => `${s.toFixed(2)} s`;
-const clockName: Record<Clock, string> = { finish: 'finish clock', ship: "ship's clock" };
-
 export function describe({ shape }: Tried): string {
   const { side, height, speed, swept } = shape;
   const laps = Math.floor(swept / 360);
   const more = laps > 0 ? `, ${laps} ${laps === 1 ? 'lap' : 'laps'} first` : '';
   return `${nameOfSide(side)}, ${Math.max(0, height).toFixed(0)} cu up at ${speed.toFixed(0)} cu/s${more}`;
-}
-
-/** How far apart two ways past the star are, for a reader to judge whether they are one. */
-function apart({ shape: a }: Tried, { shape: b }: Tried): string {
-  const turn = Math.abs(a.side - b.side) % 360;
-  const side = Math.min(turn, 360 - turn).toFixed(0);
-  const speed = percent(Math.abs(a.speed - b.speed) / Math.max(a.speed, b.speed));
-  return `They pass ${side} degrees, ${Math.abs(a.height - b.height).toFixed(0)} cu of height and ${speed} of speed apart`;
 }
 
 function rowOf(letter: string, tried: Tried): Row {
@@ -151,7 +137,7 @@ export async function makeReport(
   effort: Effort = FULL,
   tell: (what: string) => void = () => {},
 ): Promise<Report> {
-  const found = await searchRoutes(place, crew, effort, tell);
+  const { found, all } = await hunt(await searchRoutes(place, crew, effort, tell), crew, effort);
   const plans = obviousPlans(place).filter((_, i) => i % effort.sparse === 0);
   const tried = (await crew([{ kind: 'try', plans }])).flat();
   const clean = tried.filter((t) => t.flights[0]!.hits === 0 && t.flights[0]!.arrived);
@@ -167,7 +153,11 @@ export async function makeReport(
   const steady = table(found.steady, 'S');
   const line = lineFlights(place);
   const ghosts = await flyGhosts(crew, found, effort);
-  const runs = await gather(found, crew, effort);
+  const runs: Runs = {
+    perfect: runsOf(all.perfect),
+    steady: runsOf(all.steady),
+    obvious: runsOf(CLOCKS.map((c) => best[c])),
+  };
   return {
     place,
     runs,
@@ -178,8 +168,9 @@ export async function makeReport(
     line: line?.[(line.length - 1) / 2] ?? null,
     ghosts,
     checks: [
-      ...(await notObvious(found, best, crew, effort)),
-      neverQuiet(place, found),
+      ...surpriseChecks(runs),
+      ...(await stillWins(found, crew, effort)),
+      ...alwaysBusy(place, found),
       ...keepsSpeed(found, line),
       ...clockChecks(runs),
       ghostsCharge(ghosts),
@@ -194,17 +185,11 @@ const check = (id: string, asks: string, isGood: boolean, says: string): Check =
   says,
 });
 
-/** N2: the best way through is not the obvious one. */
-async function notObvious(
-  found: Found,
-  obvious: Record<Clock, Tried>,
-  crew: Crew,
-  effort: Effort,
-): Promise<Check[]> {
-  const T = TUNING;
-  const checks: Check[] = [];
+/** N2d: the best way through forgives a pilot who is a little late and a little wide. Weak evidence: every other
+ * route gets one short climb only. */
+async function stillWins(found: Found, crew: Crew, effort: Effort): Promise<Check[]> {
   const top = Object.fromEntries(
-    CLOCKS.map((c) => [c, found.perfect[c].slice(0, T.looseRoutes)]),
+    CLOCKS.map((c) => [c, found.perfect[c].slice(0, TUNING.looseRoutes)]),
   ) as Record<Clock, Tried[]>;
   const jobs = CLOCKS.flatMap((clock) =>
     top[clock].map(
@@ -220,45 +205,7 @@ async function notObvious(
     ),
   );
   const loose = (await crew(jobs)).flat();
-  for (const clock of CLOCKS) {
-    const on = `on the ${clockName[clock]}`;
-    const [first] = found.perfect[clock];
-    if (!first) {
-      checks.push(check('N2', `Is there a way through at all, ${on}?`, false, 'none was found'));
-      continue;
-    }
-    const least = score(clock, first);
-    const plain = score(clock, obvious[clock]);
-    const gain = 1 - least / plain;
-    checks.push(
-      check(
-        'N2a',
-        `Does the best route beat the obvious one by ${bar(T.beatsObvious)}, ${on}?`,
-        gain >= T.beatsObvious,
-        `${secs(least)} against ${secs(plain)}, ${percent(gain)} quicker`,
-      ),
-    );
-    const near = found.perfect[clock].filter((t) => score(clock, t) <= least * (1 + T.close));
-    const next = found.perfect[clock][T.closeRoutes - 1];
-    checks.push(
-      check(
-        'N2b',
-        `Are there ${T.closeRoutes} routes within ${bar(T.close)} of the best, ${on}?`,
-        near.length >= T.closeRoutes,
-        `${near.length} found${next ? `, and the third best is ${percent(score(clock, next) / least - 1)} behind the best` : ''}`,
-      ),
-    );
-    const [calm] = found.steady[clock];
-    checks.push(
-      check(
-        'N2c',
-        `Is the steady pilot's best route another one than the perfect pilot's, ${on}?`,
-        calm !== undefined && !isSameRoute(calm.shape, first.shape),
-        calm
-          ? `perfect: ${describe(first)}. Steady: ${describe(calm)}. ${apart(first, calm)}`
-          : 'the steady pilot never arrives',
-      ),
-    );
+  return CLOCKS.filter((clock) => top[clock].length > 0).map((clock) => {
     const from = clock === 'finish' ? 0 : top.finish.length;
     const flown = loose
       .slice(from, from + top[clock].length)
@@ -267,38 +214,52 @@ async function notObvious(
     const own = flown.find((f) => f.i === 0)!.seconds;
     const winner = flown[0]!;
     const isLost = loose[from]!.flights.some((f) => !f.arrived);
-    checks.push(
-      check(
-        'N2d',
-        `Does the best route still win when it is flown a little late and a little wide, ${on}?`,
-        winner.i === 0,
-        winner.i === 0
-          ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
-          : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(top[clock][winner.i]!)} takes ${secs(winner.seconds)}`,
-      ),
+    return check(
+      'N2d',
+      `Does the best route still win when it is flown a little late and a little wide, on the ${clockName[clock]}?`,
+      winner.i === 0,
+      winner.i === 0
+        ? `${secs(own)}, and the next best ${flown[1] ? secs(flown[1].seconds) : 'is far behind'}`
+        : `it ${isLost ? 'does not always arrive' : `takes ${secs(own)}`}, and ${describe(top[clock][winner.i]!)} takes ${secs(winner.seconds)}`,
     );
-  }
-  return checks;
+  });
 }
 
-/** Z4, the four-second rule: always something to do, on the computer's line and on the three best routes. */
-function neverQuiet(place: Place, found: Found): Check {
+/** Z4 and Z16: always something to do, and after a good pass the ship points where it flies. */
+function alwaysBusy(place: Place, found: Found): Check[] {
+  const { quiet, aside } = TUNING;
   const line = linePilotOf(place);
-  const flights: [string, Quiet][] = found.perfect.finish
-    .slice(0, 3)
-    .map((t) => [describe(t), quietest(place, routePilot(place, t.plan))]);
-  if (line) flights.unshift(["the computer's line", quietest(place, line())]);
-  const says = flights.map(([name, { from, to, heights, isBefore }]) => {
+  const best = found.perfect.finish.slice(0, 3).map((t) => ({
+    name: describe(t),
+    ...watch(place, routePilot(place, t.plan), aside.degrees),
+  }));
+  const all = line
+    ? [{ name: "the computer's line", ...watch(place, line(), aside.degrees) }, ...best]
+    : best;
+  const stretches = all.map(({ name, quiet: { from, to, heights, isBefore } }) => {
     const where = isBefore ? 'on the way in' : 'once past the star';
     const [a, b] = heights.map((h) => h.toFixed(0));
     return `${name}: ${secs(to - from)}, ${where}, from ${secs(from)} to ${secs(to)}, ${a} to ${b} cu from the star`;
   });
-  return check(
-    'Z4',
-    `Is there never more than ${TUNING.quiet} s with nothing to do, on the computer's line and the three best routes?`,
-    flights.length > 0 && flights.every(([, q]) => q.to - q.from <= TUNING.quiet),
-    says.join('. '),
-  );
+  return [
+    check(
+      'Z4',
+      `Is there never more than ${quiet} s with nothing to do, on the computer's line and the three best routes?`,
+      all.length > 0 && all.every((w) => w.quiet.to - w.quiet.from <= quiet),
+      stretches.join('. '),
+    ),
+    check(
+      'Z16',
+      `Once the three best routes have left the bright light, do they never burn for more than ${aside.seconds} s with the nose more than ${aside.degrees} degrees off the way that the ship flies?`,
+      best.length > 0 && best.every((w) => w.aside.seconds <= aside.seconds),
+      best
+        .map(
+          (w) =>
+            `${w.name}: ${secs(w.aside.seconds)}, and ${w.aside.most.toFixed(0)} degrees at most`,
+        )
+        .join('. '),
+    ),
+  ];
 }
 
 /** Somebody who only follows the computer's line. Null when the map has none. */
@@ -382,8 +343,15 @@ async function flyGhosts(
   });
 }
 
-/** Every run that was found, and those of a hunt for runs that are nearly the best on both clocks. */
-async function gather(found: Found, crew: Crew, effort: Effort): Promise<Runs> {
+/**
+ * Goes on from what a search found with two hunts: for runs that are nearly the best on both clocks, and for the best
+ * that the steady pilot can do on the perfect pilot's routes.
+ */
+async function hunt(
+  found: Found,
+  crew: Crew,
+  effort: Effort,
+): Promise<{ found: Found; all: Record<keyof Found, Tried[]> }> {
   const jobs = (who: 'perfect' | 'steady'): Job[] => {
     const [best] = found[who].ship;
     if (!best) return [];
@@ -400,16 +368,31 @@ async function gather(found: Found, crew: Crew, effort: Effort): Promise<Runs> {
       }),
     );
   };
-  const [sharp, calm] = [jobs('perfect'), jobs('steady')];
+  const copies = CLOCKS.flatMap((clock) =>
+    found.perfect[clock].slice(0, 1).map(
+      ({ plan }, i): Job => ({
+        kind: 'climb',
+        plan,
+        clock,
+        tries: effort.steadyTries,
+        seed: effort.seed + i,
+        who: 'steady',
+        isBound: true,
+      }),
+    ),
+  );
+  const [sharp, calm] = [jobs('perfect'), [...jobs('steady'), ...copies]];
   const hunted = (await crew([...sharp, ...calm])).flat();
   const plans = hunted.slice(sharp.length).map((t) => t.plan);
   const firm = await crew(
     inBatches(plans, (some) => ({ kind: 'steady', plans: some, starts: 'all' })),
   );
-  return {
-    perfect: runsOf([...both(found.perfect), ...hunted.slice(0, sharp.length)]),
-    steady: runsOf([...both(found.steady), ...firm.flat()]),
+  const all = {
+    perfect: [...both(found.perfect), ...hunted.slice(0, sharp.length)],
+    steady: [...both(found.steady), ...firm.flat()],
   };
+  const routes = (of: Tried[]) => ({ finish: routesOf(of, 'finish'), ship: routesOf(of, 'ship') });
+  return { found: { perfect: routes(all.perfect), steady: routes(all.steady) }, all };
 }
 
 const both = ({ finish, ship }: Record<Clock, Tried[]>): Tried[] => [
@@ -420,7 +403,13 @@ const runsOf = (all: Tried[]): Run[] =>
   all
     .map((t) => rowOf('', t))
     .filter((r) => r.arrived === 1)
-    .map(({ name, charge, both: { finish, ship } }) => ({ name, charge, finish, ship }));
+    .map(({ name, charge, both: { finish, ship }, tried: { shape } }) => ({
+      name,
+      charge,
+      finish,
+      ship,
+      shape,
+    }));
 
 function ghostsCharge(ghosts: Report['ghosts']): Check {
   const isBetween = ghosts.map((g) => g.best > TUNING.aboveMark && g.best < g.most);

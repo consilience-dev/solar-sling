@@ -12,7 +12,7 @@ export interface Plan {
   /** The arc is the longer of the two, and goes round so many times more. */
   isLong: boolean;
   laps: number;
-  /** Speeds on the way in, round the star and on the way out, cu/s. */
+  /** Speeds on the way in, round the star and on the way out, cu/s. `FLAT_OUT` or more is as fast as it goes. */
   speeds: Vec;
   /** It stays in the light until it will have this much at the gate. 0: it leaves at `last`, whatever it has. */
   charge: number;
@@ -38,7 +38,12 @@ export interface Skill {
 
 export const PERFECT: Readonly<Skill> = { delay: 0, aim: 0, share: 1 };
 
+/** A pilot who plans this speed, cu/s, does not hold it but goes on past it, as in a stream of gas that flows faster. */
+export const FLAT_OUT = 600;
+
 const TUNING = {
+  /** Flat out it always wants so much more than it has, cu/s. More would leave the engine too little to steer with. */
+  more: 60,
   /** An arc is flown from place to place, at most so many degrees apart. */
   arc: 50,
   /** So near is there, cu. Going away again from within `passed` is as good. */
@@ -197,7 +202,8 @@ function planner(place: Place, plan: Plan, skill: Skill): (s: momentum.Flight) =
       const other = unit(across([to[1], to[2], to[0]], to));
       to = unit(plus(plus(times(to, off), side, offSide * cos(turn)), other, offSide * sin(turn)));
     }
-    const wanted = speedNow(plan, stops, stop, on, length(way)) * skill.share;
+    const planned = speedNow(plan, stops, stop, on, length(way)) * skill.share;
+    const wanted = planned >= FLAT_OUT ? Math.max(planned, speed + TUNING.more) : planned;
     let need = plus(times(minus(times(to, wanted), v), 1 / TUNING.settle), pullOn(s), -1);
     // On a circle the way bends all the time.
     if (round)

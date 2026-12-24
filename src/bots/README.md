@@ -64,17 +64,19 @@ Budget against quality: gain as a share of the best known gain, mean of 10 fixtu
 
 ## Ways through an open map (`routes/`)
 
-`npm run route-report -- lighthouse` answers whether the best way through a map is a surprise. It writes a report and a picture to `out/routes`. An open map has a start, a star with light and a gate that opens with the charge. A new one is added to `tools/route-tracks.ts`. The ship arrives without boosts, unless `--boosts` gives it three. `--quick` looks less closely, for tuning a map: its best times are up to some 5% behind. `--seeds 3` searches three times with other dice and writes a ruling, in which a check passes when it passes in most of them, and the choice between the clocks is judged on the runs of all three together. One search is sure to about 2%.
+`npm run route-report -- lighthouse` answers whether the best way through a map is a surprise. It writes a report and a picture to `out/routes`. An open map has a start, a star with light and a gate that opens with the charge. A new one is added to `tools/route-tracks.ts`. The ship arrives without boosts, unless `--boosts` gives it three. `--quick` looks less closely, for tuning a map: its best times are up to some 5% behind. `--seeds 3` searches three times with other dice and writes a ruling, in which a check passes when it passes in most of them, and N2a to N2c, C4a, C4b and Z13 are judged on the runs of all three together. One search is sure to about 2%.
 
 | File            | Holds                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------- |
 | `track.ts`      | the map with its star in the middle, and the ship that flies it                        |
 | `pilot.ts`      | `routePilot`: flies a `Plan` with the sticks and buttons, as well as its `Skill`       |
 | `fly.ts`        | one flight in the race's own model, and what it measured                               |
-| `quiet.ts`      | the longest time in a flight with nothing to do, for the four-second rule              |
+| `quiet.ts`      | the longest time with nothing to do (Z4), and with the nose off the way (Z16)          |
 | `search.ts`     | the coarse grid, the obvious way, the climbs, and when two flights are one route       |
+| `runs.ts`       | what a plan came to, for the checks that look at every run of all searches             |
+| `surprise.ts`   | whether the best way is a surprise: N2a, N2b and N2c, on every run found               |
 | `two-clocks.ts` | whether a pilot has to choose between the clocks: C4a, C4b and Z13, on every run found |
-| `report.ts`     | the checks N2, Z4, K3 and C4c, and the bars they are held to                           |
+| `report.ts`     | the checks N2d, Z4, Z16, K3 and C4c, and the bars they are held to                     |
 | `draw.ts`       | the report as Markdown and the picture                                                 |
 | `one-way.ts`    | a map with one way past its star, to check the search with                             |
 

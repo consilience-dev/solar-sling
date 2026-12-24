@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { crossingSeconds } from './clocks';
-import { clockChecks, type Run } from './two-clocks';
+import type { Run } from './runs';
+import { clockChecks } from './two-clocks';
 
 const run = (finish: number, charge: number): Run => ({
   name: 'over the star',
+  shape: { side: 90, height: 67, speed: 341, swept: 150 },
   charge,
   finish,
   ship: finish + crossingSeconds(charge, 4),
 });
 const verdicts = (...steady: Run[]): Record<string, string> =>
   Object.fromEntries(
-    clockChecks({ steady, perfect: steady }).map((c) => [c.id, c.verdict] as const),
+    clockChecks({ steady, perfect: steady, obvious: [] }).map((c) => [c.id, c.verdict] as const),
   );
 
 /** What two searches of the Lighthouse's first version found for the steady pilot. */

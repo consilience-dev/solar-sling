@@ -38,7 +38,20 @@ describe('the route report', () => {
 
   it('asks everything that the plan wants to know, and says what it could not measure', () => {
     const ids = report.checks.map((c) => c.id);
-    for (const id of ['N2a', 'N2b', 'N2c', 'N2d', 'Z4', 'K3a', 'K3b', 'C4a', 'C4b', 'C4c', 'Z13'])
+    for (const id of [
+      'N2a',
+      'N2b',
+      'N2c',
+      'N2d',
+      'Z4',
+      'Z16',
+      'K3a',
+      'K3b',
+      'C4a',
+      'C4b',
+      'C4c',
+      'Z13',
+    ])
       expect(ids).toContain(id);
     // This map has no line of buoys.
     expect(report.checks.find((c) => c.id === 'K3a')!.verdict).toBe('not measured');

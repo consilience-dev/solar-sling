@@ -1,5 +1,6 @@
 import { CROSSINGS, crossingSeconds } from './clocks';
 import type { Check } from './report';
+import { bar, least, percent, type Run, type Runs, secs } from './runs';
 
 /** The bars of FB4, C4 as it was made proof against a missed run, and Z13. */
 const TUNING = {
@@ -15,21 +16,6 @@ const TUNING = {
 };
 export const FLAT = TUNING.flat;
 
-/** What one plan came to. A steady pilot's is the mean of all their flights, every one of which arrived. */
-export interface Run {
-  name: string;
-  charge: number;
-  /** Seconds on each clock, with the shortest crossing. */
-  finish: number;
-  ship: number;
-}
-export type Runs = Record<'perfect' | 'steady', Run[]>;
-
-const least = (runs: readonly Run[], clock: 'finish' | 'ship'): Run =>
-  runs.reduce((a, b) => (b[clock] < a[clock] ? b : a));
-const percent = (share: number): string => `${(100 * share).toFixed(1)}%`;
-const bar = (share: number): string => `${Math.round(100 * share)}%`;
-const secs = (s: number): string => `${s.toFixed(2)} s`;
 const tell = (r: Run): string =>
   `${secs(r.finish)} and ${secs(r.ship)} with ${r.charge.toFixed(2)} (${r.name})`;
 
@@ -41,7 +27,7 @@ export function clockChecks(runs: Runs): Check[] {
   return [judge('C4a', 'perfect', runs.perfect), judge('C4b', 'steady', runs.steady), mark(runs)];
 }
 
-function judge(id: string, who: keyof Runs, runs: readonly Run[]): Check {
+function judge(id: string, who: 'perfect' | 'steady', runs: readonly Run[]): Check {
   const T = TUNING;
   const lag = who === 'steady' ? `${T.behind} s` : bar(T.behindShare);
   const asks = `Does the ${who} pilot have to choose: is the quickest run ${lag} behind on the ship's clock, and every run within ${T.flat} s of the best there ${bar(T.slower[who])} slower to finish?`;

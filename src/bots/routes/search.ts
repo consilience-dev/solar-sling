@@ -4,7 +4,7 @@ import { map } from '@/sim';
 import { crossingSeconds } from './clocks';
 import { FEW_STARTS, type Flown, fly, LONGEST, type Shape, STARTS } from './fly';
 import { beside, dot, length, mean, plus, swung, times, unit, type Vec } from './maths';
-import { PERFECT, type Plan, routePilot, type Skill } from './pilot';
+import { FLAT_OUT, PERFECT, type Plan, routePilot, type Skill } from './pilot';
 import { type Place, SHIP } from './track';
 
 /** The two clocks: `finish` counts the flying, `ship` the flying and the crossing after it. */
@@ -63,9 +63,9 @@ const TUNING = {
   sides: 8,
   heights: [60, 150, 280],
   early: [0, 45],
-  speedsIn: [420, 600],
+  speedsIn: [420, FLAT_OUT],
   speedsRound: [170, 280, 420, 560],
-  speedOut: 600,
+  speedOut: FLAT_OUT,
   charges: [1, 2, 4, 8],
   boosts: [
     [0, 0, 0],
@@ -76,7 +76,7 @@ const TUNING = {
   obvious: {
     heights: [60, 120, 180, 240],
     turns: [30, 45, 60, 75, 90],
-    speeds: [160, 230, 300, 450, 600],
+    speeds: [160, 230, 300, 450, FLAT_OUT],
     boosts: [
       [0, 0, 0],
       [2, 0, 1],
@@ -93,7 +93,7 @@ const TUNING = {
   stride: [130, 12],
   share: 0.25,
   slowest: 60,
-  fastest: 600,
+  fastest: FLAT_OUT,
   mostCharge: 16,
   /** What a second too many on the ship's clock counts for in a climb that has a limit there. */
   outside: 4,

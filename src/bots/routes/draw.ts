@@ -1,7 +1,9 @@
 import type { momentum } from '@/sim';
 import { nameOfSide } from './fly';
 import type { Check, Report, Row } from './report';
+import { together } from './runs';
 import type { Clock } from './search';
+import { surpriseChecks } from './surprise';
 import type { Place } from './track';
 import { clockChecks } from './two-clocks';
 
@@ -327,7 +329,7 @@ ${table(about(['N2']))}
 
 A pilot has nothing to do while the nose holds its course, with no sling and no brake, no light that counts, and nothing within 300 cu.
 
-${table(about(['Z4', 'K3']))}
+${table(about(['Z4', 'Z16', 'K3']))}
 
 ## 4. Do the two clocks ask for different flights?
 
@@ -354,13 +356,11 @@ export function writeRuling(reports: readonly Report[], seeds: readonly number[]
   const [{ place, checks }] = reports as [Report];
   const row = (c: Check, passes: string): string =>
     `| ${c.id} | ${c.verdict.toUpperCase()} | ${passes} | ${c.asks} | ${c.says} |`;
-  // One run that is good on both clocks undoes the choice, whichever search found it.
-  const together = clockChecks({
-    perfect: reports.flatMap((r) => r.runs.perfect),
-    steady: reports.flatMap((r) => r.runs.steady),
-  });
+  // One missed run can turn a fail into a pass, so these look at what all the searches found.
+  const runs = together(reports.map((r) => r.runs));
+  const once = [...surpriseChecks(runs), ...clockChecks(runs)];
   const rows = checks
-    .filter(({ id }) => together.every((c) => c.id !== id))
+    .filter(({ id }) => once.every((c) => c.id !== id))
     .map(({ id, asks }) => {
       const all = reports.map((r) => r.checks.find((c) => c.asks === asks));
       const passes = all.filter((c) => c?.verdict === 'pass').length;
@@ -371,10 +371,10 @@ export function writeRuling(reports: readonly Report[], seeds: readonly number[]
     });
   return `# Ruling on ${place.track.id}, version ${place.track.version}
 
-${reports.length} searches with other dice (seeds ${seeds.join(', ')}). A check passes when it passes in more than half of them. ${together.map((c) => c.id).join(', ')} are judged once, on the runs of all searches together.
+${reports.length} searches with other dice (seeds ${seeds.join(', ')}). A check passes when it passes in more than half of them. ${[...new Set(once.map((c) => c.id))].join(', ')} are judged once, on the runs of all searches together.
 
 | | | Passes | Question | Measured, one search after the other |
 |---|---|---|---|---|
-${[...rows, ...together.map((c) => row(c, 'all runs'))].join('\n')}
+${[...rows, ...once.map((c) => row(c, 'all runs'))].join('\n')}
 `;
 }

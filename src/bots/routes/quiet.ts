@@ -13,7 +13,16 @@ const TUNING = {
   charges: 0.05,
   /** Nearer than this to the surface of a rock, a star, the gate or the ground is near something, cu. */
   near: 300,
+  /** The pass is over farther from the star's middle than so many times where its light is as the map says. */
+  passed: 1.35,
 };
+
+/** What somebody who watches a flight sees of its dull and its clumsy parts. */
+export interface Watched {
+  quiet: Quiet;
+  /** After it left the bright light for good: how long it burned at a stretch with the nose off the way, and how far off, degrees. */
+  aside: { seconds: number; most: number };
+}
 
 /** The longest stretch of a flight in which the pilot has nothing to do. */
 export interface Quiet {
@@ -26,8 +35,11 @@ export interface Quiet {
   isBefore: boolean;
 }
 
-/** Flies once more, and finds the longest time without a turn, a sling, a brake, light, or anything near. */
-export function quietest(place: Place, pilot: momentum.Pilot): Quiet {
+/**
+ * Flies once more, and finds the longest time without a turn, a sling, a brake, light, or anything near, and the
+ * longest burn with the nose more than so many degrees off the way that the ship flies.
+ */
+export function watch(place: Place, pilot: momentum.Pilot, degrees = 30): Watched {
   const s = momentum.createFlight(place.track, ENTRY_W, { ...place.ship });
   const dt = flight.STEP_SECONDS;
   const above = (): number => length(fromStar(place, s)) - place.star.radius;
@@ -36,26 +48,45 @@ export function quietest(place: Place, pilot: momentum.Pilot): Quiet {
   let nose: Vec = [...s.nose];
   let { charge } = s;
   let isBusy = false;
+  let isBurning = false;
+  let aside = { seconds: 0, most: 0 };
+  let off = 0;
   let nearest = { at: 0, height: above() };
   for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
     momentum.stepFlight(s, pilot(s), dt);
     const against = s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz;
     if (s.sling || s.stall > 0 || s.reverse > 0 || (s.thrusting && against < 0)) isBusy = true;
+    if (s.thrusting) isBurning = true;
     if (i % TUNING.look !== 0) continue;
     const seconds = TUNING.look * dt;
     const turned = (acos(clamp(dot(nose, s.nose), -1, 1)) * 180) / PI;
     if (turned > TUNING.turns * seconds || s.charge - charge > TUNING.charges * seconds)
       isBusy = true;
     const height = above();
-    if (height < nearest.height) nearest = { at: s.seconds, height };
+    const isComing = height < nearest.height;
+    if (isComing) nearest = { at: s.seconds, height };
+    const lean = (acos(clamp(dot(s.nose, unit([s.vx, s.vy, s.vz])), -1, 1)) * 180) / PI;
+    // A nose that wanders while the ship coasts does no harm: what counts is a burn to the side.
+    if (lean <= degrees) off = 0;
+    else if (isBurning) off += seconds;
+    // Until it is past the star and clear of it, it may turn as it likes. A wide pass is never in that light.
+    if (isComing || height + place.star.radius <= TUNING.passed * (place.star.light?.at ?? 0)) {
+      aside = { seconds: 0, most: 0 };
+      off = 0;
+    } else
+      aside = {
+        seconds: Math.max(aside.seconds, off),
+        most: isBurning ? Math.max(aside.most, lean) : aside.most,
+      };
     if (isBusy || isNear(place, s)) since = { at: s.seconds, height };
     else if (s.seconds - since.at > best.to - best.from)
       best = { from: since.at, to: s.seconds, heights: [since.height, height] };
     nose = [...s.nose];
     charge = s.charge;
     isBusy = false;
+    isBurning = false;
   }
-  return { ...best, isBefore: best.to <= nearest.at };
+  return { quiet: { ...best, isBefore: best.to <= nearest.at }, aside };
 }
 
 function isNear({ track }: Place, s: momentum.Flight): boolean {
