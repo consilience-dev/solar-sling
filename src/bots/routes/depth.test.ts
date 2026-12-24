@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { crossingSeconds } from './clocks';
 import { depthChecks, depthLadder, kindOf, type Rung } from './depth';
 import { makeOneWay } from './one-way';
-import type { Plan } from './pilot';
+import { type Plan, routePilot } from './pilot';
+import { watch } from './quiet';
 import { alone, depthOf, type Effort, FULL, score, type Tried, tryPlan } from './search';
 import { placeOf } from './track';
 
@@ -24,6 +25,8 @@ const NEAR: Plan = {
   boosts: [0, 0, 0],
   second: null,
 };
+/** The same, some 1.7 radii of the star farther out, where its light is weak. */
+const lifted: Plan = { ...NEAR, first: [270, 0, -468], last: [362, 0, -402] };
 const SMALL: Effort = { ...FULL, climbs: 2, tries: 15, finals: 2, finalTries: 15, leaders: 1 };
 
 const inLight = { engine: 1, brake: 0, sling: 0, coast: 0 };
@@ -51,7 +54,12 @@ describe('the depth ladder', () => {
     expect(kindOf({ engine: 0.2, brake: 0.5, sling: 0, coast: 0.1 })).toMatch(/^braking/);
     expect(kindOf({ engine: 0.2, brake: 0.5, sling: 0, coast: 0.8 })).toMatch(/^coasting/);
     expect(kindOf({ engine: 0.2, brake: 0, sling: 0.9, coast: 0.1 })).toMatch(/^on the sling/);
-    expect(kindOf({ engine: 0, brake: 0, sling: 0, coast: 0 })).toBe('never in the bright light');
+    expect(kindOf({ engine: 0, brake: 0, sling: 0, coast: 0 })).toBe('never in the light');
+  });
+
+  it('sees what the hands do in the light on a road far from the star too', () => {
+    const { inLight: far } = watch(place, routePilot(place, lifted), undefined, null);
+    expect(far.engine + far.brake + far.sling + far.coast).toBeGreaterThan(0.5);
   });
 
   it('knows when the gate opens', () => {

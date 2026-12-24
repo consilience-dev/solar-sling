@@ -38,7 +38,7 @@ export interface Rung {
   tried: Tried | null;
   /** The longest time that the hands rest after the gate has opened, s. */
   idle: number;
-  /** What the hands do in the bright light, s. */
+  /** What the hands do in the strongest light of the run, s. */
   inLight: Watched['inLight'];
 }
 
@@ -163,7 +163,7 @@ export function depthChecks(rungs: readonly Rung[]): Check[] {
   ];
 }
 
-/** What kind of a line it is: what the hands do for the longest time in the bright light, and how long each. */
+/** What kind of a line it is: what the hands do for the longest time in the strongest light of the run, and how long each. */
 export function kindOf({ engine, brake, sling, coast }: Watched['inLight']): string {
   const kinds: [string, number][] = [
     ['engine', engine],
@@ -172,7 +172,7 @@ export function kindOf({ engine, brake, sling, coast }: Watched['inLight']): str
     ['coasting', coast],
   ];
   const [[most, longest]] = [...kinds].sort(([, a], [, b]) => b - a) as [[string, number]];
-  if (longest === 0) return 'never in the bright light';
+  if (longest === 0) return 'never in the light';
   return `${most} (${kinds.map(([kind, seconds]) => `${secs(seconds)} ${kind}`).join(', ')})`;
 }
 
@@ -187,5 +187,5 @@ export function ladderText(rungs: readonly Rung[]): string {
       `| ${nameOf(r)} | ${secs(legOf(r))} | ${behind} | ${charge.toFixed(2)} | ${secs(seconds)} | ${secs(seconds - opened)} | ${secs(r.idle)} | ${kindOf(r.inLight)} |`,
     ];
   });
-  return `| Road | Leg | Longer | Charge | At the gate | From the gate's opening to there | The hands rest | In the bright light |\n|---|---|---|---|---|---|---|---|\n${rows.join('\n')}`;
+  return `| Road | Leg | Longer | Charge | At the gate | From the gate's opening to there | The hands rest | In its strongest light |\n|---|---|---|---|---|---|---|---|\n${rows.join('\n')}`;
 }

@@ -5,6 +5,8 @@ import { dot, length, minus, unit, type Vec } from './maths';
 import { above, fromStar, type Mark, type Place } from './track';
 
 const TUNING = {
+  /** The light counts as strong from this share of the strongest on the run. */
+  strong: 0.5,
   /** The four-second rule looks at a flight every so many steps. */
   look: 6,
   /** The nose turns when it does so by more than this, degrees a second. Less is a hand that only holds its course. */
@@ -26,7 +28,7 @@ export interface Watched {
   dive: number;
   /** The longest time that the hands did nothing after the ship had light enough to open the gate, even deep in the light, s. */
   idle: number;
-  /** What the hands do inside the bright line of the star that the gate asks for, s: an engine that does not brake, a brake, a sling with neither, or nothing. */
+  /** What the hands do while the light is at least half as strong as the strongest that the ship meets, s: an engine that does not brake, a brake, a sling with neither, or nothing. */
   inLight: { engine: number; brake: number; sling: number; coast: number };
 }
 
@@ -66,19 +68,20 @@ export function watch(
   let isBurning = false;
   let idle = 0;
   const inLight = { engine: 0, brake: 0, sling: 0, coast: 0 };
-  const lamp = stars[place.charging]!;
+  const light: { rate: number; hands: keyof typeof inLight }[] = [];
   let still = 0;
   let aside = { seconds: 0, most: 0 };
   let off = 0;
   let nearest = { at: 0, height: height() };
   let lit = 0;
   for (let i = 1; s.outcome === null && s.seconds < LONGEST; i++) {
+    const before = s.charge;
     momentum.stepFlight(s, pilot(s), dt);
     const against = s.push[0] * s.vx + s.push[1] * s.vy + s.push[2] * s.vz;
     const isBraking = s.stall > 0 || s.reverse > 0 || (s.thrusting && against < 0);
     if (s.sling || isBraking) isBusy = true;
-    if (length(fromStar(lamp, s)) <= lamp.bright)
-      inLight[isBraking ? 'brake' : s.thrusting ? 'engine' : s.sling ? 'sling' : 'coast'] += dt;
+    const hands = isBraking ? 'brake' : s.thrusting ? 'engine' : s.sling ? 'sling' : 'coast';
+    light.push({ rate: s.charge - before, hands });
     if (s.thrusting) isBurning = true;
     if (i % TUNING.look !== 0) continue;
     const seconds = TUNING.look * dt;
@@ -113,6 +116,9 @@ export function watch(
     isBusy = false;
     isBurning = false;
   }
+  const strongest = light.reduce((most, { rate }) => Math.max(most, rate), 0);
+  for (const { rate, hands } of light)
+    if (rate > 0 && rate >= strongest * TUNING.strong) inLight[hands] += dt;
   return {
     quiet: { ...best, isBefore: best.to <= nearest.at },
     aside,
