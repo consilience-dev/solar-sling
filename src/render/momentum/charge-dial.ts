@@ -20,6 +20,8 @@ const TUNING = {
   open: { seconds: 0.9, grows: 7, widthPx: 14, rings: 3, apart: 0.16, words: 1.8, scale: 2.4 },
   /** A second of light that saves less than this on the crossing is not worth a word, s. */
   worth: 0.1,
+  /** One that saves more than itself is the thing to say from the moment the gate opens, s. */
+  stay: 1,
 } as const;
 
 const COLORS = { shut: '#ff8a5c', open: '#a6ffca', saves: '#ffe96b' };
@@ -40,7 +42,10 @@ export function dialShown({ charge, light }: Readonly<Charging>): number {
   return charge >= TUNING.stays ? 1 : clamp01((light - from) / (to - from));
 }
 
-/** The words beside it: how full the charge is, then that the gate is open, then what one more second here saves. */
+/**
+ * The words beside it: how full the charge is, then what one more second here saves. Where that is less than a second,
+ * the pilot had better go, and first reads that the gate is open.
+ */
 export function dialWords(
   s: Readonly<Charging>,
   openFor: number,
@@ -51,7 +56,8 @@ export function dialWords(
     return dialShown(s) > 0
       ? { text: `${Math.floor(100 * s.charge + 1e-9)}%`, color: COLORS.shut }
       : null;
-  if (openFor < TUNING.open.words) return { text: 'GATE OPEN', color: COLORS.open };
+  const isGain = saves !== null && saves > TUNING.stay;
+  if (openFor < TUNING.open.words && !isGain) return { text: 'GATE OPEN', color: COLORS.open };
   if (saves === null || saves < TUNING.worth) return null;
   return { text: `+1 S HERE: −${saves.toFixed(1)} S`, color: COLORS.saves };
 }

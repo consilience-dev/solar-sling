@@ -11,6 +11,7 @@ import {
   lightShareOf,
   ringsOf,
   ringWorth,
+  sideOfGate,
   slingOffer,
   swingsToward,
 } from './adapter';
@@ -30,6 +31,7 @@ import {
   LIGHTHOUSE,
   LIGHTHOUSE_AT,
   nextCourse,
+  PAIR_AT,
 } from './courses';
 import { defaultTuning } from './ghost-race';
 
@@ -221,6 +223,20 @@ describe('the line of the sling', () => {
       expect(swingsToward(s, noHands(), place)).toBe(way > 0);
       momentum.stepFlight(s, { ...noHands(), sling: true }, 1 / 120);
       expect(Math.sign(s.sling!.x - s.x)).toBe(way);
+    }
+  });
+});
+
+describe('the side of the last gate', () => {
+  it('is the hand on which a pilot has it who has just begun', () => {
+    for (const number of [LIGHTHOUSE_AT, PAIR_AT]) {
+      const leg = courseFor(number, 1);
+      const s = momentum.createFlight(leg, 0.8);
+      const to = leg.destination;
+      const [x, y, z] = s.right;
+      const right = x * (to.x - s.x) + y * (to.y - s.y) + z * (to.z - s.z);
+      expect(sideOfGate(leg)).toBe(right < 0 ? 'left' : 'right');
+      expect(sideOfGate({ destination: { ...to, x: -to.x } })).toBe(right < 0 ? 'right' : 'left');
     }
   });
 });

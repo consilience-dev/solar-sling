@@ -25,6 +25,7 @@ import {
   keepFresh,
   lightShareOf,
   ringsOf,
+  sideOfGate,
   slingOffer,
   spentOf,
   swingsToward,
@@ -364,7 +365,7 @@ class Page {
       if (e.code === 'Escape' && this.hud.delay.isOpen) this.hud.closeDelay();
     });
     window.addEventListener('pointerdown', resume);
-    this.hud.showStart(this.settings.engine, courseTitle(this.seed));
+    this.showStart();
   }
 
   /** A new flight, and its picture ordered. Until that is built the flight waits. */
@@ -616,7 +617,7 @@ class Page {
     this.jump();
     this.showCamera();
     if (this.lastResult) this.hud.showResult(this.lastResult);
-    else this.hud.showStart(this.settings.engine, courseTitle(this.seed));
+    else this.showStart();
   }
 
   /** The picture and the sound go to another moment or another flight. */
@@ -730,6 +731,12 @@ class Page {
     this.ticks += 1;
     if (this.device === 'pad') this.padTicks += 1;
     this.pointing[this.settings.engine] += TUNING.step;
+  }
+
+  /** The card before the first flight. */
+  private showStart(): void {
+    const side = sideOfGate(this.flight.leg);
+    this.hud.showStart(this.settings.engine, courseTitle(this.seed), side);
   }
 
   /** The ring that comes next, or the gate behind them all. */

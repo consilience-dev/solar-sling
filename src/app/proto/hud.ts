@@ -28,6 +28,7 @@ import {
   presetOf,
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
+import type { Side } from './adapter';
 import type { Drills, Move } from './coach';
 import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
 import { DelayPanel } from './delay-panel';
@@ -239,14 +240,18 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-/** What the start card says of each system, by the name of its map, to a player who swings and thrusts with `sling` and `thrust`. */
-const SYSTEM_LEADS: Readonly<Record<string, (sling: string, thrust: string) => string>> = {
+/**
+ * What the start card says of each system, by the name of its map, to a player who swings and thrusts with
+ * `sling` and `thrust`, and has the gate on that side. */
+const SYSTEM_LEADS: Readonly<
+  Record<string, (sling: string, thrust: string, side: Side) => string>
+> = {
   'The Lighthouse': () =>
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
     'More light makes the trip to the next star shorter. Which way round is up to you.',
-  'The Pair': (sling, thrust) =>
+  'The Pair': (sling, thrust, side) =>
     'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
-    `opens, then fly through. At the white star, turn the nose left past sideways, hold ${sling} and ${thrust}, ` +
+    `opens, then fly through. At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
 };
 
@@ -704,7 +709,7 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine, title: string): void {
+  showStart(engine: Engine, title: string, side: Side): void {
     const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
@@ -727,7 +732,7 @@ export class Hud {
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
-      lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust')) ?? RINGS_LEAD;
+      lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust'), side) ?? RINGS_LEAD;
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(

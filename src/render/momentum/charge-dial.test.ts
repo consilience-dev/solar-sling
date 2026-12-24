@@ -55,15 +55,28 @@ it('fills round the ship with the charge while there is light, and from half a c
 it('makes an event of the gate that opens, once, and then says what more light is worth', () => {
   const dial = new ChargeDial();
   drawn(dial, 0.99);
-  dial.saves = 4.3;
+  dial.saves = 0.9;
   expect(drawn(dial, 1.01).words).toEqual(['GATE OPEN']);
   const later = drawn(dial, 1.1, 0.5, 0.3);
   expect(later.hoops.length).toBeGreaterThan(1);
   expect(later.hoops[0]!.radius).toBeGreaterThan(10);
   const after = drawn(dial, 1.5, 0.5, 2);
-  expect(after).toEqual({ hoops: [], words: ['+1 S HERE: −4.3 S'] });
+  expect(after).toEqual({ hoops: [], words: ['+1 S HERE: −0.9 S'] });
   dial.saves = 0.05;
   expect(drawn(dial, 2).words).toEqual([]);
+});
+
+it('says at once to stay where a second gains more than a second, and to go when it no longer does', () => {
+  const dial = new ChargeDial();
+  dial.saves = null;
+  drawn(dial, 0.99);
+  dial.saves = 1.1;
+  const { hoops, words } = drawn(dial, 1.01);
+  expect(words).toEqual(['+1 S HERE: −1.1 S']);
+  // The rings still say that the gate has opened.
+  expect(hoops.length).toBeGreaterThan(0);
+  dial.saves = 1;
+  expect(drawn(dial, 1.1).words).toEqual(['GATE OPEN']);
 });
 
 it('is no event on a page that is opened, or a flight that is watched, with the gate open already', () => {

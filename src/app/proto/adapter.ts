@@ -56,6 +56,12 @@ export function swingsToward(
   return side[0] * (to.x - s.x) + side[1] * (to.y - s.y) + side[2] * (to.z - s.z) > 0;
 }
 
+export type Side = 'left' | 'right';
+
+/** Where the last gate is for a pilot who begins: every flight begins with its nose along z and x to its right. */
+export const sideOfGate = ({ destination }: Pick<momentum.FlightLeg, 'destination'>): Side =>
+  destination.x < 0 ? 'left' : 'right';
+
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {
   s.fuel = s.tuning.maxFuel;
