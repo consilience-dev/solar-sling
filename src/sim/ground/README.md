@@ -4,7 +4,8 @@ The ground of a whole planet as one function: how high it is in a direction from
 picture both ask it, so what is seen is what is hit.
 
 - `noise.ts`: noise with its slope, craters, and the gullies that water or sliding rock cut down a slope.
-- `grid.ts`: measured heights (a map of the whole planet, and finer ones of parts of it).
+- `grid.ts`: measured heights (a map of the whole planet, and finer ones of parts of it). Finer maps have smaller copies,
+  so that a mountain has one shape from orbit and from its foot.
 - `ground.ts`: puts them together for one planet. `cell` is how far apart the caller's points are, m: detail that they
   could not show is left out, which keeps far ground calm and cheap.
 - `worlds.ts`: which ground each planet has: its measured maps, its made-up detail, and its colours.
