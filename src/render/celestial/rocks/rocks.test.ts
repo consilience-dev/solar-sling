@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Field, type FieldSpec, PER_ROCK } from './field';
 import { finenessOf, levelsOf, net } from './nets';
-import { faceWay, holesNear, rockShape } from './shape';
+import { faceWay, heightAt, holesNear, rockShape } from './shape';
 
 const spec: FieldSpec = {
   seed: 3,
@@ -90,9 +90,26 @@ describe('the shape of a rock', () => {
     for (const i of [0, 1, 2] as const) expect(a[i]).toBeCloseTo(b[i], 12);
   });
 
+  it('has ground to fly over: hardly any cliffs, and none far in or out', () => {
+    const shape = rockShape('stone-7', 1600, 'ground');
+    let steep = 0;
+    const many = 4000;
+    for (let i = 0; i < many; i++) {
+      const [x, y] = [Math.sin(i * 12.9898), Math.sin(i * 78.233)];
+      const step = 0.004;
+      const [a, b] = [faceWay(i % 6, x, y), faceWay(i % 6, x + step, y)];
+      const [r, s] = [heightAt(shape, a), heightAt(shape, b)];
+      expect(r).toBeGreaterThan(0.75);
+      expect(r).toBeLessThan(1.35);
+      if (Math.abs(r - s) / Math.hypot(...a.map((v, k) => v - b[k]!)) > 1.7) steep++;
+    }
+    expect(steep / many).toBeLessThan(0.01);
+  });
+
   it('has few enough craters near any tile for the shader', () => {
-    for (let i = 0; i < 7; i++) {
-      const shape = rockShape(`stone-${i}`, 230);
+    for (let i = 0; i < 8; i++) {
+      // The last one is ground, with many more.
+      const shape = i < 7 ? rockShape(`stone-${i}`, 230) : rockShape('stone-7', 1600, 'ground');
       for (let face = 0; face < 6; face++)
         for (const x of [-0.75, -0.25, 0.25, 0.75])
           for (const y of [-0.75, -0.25, 0.25, 0.75])
