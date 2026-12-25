@@ -23,6 +23,8 @@ interface Take extends Partial<SampleCrossing> {
   view?: CrossingLook;
 }
 const K = 1 / 3;
+/** The flight before the picture is drawn this many times smaller. */
+const FLOWN = 4;
 /** On the way up, and on the way down. */
 const up = (level: number) => () => level * Math.LN2 * K;
 const down = (level: number) => (c: { total: number }) => c.total - level * Math.LN2 * K;
@@ -62,7 +64,12 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const arrival = { course: new Vector3(0.6, 0, 0.8), up: new Vector3(0, 1, 0) };
   await view.load({ distance: ly, ...(take.isTurned && { arrival }) });
   view.look(...(take.look ?? [0, 0]));
-  if (take.whole) fly(game, view, crossing, shot);
+  if (take.whole) {
+    // What has to be made does not depend on the size, and small pictures are drawn sooner.
+    game.resize(shot.width / FLOWN, shot.height / FLOWN, 1);
+    fly(game, view, crossing, shot);
+    game.resize(shot.width, shot.height, 1);
+  }
   const end = take.when(crossing);
   let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
   for (let i = LEAD; i >= 0; i--) {
