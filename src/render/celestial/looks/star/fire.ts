@@ -74,7 +74,7 @@ const TUNING = {
   reach: 1.6,
   /** How fast its clock starts over, s: long, since the flames jump then. */
   clock: 3600,
-  steps: { high: { REACH: 8, SHELL: 14 }, low: { REACH: 5, SHELL: 7 } },
+  steps: { high: { NEAR: 1, SHELL: 12 }, low: { SHELL: 6 } },
 };
 
 export function paintOf(kelvin: number): Paint {
@@ -164,10 +164,10 @@ export class Fire {
   }
 
   /** `height` of the picture in pixels. */
-  update(camera: PerspectiveCamera, time: number, height: number): void {
+  update(camera: PerspectiveCamera, time: number, dt: number, height: number): void {
     const { star, turn, back, spin, face, object, middle, uEye, toStar } = this;
     this.clock.value = time % TUNING.clock;
-    this.cubes.update(this.clock.value);
+    this.cubes.update(this.clock.value, dt);
     turn.copy(this.own).premultiply(spin.setFromAxisAngle(star.axis, star.turn * time));
     back.copy(turn).invert();
     for (const ball of [this.block, this.arcs]) {

@@ -64,6 +64,8 @@ export interface Shown {
   /** Passes of its own just before the frame, as `CruiseLayer.prepare` has them. */
   prepare?(layers: readonly CruiseLayer[], camera: Camera): void;
   setLevel(level: Level): void;
+  /** Ways to leave something out, for the speed test to find out what it costs. Each gives back the way to undo it. */
+  without?: Record<string, () => () => void>;
   dispose?(): void;
 }
 

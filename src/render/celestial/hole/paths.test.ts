@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rayFor, SHADOW_RADIUS, trace } from '../../bodies/blackhole/geodesic';
-import { angleAt, eyeRow, impactOfRow, makePaths, PATHS, rowOfImpact } from './paths';
+import { angleAt, eyeRow, eyeTable, impactOfRow, makePaths, PATHS, rowOfImpact } from './paths';
 
 const { rows: H, columns: W } = PATHS;
 const paths = makePaths();
@@ -43,6 +43,22 @@ describe('light paths by table', () => {
         const u = line[k * W + i]! + (line[k * W + i + 1]! - line[k * W + i]!) * (t - i);
         expect(passes ? u / b : u).toBeCloseTo(at!, 3);
       }
+  });
+
+  it('gives an eye at any distance its numbers from the table of eyes', () => {
+    const [least, lines] = [1.7, 96];
+    const table = eyeTable(paths, least, lines, 12);
+    for (const distance of [3.1, 14.4, 60, 400]) {
+      eyeRow(paths, distance, 12, row);
+      const at = (least / distance) * (lines - 1);
+      const line = Math.floor(at);
+      for (const j of [20, 150, 300, H + 20, H + 200, H + 380]) {
+        if (j < H && impactOfRow(j, true) > 0.97 * distance) continue;
+        const [a, b] = [0, 1].map((k) => table[(line + k) * 8 * H + 4 * j + 1]!);
+        const angle = a! + (b! - a!) * (at - line);
+        expect(Math.abs(angle - row[4 * j + 1]!), `${distance} ${j}`).toBeLessThan(0.002);
+      }
+    }
   });
 
   it('knows which light never comes near', () => {

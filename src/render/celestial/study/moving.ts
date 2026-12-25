@@ -9,6 +9,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import type { QualitySettings } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import { DressedHull } from '../../momentum/dressed';
 import { SHAPES } from '../../ship/study/shapes';
@@ -26,9 +27,18 @@ const TUNING = {
   strips: 2000,
   /** The flares and the turning have been going on for so long at the start, s. */
   start: 8,
+  /** For the speed test: frames that wait at the card, those before it counts, the fewest that count, and its end, ms. */
+  test: { ahead: 3, warm: 8, fewest: 12, most: 6000 },
 };
 
 export type { Level };
+
+const FULL = defaultQuality('high');
+/** What the speed test calls these, and the quality without them. */
+const LESS: Record<string, QualitySettings> = {
+  filter: { ...FULL, painterly: false },
+  'high quality': defaultQuality('medium'),
+};
 
 /** Lets the page draw itself, between two long sums. */
 const rest = () => new Promise((go) => setTimeout(go));
@@ -40,7 +50,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
+  const { game, stage } = await openStage(canvas, FULL, renderer);
   const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
   const clock = value(0);
   const kit: Kit = { renderer, ctx: stage.ctx, volume: borrowVolume(), clock };
@@ -55,6 +65,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   let level: Level = 'drawn';
   let time = TUNING.start;
   let height = 1;
+  let [isEmpty, hasNoSky] = [false, false];
   const [at, tilt, lean] = [new Vector3(), new Quaternion(), new Quaternion()];
   const still = { position: new Vector3(), nose: new Vector3(0, 0, -1), up: new Vector3(0, 1, 0) };
   const [up, back] = [new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
@@ -80,7 +91,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     camera.near = 0.5;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    if (stage.system) stage.system.object.visible = shown.system.isSeen;
+    if (stage.system) stage.system.object.visible = shown.system.isSeen && !isEmpty;
 
     const sway = Math.sin(time * 0.5);
     at.copy(shown.ship);
@@ -96,7 +107,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     if (double) double.visible = true;
     hull.reflect(scene, mirrored);
     if (double) double.visible = false;
-    if (!shown.hasSky) for (const o of sky) o.visible = false;
+    if (!shown.hasSky || hasNoSky) for (const o of sky) o.visible = false;
     const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
     for (const part of shown.parts) {
       const m = (part as Mesh).material;
@@ -145,23 +156,95 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     turn.x = turn.y = 0;
   }
 
-  const gl = renderer.getContext();
-  const one = new Uint8Array(4);
-  /** One frame, and the wait until the graphics card is done with it, ms. */
-  const timed = (): number => {
-    const start = performance.now();
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  /** Lets the browser hear from the graphics card, and comes back as soon as it can. */
+  const { port1, port2 } = new MessageChannel();
+  const breath = () =>
+    new Promise<void>((go) => {
+      port1.onmessage = () => go();
+      port2.postMessage(0);
+    });
+  /**
+   * How long a frame takes when one follows the other without a pause, as in play, ms: for the graphics card, and for the
+   * page to ask for it. The card always has the next one waiting. If it had to stop after each, it would save power and
+   * run at a fraction of its speed.
+   */
+  async function steady(least: number): Promise<{ frame: number; page: number }> {
+    const { ahead, warm, fewest, most } = TUNING.test;
+    const waiting: WebGLSync[] = [];
+    let [drawn, done, from, page] = [0, 0, 0, 0];
+    // What is painted once must not count as a part of each frame.
     draw(1 / 60);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
-    // three.js keeps track of what is bound, and has to look again.
-    renderer.state.reset();
-    return performance.now() - start;
-  };
+    stage.ctx.bakes.finishAll();
+    const begin = performance.now();
+    for (;;) {
+      if (waiting.length < ahead) {
+        const start = performance.now();
+        draw(1 / 60);
+        waiting.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!);
+        gl.flush();
+        renderer.state.reset();
+        if (drawn++ >= warm) page += performance.now() - start;
+      }
+      await breath();
+      while (waiting[0] && gl.getSyncParameter(waiting[0], gl.SYNC_STATUS) === gl.SIGNALED) {
+        gl.deleteSync(waiting.shift()!);
+        if (++done === warm) from = performance.now();
+      }
+      const now = performance.now();
+      const counted = done - warm;
+      const isEnough = counted >= fewest && now - from >= least;
+      if (!isEnough && now - begin < most) continue;
+      for (const sync of waiting) gl.deleteSync(sync);
+      return {
+        frame: counted > 0 ? (now - from) / counted : now - begin,
+        page: page / Math.max(1, drawn - warm),
+      };
+    }
+  }
+
+  /** What the speed test leaves out, one after the other, to see what it costs. */
+  function without(what: string): () => void {
+    const hide = (all: Object3D[]) => {
+      const seen = all.filter((o) => o.visible);
+      for (const o of seen) o.visible = false;
+      return () => {
+        for (const o of seen) o.visible = true;
+      };
+    };
+    if (what === 'all') {
+      const undo = hide(shown?.parts ?? []);
+      isEmpty = true;
+      return () => {
+        undo();
+        isEmpty = false;
+      };
+    }
+    if (what === 'ship') return hide([hull.object]);
+    if (what === 'sky') {
+      hasNoSky = true;
+      return () => {
+        hasNoSky = false;
+      };
+    }
+    const quality = LESS[what];
+    if (quality) {
+      game.setQuality(quality);
+      return () => game.setQuality(FULL);
+    }
+    return shown!.without![what]!();
+  }
 
   return {
     go,
     draw,
-    timed,
+    steady,
+    without,
+    /** What `without` can leave out here, besides all of the place. */
+    get pieces() {
+      return Object.keys(shown?.without ?? {});
+    },
+    shared: ['ship', 'sky', ...Object.keys(LESS)],
     get place() {
       return place;
     },
@@ -171,10 +254,6 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     setLevel(next: Level) {
       level = next;
       shown?.setLevel(next);
-    },
-    /** Shows a place without what the study adds to it, or with it. */
-    setBare(isBare: boolean) {
-      for (const part of shown?.parts ?? []) part.visible = !isBare;
     },
     drag(x: number, y: number) {
       turn.x -= x * TUNING.drag;

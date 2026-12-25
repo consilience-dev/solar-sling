@@ -278,6 +278,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   const [cone, clip] = [new Frustum(), new Matrix4()];
   const place = { at: new Vector3(), size: 1, turn: new Quaternion() };
   let isLighter = false;
+  const inPicture = (b: Sphere) => cone.intersectsSphere(b);
   const need: Fineness = { level: 0, on: 0 };
 
   const shadeNeed = (texels: number, fine: number): Fineness => {
@@ -324,7 +325,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           place.size = r;
           place.turn.set(data[o + 4]!, data[o + 5]!, data[o + 6]!, data[o + 7]!);
           const px = isLighter ? TUNING.groundSide.light : TUNING.groundSide.drawn;
-          set.ground.add(i, place, eye, perRadian, px, isSlow ? cone : null);
+          set.ground.add(i, place, eye, perRadian, px, isSlow ? inPicture : null);
         } else if (across >= least.picture && (!isSlow || cone.intersectsSphere(ball)))
           set.seen?.add(i, finenessOf(across, side.picture, set.fine, need));
         for (const [b, box] of boxes.boxes.entries()) {
@@ -333,7 +334,9 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           if (texels < least.shade || !boxes.touches(box, x, y, z, ball.radius)) continue;
           const { crowd, ground } = set.shade[b]!;
           crowd?.add(i, shadeNeed(texels, set.fine));
-          ground?.add(i, place, eye, perRadian, TUNING.groundShade, null);
+          const inBox = ({ center: c, radius }: Sphere) =>
+            boxes.touches(box, c.x, c.y, c.z, radius);
+          ground?.add(i, place, eye, perRadian, TUNING.groundShade, inBox);
         }
       }
       for (const set of made) {

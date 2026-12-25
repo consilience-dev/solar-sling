@@ -10,7 +10,7 @@ import { showPictureSign } from '../proto/picture-sign';
 /** A page to look at every star, black hole, planet and pair: pick one, fly past it, or drag to look round it. */
 
 const TUNING = {
-  first: 'black-hole-pair',
+  first: 'feeding-black-hole',
   longestFrame: 0.1,
   /** The controls leave the picture free after so long without a touch, s. */
   restAfter: 3.5,

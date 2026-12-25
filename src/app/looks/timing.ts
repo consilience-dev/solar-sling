@@ -6,17 +6,16 @@ export interface Found {
   bare: number;
   drawn: number;
   light: number;
+  /** The share of the page itself in the drawn one: what the processor does. */
+  page: number;
+  /** One frame without one of its pieces. */
+  pieces: Record<string, number>;
 }
 
 const TUNING = {
   /** A picture has to be done in so long for 60 in a second, ms, and with some room for the rest of the game. */
   smooth: 1000 / 60,
   room: 4,
-};
-
-export const median = (all: readonly number[]): number => {
-  const sorted = all.toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
 const fits = (ms: number): boolean => ms <= TUNING.smooth - TUNING.room;
@@ -28,11 +27,18 @@ export function verdict({ drawn, light }: Found): string {
   return drawn <= TUNING.smooth ? 'Just runs, no room left' : 'Too heavy yet';
 }
 
-export const lineOf = (found: readonly Found[], size: string, card: string): string =>
+/** `again` is the first place timed once more at the end: a computer that got hot is slower then. */
+export const lineOf = (
+  found: readonly Found[],
+  again: number,
+  size: string,
+  card: string,
+): string =>
   [
-    `Look test, ${size}, ${card}`,
-    ...found.map(
-      ({ name, bare, drawn, light }) =>
-        `${name}: ${drawn.toFixed(1)} ms as drawn, ${light.toFixed(1)} simplified, ${bare.toFixed(1)} without`,
-    ),
+    `Look test 2, ${size}, ${card}`,
+    ...found.map(({ name, bare, drawn, light, page, pieces }) => {
+      const parts = Object.entries(pieces).map(([what, ms]) => `, no ${what} ${ms.toFixed(1)}`);
+      return `${name}: ${drawn.toFixed(1)} ms as drawn (page ${page.toFixed(1)}), ${light.toFixed(1)} simplified, ${bare.toFixed(1)} without${parts.join('')}`;
+    }),
+    `${found[0]?.name ?? 'First'} again at the end: ${again.toFixed(1)} ms`,
   ].join('\n');

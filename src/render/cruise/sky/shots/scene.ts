@@ -62,6 +62,8 @@ export interface Panel {
   /** Degrees from the direction of travel, to the right. */
   yaw?: number;
   position?: Vector3;
+  /** Its colours are worked out at half size, as in the game. */
+  isHalf?: boolean;
 }
 
 const FOV = { rest: 70, fast: 82 };
@@ -91,6 +93,7 @@ export function drawPanels(shot: ShotContext, panels: readonly Panel[]): void {
     setRelativity(ctx.shared, new Vector3(0, 0, -beta), camera.position, false);
     // Only the `progress` matters here: the bake was finished before.
     sky.update({ dt: 0 }, progress);
+    if (panel.isHalf) sky.prepare(camera);
     const params = defaultPostParams();
     params.autoExposure = 1;
     params.aberration = beta;
