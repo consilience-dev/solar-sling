@@ -1,5 +1,6 @@
 import type { Group } from 'three';
 import type { FrameInfo } from '@/contracts';
+import type { FlightView as RealView } from '@/render/momentum';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { StyleId } from '@/render/ship/engines/styles';
@@ -55,6 +56,8 @@ export interface FlightView {
   setHull?(build: (() => Group) | null): void;
   /** How the engines of such a hull look. */
   setEngines?(style: StyleId): void;
+  /** A gate of the new look in place of today's, or null. */
+  setGate?: RealView['setGate'];
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;

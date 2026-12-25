@@ -19,6 +19,8 @@ import {
 // Brings in the sky and nebula layers. This file then puts its own view in place of today's.
 import '../cruise';
 import type { momentum } from '@/sim';
+import type { Gate } from '../celestial/gate';
+import type { RenderContext } from '../core/types';
 import { type Departure, Join } from '../crossing/depart';
 import { cruiseLayerMakers } from '../cruise/layers';
 import { Marks } from '../cruise/marks';
@@ -56,6 +58,7 @@ import { LandmarkSystem, systemOf } from './landmark-system';
 import { LandmarkWorld, type WorldLandmark } from './landmark-world';
 import type { CourseBody } from './leaving';
 import { MistThreads } from './mist';
+import { hasGate, NewGate } from './new-gate';
 import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { firstRing, isFree, isLight } from './rings';
@@ -137,6 +140,8 @@ export interface FlightView extends SceneSource {
   setHull(build: (() => Group) | null): void;
   /** How the engines of such a hull look, and the trail they leave. */
   setEngines(style: StyleId): void;
+  /** A gate of the new look in place of the one with blades, or null. It stays on from flight to flight. */
+  setGate(build: ((ctx: RenderContext) => Gate) | null): void;
   /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
@@ -224,8 +229,19 @@ export function createFlightView(host: ViewHost): FlightView {
   let parts: Awaited<ReturnType<typeof build>> | null = null;
   let dressed: DressedHull | null = null;
   let engineStyle: StyleId = FIRST_STYLE;
+  let newGate: NewGate | null = null;
   /** What the metal of a dressed hull mirrors. */
   const sky = new Set<Object3D>();
+
+  function putGate(): void {
+    if (!parts) return;
+    const isNew = !!newGate && hasGate(parts.leg);
+    parts.rings.isLastHidden = isNew;
+    parts.shutter.isHidden = isNew;
+    if (!newGate) return;
+    newGate.load(parts.leg);
+    scene.add(newGate.object);
+  }
 
   function putOn(): void {
     if (!parts) return;
@@ -378,6 +394,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
       putOn();
+      putGate();
       chase.reset();
       join = null;
       asked = lock = skyW = null;
@@ -500,6 +517,8 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.guide.isOn = hasGuide;
       parts.guide.update(pose.position);
       parts.shutter.update(leg, curr, dt);
+      newGate?.tell(parts.shutter.state, lock, approach, dressed?.mirror ?? null);
+      newGate?.update(camera, time);
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
@@ -566,7 +585,8 @@ export function createFlightView(host: ViewHost): FlightView {
 
     bodies() {
       const { star, body, world } = parts ?? {};
-      return [star, body, world?.isHole ? null : world].filter((b) => !!b);
+      const gate = newGate?.object.visible ? newGate : null;
+      return [star, body, world?.isHole ? null : world, gate].filter((b) => !!b);
     },
     buoysPassed: () => parts?.rings.passed ?? 0,
     buoyStep: () => parts?.rings.last ?? 0,
@@ -611,6 +631,11 @@ export function createFlightView(host: ViewHost): FlightView {
     setEngines(style) {
       engineStyle = style;
       dressed?.setStyle(style);
+    },
+    setGate(build) {
+      newGate?.dispose();
+      newGate = build && new NewGate(ctx, build(ctx));
+      putGate();
     },
     setGuide(on) {
       hasGuide = on;
@@ -667,6 +692,7 @@ export function createFlightView(host: ViewHost): FlightView {
       unload();
       dressed?.dispose();
       haze.clear();
+      newGate?.dispose();
       labels.dispose();
       ghosts.dispose();
     },

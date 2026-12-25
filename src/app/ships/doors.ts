@@ -41,8 +41,15 @@ export const DOORS: readonly Door[] = [
     ...FLIGHT,
     id: 'pair',
     name: 'Two white stars',
-    line: 'The Pair, with the new ships: a hard turn on the sling, and out through the gate.',
-    ending: 'pair',
+    line: 'The Pair, with the new ships: a hard turn on the sling, and out through a gate of blades.',
+    ending: 'pair-bladegate',
+  },
+  {
+    ...FLIGHT,
+    id: 'rings',
+    name: 'The other new gate',
+    line: 'The Pair again, but its gate is rings round a caught sun.',
+    ending: 'pair-ringgate',
   },
 ];
 

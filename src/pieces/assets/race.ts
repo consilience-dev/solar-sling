@@ -364,7 +364,12 @@ export const FLIGHT_THINGS: readonly Thing[] = [
   {
     ...{ id: 'prop/gate', kind: 'prop', name: 'The gate with blades', places: ['race'] },
     about: 'The way out of a system. Its blades open once the ship is charged.',
-    files: [`${IN}/shutter.ts`, `${IN}/solid-rings.ts`],
+    files: [
+      `${IN}/shutter.ts`,
+      `${IN}/solid-rings.ts`,
+      'render/celestial/gate/',
+      `${IN}/new-gate.ts`,
+    ],
     still: 'momentum-gate-shut',
     variety: ONE,
     checks: {
