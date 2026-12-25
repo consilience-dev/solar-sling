@@ -60,7 +60,6 @@ import { createFlightPose, interpolateFlight } from './pose';
 import { RingDust } from './ring-dust';
 import { firstRing, isFree, isLight } from './rings';
 import { Scars } from './scars';
-import { Shards } from './shards';
 import { DodgeShell } from './shell';
 import { TumblingShip } from './ship';
 import { Shutter } from './shutter';
@@ -283,7 +282,6 @@ export function createFlightView(host: ViewHost): FlightView {
       shell: new DodgeShell(ctx),
       scars,
       drawn: drawnRocks(leg),
-      shards: new Shards(leg.seed),
       banks: new StreamBanks(ctx, leg.seed),
       ship: new TumblingShip(ctx, maxHull),
       trail: new BoostTrail(ctx),
@@ -310,7 +308,6 @@ export function createFlightView(host: ViewHost): FlightView {
       made.keel.object,
       made.sling.object,
       made.shell.object,
-      made.shards.object,
       made.rings.object,
       made.trail.object,
       ghosts.object,
@@ -321,7 +318,7 @@ export function createFlightView(host: ViewHost): FlightView {
     // What can be between the camera and the ship, or lies round it.
     for (const near of [
       ...[made.motes, made.mist, made.gas, made.ringDust, made.field, made.dish, made.keel],
-      ...[made.sling, made.shell, made.shards, made.trail, sparks],
+      ...[made.sling, made.shell, made.trail, sparks],
     ])
       toFront(near.object);
     if (star) scene.add(star.object);
@@ -349,7 +346,6 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.keel.dispose();
     parts.sling.dispose();
     parts.shell.dispose();
-    parts.shards.dispose();
     parts.star?.dispose();
     parts.system?.dispose();
     parts.body?.dispose();
@@ -432,9 +428,8 @@ export function createFlightView(host: ViewHost): FlightView {
           chase.jolt(TUNING.jolt.hit);
           // A plain rock gives way. What has a picture of its own stays, with a scar.
           const rock = e.index;
-          if (rock !== undefined && !parts.drawn.has(rock))
-            parts.shards.burst(leg.rocks[rock]!, pose);
-        } else if (e.type === 'break') parts.shards.burst(leg.rocks[e.index!]!, pose);
+          if (rock !== undefined && !parts.drawn.has(rock)) rocks?.burst(leg.rocks[rock]!, pose);
+        } else if (e.type === 'break') rocks?.burst(leg.rocks[e.index!]!, pose);
         else if (e.type === 'slingEnd' && e.cause === 'parted') {
           parts.sling.parted();
           parts.shell.parted();
@@ -525,7 +520,6 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.keel.update(pose, curr.keel, keelOut(curr), curr.gas, dt);
       parts.sling.update(pose, curr, camera, dt);
       parts.shell.update(pose, dt);
-      parts.shards.update(dt);
       motes.update(old, pose.velocity.length(), camera);
       for (const layer of layers) layer.update(state, state, frame, []);
       sparks.begin(pose.course);
@@ -536,7 +530,7 @@ export function createFlightView(host: ViewHost): FlightView {
       ghosts.update(others, pose.position, camera, dt);
       const one = (star ?? parts.world)?.lightOn(pose.position);
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
-      rocks?.update(camera, pose, curr.rockHit, shine?.[0], rings.lamps);
+      rocks?.update(camera, pose, curr.rockHit, shine?.[0], rings.lamps, dt);
       ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
       dressed?.reflect(scene, sky);
       haze.update(pose, camera, time, dt, ctx.quality.shake);
@@ -570,7 +564,7 @@ export function createFlightView(host: ViewHost): FlightView {
       approach.clear();
       parts?.keel.settle();
       parts?.sling.clear();
-      parts?.shards.clear();
+      parts?.rocks?.clear();
       parts?.shell.settle();
       parts?.shutter.settle();
       parts?.ship.settle();

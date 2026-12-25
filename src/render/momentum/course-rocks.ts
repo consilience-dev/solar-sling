@@ -15,6 +15,7 @@ import { giantsOf, largeStones, type RingStone, type RubbleRing, ringsOf, stoneA
 import { bodyContext } from './leaving';
 import type { FlightPose } from './pose';
 import type { Scars } from './scars';
+import { MOST_PIECES, Shards } from './shards';
 import { drawnRocks } from './stand-in';
 
 type FlightLeg = momentum.FlightLeg;
@@ -25,8 +26,9 @@ export const STONES = {
 } as const satisfies SetSpec;
 
 /**
- * The rocks of a course that have no other picture, the big ones to find the way by among them: stone that tumbles in the light of the strongest star, with
- * shadows on each other. The big ones stand still. Each is drawn as large as the ball that a ship hits, and where that ball is.
+ * The rocks of a course that have no other picture, the big ones to find the way by among them: stone that tumbles in
+ * the light of the strongest star, with shadows on each other. The big ones stand still. Each is drawn as large as the
+ * ball that a ship hits, and where that ball is. A plain one that breaks flies apart in pieces of the same stone.
  */
 const TUNING = {
   /** The nearer shadows of a course are as wide as its gaps. */
@@ -70,12 +72,16 @@ interface Own {
 /** Where the rocks of a course are at a time, in world axes. */
 export class CourseRows implements Rows {
   readonly count: number;
+  /** So many of them are whole. */
+  readonly whole: number;
   readonly data: Float32Array;
   /** The ship, if there is one that the camera looks at. */
   readonly ship = new Vector3();
   hasShip = false;
   /** 1 for each rock of the course that is gone. */
   gone: ArrayLike<number> = [];
+  /** The pieces of broken rocks, if any can break. They come last. */
+  readonly shards: Shards | null;
   private readonly own: Own[];
   private readonly at: momentum.Dir = [0, 0, 0];
   private readonly place = new Vector3();
@@ -100,16 +106,19 @@ export class CourseRows implements Rows {
     for (const ring of ringsOf(leg))
       for (const stone of largeStones(rng, ring.radius))
         this.own.push({ ...own(-1), stone: [ring, stone] });
-    this.count = this.own.length;
+    this.shards = leg.rocks.some((_, i) => !drawn.has(i)) ? new Shards(leg.seed) : null;
+    this.whole = this.own.length;
+    this.count = this.whole + (this.shards ? MOST_PIECES : 0);
     this.data = new Float32Array(this.count * PER_ROCK);
-    this.own.forEach(({ isGiant }, i) => {
-      const look = [rng.int(0, shapes - 1), rng.float(), rng.range(...bright), isGiant ? 1 : 0];
+    for (let i = 0; i < this.count; i++) {
+      const isMarked = this.own[i]?.isGiant ? 1 : 0;
+      const look = [rng.int(0, shapes - 1), rng.float(), rng.range(...bright), isMarked];
       this.data.set(look, i * PER_ROCK + 8);
-    });
+    }
   }
 
   update(ex: number, ey: number, ez: number, time: number): void {
-    const { data, own, leg, gone, at } = this;
+    const { own, whole, leg, gone, at } = this;
     own.forEach(({ index, isGiant, stone, axis, rate, turn }, i) => {
       const { place } = this;
       let size: number;
@@ -124,13 +133,28 @@ export class CourseRows implements Rows {
         // A big one stays where it is, whatever hits it.
         if (!isGiant) size *= gone[index] ? 0 : this.room(place, rock.radius, ex, ey, ez);
       }
-      const half = 0.5 * (turn + rate * time);
-      const s = Math.sin(half);
-      data.set(
-        [place.x, place.y, place.z, size, axis.x * s, axis.y * s, axis.z * s, Math.cos(half)],
-        i * PER_ROCK,
-      );
+      this.put(i, place, size, axis, turn + rate * time);
     });
+    if (!this.shards) return;
+    const { list } = this.shards;
+    for (let i = 0; i < MOST_PIECES; i++) {
+      const piece = list[i];
+      const row = whole + i;
+      if (!piece) {
+        this.data[row * PER_ROCK + 3] = 0;
+        continue;
+      }
+      const size = Shards.sizeOf(piece) * this.room(piece.p, piece.size, ex, ey, ez);
+      this.put(row, piece.p, size, piece.axis, piece.spin * piece.age);
+    }
+  }
+
+  private put(row: number, { x, y, z }: Vector3, size: number, axis: Vector3, turn: number) {
+    const s = Math.sin(0.5 * turn);
+    this.data.set(
+      [x, y, z, size, axis.x * s, axis.y * s, axis.z * s, Math.cos(0.5 * turn)],
+      row * PER_ROCK,
+    );
   }
 
   /** What is left of a rock that is between the camera and the ship. */
@@ -198,6 +222,16 @@ export class CourseRocks {
     return this.rocks.object;
   }
 
+  /** Breaks a rock into pieces. */
+  burst(rock: momentum.FlightRock, pose: FlightPose): void {
+    this.rows.shards?.burst(rock, pose);
+  }
+
+  /** No more pieces. */
+  clear(): void {
+    this.rows.shards?.clear();
+  }
+
   /** `star` is the strongest light on the ship, and `gone` says which rocks of the course are. */
   update(
     camera: PerspectiveCamera,
@@ -205,10 +239,12 @@ export class CourseRocks {
     gone: ArrayLike<number>,
     star: LightInfo | undefined,
     rings: readonly RingLight[],
+    dt: number,
   ): void {
     const { rocks, rows, ctx } = this;
     const { ring, hull } = TUNING;
     rows.gone = gone;
+    rows.shards?.update(dt);
     rows.ship.copy(pose.position);
     rows.hasShip = true;
     this.shine(star, camera);

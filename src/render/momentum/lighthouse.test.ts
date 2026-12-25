@@ -55,11 +55,11 @@ describe('the big rocks', () => {
   });
 
   it('has the large stones of a ring among the rocks, where the course keeps free', () => {
-    expect(new CourseRows(legWith('long'), 5).count).toBe(5);
+    expect(new CourseRows(legWith('long'), 5).whole).toBe(5);
     const rows = new CourseRows(legWith('rubble'), 5);
-    expect(rows.count).toBeGreaterThan(100);
+    expect(rows.whole).toBeGreaterThan(100);
     rows.update(0, 0, 0, 12);
-    for (let i = 2; i < rows.count; i++) {
+    for (let i = 2; i < rows.whole; i++) {
       const [x, y, z, size] = rows.data.slice(i * PER_ROCK) as unknown as number[];
       const far = Math.hypot(x!, y!, z! + 900);
       expect(far + size! * 1.1).toBeLessThan(1.95 * 200);

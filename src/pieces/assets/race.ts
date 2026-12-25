@@ -187,15 +187,15 @@ export const FLIGHT_THINGS: readonly Thing[] = [
   },
   {
     ...{ id: 'prop/shards', kind: 'prop', name: 'Pieces of a broken rock', places: ['race'] },
-    about: 'A rock that is hit or bursts flies apart in 36 pieces, glowing where it broke.',
-    files: [`${IN}/shards.ts`],
+    about: 'A rock that is hit or bursts flies apart in 36 pieces of its own stone.',
+    files: [`${IN}/shards.ts`, `${IN}/course-rocks.ts`],
     still: 'momentum-break',
     variety: 'part: Every burst flies differently, in one colour of stone.',
     checks: {
       afar: 'never: They last for a moment, beside the ship.',
-      near: 'yes: Broken pieces, glowing where they broke.',
+      near: 'yes: Smaller rocks of the same stone, lit by the same star.',
       card: 'never: They are gone in a moment.',
-      physics: 'no: How they fly and cool has no line.',
+      physics: 'no: How they fly has no line.',
       flight: 'part: Better than a rock that vanishes, from pictures (flight notes 80, point 3).',
     },
     answers: {
@@ -211,7 +211,7 @@ export const FLIGHT_THINGS: readonly Thing[] = [
       },
       heated: {
         rule: 'no: They are only a picture.',
-        look: 'yes: They glow where they broke, and cool.',
+        look: 'no: They do not glow.',
         sound: 'no: Nothing is heard.',
       },
       entered: 'never: They are too small.',

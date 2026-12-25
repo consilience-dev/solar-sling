@@ -3,6 +3,7 @@ import { momentum } from '@/sim';
 import { PER_ROCK } from '../celestial/rocks';
 import { rockShape, surfaceAt, waysOut } from '../celestial/rocks/shape';
 import { CourseRows, STONES } from './course-rocks';
+import { createFlightPose } from './pose';
 import { drawnRocks } from './stand-in';
 
 const leg = momentum.makeLeg(3);
@@ -26,7 +27,7 @@ describe('the rocks of a course', () => {
   it('are where they are hit, at any time, until they are gone', () => {
     const rows = new CourseRows(leg, STONES.shapes);
     const plain = leg.rocks.map((_, i) => i).filter((i) => !drawnRocks(leg).has(i));
-    expect(rows.count).toBe(plain.length);
+    expect(rows.whole).toBe(plain.length);
     const gone = new Uint8Array(leg.rocks.length);
     gone[plain[4]!] = 1;
     rows.gone = gone;
@@ -40,6 +41,27 @@ describe('the rocks of a course', () => {
         expect(size).toBeCloseTo(i === 4 ? 0 : rock.radius, 3);
       });
     }
+  });
+
+  it('fly apart in stones that shrink to nothing, and only where one can break', () => {
+    const rows = new CourseRows(leg, STONES.shapes);
+    const sizes = () =>
+      Array.from({ length: rows.count - rows.whole }, (_, i) => rowOf(rows, rows.whole + i)[3]!);
+    rows.update(0, 0, 0, 0);
+    expect(Math.max(...sizes())).toBe(0);
+    const rock = leg.rocks[0]!;
+    rows.shards!.burst(rock, createFlightPose());
+    let was = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 100; i++) {
+      rows.update(0, 0, 0, 0);
+      const most = Math.max(...sizes());
+      expect(most).toBeLessThanOrEqual(was);
+      if (i === 0) expect(most / rock.radius).toBeGreaterThan(0.15);
+      was = most;
+      rows.shards!.update(1 / 60);
+    }
+    expect(was).toBe(0);
+    expect(new CourseRows({ ...leg, rocks: [] }, STONES.shapes).count).toBe(0);
   });
 
   it('make room between the camera and the ship, and nowhere else', () => {
