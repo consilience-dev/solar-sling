@@ -38,7 +38,7 @@ const TUNING = {
   /** Light of the gate on its metal. */
   spill: 0.16,
   /** Light of the sky on sides that no star shines on, so that they are never black. */
-  sky: [0.1, 0.13, 0.2],
+  sky: [0.05, 0.065, 0.1],
   tile: { size: 512, cells: 8, octaves: 5, bend: 0.45 },
 };
 

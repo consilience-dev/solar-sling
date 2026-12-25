@@ -39,6 +39,8 @@ interface Setup {
   /** A solid ball in sim coordinates, to check that clouds pass in front of it and behind it. */
   planet?: { x: number; y: number; z: number; radius: number };
   tier?: QualityTier;
+  /** Waits until far clouds are stills, then moves the camera by this much. */
+  stills?: [number, number, number];
 }
 
 const RADIUS = 500;
@@ -153,8 +155,19 @@ function draw(shot: ShotContext, s: Setup): void {
     scene.add(ball);
     field.setSolids([{ position: ball.position, radius }]);
   }
-  field.update({ time: 0, dt: 0, lights: [], camera, modeBlend: 1 });
-  field.prepare();
+  const look = () => {
+    field.update({ time: 0, dt: 0, lights: [], camera, modeBlend: 1 });
+    field.prepare();
+  };
+  look();
+  if (s.stills) {
+    // Each cloud is painted in four frames. Then the ship moves as far as it does before the next painting.
+    for (let i = 0; i < 4 * s.items.length; i++) look();
+    camera.position.add(new Vector3(...s.stills));
+    camera.updateMatrixWorld();
+    ctx.shared.uRelCamPos.value.copy(camera.position);
+    look();
+  }
   shot.present(scene, camera, { exposure: s.exposure ?? 1 });
   field.dispose();
 }
@@ -175,6 +188,20 @@ const speeds: ReadonlyArray<readonly [beta: number, zoom: number]> = [
 
 const palettes = Object.keys(PALETTES) as PaletteId[];
 
+const FIELD: Setup = {
+  palette: 'indigo',
+  fov: 72,
+  beta: 0.3,
+  items: [
+    ahead('emission', 'rose', 31, { x: -760, y: 150, z: 1350, radius: 820 }),
+    ahead('reflection', 'indigo', 32, { x: 900, y: 360, z: 1700, radius: 720 }),
+    ahead('dark', 'violet', 33, { x: 480, y: -420, z: 900, radius: 420 }),
+    ahead('planetary', 'teal', 34, { x: 150, y: 430, z: 1500, radius: 210 }),
+    ahead('remnant', 'amber', 35, { x: -80, y: -330, z: 2500, radius: 700 }),
+  ],
+};
+const MOVED: [number, number, number] = [3, 0, -10];
+
 const shots: ShotDef[] = [
   shot('neb-emission', { items: [ahead('emission', 'violet', 11)], palette: 'indigo' }),
   shot('neb-reflection', { items: [ahead('reflection', 'indigo', 5)], palette: 'indigo' }),
@@ -189,17 +216,13 @@ const shots: ShotDef[] = [
     fov: 74,
     beta: 0.55,
   }),
-  shot('neb-field', {
-    palette: 'indigo',
-    fov: 72,
-    beta: 0.3,
-    items: [
-      ahead('emission', 'rose', 31, { x: -760, y: 150, z: 1350, radius: 820 }),
-      ahead('reflection', 'indigo', 32, { x: 900, y: 360, z: 1700, radius: 720 }),
-      ahead('dark', 'violet', 33, { x: 480, y: -420, z: 900, radius: 420 }),
-      ahead('planetary', 'teal', 34, { x: 150, y: 430, z: 1500, radius: 210 }),
-      ahead('remnant', 'amber', 35, { x: -80, y: -330, z: 2500, radius: 700 }),
-    ],
+  shot('neb-field', FIELD),
+  // The next two have to look the same: clouds as stills, and marched from where the ship is by then.
+  shot('neb-stills', { ...FIELD, stills: MOVED }),
+  shot('neb-stills-live', {
+    ...FIELD,
+    eye: MOVED,
+    look: [MOVED[0], MOVED[1], MOVED[2] - DISTANCE],
   }),
   shot('neb-hazard', {
     palette: 'teal',

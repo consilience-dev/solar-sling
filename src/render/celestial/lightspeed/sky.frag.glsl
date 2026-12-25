@@ -26,10 +26,11 @@ vec3 rainbow(float t) {
     + a.w * vec3(1.15, 0.90, 0.15) + b.x * vec3(1.30, 0.42, 0.06) + b.y * vec3(0.95, 0.05, 0.05);
 }
 
-// A direction from the tangent of half its angle to the way ahead, and the way round.
+// A direction from the tangent of half its angle to the way ahead, and the way round. Its axes are the ship's way and
+// not the world's, so that nothing jumps where a crossing changes from the axes of one system to those of the next.
 vec3 place(float slow, vec2 turn) {
   float s = slow * slow;
-  return (uAhead * (1.0 - s) + (uSide * turn.x + uOver * turn.y) * 2.0 * slow) / (1.0 + s);
+  return vec3(turn * 2.0 * slow, s - 1.0) / (1.0 + s);
 }
 
 vec3 clouds(vec3 a, vec3 ax, vec3 ay, vec3 b, vec3 bx, vec3 by) {
@@ -37,7 +38,7 @@ vec3 clouds(vec3 a, vec3 ax, vec3 ay, vec3 b, vec3 bx, vec3 by) {
   vec3 one = textureGrad(uSky, a, ax, ay).rgb, two = textureGrad(uSky, b, bx, by).rgb;
   vec3 mixed = one * one * uFlow.z + two * two * uFlow.w;
   // Two unlike pictures mixed are flatter than either. Drawing them out round their mean keeps the dark gaps dark.
-  vec3 mean = textureLod(uSky, uAhead, 12.0).rgb;
+  vec3 mean = textureLod(uSky, vec3(0.0, 0.0, -1.0), 12.0).rgb;
   mean *= mean * 1.2;
   return max(mean + (mixed - mean) * uEven, 0.0);
 }
@@ -68,9 +69,11 @@ void main() {
   vec3 blue = vec3(0.30, 0.58, 1.35);
   float push = max(uPush, 0.0), fast = 1.0 + 0.5 * push;
   float inside = 1.0 - smoothstep(0.80, 1.02, x);
-  if (inside > 0.0) {
+  // The heart never gets too small to see: a ring that closes around it ends as one point of light.
+  float heart = max(0.085 * uRing * (1.0 + 0.25 * uPush) * min(1.0, sqrt(0.52 / uRing)), 0.007);
+  if (inside > 0.0 || a < 8.0 * heart) {
     // Ahead: a white heart, a glow that thins out, and the clouds of the far sky shone into blue.
-    c += vec3(1.0, 1.15, 1.35) * 2.6 * fast * exp(-pow(x / (0.085 * (1.0 + 0.25 * uPush) * min(1.0, sqrt(0.52 / uRing))), 1.3));
+    c += vec3(1.0, 1.15, 1.35) * 2.6 * fast * exp(-pow(a / heart, 1.3));
     c += blue * fast * (0.75 * exp(-x * 5.2) + 0.10 * exp(-x * 1.9)) * inside;
     float veil = clouds(home1, h1x, h1y, home2, h2x, h2y).b * 1.5;
     c += blue * vec3(0.55, 0.8, 1.0) * veil * 0.42 * inside * (0.35 + 1.2 * exp(-x * 2.0));
@@ -91,10 +94,16 @@ void main() {
     float body = (t - 0.55) / 0.52;
     body = exp(-body * body);
     vec3 gold = mix(vec3(0.9, 0.85, 0.95), mix(vec3(1.25, 0.80, 0.42), vec3(0.95, 0.22, 0.08), smoothstep(0.45, 1.0, t)), smoothstep(0.0, 0.5, t));
-    c += mix(rainbow(t), gold, 0.42) * body * uneven * (0.22 + 1.5 * dust * dust + 0.9 * max(heaps, 0.0)) * 0.80 * uRainbow * (1.0 + 0.6 * push);
+    // It grows out of the sky: first its bright threads, then what lies between them.
+    float thread = 1.5 * dust * dust + 0.9 * max(heaps, 0.0);
+    float grown = mix(smoothstep(0.55, 1.3, thread), 1.0, uRainbow * uRainbow) * uRainbow;
+    c += mix(rainbow(t), gold, 0.42) * body * uneven * (0.22 + thread) * 0.80 * grown * (1.0 + 0.6 * push);
     // The skin of the bubble: a thin line of light, and a glow that gathers inside it.
-    float skin = x - 0.80 - 0.010 * edge, line = skin / 0.008;
-    c += vec3(0.45, 0.85, 1.6) * uBubble * (0.55 * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
+    // It is no circle: it wavers, and here and there it thins out.
+    vec4 rim = textureGrad(uDust, vec2(round, 0.37 + 2.0 * uRise.x), vec2(ux.x, 0.0), vec2(uy.x, 0.0));
+    float strong = smoothstep(0.25, 0.75, rim.a + 0.35 * (rim.g - 0.5));
+    float skin = x - 0.80 - 0.022 * (rim.a - 0.5) - 0.012 * (rim.g - 0.5), line = skin / mix(0.012, 0.007, strong);
+    c += vec3(0.45, 0.85, 1.6) * uBubble * (0.60 * mix(0.10, 1.0, strong) * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
   }
   float gone = uCloud * smoothstep(0.98, 1.35, x) * exp(-max(x - 1.15, 0.0) * 1.35);
   if (gone > 0.001) {
@@ -102,5 +111,11 @@ void main() {
     vec3 gas = clouds(gas1, g1x, g1y, gas2, g2x, g2y) * 3.0;
     c += 0.62 * gone * (vec3(0.80, 0.07, 0.07) * gas.r + vec3(1.2, 0.36, 0.16) * gas.g);
   }
-  outColor = vec4(c * uCover, uCover);
+  float cover = uCover;
+  if (cover < 1.0) {
+    // The old sky gives way first where there is a cloud, and its last gaps close at the end.
+    vec3 n = sqrt(clouds(gas1, g1x, g1y, gas2, g2x, g2y));
+    cover = smoothstep(0.0, 1.0, clamp(1.7 * uCover - 0.7 * (1.0 - min(1.0, 1.1 * (inside > 0.5 ? n.b : n.r))), 0.0, 1.0));
+  }
+  outColor = vec4(c * cover, cover);
 }

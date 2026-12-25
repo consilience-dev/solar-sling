@@ -113,11 +113,13 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   // Draped veils: thin folded sheets of a calm field, brushed along their length with fine fibres.
   vec3 k = TURN_A * (q + 0.3 * (broad.xyz - 0.5));
   vec4 fold = calm(k * 0.72 + uSeed.yzx, lod);
-  vec4 fibre = noiseAt((k + 0.25 * (fold.xyz - 0.5)) * vec3(0.5, 3.4, 1.2), lod + 2.2);
-  float drape = ridge(fold.r, 7.0) + 0.8 * ridge(fold.g, 9.0);
-  float silk = 0.25 + 1.5 * fibre.r * fibre.r + 1.1 * ridge(fibre.g, 4.0);
-  float soot = smoothstep(0.55, 0.8, fold.b) * body;
-  float d = body * (0.012 + drape * silk);
+  vec4 fibre = noiseAt((k + 0.25 * (fold.xyz - 0.5)) * vec3(0.6, 2.6, 1.3), lod + 1.7);
+  float drape = ridge(fold.r, 12.0) + 0.8 * ridge(fold.g, 15.0);
+  // The gas is torn: whole stretches of a sheet are missing, and what is left ends in a crisp edge.
+  float torn = smoothstep(0.34, 0.5, fibre.b + 0.5 * broad.a - 0.2 + 0.25 * drape);
+  float silk = (0.1 + 3.2 * fibre.r * fibre.r * fibre.r + 1.9 * ridge(fibre.g, 9.0)) * torn;
+  float soot = smoothstep(0.52, 0.62, fold.b + 0.2 * (fibre.a - 0.5)) * body;
+  float d = body * (0.008 + 1.5 * drape * silk);
   vec3 v = p - uStar.xyz;
   float near = 1.0 / (1.0 + dot(v, v) * 26.0);
   float lit = exp(-0.8 * shade);
@@ -125,7 +127,7 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   m.sigma = 5.0 * d + 9.0 * soot;
   m.glow.x = d * 13.0 * near * near * lit;
   m.glow.y = d * 7.0 * light * silk;
-  m.glow.z = d * 7.0 * (0.10 + light);
+  m.glow.z = d * 7.0 * (0.04 + light);
   m.glow.w = d * 4.0 + soot * 5.0;
   return m;
 }

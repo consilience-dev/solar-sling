@@ -1,6 +1,6 @@
-import { Mesh, ShaderMaterial } from 'three';
+import { type BufferGeometry, Mesh, type ShaderMaterial } from 'three';
 import { expect, test } from 'vitest';
-import type { Drive } from '../ship/study/hull';
+import type { Engines } from '../ship/engines';
 import { SHAPES } from '../ship/study/shapes';
 import { joined } from './dressed';
 
@@ -8,6 +8,8 @@ import { joined } from './dressed';
 const MOST = { draws: 52, triangles: 320_000 };
 
 const ship = SHAPES.ring!();
+const engines = ship.userData.engines as Engines;
+engines.object.removeFromParent();
 const hull = joined(ship);
 const meshes = hull.children.filter((o): o is Mesh => o instanceof Mesh);
 
@@ -19,11 +21,10 @@ test('a ship of many plates is drawn in few goes', () => {
   expect(triangles).toBeLessThanOrEqual(MOST.triangles);
 });
 
-test('every engine follows the one clock of the ship, so that it crackles adrift too', () => {
-  const drive = ship.userData.drive as Drive;
-  const moved = meshes.filter(
-    ({ material }) => material instanceof ShaderMaterial && material.uniforms.uTime === drive.uTime,
-  );
-  // For each of the two: the fire, the lightning and three parts of the trail.
-  expect(moved.length).toBeGreaterThanOrEqual(10);
+test('the light of the engines is few draws beside the hull, and lit adrift too', () => {
+  expect(engines.mounts).toHaveLength(2);
+  const drawn = engines.object.children.filter((o) => o instanceof Mesh);
+  expect(drawn).toHaveLength(4);
+  for (const { material } of drawn as Mesh<BufferGeometry, ShaderMaterial>[])
+    expect(material.uniforms.uTime).toBe(engines.uniforms.uTime);
 });

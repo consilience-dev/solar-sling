@@ -76,6 +76,17 @@ material.color.copy(GAME_COLORS.anchor).multiplyScalar(2); // above 1 = glow, th
 - Draw aim and path lines at least 2 px wide. One-pixel lines vanish on bright clouds.
 - Use normal blending. Additive marks also cover what is behind them.
 
+## What is drawn sharp
+
+The world is drawn with fewer pixels than the screen has, and scaled up. The ship and the point stars are not: they are laid over it at the screen's own resolution (`sharp.ts`, `../post/sharp-pass.ts`), and stay sharp when the world's resolution drops. Bloom, exposure, colour and the bending of a `bend` filter treat both alike.
+
+- `TumblingShip`, `DressedHull` and `SkyStars` do this by themselves. For another ship: `toSharp(hull, { middle, reach })`.
+- **The hull covers the world's picture.** Something transparent that can be between the camera and the ship needs `toFront(object)`: it stays in the world and is drawn once more over the hull, tested against the hull's depth.
+- Solid things in front of the ship hide it by the world's depth. Bodies cast by rays have to write `gl_FragDepth`.
+- **Stars are hidden by the alpha of the world's picture.** Solid things write alpha 1. What dims the sky writes how much it hides, with `One, OneMinusSrcAlpha` or normal blending. Added light may write any alpha. A sky that has stars over it writes 0.
+- Drawing a scene outside the post chain: `seeingAll(camera, () => renderer.render(scene, camera))`, or ship and stars are missing.
+- With a filter of the stage `final`, all of it is drawn in the world as before.
+
 ## Add a view
 
 ```ts
@@ -109,4 +120,4 @@ setup({ ctx, present, width, height, seed }) {
 
 ## Add a post filter
 
-`registerPostFilter((ctx) => filter)` from `../post/chain.ts`. It runs between the grade and FXAA; see `PostFilter` in `../post/params.ts`. With `stage: 'final'` it writes the canvas itself and may choose the world size.
+`registerPostFilter((ctx) => filter)` from `../post/chain.ts`. It runs between the grade and FXAA; see `PostFilter` in `../post/params.ts`. With `stage: 'final'` it writes the canvas itself and may choose the world size. With `stage: 'bend'` it moves the picture about, ship and stars too.

@@ -732,6 +732,14 @@ export const CROSSING_PICTURES: readonly Picture[] = [
     ['crossing'],
   ),
   effect(
+    'light-speed-bubble',
+    'Bubble near light speed',
+    'A clear bubble with a rainbow round it, in red cloud and then in the black.',
+    [`${X}/bubble.ts`, 'render/celestial/lightspeed/'],
+    'crossing-bubble-60',
+    ['crossing'],
+  ),
+  effect(
     'crossing-sky',
     'Sky near light speed',
     'It folds up ahead, turns blue and goes dark, seen through the canopy.',

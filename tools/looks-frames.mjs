@@ -49,6 +49,7 @@ try {
         const { view } = window.looks;
         // The second one has what the first has only just made, such as the mirror of the ship.
         view.draw(dt);
+        view.finish();
         view.draw(0);
         return document.querySelector('canvas').toDataURL('image/png');
       }, time - was);

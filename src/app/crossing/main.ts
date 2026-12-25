@@ -46,7 +46,7 @@ const COMMANDS: Commands<Command> = {
 };
 
 const QUESTIONS = [
-  'Which view of light speed is better, the colorful sky or the true dot? Turn the sound on for this one.',
+  'Which view of light speed is best? Should the bubble stay, or close to one bright point? Turn the sound on for this one.',
   'Fly it with the harder push and with the softer one. Which feels right?',
   'Is the coast better in two seconds, or as long as it is aboard?',
   'After three crossings: what is a level?',
@@ -70,7 +70,7 @@ const choices: Choices = {
   k: crossing.CROSSING_TUNING.k,
   mark: crossing.CROSSING_TUNING.mark,
   isCruise: true,
-  look: 'sky',
+  look: 'bubble',
 };
 
 const page = document.getElementById('page')!;
@@ -187,7 +187,8 @@ function setLook(look: Look): void {
 const switchLook = make('button', { type: 'button' }, 'View (V)');
 const otherLook = () => {
   switchLook.blur();
-  setLook(choices.look === 'sky' ? 'dot' : 'sky');
+  const at = LOOKS.findIndex(({ look }) => look === choices.look);
+  setLook(LOOKS[(at + 1) % LOOKS.length]!.look);
 };
 switchLook.onclick = otherLook;
 
@@ -206,7 +207,7 @@ const card = make(
   make(
     'p',
     { className: 'keys views' },
-    'Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y changes between them at any moment.',
+    'Bubble: the new look, which grows through the whole burn and stays until you brake. Bubble to a point: the same, but the ring goes on closing. Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y goes on to the next one at any moment.',
   ),
   row('Light-years', 'lightYears', DISTANCES, count),
   row('Charge held at the gate', 'charge', CHARGES, (c) => (c === 'full' ? 'Full burn' : `${c}`)),

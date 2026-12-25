@@ -9,6 +9,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import type { QualitySettings } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import { DressedHull } from '../../momentum/dressed';
 import { SHAPES } from '../../ship/study/shapes';
@@ -26,11 +27,22 @@ const TUNING = {
   strips: 2000,
   /** The flares and the turning have been going on for so long at the start, s. */
   start: 8,
+  /** What was painted has faded in after so long, s. */
+  fade: 2,
+  /** The longest wait for what is painted once, ms. */
+  settle: 40000,
   /** For the speed test: frames that wait at the card, those before it counts, the fewest that count, and its end, ms. */
   test: { ahead: 3, warm: 8, fewest: 12, most: 6000 },
 };
 
 export type { Level };
+
+const FULL = defaultQuality('high');
+/** What the speed test calls these, and the quality without them. */
+const LESS: Record<string, QualitySettings> = {
+  filter: { ...FULL, painterly: false },
+  'high quality': defaultQuality('medium'),
+};
 
 /** Lets the page draw itself, between two long sums. */
 const rest = () => new Promise((go) => setTimeout(go));
@@ -42,7 +54,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
+  const { game, stage } = await openStage(canvas, FULL, renderer);
   const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
   const clock = value(0);
   const kit: Kit = { renderer, ctx: stage.ctx, volume: borrowVolume(), clock };
@@ -139,6 +151,8 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     }
     made.setLevel(level);
     shown = made;
+    // Where the ship hangs and the camera goes round, a trail would show the way of the camera.
+    hull.wake.object.visible = !!made.isStraight;
     scene.add(made.object);
     if (made.double) scene.add(made.double);
     mirrored.clear();
@@ -156,6 +170,18 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
       port1.onmessage = () => go();
       port2.postMessage(0);
     });
+  /** Draws until everything on screen is painted, a little in each frame, as in play: at once would be too much. */
+  async function settle(): Promise<void> {
+    const begin = performance.now();
+    do {
+      draw(1 / 60);
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
+      do await breath();
+      while (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED);
+      gl.deleteSync(sync);
+    } while (!stage.ctx.bakes.isIdle && performance.now() - begin < TUNING.settle);
+  }
   /**
    * How long a frame takes when one follows the other without a pause, as in play, ms: for the graphics card, and for the
    * page to ask for it. The card always has the next one waiting. If it had to stop after each, it would save power and
@@ -165,6 +191,8 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     const { ahead, warm, fewest, most } = TUNING.test;
     const waiting: WebGLSync[] = [];
     let [drawn, done, from, page] = [0, 0, 0, 0];
+    // What is painted once must not count as a part of each frame.
+    await settle();
     const begin = performance.now();
     for (;;) {
       if (waiting.length < ahead) {
@@ -216,6 +244,11 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
         hasNoSky = false;
       };
     }
+    const quality = LESS[what];
+    if (quality) {
+      game.setQuality(quality);
+      return () => game.setQuality(FULL);
+    }
     return shown!.without![what]!();
   }
 
@@ -223,11 +256,20 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     go,
     draw,
     steady,
+    /** Everything on screen is painted now, for a page without a graphics card. */
+    finish() {
+      draw(0);
+      stage.ctx.bakes.finishAll();
+      // Some of it fades in.
+      draw(TUNING.fade);
+      time -= TUNING.fade;
+    },
     without,
-    /** What `without` can leave out here, besides all of the place, the ship and the sky. */
+    /** What `without` can leave out here, besides all of the place. */
     get pieces() {
       return Object.keys(shown?.without ?? {});
     },
+    shared: ['ship', 'sky', ...Object.keys(LESS)],
     get place() {
       return place;
     },

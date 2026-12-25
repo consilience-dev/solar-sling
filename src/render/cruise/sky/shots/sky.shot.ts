@@ -72,7 +72,23 @@ const starsOnly: ShotDef = {
   },
 };
 
+/** At rest and fast, each in full and at half size. The two of a pair have to look the same. */
+const half: ShotDef = {
+  id: 'sky-half',
+  width: 2560,
+  height: 720,
+  expect: EXPECT,
+  setup(shot) {
+    const [leg, sky] = [LEGS.scutum, makeSky(shot, LEGS.scutum)];
+    const panels = [0, 0.9].flatMap((beta) =>
+      [false, true].map((isHalf) => ({ sky, leg, beta, isHalf })),
+    );
+    drawPanels(shot, panels);
+  },
+};
+
 export default [
+  half,
   approach,
   starsOnly,
   forward('sky-rear-view', [{ beta: 0.9, yaw: 180 }]),
