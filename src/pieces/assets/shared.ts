@@ -115,8 +115,6 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/celestial/exhibits.ts': 'the list of the page of all bodies',
   'render/celestial/rocks/':
     'asteroids of the new look, on the page of the look only, not yet in the game',
-  'render/celestial/lightspeed/':
-    'a new look of the sky near light speed, on the page of the look, not yet in the game',
   'render/celestial/stage.ts': 'the page of all bodies and its stills',
   'render/celestial/study/':
     'the new look on its page; of it, only the stars are drawn in the game too, by celestial/looks/star',
@@ -133,6 +131,7 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/cruise/pose.ts': 'where the ship is between two steps',
   'render/cruise/view.ts': 'puts the older flight view together',
   'app/looks/looks.css': 'the page that times the studies of a new look',
+  'app/engines/engines.css': 'the page that compares the looks of the engines',
   'render/momentum/dressed.ts': 'puts a hull of the look studies on the ship, on a test page only',
   'render/momentum/index.ts': 'puts the flight view together',
   'render/momentum/stand-in.ts': 'hands the shared sky the state that it reads',

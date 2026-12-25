@@ -101,7 +101,7 @@ void drawPass(int i, Pass s, vec2 foot, inout vec3 light, inout float through) {
 #endif
   float width = max(0.012, 0.8 * s.px);
   float off = (s.path.b - SHADOW - 0.4 * width) / width;
-  light += s.ahead * through * uRing[i] * exp(-off * off) * min(1.0, 0.02 / width);
+  light += s.ahead * through * uRing[i] * ringBand(s.first) * exp(-off * off) * min(1.0, 0.02 / width);
   if (gHit == 0.0 && isLost(s.path)) gHit = length(uHoles[i].xyz - uEye);
   through *= mix(1.0, smoothstep(-0.7, 0.7, (s.path.b - SHADOW) / s.px), s.ahead);
 }
@@ -214,10 +214,11 @@ void main() {
   beside = tilt(out1, uHoles[k].xyz, 0.5 * allTwo * (1.0 + halfTwo) - before, nearOne);
   now = between2(now, beside, level * (0.5 + 0.5 * (weakTwo - weakOne)));
   vec3 dir = now.dir;
-  // The corners of the way through the wide ring. Side by side there is only one.
+  // The corners of the way through the wide ring, all joined, so that no part of the ring is missed or met twice. Where
+  // the ray comes to both holes at once there is only one corner.
   float half1 = max(nearTwo, 0.0);
-  vec3 corner = 0.5 * (uEye + ray * half1 + now.from + dir * half1);
-  vec3 corners[4] = vec3[](mix(one.inTo, corner, level), mix(one.outOf, corner, level), mix(two.inTo, corner, level), mix(two.outOf, corner, level));
+  vec3 only = 0.5 * (uEye + ray * half1 + now.from + dir * half1);
+  vec3 corner1 = mix(0.5 * (one.inTo + one.outOf), only, level), corner2 = mix(0.5 * (two.inTo + two.outOf), only, level);
   // Kept by hole and not by order, so that nothing jumps between neighbouring pixels where the order changes.
   vec2 r0 = i == 0 ? one.r : two.r, r1 = i == 0 ? two.r : one.r;
   vec2 foot0 = 0.5 * fwidth(r0), foot1 = 0.5 * fwidth(r1);
@@ -225,16 +226,16 @@ void main() {
   vec3 light = vec3(0.0);
   float through = 1.0;
   gHit = 0.0;
-  wideGas(uEye, corners[0], 0.0, light, through);
+  wideGas(uEye, corner1, 0.0, light, through);
   drawPass(i, one, i == 0 ? foot0 : foot1, light, through);
   bool goesOn = !isLost(one.path);
   if (goesOn) {
-    wideGas(corners[1], corners[2], spreadBy(one), light, through);
+    wideGas(corner1, corner2, spreadBy(one), light, through);
     drawPass(k, two, i == 0 ? foot1 : foot0, light, through);
     goesOn = !isLost(two.path);
   }
   if (goesOn) {
-    wideGas(corners[3], corners[3] + dir * 400.0 * uApart, spreadBy(one) + spreadBy(two), light, through);
+    wideGas(corner2, corner2 + dir * 400.0 * uApart, spreadBy(one) + spreadBy(two), light, through);
     float angle = acos(clamp(dot(ray, uToMiddle), -1.0, 1.0));
     float keep = 1.0 - smoothstep(uReach.x, uReach.y, angle);
     if (through > 0.002) light += through * skyFrom(normalize(mix(ray, dir, keep)), ray);

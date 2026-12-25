@@ -40,14 +40,14 @@ vec2 silk(vec3 p, vec3 way, float phase, float foot) {
 #ifdef NO_THREADS
   return vec2(0.0);
 #else
-  // The middle of a side has the largest pixels. A little sharper than one for one, since they are smooth along their run.
-  float level = max(log2(max(foot * uSides * 0.5, 1e-3)) - 0.25, uFinest);
+  // The middle of a side has the largest pixels. A little softer than one for one, or it glitters where streams part.
+  float level = max(log2(max(foot * uSides * 0.5, 1e-3)) + 0.15, uFinest);
   vec4 sum = textureLod(uThreads, p, level);
   sum -= 0.5;
   float broad = sum.x + 0.75 * (cos(phase) * sum.y + sin(phase) * sum.z);
   // Lines of equal height of what is smeared run along the threads as well, and are as sharp as the screen.
   vec2 at = vec2(sum.w + 0.35 * broad, sum.w - 0.5 * broad) * 5.5;
-  vec2 line = (1.0 - 4.0 * abs(fract(at) - 0.5)) * (1.0 - smoothstep(0.12, 0.45, fwidth(at)));
+  vec2 line = (1.0 - 4.0 * abs(fract(at) - 0.5)) * (1.0 - smoothstep(0.15, 0.9, fwidth(at)));
   float fine = 0.15 * (line.x + line.y);
   return 0.75 * vec2(1.15 * broad, fine);
 #endif
@@ -141,16 +141,16 @@ void main() {
       vec3 u = near / b;
       for (int i = 0; i < 3; i++) {
         float k = float(i);
-        float group = smoothstep(-0.12, 0.34, n1T(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.05, 0.0) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
-        float tall = (0.012 + 0.16 * group * group) * uFlames * (1.0 - 0.25 * k);
+        float group = smoothstep(-0.08, 0.36, n1T(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.07, 0.0) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
+        float tall = (0.012 + 0.21 * group * group) * uFlames * (1.0 - 0.25 * k);
         float up = high / tall;
         if (up > 1.6) continue;
         vec3 q = u * (26.0 + 21.0 * k) + 3.7 * k;
-        q += 1.3 * gradT(vec3(u * 15.0) + up * 0.7 + k + uClock * 0.1, 0.0).xyz * up;
+        q += 1.9 * gradT(vec3(u * 15.0) + up * 0.7 + k + uClock * 0.1, 0.0).xyz * up;
         q += u.zxy * (up * 1.5 - uClock * 0.6);
         float body = gas(q, 30.0 * foot) + 0.42 - 0.62 * up;
         float line = pow(max(1.0 - 3.4 * abs(gas(q * 1.7 + 5.0, 50.0 * foot)), 0.0), 3.0);
-        float fire = smoothstep(0.0, 0.5, body) * (0.25 + 1.5 * line);
+        float fire = smoothstep(0.0, 0.5, body) * (0.18 + 1.8 * line);
         vec3 tint = mix(uHot * 1.3, uRim, smoothstep(0.0, 0.55, up + 0.4 * (0.5 - body)));
         if (uHolo > 0.0) tint = mix(tint, spectrum(0.5 * up + 0.3 * k + 0.1) * 1.5, 0.8 * uHolo);
         c += fire * tint * (1.1 - 0.2 * k) * uLight * (1.0 - smoothstep(1.0, 1.6, up));
