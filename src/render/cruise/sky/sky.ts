@@ -1,4 +1,5 @@
 import {
+  type Camera,
   Color,
   CubeCamera,
   type CubeTexture,
@@ -26,6 +27,7 @@ import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
+import { HalfSky } from './half';
 import { darkness, placeLook } from './place';
 import { SkyStars } from './stars';
 
@@ -96,6 +98,8 @@ export interface CruiseSky {
   update(frame: Pick<BodyViewFrame, 'dt'>, progress: number): void;
   /** Keeps its turn in the queue of bakes in a frame that does not show it yet. */
   want(): void;
+  /** Works out the colours of the sky for this camera, just before the frame. Without it the frame does, at a higher cost. */
+  prepare(camera: Camera): void;
   /** The system the leg leads to, as soon as it is known. Its sky fades in along the leg. */
   headFor(place: SkyPlace): void;
   /** The sky at rest as a finished picture, linear HDR, without the point stars. */
@@ -150,10 +154,11 @@ export function createCruiseSky(
   // The rest picture shares the other uniforms, so the limit at speed is a separate one.
   const capAtSpeed = { value: TUNING.glowCap.sparse };
   const defines = { ...DEFINES, ...GAS_LUT_DEFINES };
+  const half = new HalfSky(ctx);
   const material = new ShaderMaterial({
     ...common,
     vertexShader: screenVert,
-    uniforms: { ...ctx.shared, ...sky, uGlowCap: capAtSpeed },
+    uniforms: { ...ctx.shared, ...sky, ...half.uniforms, uGlowCap: capAtSpeed },
     defines,
   });
   const face = { value: new Matrix3() };
@@ -176,6 +181,7 @@ export function createCruiseSky(
   mesh.name = 'milky-way';
   mesh.frustumCulled = false;
   mesh.renderOrder = -1000;
+  half.serve(mesh);
   const object = new Group();
   object.name = 'cruise-sky';
   // The far things that need finer detail than the cube maps hold.
@@ -277,6 +283,7 @@ export function createCruiseSky(
   return {
     object,
     update(frame, progress) {
+      half.forget();
       want();
       const t = refresh(progress);
       deep.update(t, frame.dt);
@@ -294,6 +301,7 @@ export function createCruiseSky(
         });
     },
     want,
+    prepare: (camera) => half.draw(camera),
     headFor(place) {
       looks[1] = regionLook(backdrop.paletteTo, place);
       baker.headFor(place);
@@ -328,6 +336,7 @@ export function createCruiseSky(
       for (const bake of [start, end, rest]) bake?.cancel();
       baker.dispose();
       deep.dispose();
+      half.dispose();
       stars.dispose();
       gasLines.dispose();
       picture?.dispose();
