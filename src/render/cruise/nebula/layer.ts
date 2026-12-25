@@ -1,6 +1,6 @@
 import type { Object3D } from 'three';
 import { Vector3 } from 'three';
-import type { CruiseState, FrameInfo, LegSpec } from '@/contracts';
+import type { CruiseState, FrameInfo, LegSpec, NebulaSpec } from '@/contracts';
 import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { createNebulaField, type NebulaField, type SolidSphere } from './field';
 import type { CloudHazard, NebulaItem } from './items';
@@ -18,6 +18,20 @@ export interface NebulaLayer {
 const isCloud = (h: LegSpec['hazards'][number]): h is CloudHazard =>
   h.kind === 'dust' || h.kind === 'darkCloud';
 
+/** Places whose own nebula fills the sky, see ../deep. */
+const FILLS_THE_SKY: ReadonlySet<string> = new Set(['nebula', 'remnant']);
+
+/**
+ * The nebulae of a leg that are drawn. Under a sky that is a nebula itself, small ones in the distance look pasted on,
+ * so only those stay that the ship flies through.
+ */
+export function shownNebulae({ backdrop, landmarks = [] }: LegSpec): NebulaSpec[] {
+  if (!FILLS_THE_SKY.has(backdrop.placeFrom?.kind ?? '')) return backdrop.nebulae;
+  return backdrop.nebulae.filter(({ x, y, z }) =>
+    landmarks.some((l) => l.kind === 'nebula' && l.x === x && l.y === y && l.z === z),
+  );
+}
+
 /** All clouds of a leg: its scenery nebulae, and its dust and dark hazards. Rogue planets hide what is behind them. */
 export function createNebulaLayer(
   leg: LegSpec,
@@ -25,7 +39,7 @@ export function createNebulaLayer(
   camera: BodyViewFrame['camera'],
 ): NebulaLayer {
   const items: NebulaItem[] = [
-    ...leg.backdrop.nebulae,
+    ...shownNebulae(leg),
     ...leg.hazards.filter(isCloud).map((hazard) => ({ hazard })),
   ];
   const solids: SolidSphere[] = [];

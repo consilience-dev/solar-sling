@@ -32,6 +32,11 @@ const view = (object: Group): Omit<Shown, 'move'> => ({
   system: { name: 'white-star', isSeen: false },
   light: { position: new Vector3(4000, 3000, 2000), color: new Color(1, 0.95, 0.9) },
   setLevel() {},
+  // The small clouds of the flight would hang in front of the big one. The page shows them again for the next place.
+  prepare(layers) {
+    for (const { object, replaces } of layers)
+      if (replaces?.includes('nebulae')) object.visible = false;
+  },
 });
 
 const aim: Shown['move'] = (_time, turn, camera) => {

@@ -292,7 +292,7 @@ class Field implements NebulaField {
 
   prepare(): void {
     const { camera, ctx, target } = this;
-    if (!camera) return;
+    if (!camera || !this.object.visible) return;
     const { renderer, shared } = ctx;
     const { scale } = marchSettings(ctx.quality.tier);
     const width = Math.max(2, Math.ceil(shared.uResolution.value.x * scale));
