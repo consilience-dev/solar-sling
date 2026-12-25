@@ -52,8 +52,17 @@ export interface FieldSpec {
   company?: Company;
 }
 
-/** Numbers for each rock as the shader reads them: place and size; turn; shape, a number of its own, brightness. */
+/** Numbers for each rock as the shader reads them: place and size; turn; shape, a number of its own, brightness, and 1 if marks can be on it. */
 export const PER_ROCK = 12;
+
+/** Rocks that somebody puts in their places. */
+export interface Rows {
+  readonly count: number;
+  /** PER_ROCK numbers for each rock. A size of 0 is a rock that is not there now. Which shape each has never changes. */
+  readonly data: Float32Array;
+  /** Puts every rock where it is at a time, as seen from a place. */
+  update(ex: number, ey: number, ez: number, time: number): void;
+}
 
 const TUNING = {
   /** The last part of the box, in which a rock grows from nothing. */
@@ -88,9 +97,8 @@ interface Rock {
   isLying?: boolean;
 }
 
-export class Field {
+export class Field implements Rows {
   readonly count: number;
-  /** PER_ROCK numbers for each rock. A size of 0 is a rock that is not there now. */
   readonly data: Float32Array;
   private readonly rocks: Rock[] = [];
 
@@ -207,7 +215,6 @@ export class Field {
     });
   }
 
-  /** Puts every rock where it is at a time, as seen from a place. */
   update(ex: number, ey: number, ez: number, time: number): void {
     const { data, rocks } = this;
     const { edge, company, girth } = TUNING;

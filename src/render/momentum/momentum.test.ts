@@ -1956,12 +1956,8 @@ describe('a dodge into a small rock', () => {
     const pose = createFlightPose();
     shards.burst(rock, pose);
     const spread = () => {
-      const { geometry } = shards.object;
-      const at = geometry.getAttribute('iPlace');
       const middle = new Vector3(50, 10, -300);
-      return Array.from({ length: geometry.instanceCount }, (_, i) =>
-        new Vector3(at.getX(i), at.getY(i), at.getZ(i)).distanceTo(middle),
-      );
+      return shards.list.map(({ p }) => p.distanceTo(middle));
     };
     shards.update(0);
     expect(spread().length).toBeGreaterThan(20);
@@ -1969,7 +1965,7 @@ describe('a dodge into a small rock', () => {
     for (let i = 0; i < 30; i++) shards.update(1 / 60);
     expect(Math.min(...spread())).toBeGreaterThan(14);
     for (let i = 0; i < 90; i++) shards.update(1 / 60);
-    expect(shards.object.visible).toBe(false);
+    expect(shards.list).toHaveLength(0);
   });
 });
 

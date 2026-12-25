@@ -1,20 +1,9 @@
-import {
-  Color,
-  GLSL3,
-  IcosahedronGeometry,
-  InstancedBufferGeometry,
-  Mesh,
-  ShaderMaterial,
-  Vector3,
-} from 'three';
+import { Vector3 } from 'three';
 import { makeRng } from '@/core/prng';
 import { momentum } from '@/sim';
-import { Instances } from '../cruise/marks';
-import shardsFrag from './glsl/shards.frag.glsl?raw';
-import shardsVert from './glsl/shards.vert.glsl?raw';
 import type { FlightPose } from './pose';
 
-/** A small rock that bursts on the shell of a dodge flies apart in pieces, glowing where it broke. */
+/** A small rock that bursts on the shell of a dodge flies apart in pieces. */
 const TUNING = {
   pieces: 36,
   /** So many rocks can be flying apart at once. */
@@ -27,7 +16,6 @@ const TUNING = {
   knock: 0.35,
   /** Turns, rad/s. */
   spin: 7,
-  rock: new Color('#8d6a5c'),
 };
 
 interface Piece {
@@ -40,30 +28,21 @@ interface Piece {
   age: number;
 }
 
+/** So many pieces there can be at once. */
+export const MOST_PIECES = TUNING.pieces * TUNING.rocks;
+
+/** Where the pieces are. `CourseRocks` draws them, of the same stone as the rock. */
 export class Shards {
-  readonly object: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private pieces: Piece[] = [];
-  private readonly pool: Instances;
   private readonly rng;
   private readonly at: momentum.Dir = [0, 0, 0];
 
   constructor(seed: number) {
     this.rng = makeRng(seed).fork('proto-flight-shards');
-    const { pieces, rocks, rock } = TUNING;
-    const shape = new IcosahedronGeometry(1, 0);
-    const geometry = new InstancedBufferGeometry();
-    for (const key of ['position', 'normal']) geometry.setAttribute(key, shape.getAttribute(key));
-    this.pool = new Instances(geometry, pieces * rocks, { iPlace: 4, iTurn: 4, iAge: 1 });
-    this.object = new Mesh(
-      geometry,
-      new ShaderMaterial({
-        ...{ glslVersion: GLSL3, vertexShader: shardsVert, fragmentShader: shardsFrag },
-        uniforms: { uRock: { value: rock } },
-      }),
-    );
-    this.object.name = 'shards';
-    this.object.frustumCulled = false;
-    this.object.visible = false;
+  }
+
+  get list(): readonly Readonly<Piece>[] {
+    return this.pieces;
   }
 
   /** Breaks a rock where it is now. */
@@ -92,32 +71,19 @@ export class Shards {
   }
 
   update(dt: number): void {
-    const { pool, object } = this;
-    pool.count = 0;
     this.pieces = this.pieces.filter((k) => {
       k.age += dt;
       return k.age < k.life;
     });
-    for (const k of this.pieces) {
-      k.p.addScaledVector(k.v, dt);
-      const i = pool.next();
-      if (i < 0) break;
-      const done = k.age / k.life;
-      pool.array(0).set([k.p.x, k.p.y, k.p.z, k.size * (1 - done ** 3)], i * 4);
-      pool.array(1).set([k.axis.x, k.axis.y, k.axis.z, k.spin * k.age], i * 4);
-      pool.array(2)[i] = done;
-    }
-    object.visible = pool.count > 0;
-    pool.upload();
+    for (const k of this.pieces) k.p.addScaledVector(k.v, dt);
+  }
+
+  /** A piece is whole for most of its time, and then shrinks to nothing. */
+  static sizeOf({ size, age, life }: Pick<Piece, 'size' | 'age' | 'life'>): number {
+    return size * (1 - (age / life) ** 3);
   }
 
   clear(): void {
     this.pieces.length = 0;
-  }
-
-  dispose(): void {
-    this.object.removeFromParent();
-    this.object.geometry.dispose();
-    this.object.material.dispose();
   }
 }

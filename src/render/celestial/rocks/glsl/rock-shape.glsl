@@ -49,7 +49,7 @@ Rock rockAt(vec3 p, float grain) {
     float wob = d * (1.0 + 0.16 * lumps(p * 9.0 + vec3(wide * 90.0, 0, 0)));
     float bowl = wob < 1.0 ? wob * wob - 1.0 : 0.0;
     float t = (wob - 1.0) / 0.2;
-    r += (bowl + 0.32 * exp(-t * t)) * uDeep[i] * wide;
+    r += (bowl * uDeep[i] + 0.32 * exp(-t * t) * min(uDeep[i], LIP)) * wide;
     hollow = max(hollow, -bowl * min(1.0, wide * 9.0));
   }
   float f = 7.0, a = 0.03 * uRough, ridge = 0.0;

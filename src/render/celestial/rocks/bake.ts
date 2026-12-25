@@ -21,7 +21,7 @@ import grainFrag from './glsl/grain.frag.glsl?raw';
 import heightFrag from './glsl/height.frag.glsl?raw';
 import horizonFrag from './glsl/horizon.frag.glsl?raw';
 import normalFrag from './glsl/normal.frag.glsl?raw';
-import { CUTS, faceWay, holesNear, type RockShape } from './shape';
+import { CUTS, faceWay, holesNear, LIP, type RockShape, YOUNG } from './shape';
 
 /** The pictures that rocks are drawn from, made once by the graphics card: every sum for a rock is done here. */
 
@@ -52,8 +52,8 @@ export interface BakeSpec {
 const TUNING = {
   /** Texels round a face, as a share of the picture. */
   rim: 1 / 64,
-  /** Tiles along a side: only the craters near a tile are looked at. */
-  tiles: 4,
+  /** Tiles along a side for each so many texels, four at most: only the craters near a tile are looked at. */
+  tile: { texels: 256, most: 4 },
   holes: 96,
   broken: 0.85,
   grain: 0.0085,
@@ -87,7 +87,8 @@ export function* bakeRocks(
   glsl: (source: string) => string,
   { shapes, size, fine }: BakeSpec,
 ): Generator<void, RockPictures> {
-  const { tiles, holes, broken, grain, horizon } = TUNING;
+  const { tile, holes, broken, grain, horizon } = TUNING;
+  const tiles = Math.min(tile.most, Math.ceil(size / tile.texels));
   const layers = shapes.length * 6;
   const half = size / 2;
   const rim = size * TUNING.rim;
@@ -115,6 +116,7 @@ export function* bakeRocks(
     uInner: value(inner),
     uRim: value(rim),
     uAdd: value(0.5),
+    uYoung: value(Array.from({ length: YOUNG }, () => new Vector4())),
     uGrain: value<number>(grain),
   };
   const read = {
@@ -122,7 +124,7 @@ export function* bakeRocks(
     ...{ uFirst: value(0), uInner: value(inner), uRim: value(rim), uOwn: value(0.5) },
     ...{ uStretch: value(new Vector3()), uHalf: value(0) },
   };
-  const defines = { CUTS, HOLES: holes };
+  const defines = { CUTS, HOLES: holes, YOUNG, LIP: LIP.toFixed(3) };
   const height = new FullscreenPass(glsl(heightFrag), shape, { defines });
   const colour = new FullscreenPass(glsl(colourFrag), shape, { defines });
   const normal = new FullscreenPass(`precision highp sampler2DArray;\n${glsl(normalFrag)}`, read);
@@ -172,6 +174,11 @@ export function* bakeRocks(
     shape.uSeed.value = one.seed;
     shape.uRough.value = one.rough;
     one.cuts.forEach(({ way, at }, i) => void shape.uCuts.value[i]!.set(...way, at));
+    shape.uYoung.value.forEach((v, i) => {
+      const own = one.young[i];
+      if (own) v.set(...own.way, own.wide);
+      else v.setScalar(0);
+    });
     read.uStretch.value.set(...one.stretch);
     read.uFirst.value = s * 6;
     for (const face of FACES) {

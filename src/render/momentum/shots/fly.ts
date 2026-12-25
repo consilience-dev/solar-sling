@@ -1,5 +1,5 @@
 import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
-import { DT, type FrameInfo } from '@/contracts';
+import { DT, type FrameInfo, type QualityTier } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
 import type { StyleId } from '../../ship/engines/styles';
@@ -18,11 +18,12 @@ const LEAD = 60;
 const BEFORE = 120;
 const SEED = 3;
 /**
- * The prototype's budget for a MacBook was 60. What flies near the ship is drawn once more over the hull, which is up to 20
- * small ones more. The whole game may take 300.
+ * The budget for a MacBook, far inside that of the plan (300 draws, 1.5 million triangles). It was 60 draws before the
+ * ship got a sharp picture of its own, over which what flies near it is drawn once more (up to 20 small ones), and rocks
+ * got shadows, which take up to ten. The new stars and rocks have finer nets.
  */
-const MAX_DRAW_CALLS = 80;
-const MAX_TRIANGLES = 400_000;
+const MAX_DRAW_CALLS = 90;
+const MAX_TRIANGLES = 600_000;
 
 export interface Take {
   /** The course to fly. Without it, the model's own simple one. */
@@ -52,6 +53,8 @@ export interface Take {
   fuel?: number;
   /** As on a MacBook: two pixels of the screen for each of the page, and one and a half of the world. */
   isFine?: boolean;
+  /** Another quality than high. */
+  tier?: QualityTier;
   /** With a hull of the look studies, and how its engines look. */
   isDressed?: boolean;
   engines?: StyleId;
@@ -118,7 +121,11 @@ function fly(take: Take) {
 }
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
-  const { game, view } = await openFlight(shot.canvas, defaultQuality('high'), shot.renderer);
+  const { game, view } = await openFlight(
+    shot.canvas,
+    defaultQuality(take.tier ?? 'high'),
+    shot.renderer,
+  );
   const dpr = take.isFine ? 2 : 1;
   game.resize(shot.width / dpr, shot.height / dpr, dpr);
   if (take.isDressed) view.setHull(SHAPES.saucer!);

@@ -1,6 +1,8 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Field, type FieldSpec, PER_ROCK } from './field';
 import { finenessOf, levelsOf, net } from './nets';
+import { ShadeBoxes } from './shadows';
 import { faceWay, heightAt, holesNear, rockShape } from './shape';
 
 const spec: FieldSpec = {
@@ -115,5 +117,29 @@ describe('the shape of a rock', () => {
           for (const y of [-0.75, -0.25, 0.25, 0.75])
             expect(holesNear(shape, faceWay(face, x, y), 0.3).length).toBeLessThan(96);
     }
+  });
+});
+
+describe('the shadow boxes', () => {
+  it('stay due until they are drawn, however many frames are only worked out', () => {
+    const boxes = new ShadeBoxes(
+      { size: 64, half: [40, 900], every: [1, 3] },
+      new Vector3(1, 1, 0),
+    );
+    const [eye, nose] = [new Vector3(), new Vector3(0, 0, -1)];
+    for (let i = 0; i < 5; i++) {
+      boxes.follow(eye, nose);
+      expect(boxes.boxes.every((b) => b.isDue)).toBe(true);
+    }
+    const drawn = [0, 0];
+    for (let i = 0; i < 12; i++) {
+      boxes.follow(eye, nose);
+      boxes.boxes.forEach((b, k) => {
+        if (b.isDue) drawn[k]!++;
+        b.isDue = false;
+      });
+    }
+    expect(drawn[0]).toBe(12);
+    expect(drawn[1]).toBeLessThanOrEqual(5);
   });
 });

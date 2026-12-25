@@ -3,7 +3,7 @@ import { map, type momentum } from '@/sim';
 
 const TUNING = {
   /** The skin of a rock has dents, so its ground lies below the ball that is hit, by up to this share of its radius. */
-  dent: 0.14,
+  dent: 0.25,
   /** On a flat hull the mark reaches so many of its own radii to either side of the face. */
   flat: 1,
 };
