@@ -61,15 +61,21 @@ void cloud(vec2 q, float z) {
   float hollow = smoothstep(0.16, 0.46, to + 0.35 * grad(p * 3.1 + 1.0).w);
   float body = fbm(w * 2.1 + 5.0, 8) + 0.36 - 0.72 * edge * edge;
   float thread = ridge(w * 3.0 + 2.0, 9);
+  float torn = fbm(w * 1.9 + 21.0, 9) + 0.18 * thread - 0.10 + 0.10 * z;
+  float near = smoothstep(1.2, 0.6, edge) * hollow;
+  // Dust begins at a hard edge, as smoke against a lamp does, and thickens behind it.
+  float dust = (0.4 * smoothstep(0.03, 0.08, torn) + 0.6 * smoothstep(0.05, 0.19, torn)) * near;
   float gas = pow(max(body + 0.35 * (thread - 0.45), 0.0), 1.8) * 2.2 * hollow;
-  float dust = smoothstep(0.03, 0.17, fbm(w * 1.9 + 21.0, 9) + 0.16 * thread - 0.10 + 0.10 * z) * smoothstep(1.2, 0.6, edge) * hollow;
   float lit = 1.0 / (0.16 + 5.0 * to * to);
   vec3 hue = mix(uHot, mix(uWarm, uCool, smoothstep(0.55, 1.15, to)), smoothstep(0.16, 0.62, to + 0.4 * grad(p * 2.0).w));
-  light += through * hue * gas * (0.06 + 3.2 * thread * thread * thread) * lit * 0.096 * SHARE;
-  // The side of the dust that faces the stars glows like an ember.
+  // Bright threads on a calm glow.
+  float shine = 0.04 + 2.5 * thread * thread * thread + 3.5 * pow(thread, 6.0);
+  light += through * hue * gas * shine * lit * 0.096 * SHARE;
+  // Where dust faces the stars its skin is lit: a thin bright rim, then the ember behind it.
   vec4 g = grad(w * 1.7 + 21.0);
-  float face = clamp(0.5 - 0.9 * dot(g.xyz, normalize(p - sun)), 0.0, 1.0);
-  light += through * uEmber * dust * (1.0 - dust) * face * lit * min(lit, 2.0) * thread * 0.12 * SHARE;
+  float face = clamp(0.35 - 1.1 * dot(g.xyz, normalize(p - sun)), 0.0, 1.0);
+  float rim = smoothstep(0.0, 0.05, torn) * smoothstep(0.12, 0.05, torn) * near;
+  light += through * (mix(hue, vec3(1.25, 0.80, 0.55), 0.25) * rim * thread * 0.17 + uEmber * dust * (1.0 - dust) * 0.10) * face * min(lit, 2.6) * (0.35 + thread) * SHARE;
   through *= exp(-(0.20 * gas + 5.5 * dust * dust) * 0.109 * SHARE);
 }
 #endif
