@@ -3,6 +3,9 @@ import type { QualityTier } from '@/contracts';
 import { FullscreenPass } from '../post/fullscreen';
 import { builtinChunks } from './context';
 import { resolveIncludes } from './glsl';
+import { gpuName } from './platform';
+
+export { gpuName };
 
 const TUNING = {
   width: 960,
@@ -18,11 +21,6 @@ const TUNING = {
 const BUILT_IN =
   /apple gpu|apple m\d+(?! (?:pro|max|ultra))|intel|iris|radeon(?:\(tm\))? graphics/i;
 const SOFTWARE = /swiftshader|llvmpipe|software|basic render/i;
-
-export function gpuName(gl: WebGL2RenderingContext): string {
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-}
 
 export function tierForFrameTime(ms: number, gpu = ''): QualityTier {
   if (ms <= TUNING.ultraMs && !BUILT_IN.test(gpu)) return 'ultra';

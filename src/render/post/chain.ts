@@ -10,6 +10,7 @@ import {
   Vector2,
   WebGLRenderTarget,
 } from 'three';
+import { forgetSamples } from '../core/forget';
 import { OVERLAY_LAYER } from '../core/overlay';
 import { TIERS, type TierSpec } from '../core/quality';
 import { SHARP_LAYER, STAR_LAYER } from '../core/sharp';
@@ -219,6 +220,7 @@ export class PostChain {
 
     const final = this.finalFilter();
     const { marks, sharp } = this.drawLayers(scene, camera, final === null);
+    forgetSamples(renderer, this.hdr);
     this.bloom.render(renderer, this.hdr, sharp);
     if (params.autoExposure > 0) this.adapt(dt);
     this.grade(params, dt);
