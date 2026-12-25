@@ -14,11 +14,15 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { derive, makeRng } from '@/core/prng';
 
 const TUNING = {
-  places: 16,
-  threads: 44,
+  places: 26,
+  threads: 90,
+  /** So many of them are wide and faint: the glow of the whole bundle. */
+  veils: 14,
   /** Half the way from foot to foot, in radii of the star. */
-  size: [0.035, 0.12],
-  high: [0.7, 2.1],
+  size: [0.035, 0.15],
+  high: [0.7, 1.9],
+  /** How far the threads of one bundle keep apart, in shares of its size. */
+  apart: 0.085,
   /** One flare builds up, stands, and breaks loose in so long, s. */
   life: [16, 34],
   along: 44,
@@ -44,12 +48,16 @@ export function flares(
     const size = rng.range(TUNING.size[0]!, TUNING.size[1]!);
     const life = rng.range(TUNING.life[0]!, TUNING.life[1]!);
     const start = rng.float();
+    const tall = rng.range(TUNING.high[0]!, TUNING.high[1]!);
+    const tilt = rng.range(-0.35, 0.35);
     for (let i = 0; i < TUNING.threads; i++) {
-      const wide = size * (0.35 + 0.65 * rng.float());
-      const high = wide * rng.range(TUNING.high[0]!, TUNING.high[1]!);
-      const lean = rng.range(-0.35, 0.35);
-      const off = rng.range(-0.16, 0.16) * size;
-      const shift = rng.range(-0.1, 0.1) * size;
+      const isVeil = i < TUNING.veils;
+      // Shells one inside the other, the outer ones thinner spread.
+      const wide = size * (0.45 + 0.55 * rng.float() ** 0.7);
+      const high = wide * tall * rng.range(0.9, 1.12);
+      const lean = tilt + rng.range(-0.1, 0.1);
+      const off = rng.normal() * TUNING.apart * size;
+      const shift = rng.normal() * 0.6 * TUNING.apart * size;
       const points = Array.from({ length: 25 }, (_, j) => {
         const t = (j / 24) * Math.PI;
         const lift = Math.sin(t) ** 0.8 * high;
@@ -65,11 +73,11 @@ export function flares(
       const g = new TubeGeometry(
         new CatmullRomCurve3(points),
         TUNING.along,
-        size * rng.range(0.007, 0.018),
+        size * (isVeil ? rng.range(0.05, 0.1) : rng.range(0.004, 0.011)),
         4,
       );
       const { count } = g.getAttribute('position');
-      const own = [life, start, rng.range(0.25, 1.1), rng.range(0, 90)];
+      const own = [life, start, isVeil ? 0.11 : rng.range(0.3, 1.3), rng.range(0, 90)];
       const values = Array.from({ length: count }, () => own).flat();
       g.setAttribute('aOwn', new Float32BufferAttribute(values, 4));
       all.push(g);
