@@ -282,6 +282,7 @@ describe('nebula field', () => {
       setClearColor: vi.fn(),
       clear: vi.fn(),
       render: vi.fn(),
+      compile: vi.fn(),
     };
     const field = createNebulaField(context('high', renderer), [spec('emission')]);
     field.update(frame());
@@ -291,6 +292,26 @@ describe('nebula field', () => {
     expect(renderer.autoClear).toBe(true);
     expect(calls.at(-1)).toBe('before');
     expect(renderer.setClearColor.mock.lastCall?.[1]).toBe(0.4);
+  });
+
+  it('compiles every shader in the first frame, also those of the stills that come later', () => {
+    const compile = vi.fn();
+    const renderer = {
+      ...{ autoClear: true, getRenderTarget: () => null, setRenderTarget: vi.fn() },
+      ...{ getClearColor: (c: Color) => c, getClearAlpha: () => 1, setClearColor: vi.fn() },
+      ...{ clear: vi.fn(), render: vi.fn(), compile },
+    };
+    const field = createNebulaField(context('high', renderer), [spec('emission')]);
+    for (let i = 0; i < 3; i++) {
+      field.update(frame());
+      field.prepare();
+    }
+    expect(compile).toHaveBeenCalledTimes(1);
+    // The cloud and its still.
+    expect(compile.mock.calls[0]![0].children).toHaveLength(2);
+    field.contextRestored();
+    field.prepare();
+    expect(compile).toHaveBeenCalledTimes(2);
   });
 
   describe('stills of far clouds', () => {
@@ -303,6 +324,7 @@ describe('nebula field', () => {
       setClearColor: vi.fn(),
       clear: vi.fn(),
       render: vi.fn(),
+      compile: vi.fn(),
     });
     const flown = (items: NebulaItem[]) => {
       const gl = renderer();
