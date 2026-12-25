@@ -16,9 +16,13 @@ const LEAD = 60;
 /** Frames kept so that a picture can be taken before an event. */
 const BEFORE = 120;
 const SEED = 3;
-/** The prototype's budget for a MacBook. */
-const MAX_DRAW_CALLS = 60;
-const MAX_TRIANGLES = 400_000;
+/**
+ * The budget for a MacBook, far inside that of the plan (300 draws, 1.5 million triangles). It was 60 draws before the
+ * ship got a sharp picture of its own and rocks got shadows, which take up to ten. The new stars and rocks have finer
+ * nets.
+ */
+const MAX_DRAW_CALLS = 72;
+const MAX_TRIANGLES = 600_000;
 
 export interface Take {
   /** The course to fly. Without it, the model's own simple one. */

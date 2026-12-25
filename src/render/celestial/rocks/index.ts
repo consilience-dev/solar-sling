@@ -61,8 +61,6 @@ const TUNING = {
    * a little smaller there (SHRINK), or the coarse net would stand out of the fine one here and there and spot it.
    */
   shadeFine: { drawn: [64, 64, 64], plain: [16, 8, 8] },
-  /** The coarsest net in the picture, and in the shadows. Every net in use costs a draw. */
-  coarsest: { drawn: { picture: 4, shade: 4 }, plain: { picture: 8, shade: 8 } },
   side: {
     drawn: { picture: 5, shade: 5 },
     /** Enough for rocks that are whole and round: only their outlines show the net. */
@@ -204,7 +202,6 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   );
   const fullSide = spec.isPlain ? TUNING.side.plain : TUNING.side.drawn;
   const shadeFine = spec.isPlain ? TUNING.shadeFine.plain : TUNING.shadeFine.drawn;
-  const coarsest = spec.isPlain ? TUNING.coarsest.plain : TUNING.coarsest.drawn;
   let side: { picture: number; shade: number } = fullSide;
   const uFinest = value(1);
   const object = new Group();
@@ -302,12 +299,6 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     finenessOf(texels, side.shade, fine, need);
     const finest = Math.max(0, Math.log2(fine / shadeFine[box]!));
     if (need.level < finest) Object.assign(need, { level: finest, on: 0 });
-    return notCoarser(fine, coarsest.shade);
-  };
-  /** Keeps `need` from going past a net of so many parts. */
-  const notCoarser = (fine: number, parts: number): Fineness => {
-    const last = Math.max(0, Math.log2(fine / parts));
-    if (need.level >= last) Object.assign(need, { level: last, on: 0 });
     return need;
   };
 
@@ -350,10 +341,8 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           place.turn.set(data[o + 4]!, data[o + 5]!, data[o + 6]!, data[o + 7]!);
           const px = isLighter ? TUNING.groundSide.light : TUNING.groundSide.drawn;
           one.ground.add(i, place, eye, perRadian, px, isCut ? inPicture : null);
-        } else if (across >= least.picture && (!isCut || cone.intersectsSphere(ball))) {
-          finenessOf(across, side.picture, fine, need);
-          one.seen?.add(i, notCoarser(fine, coarsest.picture));
-        }
+        } else if (across >= least.picture && (!isCut || cone.intersectsSphere(ball)))
+          one.seen?.add(i, finenessOf(across, side.picture, fine, need));
         for (const [b, box] of boxes.boxes.entries()) {
           if (!box.isDue) continue;
           const texels = r / box.texel;
