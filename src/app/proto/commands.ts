@@ -4,7 +4,34 @@ import type { Shake } from '../controls/input';
 /** What this page does besides flying. `go` starts a flight from a card and means nothing during
  * one, `back` goes back among the buttons of the result, and `show` shows the move of a lesson, as `back` does there. */
 export type Command =
-  'go' | 'back' | 'camera' | 'engine' | 'again' | 'next' | 'frames' | 'tune' | 'mute' | 'show';
+  | 'go'
+  | 'back'
+  | 'camera'
+  | 'engine'
+  | 'again'
+  | 'next'
+  | 'frames'
+  | 'tune'
+  | 'mute'
+  | 'show'
+  | 'ship'
+  | ShipCommand;
+/** On the page of the new ships: the ship of a picture by its number, or today's. */
+export type ShipCommand = 'ship0' | 'ship1' | 'ship2' | 'ship3';
+
+/**
+ * The ships of the look studies, to be flown and compared: only in a build in the mode `ships` (`npm run ships:build`).
+ */
+export const HAS_SHIPS = import.meta.env.MODE === 'ships';
+const SHIP_KEYS = {
+  KeyH: 'ship',
+  Digit0: 'ship0',
+  Digit1: 'ship1',
+  Digit2: 'ship2',
+  Digit3: 'ship3',
+} as const;
+
+const SHIP_PAD: Commands<Command>['pad'] = HAS_SHIPS ? { 12: 'ship' } : {};
 
 /** They stay where they are, so that there is always a way back. */
 export const COMMANDS: Readonly<Commands<Command>> = {
@@ -18,8 +45,9 @@ export const COMMANDS: Readonly<Commands<Command>> = {
     KeyT: 'tune',
     KeyM: 'mute',
     KeyO: 'show',
+    ...(HAS_SHIPS && SHIP_KEYS),
   },
-  pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune' },
+  pad: { 3: 'camera', 14: 'back', 15: 'next', 9: 'tune', ...SHIP_PAD },
   shared: { 0: 'go' },
 };
 

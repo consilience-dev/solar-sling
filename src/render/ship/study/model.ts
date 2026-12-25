@@ -233,7 +233,7 @@ export function crew(parent: Group) {
     clearcoat: 1,
     clearcoatRoughness: 0.03,
   });
-  const ball = (to: Group, m: Material, p: P3, s: P3 | number, seg = 36) => {
+  const ball = (to: Group, m: Material, p: P3, s: P3 | number, seg = 24) => {
     const b = new Mesh(new SphereGeometry(1, seg, seg), m);
     b.position.set(...p);
     if (typeof s === 'number') b.scale.setScalar(s);
