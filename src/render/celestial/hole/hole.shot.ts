@@ -4,7 +4,7 @@ import type { CruiseLayer } from '../../cruise/layers';
 import type { ShotDef } from '../../shots/types';
 import { exhibit } from '../exhibits';
 import { openStage } from '../stage';
-import { createHole, HOLE_LOOKS } from '.';
+import { createHole, HOLE_LOOKS, type HoleLevel } from '.';
 
 /** The black hole from where the pictures are taken, and from places where it is hardest to draw. */
 
@@ -14,12 +14,14 @@ type Spot = [
   look: keyof typeof HOLE_LOOKS,
   fov: number,
   aside?: number,
+  level?: HoleLevel,
 ];
 
 const SPOTS: Record<string, Spot> = {
   gold: [24, 0.12, 'gold', 46, 0.1],
   color: [24, 0.24, 'color', 46, 0.1],
   near: [7, 0.16, 'gold', 75, 0.3],
+  light: [24, 0.24, 'color', 46, 0.1, 'light'],
   above: [20, 1.25, 'color', 60],
   flat: [16, 0.004, 'gold', 60],
   far: [260, 0.3, 'color', 30],
@@ -51,6 +53,7 @@ const alone = ([name, spot]: [string, Spot]): ShotDef => ({
     const hole = createHole(ctx, {
       ...{ look: HOLE_LOOKS[spot[2]], position: new Vector3(), radius: RADIUS, hasDebris: true },
       ...{ axis: new Vector3(0.1, 1, 0).normalize(), sky: 'study', skySize: 256 },
+      level: spot[5],
     });
     const scene = new Scene();
     scene.background = new Color(0);
