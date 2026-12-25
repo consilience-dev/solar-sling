@@ -1,3 +1,4 @@
+import type { Group } from 'three';
 import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
@@ -49,6 +50,8 @@ export interface FlightView {
   setGuide(on: boolean): void;
   /** The saucer shows the wheels that it turns against. */
   setWheels(on: boolean): void;
+  /** Another hull for the ship, or null for its own. The sketch has none. */
+  setHull?(build: (() => Group) | null): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;

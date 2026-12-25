@@ -1,4 +1,11 @@
-import { type Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import {
+  type Group,
+  type Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import { createRenderer } from '../core/renderer';
@@ -29,6 +36,7 @@ import {
   type FreeLooks,
   type UpRule,
 } from './camera';
+import { DressedHull } from './dressed';
 import { BellyField, StallDish } from './field';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
@@ -123,6 +131,8 @@ export interface FlightView extends SceneSource {
   setWorldIsDown(on: boolean): void;
   /** Whether the saucer shows the wheels that it turns against. At the start it does. */
   setWheels(on: boolean): void;
+  /** A hull of the look studies in place of the saucer, or null for the saucer. It stays on from flight to flight. */
+  setHull(build: (() => Group) | null): void;
   /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
@@ -208,6 +218,18 @@ export function createFlightView(host: ViewHost): FlightView {
   /** Rapidity that the sky shows. It eases after a ring or a hit, so that the change is seen. */
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
+  let dressed: DressedHull | null = null;
+  /** What the metal of a dressed hull mirrors. */
+  const sky = new Set<Object3D>();
+
+  function putOn(): void {
+    if (!parts) return;
+    parts.ship.wear(dressed);
+    if (dressed) scene.add(dressed.object);
+    sky.clear();
+    const { layers, star, system, body, world } = parts;
+    for (const one of [...layers, star, system, body, world]) if (one) sky.add(one.object);
+  }
 
   function build(leg: FlightLeg, maxHull: number, system: LandmarkSystem | null) {
     if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
@@ -342,6 +364,7 @@ export function createFlightView(host: ViewHost): FlightView {
       approach.clear();
       parts = build(leg, maxHull, system);
       parts.ship.setWheels(hasWheels);
+      putOn();
       chase.reset();
       join = null;
       asked = lock = skyW = null;
@@ -483,11 +506,12 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.handle(events, pose);
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
-      trail.update(pose, curr.thrusting, camera.position, dt);
+      trail.update(dressed ? dressed.tail(pose) : pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
       const one = (star ?? parts.world)?.lightOn(pose.position);
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
       ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
+      dressed?.reflect(scene, sky);
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.landing = landing;
@@ -563,6 +587,11 @@ export function createFlightView(host: ViewHost): FlightView {
       hasWheels = on;
       parts?.ship.setWheels(on);
     },
+    setHull(build) {
+      dressed?.dispose();
+      dressed = build && new DressedHull(build, ctx.renderer);
+      putOn();
+    },
     setGuide(on) {
       hasGuide = on;
     },
@@ -616,6 +645,7 @@ export function createFlightView(host: ViewHost): FlightView {
     dispose() {
       loads++;
       unload();
+      dressed?.dispose();
       haze.clear();
       labels.dispose();
       ghosts.dispose();
