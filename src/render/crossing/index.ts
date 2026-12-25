@@ -34,6 +34,7 @@ import { legFor, StandIn } from '../momentum/stand-in';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
 import { Afterglow } from './afterglow';
 import { boostOf, dopplerOf, seenDirection } from './boost';
+import { Bubble, bubbleLevel } from './bubble';
 import { magnification, seenLevel } from './canopy';
 import { type Departure, Join, TURN } from './depart';
 import { MainDrive } from './drive';
@@ -75,6 +76,8 @@ const TUNING = {
   body: [0.004, 0.03] as const,
   /** Light from ahead on the hull, beside the ship's own lamp of 1. */
   onHull: 5,
+  /** The same from the bubble. */
+  bubbleOnHull: 2,
   /** The knot takes over from the single stars between these levels. */
   knot: [3, 5.5] as const,
   /** The dust's bar is as long as the patch that holds the front half of the sky. Below this tangent it is a point. */
@@ -105,10 +108,11 @@ export interface ArrivalStar {
 }
 
 /**
- * What the crew sees at speed. `sky`: the canopy magnifies the point ahead, so that the rings sweep past and the
+ * What the crew sees at speed. `bubble`: a clear bubble with a rainbow round it, in red cloud and then in the black.
+ * `point`: the same, and the ring goes on closing until it is one point of light. `sky`: the canopy magnifies the point ahead, so that the rings sweep past and the
  * afterglow opens. `dot`: the bare eye, for which it is a black sky, quite still, with one point of light.
  */
-export type CrossingLook = 'sky' | 'dot';
+export type CrossingLook = 'bubble' | 'point' | 'sky' | 'dot';
 
 export interface CrossingScene {
   /** Light-years. */
@@ -158,7 +162,7 @@ export interface CrossingView extends SceneSource {
   /** The right stick, each -1 to 1, right and pulled back positive. */
   look(x: number, y: number): void;
   setCameraValues(values: Partial<CameraValues>): void;
-  /** At any moment, also in the middle of a crossing. It stays until it is set again. `sky` at first. */
+  /** At any moment, also in the middle of a crossing. It stays until it is set again. `bubble` at first. */
   setLook(look: CrossingLook): void;
   /** How many times larger than life the canopy shows the view ahead now. 1 is not at all. */
   readonly magnification: number;
@@ -212,6 +216,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const afterglow = new Afterglow(ctx);
   const stream = new Stream();
   const starGlare = new Glare(ctx, 'next-star-glare');
+  const bubble = new Bubble(host.ctx);
   const banks = new StreamBanks(host.ctx, 0);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
   ship.hasJet = false;
@@ -227,6 +232,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
     afterglow.object,
     stream.object,
     starGlare.object,
+    bubble.object,
   );
 
   const course = new Vector3(0, 0, -1);
@@ -246,7 +252,10 @@ export function createCrossingView(host: ViewHost): CrossingView {
   };
   let parts: ReturnType<typeof build> | null = null;
   let level = 0;
+  let look: CrossingLook = 'bubble';
   let isDot = false;
+  /** One of the two looks with the bubble. */
+  let isBubble = true;
   let last: number | null = null;
   let join: Join | null = null;
   const left = new LeftBehind(scene);
@@ -321,6 +330,12 @@ export function createCrossingView(host: ViewHost): CrossingView {
   }
 
   function lightHull(aheadGlare: number, starShare: number, starSeen: Vector3): void {
+    const fromBubble = isBubble ? Bubble.light(level, onHull.color) : 0;
+    if (fromBubble > starShare) {
+      onHull.position.copy(pose.position).addScaledVector(course, 1000);
+      onHull.intensity = TUNING.bubbleOnHull * fromBubble;
+      return;
+    }
     const isStar = starShare > aheadGlare;
     const share = Math.max(aheadGlare, starShare);
     onHull.position.copy(pose.position).addScaledVector(isStar ? starSeen : course, 1000);
@@ -361,6 +376,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
         afterglow,
         stream,
         starGlare,
+        bubble,
         parts!.body,
       ])
         root?.object.traverse((o) => {
@@ -397,6 +413,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       standIn = new StandIn(parts.from.spec);
       ship.settle();
       chase.reset();
+      if (isBubble) bubble.ready();
       warm(view);
     },
 
@@ -404,9 +421,10 @@ export function createCrossingView(host: ViewHost): CrossingView {
       if (!parts || !standIn) return;
       const { dt, time } = frame;
       const { seconds, total } = moment;
-      level = Math.max(0, moment.level);
+      const closesTo = look === 'point' ? 'point' : 'bubble';
+      level = isBubble ? bubbleLevel(moment, closesTo) : Math.max(0, moment.level);
       boost.value = boostOf(level);
-      seenBoost.value = boostOf(isDot ? level : seenLevel(level));
+      seenBoost.value = boostOf(isDot || isBubble ? level : seenLevel(level));
       const half = total / 2;
       const isThere = seconds > half;
       const now = isThere ? there : gate;
@@ -460,11 +478,17 @@ export function createCrossingView(host: ViewHost): CrossingView {
       other?.update(state, frame, level, false);
       if (other) other.object.visible = false;
       sky.update(state, frame, level, isThere);
+      bubble.object.visible = false;
+      if (isBubble) {
+        bubble.update(level, moment, { course, roof, camera }, frame);
+        if (Bubble.covers(level).isAll) sky.object.visible = false;
+      }
       interpolatePose(state, state, 1, old);
       const { paletteFrom, paletteTo } = sky.spec.backdrop;
       post.lift
         .lerpColors(PALETTES[paletteFrom][0]!, PALETTES[paletteTo][0]!, old.progress)
-        .multiplyScalar(skyLight(level));
+        // The bubble brings its own black. The two skies' differ, and would show as a step in the middle.
+        .multiplyScalar(skyLight(level) * (isBubble ? 1 - Bubble.covers(level).share : 1));
 
       const { knot, bar, open, dot } = TUNING;
       const patch = Math.min(bar.most, 1 / boost.value);
@@ -480,7 +504,9 @@ export function createCrossingView(host: ViewHost): CrossingView {
       afterglow.update(course, roof, level);
       const done = 1 - Math.min(1, Math.max(0, moment.leftLy) / parts.distance);
       stream.update(course, roof, level, done, moment.coast);
-      if (isDot) for (const part of [afterglow, stream]) part.object.visible = false;
+      if (isDot || isBubble) for (const part of [afterglow, stream]) part.object.visible = false;
+      // The heart of the bubble is the point ahead.
+      if (isBubble) ahead.object.visible = false;
       const starShare = placeStar(moment, frame, painted);
       lightHull(glare, starShare, seen);
       const shine = left.lightOn(pose.position);
@@ -491,7 +517,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       drive.update(engine, fire, course, power, time);
       shield.update(pose.position, course, level);
       // The shield's haze is an invention, and this view has none.
-      if (isDot) shield.object.visible = false;
+      if (isDot || isBubble) shield.object.visible = false;
       hold.update(join && seconds, TURN, pose, course);
       parts.state.thrusting = power > 0.5;
       const isShone = shine && shine.intensity > onHull.intensity;
@@ -555,15 +581,19 @@ export function createCrossingView(host: ViewHost): CrossingView {
       parts?.from.contextRestored();
       parts?.to?.contextRestored();
       banks.contextRestored();
+      bubble.contextRestored();
     },
     get magnification() {
-      return isDot ? 1 : magnification(level);
+      return isDot || isBubble ? 1 : magnification(level);
     },
-    setLook(look) {
+    setLook(next) {
+      look = next;
       isDot = look === 'dot';
+      isBubble = look === 'bubble' || look === 'point';
     },
     dispose() {
       unload();
+      bubble.dispose();
       for (const part of [banks, ship, drive, shield, hold, ahead, afterglow, stream, starGlare])
         part.dispose();
     },

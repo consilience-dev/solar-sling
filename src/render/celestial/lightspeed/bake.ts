@@ -29,6 +29,7 @@ const TUNING = {
 export interface Paint {
   sky: Texture;
   dust: Texture;
+  meshes: Mesh[];
   /** Paints the next strip. False once all is painted. */
   next(renderer: WebGLRenderer): boolean;
   /** The graphics card has lost it all: begin anew. */
@@ -54,9 +55,10 @@ export function paintSky(): Paint {
       uniforms: { uFace: { value: 0 } },
     });
   const [ofSky, ofRing] = [material(skyFrag), material(ringFrag)];
-  const sheet = new Mesh(new PlaneGeometry(2, 2), ofSky);
-  sheet.frustumCulled = false;
-  const scene = new Scene().add(sheet);
+  const flat = new PlaneGeometry(2, 2);
+  const meshes = [ofRing, ofSky].map((m) => new Mesh(flat, m));
+  const scene = new Scene().add(...meshes);
+  for (const mesh of meshes) mesh.frustumCulled = false;
   const camera = new OrthographicCamera();
   const total = 6 * sky.strips + ring.strips;
   let done = 0;
@@ -64,6 +66,7 @@ export function paintSky(): Paint {
   return {
     sky: cube.texture,
     dust: band.texture,
+    meshes,
     next(renderer) {
       if (done >= total) return false;
       const isRing = done < ring.strips;
@@ -75,7 +78,8 @@ export function paintSky(): Paint {
       const from = Math.floor((strip * high) / strips);
       target.scissorTest = true;
       target.scissor.set(0, from, wide, Math.floor(((strip + 1) * high) / strips) - from);
-      sheet.material = isRing ? ofRing : ofSky;
+      meshes[0]!.visible = isRing;
+      meshes[1]!.visible = !isRing;
       const face = isRing ? 0 : Math.floor(at / strips);
       ofSky.uniforms.uFace!.value = face;
       done++;
@@ -101,7 +105,7 @@ export function paintSky(): Paint {
       band.dispose();
       ofSky.dispose();
       ofRing.dispose();
-      sheet.geometry.dispose();
+      flat.dispose();
     },
   };
 }

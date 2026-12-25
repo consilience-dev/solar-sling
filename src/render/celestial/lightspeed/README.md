@@ -1,6 +1,6 @@
 # src/render/celestial/lightspeed
 
-The sky near light speed: pictures 16 and 17 of the look, as two moments of one trip. The page of the look flies it (`../study/places/bow.place.ts`). It is not in the game's flight yet.
+The sky near light speed: pictures 16 and 17 of the look, as two moments of one trip. The page of the look flies it (`../study/places/bow.place.ts`), and so does the crossing between two stars (`../../crossing/bubble.ts`).
 
 **May import:** the same as `src/render`.
 

@@ -56,6 +56,8 @@ export interface LightspeedFrame {
   push: number;
   /** Unit vector of the ship's way, world axes. */
   ahead: Vector3;
+  /** What is up for it, where its axes can change from one frame to the next. Without it, it is carried along. */
+  up?: Vector3;
   camera: PerspectiveCamera;
   time: number;
   dt: number;
@@ -68,6 +70,8 @@ export interface Lightspeed {
   pixel: IUniform<number>;
   /** Paints one strip. Call it once a frame, or until it says false, before the first use. */
   prepare(renderer: WebGLRenderer): boolean;
+  /** What `prepare` draws, for a queue that compiles it first. */
+  bakeMeshes: Mesh[];
   update(frame: LightspeedFrame): void;
   /** Fewer points, for a slower machine. The sky itself is the same. */
   setSimple(isSimple: boolean): void;
@@ -150,13 +154,15 @@ export function createLightspeed(): Lightspeed {
   return {
     object,
     pixel: own.uPixel,
+    bakeMeshes: paint.meshes,
     prepare: (renderer) => paint.next(renderer),
-    update({ level, push, ahead, camera, time, dt }) {
+    update({ level, push, ahead, up, camera, time, dt }) {
       const bow = bowAt(level);
       object.visible = bow.cover > 0;
       const { uAhead, uSide, uOver } = shared;
       uAhead.value.copy(ahead).normalize();
       // The two others are carried along with the way, so that a turn never makes the ring spin.
+      if (up) uSide.value.crossVectors(uAhead.value, up);
       uSide.value.addScaledVector(uAhead.value, -uSide.value.dot(uAhead.value));
       if (uSide.value.lengthSq() < 1e-4) uSide.value.copy(uOver.value).cross(uAhead.value);
       uSide.value.normalize();
