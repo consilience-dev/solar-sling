@@ -327,6 +327,11 @@ export interface ShipTuning {
    * have it, and it is not among its settings, for the sake of the flights that were recorded there.
    */
   slingLong?: boolean;
+  /**
+   * With it a long line is cut for the speed through the gas in which its knot lands, and is thrown square to the way
+   * through that. So a knot in gas that comes against the ship flings it.
+   */
+  slingFling?: boolean;
   /** Seconds from its end to the next throw. */
   slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */

@@ -4,7 +4,7 @@
  */
 
 import type { GrooveSign, GrooveVerdict } from '@/render/momentum/groove-sign';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { bobOf, flyAhead, GROOVE_HIGH, type PathPoint, spotIn } from '@/sim/map';
 import { bowlLine } from './loop';
 
@@ -150,5 +150,5 @@ export function grooveLine(s: Flight, sign: GrooveSign | null): string | null {
   if (verdict === 'low') return 'Too low for the ring. Lift the nose and burn';
   if (verdict === 'steep') return 'Falling too fast for the star to hold. Lift the nose and burn';
   if (s.holdWaits) return 'Keep holding. The star is about to catch you';
-  return s.charge < 1 ? 'Level on the ring. Hold SLING' : line;
+  return map.isGateOpen(s) ? line : 'Level on the ring. Hold SLING';
 }

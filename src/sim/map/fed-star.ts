@@ -14,7 +14,7 @@ const TUNING = {
    * this distance from the axis, cu. To hold the gas off so far, a star must be fed the less, by this power of the rim.
    */
   fed: { light: 22.5, tesla: 10, rim: 490, power: 3.5 },
-  /** A cap shines half as a thin column so high over the face, cu, and half as the glowing patch below it. */
+  /** A cap shines half as a thin column so high over the face, cu, and half as the glowing patch below it. The sheet has 1 to 30. */
   column: 5,
   /** The places on a cap at which the light of its patch is added up. */
   pieces: 10,
@@ -55,6 +55,7 @@ export function fedStar(star: FedStar): Whirlpool {
       latitude: acos(Math.sqrt(star.radius / star.rim)),
       // The whirlpool itself gives off the rest, on the way in to its rim.
       light: all * (1 - star.radius / (2 * star.rim)),
+      column: TUNING.column,
     },
   };
 }
@@ -75,8 +76,8 @@ export function speedInHaze(w: Whirlpool, { wide, out }: Spot, v: Readonly<Dir>)
 }
 
 /** From here on, up from the face in the plane of the whirlpool, the star no longer hides the columns of its caps, cu. */
-export function capsRiseAt({ radius, caps: { latitude } }: Whirlpool): number {
-  const over = acos(cos(latitude)) - acos(radius / (radius + TUNING.column));
+export function capsRiseAt({ radius, caps: { latitude, column } }: Whirlpool): number {
+  const over = acos(cos(latitude)) - acos(radius / (radius + column));
   return radius / cos(over) - radius;
 }
 
@@ -101,7 +102,7 @@ interface Place {
  * from the middle of the star, says whether the ship sees it. Round the ring the piece nearest to the ship comes first.
  */
 function ringLight({ radius, caps }: Whirlpool, { far, sine, cosine }: Place, pole: number) {
-  const { column: high, pieces } = TUNING;
+  const { pieces } = TUNING;
   const level = pole * sin(caps.latitude) * sine;
   const round = cos(caps.latitude) * cosine;
   const horizon = acos(radius / far);
@@ -126,7 +127,7 @@ function ringLight({ radius, caps }: Whirlpool, { far, sine, cosine }: Place, po
   // By the sheet each half of a cap counts with half the light of both, since it shines only up and out. The two sides of a
   // ring are alike.
   const share = ((caps.light / 2) * radius * radius) / PI;
-  const column = lay(radius + high);
+  const column = lay(radius + caps.column);
   let light = column.over * column.end;
   const patch = lay(radius);
   if (patch.end <= 0) return share * light;

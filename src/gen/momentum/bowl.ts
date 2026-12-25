@@ -26,7 +26,7 @@ interface Place {
   /** How far from the axis the field stops the gas, cu: the more the star is fed, the nearer. And its turn, s. */
   rim: number;
   spin: number;
-  /** So many times the light that the gate of the Lighthouse asks for is a full charge here, where the caps shine too. */
+  /** The gate asks for so many times the charge that the Lighthouse's does. The caps shine on the ship too here. */
   asks: number;
   /**
    * The ship comes in at this speed, cu/s, down onto the plane at this angle, degrees, with the middle of the star so far
@@ -86,20 +86,21 @@ export function makeBowl(id: BowlId = 'bowl'): BowlMap {
   const { radius } = star;
   return {
     id,
-    version: id === 'bowl' ? 4 : 1,
+    version: id === 'bowl' ? 5 : 2,
     seed: 0,
     length: start.far,
     par: TUNING.par,
     isSafe: true,
     entrySpeed: start.speed,
     bounds: { x: span(0), y: span(1), z: span(2) },
-    gates: [{ ...heart, radius, light: { at: light.at, rate: light.rate / asks } }],
+    gates: [{ ...heart, radius, light: { at: light.at, rate: light.rate } }],
     destination: {
       ...point(end),
       radius: gate.radius,
       normal: [1, 0, 0],
       name,
       isShut: true,
+      asks,
     },
     rocks: [{ ...heart, radius, vx: 0, vy: 0, vz: 0, shove: star.shove }],
     landmark: { ...heart, radius, kind: 'star', look: 'dwarf', rock: 0 },

@@ -1,4 +1,5 @@
 import { hashString } from '@/core/prng';
+import { asksOf } from '../map/gate';
 import { idle } from '../momentum/pilots';
 import {
   createFlight,
@@ -141,7 +142,8 @@ export class FlightRecorder {
     else this.changed ||= !isSetTo(tuning, this.settings);
     this.recorder.step(this.ship(), heldIn(input, view));
     const { charge } = this.flight;
-    for (const mark of marksBetween(this.charge, charge)) this.recorder.event('charge', mark);
+    for (const mark of marksBetween(this.charge, charge, asksOf(this.flight.leg)))
+      this.recorder.event('charge', mark);
     this.charge = charge;
     for (const event of this.flight.events) this.note(event);
   }

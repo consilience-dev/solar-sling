@@ -91,16 +91,16 @@ export class LightCollector {
     this.object.visible = false;
   }
 
-  /** `gathers` is whether the course has a star to gather light from. */
-  update({ charge, light, folded }: Charging, gathers: boolean, dt: number): void {
+  /** `asks` is what the gate asks for, or 0 on a course without a star to gather light from. */
+  update({ charge, light, folded }: Charging, asks: number, dt: number): void {
     const { seconds, waits, bright, rate } = TUNING;
-    const isOut = gathers && folded <= 0 && charge < 1;
+    const isOut = folded <= 0 && charge < asks;
     const goal = isOut ? (light > 0 ? 1 : waits) : 0;
     const most = dt / (goal > this.open ? seconds.out : folded > 0 ? seconds.snap : seconds.in);
     this.open += Math.min(most, Math.max(-most, goal - this.open));
     this.object.visible = this.open > 0;
     this.out.value = smooth(this.open);
-    this.charge.value = charge;
+    this.charge.value = asks > 0 ? charge / asks : 0;
     const falls = Math.min(1, light / bright);
     this.light.value += (falls - this.light.value) * (1 - Math.exp(-rate * dt));
   }

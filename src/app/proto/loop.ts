@@ -5,7 +5,7 @@
  */
 
 import type { HeldWay } from '@/render/momentum/held-way';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { flyAhead, isInReach, type PathPoint, STAR_HOLD, waitsFor } from '@/sim/map';
 import { type Flight, isStar, nearestTo } from './adapter';
 
@@ -76,7 +76,7 @@ export function bowlLine(s: Flight): string | null {
     return 'Keep holding. The star is about to catch you';
   }
   // Whoever has held it once has let go to leave.
-  return isInReach(s) && s.charge < 1 && s.slingSeconds === 0
+  return isInReach(s) && !map.isGateOpen(s) && s.slingSeconds === 0
     ? 'You are on the ring. Hold SLING'
     : null;
 }

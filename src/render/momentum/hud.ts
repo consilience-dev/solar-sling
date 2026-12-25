@@ -1,5 +1,5 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import { momentum } from '@/sim';
+import { map, momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
@@ -677,7 +677,7 @@ export class FlightHud {
     if (!isShut(leg, s)) return;
     const { x, y, z, radius } = leg.destination;
     const rings = leg.gates.filter((g, i) => !g.isBonus && !isLight(g) && !s.gateTaken[i]).length;
-    const share = Math.floor(100 * s.charge + 1e-9);
+    const share = Math.floor((100 * s.charge) / map.asksOf(leg) + 1e-9);
     const text = rings > 0 ? `${rings} MORE TO OPEN` : `CHARGE ${share}%`;
     // From far away the gate is small, and the words must not cover it.
     const { above, px } = TUNING.shut;

@@ -1,5 +1,5 @@
 import { atan2, clamp, cos, exp, hypot, lerp, PI, pow, sin } from '@/core/dmath';
-import { endSling, holdSling, swing } from './sling';
+import { endSling, type GasAt, holdSling, swing } from './sling';
 import type { Dir, Ship, ShipEvent, ShipInput, ShipTuning, Tell } from './types';
 
 /** The step that the ship is tuned for. */
@@ -188,8 +188,17 @@ export function stepShip(
   moveShip(s, tell, dt);
 }
 
-/** The first half of a step: what the pilot does to the velocity. Pushes from outside come after it. */
-export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: number): void {
+/**
+ * The first half of a step: what the pilot does to the velocity. Pushes from outside come after it. `gasAt` tells how the
+ * gas moves where the knot of a sling lands.
+ */
+export function steerShip(
+  s: Ship,
+  input: ShipInput,
+  tell: Tell<ShipEvent>,
+  dt: number,
+  gasAt?: GasAt,
+): void {
   s.dodgeSafe = Math.max(0, s.dodgeSafe - dt);
   s.engine = input.engine;
   if (input.engine === 'drive') bank(s, input, dt);
@@ -200,7 +209,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   reverse(s, input, dt, tell);
   if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt, tell);
   brake(s, input, dt, tell);
-  holdSling(s, input, tell);
+  holdSling(s, input, tell, gasAt);
   dodge(s, input, tell);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);

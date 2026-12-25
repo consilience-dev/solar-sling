@@ -15,7 +15,15 @@ export {
   throwShip,
 } from './doors';
 export { type Ground, isBelly, landingAt, pressField } from './field';
-export { endSling, slingAt, slingSide, throwLength } from './sling';
+export {
+  endSling,
+  type GasAt,
+  slingAt,
+  slingSide,
+  type Throw,
+  throwLength,
+  throwOf,
+} from './sling';
 export {
   createShip,
   dodged,

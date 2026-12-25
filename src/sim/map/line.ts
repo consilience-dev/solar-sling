@@ -1,13 +1,21 @@
 import {
   type Dir,
+  type GasAt,
   type ShipEvent,
   type ShipInput,
-  slingSide,
   type Tell,
-  throwLength,
+  throwOf,
 } from '../flight/index';
+import { layerAt } from './bowl';
 import { rockAt } from './step';
 import type { Visitor } from './types';
+import { streamAt } from './world';
+
+/** How the gas of a map moves at a place. */
+export const gasOf =
+  ({ leg: { mist, whirlpool } }: Visitor): GasAt =>
+  (at) =>
+    whirlpool ? (layerAt(whirlpool, at)?.flow ?? [0, 0, 0]) : streamAt(mist ?? [], at);
 
 /**
  * A long line is not thrown through a star: with `slingLong` a fresh press does nothing while one is in its straight way.
@@ -16,11 +24,8 @@ import type { Visitor } from './types';
 export function clearLine(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): ShipInput {
   const isPressed = input.sling && !s.slingWasDown && !s.sling && s.slingWait <= 0;
   if (!s.tuning.slingLong || !isPressed) return input;
-  const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];
-  const speed = Math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+  const { speed, long, side } = throwOf(s, input, gasOf(s));
   if (speed < s.tuning.slingLeast) return input;
-  const long = throwLength(speed, s.tuning);
-  const side = slingSide(s, input);
   const at: Dir = [0, 0, 0];
   for (const rock of s.leg.rocks) {
     // Only a star never gives way.

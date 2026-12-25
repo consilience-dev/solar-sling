@@ -58,11 +58,13 @@ export interface Target {
   normal?: Dir;
   /** A star to charge at. It is not flown through: it is taken once the ship has gathered this much of its light. */
   light?: Light;
+  /** Of a gate that opens to a charged ship: how much charge it asks for. The unit is the ship's, and 1 is what it asks by default. */
+  asks?: number;
 }
 
 /** The light of a star, which falls with the square of distance. Any rock in between shades it. */
 export interface Light {
-  /** So far from its middle, cu, a ship gathers this share of a full charge a second. */
+  /** So far from its middle, cu, a ship gathers so much charge a second. */
   at: number;
   rate: number;
 }
@@ -169,9 +171,9 @@ export interface Whirlpool extends Point {
   spin: number;
   /**
    * Where the gas comes down: a bright ring round each pole, at this magnetic latitude, rad. Both together give off so many
-   * times the star's own light. `fedStar` works them out.
+   * times the star's own light. Half of it comes from a thin column so high over the face, cu. `fedStar` works them out.
    */
-  caps: { latitude: number; light: number };
+  caps: { latitude: number; light: number; column: number };
 }
 
 export interface WorldMap {
@@ -203,7 +205,7 @@ export interface Visitor extends Ship {
   bellyNear: boolean;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
-  /** Of the light it has to gather: 1 is enough, and more goes on counting. And the share that comes in now, 1/s. */
+  /** The light it has gathered, in one unit at every star, and what comes in now, 1/s. A gate states what it asks for. */
   charge: number;
   light: number;
   /** Seconds until the collector is out again after a hit. No light comes in before that. */

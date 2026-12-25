@@ -1,7 +1,7 @@
 import '@/ui/fonts';
 import './proto.css';
 import type { GrooveSign } from '@/render/momentum/groove-sign';
-import { ghosts, momentum } from '@/sim';
+import { ghosts, map, momentum } from '@/sim';
 import { isStarAhead, type RingAim } from '@/sim/map';
 import type { ResultData } from '@/ui/race';
 import { padCode } from '../controls/bindings';
@@ -257,8 +257,13 @@ const share = (w: number): number => Math.tanh(w);
 
 const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
   ghosts.isSystem(s.leg)
-    ? { level: s.charge, light: s.light, isFolded: s.folded > 0, takes: s.hold?.cost ?? 0 }
+    ? {
+        ...{ level: s.charge, asks: map.asksOf(s.leg), light: s.light },
+        ...{ isFolded: s.folded > 0, takes: s.hold?.cost ?? 0 },
+      }
     : null;
+
+const aheadOf = (s: Readonly<Flight>) => crossingAhead(s, undefined, map.asksOf(s.leg));
 
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
@@ -971,10 +976,10 @@ class Page {
   /** On the test page: whether the ship, with hands off from now on, gets to the gate before that is open. */
   private isShutOut(): boolean {
     const { aim, flight } = this;
-    if (!this.isTest || !aim?.isThrough || flight.charge >= 1 || !ghosts.isSystem(flight.leg))
+    if (!this.isTest || !aim?.isThrough || map.isGateOpen(flight) || !ghosts.isSystem(flight.leg))
       return false;
     const charge = this.ahead.chargeIn(flight, aim.seconds);
-    return charge !== null && charge < 1;
+    return charge !== null && charge < map.asksOf(flight.leg);
   }
 
   /** What the ship will do at a surface ahead, and how to glide on it the first times that there is one. */
@@ -994,7 +999,7 @@ class Page {
 
   /** A gate that was missed, and light that no longer helps. */
   private hintGate(s: Readonly<Flight>, dt: number, now: number): void {
-    const hint = this.hints.see(s, s.charge >= 1, crossingAhead(s).rate, dt);
+    const hint = this.hints.see(s, map.isGateOpen(s), aheadOf(s).rate, dt);
     if (hint !== null && hint !== this.hinted) this.hud.toast(hint, now, TUNING.chargeToast);
     this.hinted = hint;
   }
@@ -1029,7 +1034,7 @@ class Page {
     }
     if (isFlying && ghosts.isSystem(s.leg)) {
       const isHeld = this.hands.thrust > 0 && isHeldByGas(s);
-      if (s.charge >= 1) this.hud.takeBack(HELD_TOAST);
+      if (map.isGateOpen(s)) this.hud.takeBack(HELD_TOAST);
       if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
         this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
       if (!this.lessons.current) this.hintGate(s, dt, now);
@@ -1217,8 +1222,8 @@ class Page {
     const isSystem = ghosts.isSystem(s.leg);
     // What a crossing is comes with the race. A lesson has enough to say.
     const hasCrossing = isSystem && !this.lessons.current;
-    const arrival = arrivalSeconds(momentum.clockOf(s), s.charge);
-    this.hud.update(readout(s, hasCrossing ? { ...crossingAhead(s), arrival } : null), now);
+    const arrival = arrivalSeconds(momentum.clockOf(s), s.charge, map.asksOf(s.leg));
+    this.hud.update(readout(s, hasCrossing ? { ...aheadOf(s), arrival } : null), now);
     if (isSystem) this.tellMarks(s, now);
     this.hud.refreshGhosts();
     this.hud.showFrames(this.showFrames, this.frameMean(), this.frameWorst);
@@ -1245,8 +1250,10 @@ class Page {
       seconds: momentum.clockOf(s),
     })) {
       // A doubling saves one level of the crossing.
-      const level = 2 ** Math.floor(Math.log2(s.charge));
-      const saved = level > 1 ? { saved: crossingSeconds(level / 2) - crossingSeconds(level) } : {};
+      const asks = map.asksOf(s.leg);
+      const level = asks * 2 ** Math.floor(Math.log2(s.charge / asks));
+      const saved =
+        level > asks ? { saved: crossingSeconds(level / 2) - crossingSeconds(level) } : {};
       this.hud.notice({ kind: 'split', name, gap: gaps[0], ...saved });
     }
   }
@@ -1272,6 +1279,7 @@ class Page {
     return {
       course: courseTitle(this.seed),
       charge: ghosts.isSystem(s.leg) ? s.charge : null,
+      asks: map.asksOf(s.leg),
       outcome: s.outcome ?? 'flying',
       seconds: momentum.clockOf(s),
       returns: s.returns,

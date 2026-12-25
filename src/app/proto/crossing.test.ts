@@ -29,4 +29,11 @@ describe('The crossing ahead', () => {
     expect(crossingAhead({ charge: 1, light: 0.3 }).rate).toBeGreaterThan(1);
     expect(crossingAhead({ charge: 4, light: 0.3 }).rate).toBeLessThan(1);
   });
+
+  it('counts the charge that the ship truly carries where a gate asks for more', () => {
+    expect(crossingAhead({ charge: 2, light: 1 }, undefined, 2.8).seconds).toBeNull();
+    expect(crossingAhead({ charge: 3, light: 1 }, undefined, 2.8).seconds).toBe(crossingSeconds(3));
+    expect(arrivalSeconds(5, 0.1, 2.8)).toBe(5 + crossingSeconds(2.8));
+    expect(crossingSeconds(2.8)).toBeLessThan(crossingSeconds(1));
+  });
 });

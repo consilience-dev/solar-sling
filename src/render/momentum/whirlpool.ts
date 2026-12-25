@@ -35,10 +35,11 @@ const TUNING = {
   tops: [3.1, 3.8],
   dome: { steps: 28 },
   /**
-   * Half as wide as this, degrees, and so far over the face, cu. Over each stands a thin column of struck gas, so high, that is
-   * the first to rise over the limb. It is drawn somewhat taller than it shines. A cap is as bright as this for its light.
+   * Half as wide as this, degrees, and so far over the face, cu. Over each stands a thin column of struck gas that is the first
+   * to rise over the limb, drawn as high as it shines, so that it is seen where it starts to charge a ship. A cap is as bright
+   * as this for its light, and its column so many times that.
    */
-  caps: { half: 2.4, above: 1.5, column: 22, bright: 1.3 },
+  caps: { half: 2.4, above: 1.5, bright: 1.3, column: 1.6 },
   /** Their light on the ship: up to so many times as strong as before, from so much light on, in units of the star's at its face. */
   shine: { color: new Color(0.8, 0.45, 1), most: 1.8, full: 2.5 },
   /** How far the hold reaches to either side of the plane, and how far inside the rim it ends, cu. */
@@ -132,6 +133,7 @@ export class WhirlpoolView {
           HIGH: groove.high.toFixed(1),
           RATE: rate.toFixed(4),
           WIND: wind.toFixed(1),
+          COLUMN: TUNING.caps.column.toFixed(2),
         },
         uniforms: {
           uTime: ctx.shared.uTime,
@@ -171,7 +173,7 @@ export class WhirlpoolView {
         return [far * Math.cos(angle), far * Math.sin(angle), share, 0];
       });
     make('DOME', 46, [curtain(1), curtain(-1)]);
-    const { half, above, column } = TUNING.caps;
+    const { half, above } = TUNING.caps;
     const middle = w.caps.latitude;
     const band = (sign: number): Step[] =>
       [-1, -0.5, 0, 0.5, 1].map((share): Step => {
@@ -181,7 +183,7 @@ export class WhirlpoolView {
       });
     const stream = (sign: number): Step[] =>
       [0, 0.25, 0.5, 1].map((share): Step => {
-        const far = w.radius + above + column * share;
+        const far = w.radius + Math.max(above, w.caps.column * share);
         return [far * Math.cos(middle), sign * far * Math.sin(middle), 1, share];
       });
     make('CAPS', 49, [band(1), band(-1), stream(1), stream(-1)]);

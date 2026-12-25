@@ -10,6 +10,7 @@ import {
   STEP_SECONDS,
   type Tell,
 } from '../flight/index';
+import { isGateOpen } from './gate';
 import type { MapTuning, Visitor, WorldMap } from './types';
 import { addPull } from './world';
 
@@ -246,7 +247,7 @@ function isNearly(s: Visitor): boolean {
 
 /** Whether the star is ahead and can be held, and the ship still has something to get there: when to tell a pilot. */
 export function isStarAhead(s: Visitor): boolean {
-  if (s.hold || s.sling || s.charge >= 1 || !holdable(s)) return false;
+  if (s.hold || s.sling || isGateOpen(s) || !holdable(s)) return false;
   return seen(s, starOf(s.leg)!).rises < 0;
 }
 

@@ -131,8 +131,8 @@ export class TumblingShip {
     dt: number,
     /** What shines on it besides its own lamp. */
     stars: LightInfo | readonly LightInfo[] = [],
-    /** The course has a star to gather light from. */
-    gathers = false,
+    /** How much charge the gate of the course asks for. 0 without a star to gather light from. */
+    asks = 0,
   ): void {
     const { look, ship, offset } = this;
     const p = pose.position;
@@ -152,7 +152,7 @@ export class TumblingShip {
     const wave = s.bellyNear ? 1 + 0.6 * Math.sin(time * beat) : 1;
     this.trim.update(this.burn, ready * wave + flash * this.flash);
     this.scoop.update(s.mist, time, dt);
-    this.collector.update(s, gathers, dt);
+    this.collector.update(s, asks, dt);
     this.hoops.update(pose.turn, dt);
     ship.update(look, {
       time,

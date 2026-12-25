@@ -19,7 +19,7 @@ const place = (high: number, off = 0) => ({
 /** With the light and latitude as the sheet has them, rounded. */
 const sheet = (over: number, light: number, degrees: number): Whirlpool => ({
   ...star(over),
-  caps: { light, latitude: degrees * DEGREE },
+  caps: { light, latitude: degrees * DEGREE, column: 5 },
 });
 const HARD = sheet(250, 17, 46);
 

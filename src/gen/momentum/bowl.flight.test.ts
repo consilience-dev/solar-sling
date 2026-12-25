@@ -340,7 +340,7 @@ describe('a flight through the bowl', () => {
     expect(lowest.high).toBeLessThan(-10);
     expect(of('hit')).toHaveLength(0);
     // Under the plane one of the caps shines on it all the way out, and still it is not enough.
-    expect(s.charge).toBeLessThan(1);
+    expect(s.charge).toBeLessThan(map.asksOf(leg));
   });
 
   it.each([1000, 2100])(
@@ -352,7 +352,7 @@ describe('a flight through the bowl', () => {
       const { over, high } = placeOf(s);
       expect(over).toBeGreaterThan(1000);
       expect(high).toBeGreaterThan(100);
-      expect(s.charge).toBeGreaterThan(1);
+      expect(s.charge).toBeGreaterThan(map.asksOf(leg));
     },
   );
 
@@ -398,9 +398,10 @@ describe('the star that is fed harder', () => {
     const [deep, high] = [round(1, 3.6), round(-0.5, 3.78)];
     expect(deep.low).toBeLessThan(rise - 20);
     expect(high.low).toBeGreaterThan(rise + 10);
-    expect(deep.s.charge).toBeLessThan(1);
+    const asks = map.asksOf(furnace);
+    expect(deep.s.charge).toBeLessThan(asks);
     expect(deep.s.outcome).toBeNull();
-    expect(high.s.charge).toBeGreaterThan(1.1);
+    expect(high.s.charge).toBeGreaterThan(1.1 * asks);
     expect(high.s.outcome).toBe('arrived');
   });
 

@@ -1,6 +1,6 @@
 import { fetchedMap } from '@/pieces';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
-import { ghosts, momentum } from '@/sim';
+import { ghosts, map, momentum } from '@/sim';
 import { fitTuning, isFreeFlight } from './adapter';
 import { chooseCourse, courseOf, LIGHTHOUSE, PAIR } from './courses';
 import { arrivalSeconds } from './crossing';
@@ -137,6 +137,7 @@ export class GhostRace {
   private readonly taken = new Set<number>();
   /** The player's charge when it was last asked for. */
   private charge = 0;
+  private asks = 1;
   private marks = 0;
   private pastes = 0;
 
@@ -150,6 +151,7 @@ export class GhostRace {
   /** Call it with every new flight, also on the same course. */
   start(choice: ghosts.CourseChoice, { leg, tuning }: Pick<Flight, 'leg' | 'tuning'>): void {
     this.seconds = this.charge = this.marks = 0;
+    this.asks = map.asksOf(leg);
     this.slots.fill(null);
     this.taken.clear();
     this.tuning = tuning;
@@ -216,7 +218,7 @@ export class GhostRace {
    * or every frame of the flight, with the ship as it is. On a course of rings nothing ever comes.
    */
   splits({ charge, seconds }: Readonly<Pick<Flight, 'charge' | 'seconds'>>): SplitNews[] {
-    const passed = ghosts.marksBetween(this.charge, charge);
+    const passed = ghosts.marksBetween(this.charge, charge, this.asks);
     this.charge = charge;
     this.marks += passed.length;
     return passed.map((mark) => ({
@@ -457,7 +459,10 @@ export class GhostRace {
 function resultOf(run: ghosts.GhostRun, leg: momentum.FlightLeg): ghosts.RunResult {
   const result = ghosts.resultOf(run, leg);
   if (result.charge === undefined) return result;
-  return { ...result, seconds: arrivalSeconds(result.seconds, result.charge / 100) };
+  return {
+    ...result,
+    seconds: arrivalSeconds(result.seconds, result.charge / 100, map.asksOf(leg)),
+  };
 }
 
 const behind = (seconds: number, theirs: number | null): number | null =>

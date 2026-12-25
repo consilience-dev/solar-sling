@@ -58,14 +58,16 @@ interface Ended {
 
 /** The end of a flight as the result card wants it. */
 export function resultData({ report, flight, rivals, race, splits, canWatch }: Ended): ResultData {
-  const { gates, gatesOf, hits, isSafe, charge } = report;
+  const { gates, gatesOf, hits, isSafe, charge, asks } = report;
   const missed = gatesOf - gates;
   const outcome = report.outcome === 'flying' ? 'wrecked' : report.outcome;
   // In a system the time goes on to the next star, and so does the par, with the least charge that opens the gate.
   const isSystem = charge !== null;
   const seconds =
-    isSystem && outcome === 'arrived' ? arrivalSeconds(report.seconds, charge) : report.seconds;
-  const par = isSystem ? arrivalSeconds(report.par, 1) : report.par;
+    isSystem && outcome === 'arrived'
+      ? arrivalSeconds(report.seconds, charge, asks)
+      : report.seconds;
+  const par = isSystem ? arrivalSeconds(report.par, asks, asks) : report.par;
   const mine = { arrived: outcome === 'arrived', seconds, missed };
   const beats = (them: Readonly<RivalLine>): boolean =>
     mine.arrived &&

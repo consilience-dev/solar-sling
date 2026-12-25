@@ -525,7 +525,8 @@ export function createFlightView(host: ViewHost): FlightView {
       const one = (star ?? parts.world)?.lightOn(pose.position);
       if (one && leg.whirlpool) shineOfCaps(one, map.capLightAt(leg.whirlpool, curr));
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
-      ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
+      const asks = leg.gates.some(isLight) ? map.asksOf(leg) : 0;
+      ship.update(curr, pose, camera, time, dt, shine, asks);
       parts.whirlpool.update((curr as Partial<momentum.Flight>).isMired === true, dt);
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;

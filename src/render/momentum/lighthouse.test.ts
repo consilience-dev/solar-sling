@@ -182,18 +182,20 @@ describe('the visor before a white dwarf', () => {
 });
 
 describe('the light collector', () => {
-  const run = (fans: LightCollector, seconds: number, more = {}, gathers = true) => {
+  const run = (fans: LightCollector, seconds: number, more = {}, asks = 1) => {
     const s = { charge: 0.3, light: 0.05, folded: 0, ...more };
-    for (let i = 0; i < Math.round(seconds * 60); i++) fans.update(s, gathers, 1 / 60);
+    for (let i = 0; i < Math.round(seconds * 60); i++) fans.update(s, asks, 1 / 60);
     return fans.open;
   };
 
   it('is only there on a course with light to gather, and until the charge is full', () => {
     const fans = new LightCollector(ctx);
-    expect(run(fans, 1, {}, false)).toBe(0);
+    expect(run(fans, 1, {}, 0)).toBe(0);
     expect(fans.object.visible).toBe(false);
     expect(run(fans, 1)).toBe(1);
     expect(fans.object.visible).toBe(true);
+    // It stays out for a gate that asks for more.
+    expect(run(fans, 1, { charge: 1, light: 0.1 }, 2.8)).toBe(1);
     expect(run(fans, 1, { charge: 1, light: 0 })).toBe(0);
     expect(fans.object.visible).toBe(false);
   });

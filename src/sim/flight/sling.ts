@@ -9,17 +9,22 @@ import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
 const TUNING = {
   /** A long line is thrown so far that a ship swings with this pull, cu/s², however much more the line stands. */
   longPull: 900,
+  /** Where the knot lands and how the gas moves there hang on each other: they are looked for so many times. */
+  looks: 6,
 };
 
 type SlingEnd = Extract<ShipEvent, { type: 'slingEnd' }>['cause'];
 
+/** How the gas moves at a place, cu/s. */
+export type GasAt = (at: Readonly<Point>) => Dir;
+
 /** Throws the anchor on a fresh press, and draws it in when the button is let go. */
-export function holdSling(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
+export function holdSling(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, gasAt?: GasAt): void {
   const { sling = false } = input;
   const isPressed = sling && !s.slingWasDown;
   s.slingWasDown = sling;
   if (s.sling && !sling) endSling(s, 'release', tell);
-  if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, input, tell);
+  if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, input, tell, gasAt);
 }
 
 /** How long a line is thrown at this speed through the gas, cu. */
@@ -133,11 +138,33 @@ export function slingSide(s: Ship, input: ShipInput): Dir {
   return sideOf(s, unit([s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]]), input);
 }
 
-function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
+/** A line that would be thrown now: how long, to which side, how the gas moves that it grips, and the speed through that. */
+export interface Throw {
+  long: number;
+  side: Dir;
+  gas: Dir;
+  speed: number;
+}
+
+/** By the gas round the ship, or with `slingFling` by that where the knot lands, as far as somebody knows it. */
+export function throwOf(s: Ship, input: ShipInput, gasAt?: GasAt): Throw {
+  const by = (gas: Dir): Throw => {
+    const u: Dir = [s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]];
+    const speed = length(u);
+    return { long: throwLength(speed, s.tuning), side: sideOf(s, unit(u), input), gas, speed };
+  };
+  let now = by([...s.gas]);
+  if (!s.tuning.slingFling || !gasAt) return now;
+  for (let i = 0; i < TUNING.looks; i++) {
+    const { long, side } = now;
+    now = by(gasAt({ x: s.x + side[0] * long, y: s.y + side[1] * long, z: s.z + side[2] * long }));
+  }
+  return now;
+}
+
+function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, gasAt?: GasAt): void {
   const { slingLeast, slingDry, slingLong } = s.tuning;
-  const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];
-  const speed = length(u);
-  const long = throwLength(speed, s.tuning);
+  const { speed, long, side, gas } = throwOf(s, input, gasAt);
   const why =
     s.slingWait > 0
       ? 'wait'
@@ -150,15 +177,13 @@ function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
     tell({ type: 'slingNo', why });
     return;
   }
-  const way: Dir = [u[0] / speed, u[1] / speed, u[2] / speed];
-  const side = sideOf(s, way, input);
   const at: Point = {
     x: s.x + side[0] * long,
     y: s.y + side[1] * long,
     z: s.z + side[2] * long,
   };
   s.sling = {
-    ...{ ...at, length: long, pull: 0, gas: [...s.gas], slip: [0, 0, 0] },
+    ...{ ...at, length: long, pull: 0, gas: [...gas], slip: [0, 0, 0] },
     ...(slingLong && { thrown: long }),
   };
   s.slings += 1;

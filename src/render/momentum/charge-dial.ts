@@ -10,9 +10,9 @@ const TUNING = {
   radius: 5.6,
   widthPx: 11,
   track: 0.3,
-  /** It comes up as the light grows from the first to the second, in shares of a full charge a second. */
+  /** It comes up as the light grows from the first to the second, in charge a second. */
   light: [0.03, 0.08],
-  /** From this charge on it stays, also in the dark: who leaves with the gate shut has to see it. */
+  /** From this share of what the gate asks for on it stays, also in the dark: who leaves with the gate shut has to see it. */
   stays: 0.5,
   /**
    * While a star holds the ship, what comes in and what goes out: as much of the ring as so many seconds bring. The words
@@ -41,12 +41,17 @@ const FILLS = new Color('#ff7a1f');
 const GIVES = new Color('#fff0a0');
 const TAKES = new Color('#ff1f4b');
 
-type Charging = Pick<momentum.FlightState, 'charge' | 'light'>;
-type Flying = Charging & Pick<momentum.FlightState, 'outcome' | 'hold'>;
+/** `asks` is what the gate asks for, 1 if it is not said. */
+type Charging = Pick<momentum.FlightState, 'charge' | 'light'> & { asks?: number };
+type Flying = Charging & { asks?: number } & Pick<momentum.FlightState, 'outcome' | 'hold'>;
 type Placed = Pick<momentum.FlightState, 'x' | 'y' | 'z'>;
 
 /** The full part of the ring begins at the top and grows as a clock's hand goes. A dash is drawn round its middle. */
 const turnOf = (fill: number, from = 0): number => -Math.PI * (0.5 + 2 * from + fill);
+
+/** How full the ring is. Once the gate is open it fills anew, once for each time what the gate asks for. */
+const headOf = (charge: number, asks: number): number =>
+  charge >= asks ? (charge / asks) % 1 : charge / asks;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
@@ -64,19 +69,20 @@ export function flowOf({
   charge,
   light,
   hold,
+  asks = 1,
 }: Readonly<Omit<Flying, 'outcome'>>): { pays: boolean; piece: Piece } | null {
   if (!hold) return null;
   const { seconds } = TUNING.flow;
-  const head = charge >= 1 ? charge % 1 : charge;
-  const net = (light - hold.cost) * seconds;
+  const head = headOf(charge, asks);
+  const net = ((light - hold.cost) * seconds) / asks;
   // The ring ends at a full charge, and begins at none.
   const end = clamp01(head + net);
   return { pays: net >= 0, piece: { from: Math.min(head, end), fill: Math.abs(end - head) } };
 }
 
-/** The same in words: hundredths of a charge a second, rounded, so that they can be read. */
+/** The same in words, rounded, so that they can be read: in hundredths a second where a gate asks for 1, or else in tenths. */
 export function flowWords(
-  { light, hold }: Readonly<Pick<Flying, 'light' | 'hold'>>,
+  { light, hold, asks = 1 }: Readonly<Pick<Flying, 'light' | 'hold' | 'asks'>>,
   losing = 0,
 ): {
   gives: string;
@@ -86,17 +92,18 @@ export function flowWords(
   color: string;
 } | null {
   if (!hold) return null;
-  const { round } = TUNING.flow;
+  const round = asks === 1 ? TUNING.flow.round : 10;
   const near = (rate: number) => round * Math.round((100 * rate) / round);
+  const said = (much: number) => (asks === 1 ? `${much}` : (much / 100).toFixed(1));
   const { round: step } = TUNING.speed;
   const slows = step * Math.round(lossOf(hold, losing) / step);
   const net = near(light - hold.cost);
   const sign = net > 0 ? '+' : net < 0 ? '-' : '';
   return {
-    gives: `+${near(light)}`,
-    takes: near(hold.cost) > 0 ? `-${near(hold.cost)}` : null,
+    gives: `+${said(near(light))}`,
+    takes: near(hold.cost) > 0 ? `-${said(near(hold.cost))}` : null,
     slows: slows > 0 ? `-${slows} SPEED` : null,
-    net: `${sign}${Math.abs(net)} A SECOND`,
+    net: `${sign}${said(Math.abs(net))} A SECOND`,
     color: net < 0 ? COLORS.takes : COLORS.gives,
   };
 }
@@ -121,19 +128,19 @@ const lossOf = (hold: Flying['hold'], losing: number): number =>
 
 /** The same as a bite back from the end of the charge, which is as long as there is charge. */
 export function slowed(
-  { charge, hold }: Readonly<Pick<Flying, 'charge' | 'hold'>>,
+  { charge, hold, asks = 1 }: Readonly<Pick<Flying, 'charge' | 'hold' | 'asks'>>,
   losing: number,
 ): Piece {
-  const head = charge >= 1 ? charge % 1 : charge;
+  const head = headOf(charge, asks);
   const fill = Math.min(head, lossOf(hold, losing) / TUNING.speed.turn);
   return { from: head - fill, fill };
 }
 
 /** How plainly the ring stands round the ship, 0 to 1. */
-export function dialShown({ charge, light }: Readonly<Charging>): number {
-  if (charge >= 1) return 0;
+export function dialShown({ charge, light, asks = 1 }: Readonly<Charging>): number {
+  if (charge >= asks) return 0;
   const [from, to] = TUNING.light;
-  return charge >= TUNING.stays ? 1 : clamp01((light - from) / (to - from));
+  return charge / asks >= TUNING.stays ? 1 : clamp01((light - from) / (to - from));
 }
 
 /** The words beside it: how full the charge is, and for a moment that the gate is open. */
@@ -142,10 +149,14 @@ export function dialWords(
   openFor: number,
 ): { text: string; color: string } | null {
   // Never more than there is: 99.9% is not yet a gate.
-  if (s.charge < 1)
-    return dialShown(s) > 0
-      ? { text: `${Math.floor(100 * s.charge + 1e-9)}%`, color: COLORS.shut }
-      : null;
+  const { asks = 1 } = s;
+  if (s.charge < asks) {
+    const text =
+      asks === 1
+        ? `${Math.floor(100 * s.charge + 1e-9)}%`
+        : `${(Math.floor(10 * s.charge + 1e-9) / 10).toFixed(1)} OF ${asks.toFixed(1)}`;
+    return dialShown(s) > 0 ? { text, color: COLORS.shut } : null;
+  }
   return openFor < TUNING.open.words ? { text: 'GATE OPEN', color: COLORS.open } : null;
 }
 
@@ -164,8 +175,8 @@ export class ChargeDial {
   }
 
   draw(
-    leg: Pick<momentum.FlightLeg, 'gates' | 'whirlpool'>,
-    s: Readonly<Flying & Placed>,
+    leg: Pick<momentum.FlightLeg, 'gates' | 'whirlpool' | 'destination'>,
+    flying: Readonly<Flying & Placed>,
     ship: Vector3,
     camera: PerspectiveCamera,
     dt: number,
@@ -173,8 +184,10 @@ export class ChargeDial {
     labels: Labels,
   ): void {
     // Once the flight has ended the result says it all.
-    if (s.outcome !== null || !leg.gates.some(isLight)) return;
-    this.openFor = this.was < 1 && s.charge >= 1 ? 0 : this.openFor + dt;
+    if (flying.outcome !== null || !leg.gates.some(isLight)) return;
+    const asks = map.asksOf(leg);
+    const s = { ...flying, asks };
+    this.openFor = this.was < asks && s.charge >= asks ? 0 : this.openFor + dt;
     this.was = s.charge;
     const { radius, widthPx, track, words, open } = TUNING;
     const { x, y, z } = ship;
@@ -186,8 +199,8 @@ export class ChargeDial {
         widthPx: widthPx / 3,
         billboard: true,
       });
-      const isOpen = s.charge >= 1;
-      const fill = isOpen ? s.charge % 1 : s.charge;
+      const isOpen = s.charge >= asks;
+      const fill = headOf(s.charge, asks);
       marks.hoop(x, y, z, radius, isOpen ? GAME_COLORS.gain : FILLS, 2.2, shown, {
         widthPx,
         dashes: 1,
@@ -223,9 +236,18 @@ export class ChargeDial {
       .addScaledVector(aside, radius * words.out)
       .addScaledVector(up, radius * words.up);
     const spread = Math.tan((camera.fov * Math.PI) / 360);
-    const scale = s.charge >= 1 && this.openFor < open.words ? open.scale : words.scale;
+    const scale = s.charge >= asks && this.openFor < open.words ? open.scale : words.scale;
     if (says)
-      labels.add(says.text, says.color, at.x, at.y, at.z, spread, s.charge < 1 ? shown : 1, scale);
+      labels.add(
+        says.text,
+        says.color,
+        at.x,
+        at.y,
+        at.z,
+        spread,
+        s.charge < asks ? shown : 1,
+        scale,
+      );
     if (!rates) return;
     const { down, apart, scale: small } = TUNING.flow;
     at.addScaledVector(up, -radius * down);

@@ -20,6 +20,7 @@ export {
   rimTurn,
   speedInHaze,
 } from './fed-star';
+export { asksOf, isGateOpen } from './gate';
 export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';
 export { type Landing, landingAhead } from './landing';
 export {

@@ -77,7 +77,7 @@ export const MAPS: readonly MapPiece[] = [
   },
   {
     id: 'bowl',
-    version: 4,
+    version: 5,
     name: 'The Bowl',
     line: 'Drop into the clear bowl round a white dwarf and let its field swing you round.',
     kmPerCu,
@@ -92,7 +92,7 @@ export const MAPS: readonly MapPiece[] = [
   },
   {
     id: 'furnace',
-    version: 1,
+    version: 2,
     name: 'The Furnace',
     line: 'A star fed harder: gather high, where its glowing rings show, and turn low.',
     kmPerCu,

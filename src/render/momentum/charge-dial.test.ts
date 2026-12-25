@@ -17,7 +17,10 @@ import type { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
 
 const star = { x: 0, y: 0, z: 0, radius: 240, light: { at: 300, rate: 1 } };
-const system = { gates: [star] } as unknown as Pick<momentum.FlightLeg, 'gates'>;
+type System = Pick<momentum.FlightLeg, 'gates' | 'destination'>;
+const system = { gates: [star], destination: {} } as unknown as System;
+/** Its gate asks for 2.8 times as much. */
+const dear = { gates: [star], destination: { asks: 2.8 } } as unknown as System;
 
 type Outcome = momentum.FlightState['outcome'];
 
@@ -102,7 +105,7 @@ it('leaves out the light speed that a hit takes in a system, where the next cros
     hud.draw(course, s, pose, new PerspectiveCamera(), 0, 0, new AheadRims());
     return words.filter((word) => word.startsWith('−'));
   };
-  expect(said({ gates: [] })).toEqual(['−6%']);
+  expect(said({ gates: [], destination: {} } as unknown as System)).toEqual(['−6%']);
   expect(said(system)).toEqual([]);
 });
 
@@ -172,4 +175,16 @@ it('says beside a fed star whether its rings shine on the ship, or behind its li
   expect(beside(30).gives).toBe('+20 STAR');
   expect(beside(100).color).not.toBe(beside(30).color);
   expect(givenBy('+20', undefined, { x: 0, y: 0, z: 0 }).gives).toBe('+20');
+});
+
+it('keeps the unit of the charge at a gate that asks for more, and says how much of how much there is', () => {
+  const dial = new ChargeDial();
+  const shut = drawn(dial, 1.4, 0.5, 1 / 60, dear);
+  expect(shut.words).toEqual(['1.4 OF 2.8']);
+  expect(shut.hoops.at(-1)!.fill).toBeCloseTo(0.5);
+  expect(drawn(dial, 2.79, 0.5, 1 / 60, dear).words).toEqual(['2.7 OF 2.8']);
+  expect(drawn(dial, 2.81, 0.5, 1 / 60, dear).words).toEqual(['GATE OPEN']);
+  const hold = { cost: 0 } as NonNullable<momentum.FlightState['hold']>;
+  expect(flowWords({ light: 3.87, hold, asks: 7.3 })!.gives).toBe('+3.9');
+  expect(flowOf({ charge: 1.4, light: 1, hold, asks: 2.8 })!.piece.fill).toBeCloseTo(0.6 / 2.8);
 });

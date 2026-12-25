@@ -90,6 +90,15 @@ export function gasAt(mist: readonly Mist[], at: Place): Gas | null {
   return gas;
 }
 
+/** How it moves on the whole. Where the mist thins out there is ever more of the gas of the stream, which rests. */
+export function flowOf(gas: Gas | null): Dir {
+  if (!gas) return [0, 0, 0];
+  const { flow, thick } = gas;
+  return [flow[0] * thick, flow[1] * thick, flow[2] * thick];
+}
+
+export const streamAt = (mist: readonly Mist[], at: Place): Dir => flowOf(gasAt(mist, at));
+
 const middle: Dir = [0, 0, 0];
 
 /**

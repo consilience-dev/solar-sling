@@ -37,8 +37,13 @@ export function clockText(seconds: number): string {
   return minutes > 0 ? `${minutes}:${rest.padStart(4, '0')}` : rest;
 }
 
-/** Below the gate's mark its share, and above it how many times that. */
-export function chargeText(level: number): string {
+/**
+ * Below the mark of a gate that asks for 1 the share of it, and above it how many times that. Where a gate asks for more the
+ * unit stays the same, so there it says how much of what.
+ */
+export function chargeText(level: number, asks = 1): string {
+  if (level < asks && asks !== 1)
+    return `${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)} of ${asks.toFixed(1)}`;
   if (level < 1) return `${Math.floor(100 * Math.max(0, level) + 1e-9)}%`;
   return `×${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)}`;
 }

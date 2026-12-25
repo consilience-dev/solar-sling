@@ -96,7 +96,7 @@ void main() {
 #endif
 #ifdef CAPS
   // The patch is brightest along its middle, and the column over it at its foot.
-  float across = vPart.x > 0.5 ? 0.75 * (1.0 - vPart.y) : 1.0 - vPart.y * vPart.y;
+  float across = vPart.x > 0.5 ? COLUMN * (1.0 - 0.6 * vPart.y) : 1.0 - vPart.y * vPart.y;
   float beads = 0.75 + 0.45 * snoise(vec3(cos(angle) * 12.0, sin(angle) * 12.0, 0.8 * uTime));
   outColor = vec4(vec3(0.78, 0.6, 1.0) * 1.6 * uCaps * across * across * beads, 0.0);
 #endif
