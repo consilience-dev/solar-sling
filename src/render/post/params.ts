@@ -54,8 +54,10 @@ export interface PostFilter {
   /**
    * `final` runs last and replaces FXAA, overlay glow and the output pass: it writes the canvas itself,
    * including overlay and dither. If several are enabled, the last registered wins. Default `world`.
+   * `bend` moves the picture about, ship and stars too: it writes for each place the step, in shares of the picture, to
+   * the place that is seen there. Its target is half as large as the world, and `source` means nothing to it.
    */
-  readonly stage?: 'world' | 'final';
+  readonly stage?: 'world' | 'final' | 'bend';
   /** Final filters only: render the world at this size instead of the tier's while the filter is enabled. */
   worldSize?(canvasWidth: number, canvasHeight: number): { width: number; height: number };
   enabled(quality: QualitySettings): boolean;

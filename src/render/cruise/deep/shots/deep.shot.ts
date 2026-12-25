@@ -20,14 +20,16 @@ const TUNING = {
   way: [0.08, 0.04, -1],
   pole: [0.3, 0.55, 0.78],
   away: 2.2,
+  /** Without a graphics card a nebula of full size takes minutes. */
+  detail: 0.3,
 } as const;
 
-function open(shot: ShotContext) {
+function open(shot: ShotContext, place?: SkyPlace) {
   const { ctx } = shot;
   // The sky behind is not what these are about, so a coarse one does.
   const { tier } = ctx.quality;
-  ctx.quality.tier = 'low';
-  const sky = createCruiseSky(LEGS.localArm, ctx, TUNING.place);
+  if (!place) ctx.quality.tier = 'low';
+  const sky = createCruiseSky(LEGS.localArm, ctx, place ?? TUNING.place, TUNING.detail);
   sky.bakeNow('start');
   ctx.quality.tier = tier;
   const scene = new Scene();
@@ -92,12 +94,22 @@ const galaxy = (name: string, nearer: number, pole: readonly [number, number, nu
     view.render();
   });
 
+/** The whole sky of a place as the flight has it. */
+const flight = (place: SkyPlace, name: string = place.kind) =>
+  def(`deep-flight-${name.toLowerCase()}`, (shot) => open(shot, place).render());
+
 export default [
+  flight({ kind: 'nebula', seed: 4000, palette: 'indigo', accent: 'teal' }),
+  flight({ kind: 'nebula', seed: 4131, palette: 'crimson', accent: 'rose' }, 'nebula2'),
+  flight({ kind: 'nebula', seed: 4262, palette: 'violet', accent: 'amber' }, 'nebula3'),
+  flight({ kind: 'remnant', seed: 4000, palette: 'teal', accent: 'violet' }),
+  flight({ kind: 'halo', seed: 4000, palette: 'indigo', accent: 'teal' }),
+  flight({ kind: 'cluster', seed: 4000, palette: 'indigo', accent: 'teal' }),
   nebula('cloud', 'far', [0, 0, 0]),
   nebula('cloud', 'near', [0.05, -0.03, 0.4]),
   nebula('ring', 'far', [0, 0, 0]),
   nebula('ring', 'near', [0.05, -0.03, 0.4]),
-  ...[1, 2, 3, 4, 5, 6].map((n) => nebula('cloud', `seed${n}`, [0, 0, 0], n, 0.13)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => nebula('cloud', `seed${n}`, [0, 0, 0], n, 0.3)),
   galaxy('far', 0, TUNING.pole),
   galaxy('near', 0.66, TUNING.pole),
   galaxy('small', -5, TUNING.pole),

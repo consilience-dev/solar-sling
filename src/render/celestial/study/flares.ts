@@ -25,7 +25,7 @@ const TUNING = {
   apart: 0.085,
   /** One flare builds up, stands, and breaks loose in so long, s. */
   life: [16, 34],
-  along: 44,
+  along: 34,
 };
 
 /**

@@ -670,7 +670,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
       'flight-sky',
       'Sky of the flight',
       'The Milky Way, its stars, and the place that the ship is in.',
-      ['render/cruise/sky/'],
+      ['render/cruise/sky/', 'render/cruise/deep/'],
       'sky-local-arm',
       ['race', 'crossing', 'voyage', 'earlier'],
       'sky',

@@ -8,4 +8,5 @@ void main() {
   vec3 e2 = cross(e1, uWay);
   vRay = relAberrate(normalize(uWay + uWide * (position.x * e1 + position.y * e2))) * 1000.0;
   gl_Position = projectionMatrix * viewMatrix * vec4(uRelCamPos + vRay, 1.0);
+  gl_Position.z = gl_Position.w;
 }

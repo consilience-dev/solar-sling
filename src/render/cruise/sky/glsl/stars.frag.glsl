@@ -3,6 +3,7 @@ in vec3 vSeen;
 out vec4 outColor;
 void main() { outColor = vec4(normalize(vSeen), 1.0); }
 #else
+#include <star-cover>
 in vec3 vColor;
 in float vSize;
 out vec4 outColor;
@@ -18,6 +19,6 @@ void main() {
   float spikes = exp(-a.x * 1.4) / (1.0 + a.y * 0.3) + exp(-a.y * 1.4) / (1.0 + a.x * 0.3);
   float light = disc + HALO / (1.0 + r2) + smoothstep(GLINT.x, GLINT.y, peak) * 2.2 * HALO * spikes;
   // Hot cores go to white, the colour stays in the halo.
-  outColor = vec4(mix(vColor, vec3(peak), 0.28 * disc) * light * rim, 1.0);
+  outColor = vec4(mix(vColor, vec3(peak), 0.28 * disc) * light * rim * starCover(), 1.0);
 }
 #endif

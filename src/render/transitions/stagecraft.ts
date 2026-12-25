@@ -20,6 +20,7 @@ import type {
   TransitState,
 } from '@/contracts';
 import { TIERS } from '../core/quality';
+import { seeingAll } from '../core/sharp';
 import type { RenderContext } from '../core/types';
 import type { CruiseSceneView, ViewHost } from '../core/views';
 import { type CruisePose, createPose, interpolatePose } from '../cruise/pose';
@@ -328,7 +329,7 @@ export class Stagecraft {
     camera.layers.set(0);
     renderer.setRenderTarget(this.target);
     renderer.clear();
-    renderer.render(scene, camera);
+    seeingAll(camera, () => renderer.render(scene, camera));
     renderer.setRenderTarget(before);
     camera.layers.mask = mask;
     return this.target.texture;

@@ -4,6 +4,8 @@ uniform sampler2D tInput;
 uniform vec2 uTexel; // half an output texel
 #ifdef PREFILTER
 uniform vec3 uCurve; // threshold, knee, maximum
+uniform sampler2D tSharp; // lies over the input, premultiplied
+uniform bool uHasSharp;
 #endif
 in vec2 vUv;
 out vec4 outColor;
@@ -16,6 +18,15 @@ vec4 tap(float x, float y) {
 #ifdef PREFILTER
   // A NaN or infinity would spread through every mip. Infinite light counts as the maximum.
   vec4 c = sampleHdr(tInput, uv);
+  if (uHasSharp) {
+    // It has more pixels than the input. One tap could hit a single glint of metal, and the bloom would flicker.
+    vec4 over = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+      vec4 s = sampleHdr(tSharp, uv + (vec2(i & 1, i >> 1) - 0.5) * 0.5 * uTexel);
+      over += 0.25 * vec4(min(s.rgb, uCurve.z), s.a);
+    }
+    c.rgb = c.rgb * (1.0 - min(over.a, 1.0)) + over.rgb;
+  }
   return vec4(min(c.rgb, uCurve.z), min(c.a, 1.0));
 #else
   return textureLod(tInput, uv, 0.0);

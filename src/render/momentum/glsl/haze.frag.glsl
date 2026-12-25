@@ -1,4 +1,3 @@
-uniform sampler2D tWorld;
 uniform float uAspect;
 uniform float uTime;
 uniform vec2 uCenter;  // of the ship, in shares of the picture
@@ -27,6 +26,5 @@ void main() {
     float x = (d - uBubble.x) / WIDTH;
     off -= n * x * exp(-x * x) * uBubble.y * BEND.y;
   }
-  vec2 uv = vUv + off / vec2(uAspect, 1.0);
-  outColor = vec4(texture(tWorld, clamp(uv, vec2(0.0), vec2(1.0))).rgb, 1.0);
+  outColor = vec4(off / vec2(uAspect, 1.0), 0.0, 1.0);
 }

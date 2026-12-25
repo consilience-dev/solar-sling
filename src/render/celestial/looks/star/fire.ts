@@ -12,11 +12,12 @@ import {
   Vector3,
   type Vector4,
 } from 'three';
-import type { QualitySettings } from '@/contracts';
 import { makeRng } from '@/core/prng';
 import type { bodies } from '@/sim';
+import type { RenderContext } from '../../../core/types';
 import { flares } from '../../study/flares';
 import { blockOf, color, setDefines, sheet, value } from '../../study/places/sheet';
+import { borrowCubes, returnCubes, type StarCubes } from '../../study/star-cubes';
 import starFrag from '../../study/star-live.frag.glsl?raw';
 import { borrowVolume, returnVolume } from '../../study/volume';
 import type { Member } from '../../types';
@@ -73,7 +74,7 @@ const TUNING = {
   reach: 1.6,
   /** How fast its clock starts over, s: long, since the flames jump then. */
   clock: 3600,
-  steps: { high: { REACH: 8, SHELL: 20 }, low: { REACH: 4, SHELL: 10 } },
+  steps: { high: { REACH: 8, SHELL: 14 }, low: { REACH: 5, SHELL: 7 } },
 };
 
 export function paintOf(kelvin: number): Paint {
@@ -122,6 +123,7 @@ export class Fire {
   private readonly clock: IUniform<number> = value(0);
   private readonly uEye = value(new Vector3());
   private readonly uLight = value(TUNING.light);
+  private readonly cubes: StarCubes;
   private readonly arcs: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly block: Mesh;
   /** Its own way round, so that no two stars show the same face. */
@@ -134,18 +136,20 @@ export class Fire {
 
   constructor(
     private readonly star: Member,
-    quality: QualitySettings,
+    ctx: RenderContext,
   ) {
     const { body } = star;
     const paint = paintOf(body.kelvin ?? 5500);
     const rng = makeRng(body.seed ?? 1).fork('fire');
     this.own.set(rng.normal(), rng.normal(), rng.normal(), rng.normal()).normalize();
     const active = body.activity ?? 0.5;
+    this.cubes = borrowCubes(ctx);
     this.face = sheet(
       starFrag,
       {
         ...{ uEye: this.uEye, uClock: this.clock, uNoise: value(borrowVolume()) },
         ...{ uLight: this.uLight, uFlames: value(0.6 + 0.6 * active) },
+        ...this.cubes.uniforms,
         ...{ uDeep: value(paint.deep), uBase: value(paint.base), uHot: value(paint.hot) },
         ...{ uRim: value(paint.rim), uHolo: value(paint.holo) },
         uSpots: value(paint.spots * (0.4 + 0.6 * active)),
@@ -153,7 +157,7 @@ export class Fire {
       false,
       TUNING.steps.high,
     );
-    if (quality.tier === 'low') setDefines(this.face.material, TUNING.steps.low);
+    if (ctx.quality.tier === 'low') setDefines(this.face.material, TUNING.steps.low);
     this.block = blockOf(1);
     this.arcs = flares(1, TUNING.flares, paint.flare, this.clock);
     this.object.add(this.face.mesh, this.block, this.arcs);
@@ -163,6 +167,7 @@ export class Fire {
   update(camera: PerspectiveCamera, time: number, height: number): void {
     const { star, turn, back, spin, face, object, middle, uEye, toStar } = this;
     this.clock.value = time % TUNING.clock;
+    this.cubes.update(this.clock.value);
     turn.copy(this.own).premultiply(spin.setFromAxisAngle(star.axis, star.turn * time));
     back.copy(turn).invert();
     for (const ball of [this.block, this.arcs]) {
@@ -201,6 +206,7 @@ export class Fire {
       mesh.geometry.dispose();
       (mesh.material as ShaderMaterial | MeshBasicMaterial).dispose();
     }
+    returnCubes(this.cubes);
     returnVolume();
   }
 }

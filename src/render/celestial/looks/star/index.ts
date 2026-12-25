@@ -289,7 +289,7 @@ class StarPart implements Part {
     this.surface.renderOrder = TUNING.order.surface;
     if (isAlone) {
       this.surface.visible = false;
-      this.fire = new Fire(star, ctx.quality);
+      this.fire = new Fire(star, ctx);
       this.object.add(this.fire.object);
     }
     this.glow = make(
