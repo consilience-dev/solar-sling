@@ -18,17 +18,11 @@ export interface FlightData {
   /** Rings taken, and rings there are. Null in free flight, which counts nothing. */
   rings: { taken: number; of: number } | null;
   /**
-   * On a course where the ship charges at a star: how much it has, what the gate asks for (1 if it is not said), and what
-   * comes in now, a second. After a hit nothing comes in while the collector is folded. `takes` is what
-   * the line to a star uses up a second. It is shown in place of the rings.
+   * On a course where the ship charges at a star: how much it has, 1 being what the gate asks for, and what comes
+   * in now, as a share a second. After a hit nothing comes in while the collector is folded. `takes` is what
+   * the line to a star uses up, as a share a second. It is shown in place of the rings.
    */
-  charge?: {
-    level: number;
-    asks?: number;
-    light: number;
-    isFolded: boolean;
-    takes?: number;
-  } | null;
+  charge?: { level: number; light: number; isFolded: boolean; takes?: number } | null;
   /**
    * There too: the crossing to the next star with the charge there is now, in seconds aboard, or null while the gate
    * is shut. And how many of them each second in the light saves, or null in the dark. With `arrival`, which is the

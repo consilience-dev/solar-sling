@@ -98,7 +98,7 @@ export const MAPS: readonly MapPiece[] = [
     id: 'furnace',
     version: 2,
     name: 'The Furnace',
-    line: 'A star fed harder: gather high, where its glowing rings show, and turn low.',
+    line: 'A star fed harder: ride where its glowing rings show, for one lap or for two.',
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf'],

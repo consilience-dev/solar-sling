@@ -73,7 +73,6 @@ interface Shows {
   of: Signal<number>;
   /** 1 at the gate's mark, or null on a course with rings. */
   charge: Signal<number | null>;
-  asks: Signal<number>;
   /** Starlight comes in at this moment. */
   isLit: Signal<boolean>;
   /** What the line to a star takes from it, in words, or nothing. */
@@ -168,12 +167,11 @@ function placeOf(level: number): number {
 
 const Charge = ({
   level,
-  asks,
   isLit,
   isFolded,
   takes,
-}: Pick<Shows, 'isLit' | 'isFolded' | 'takes'> & { level: number; asks: number }) => {
-  const isOpen = level >= asks;
+}: Pick<Shows, 'isLit' | 'isFolded' | 'takes'> & { level: number }) => {
+  const isOpen = level >= 1;
   const label = isOpen ? 'gate open' : 'charge';
   return (
     <div class={`race-charge ${isLit.value ? 'is-lit' : ''} ${isOpen ? 'is-open' : ''}`}>
@@ -182,13 +180,13 @@ const Charge = ({
       </span>
       <span class="race-gauge">
         <span class="race-bar">
-          <i style={{ transform: `scaleX(${placeOf(level / asks)})` }} />
+          <i style={{ transform: `scaleX(${placeOf(level)})` }} />
         </span>
         {MARKS.slice(0, -1).map((at) => (
           <b key={at} style={{ left: `${100 * at}%` }} />
         ))}
       </span>
-      <span class="race-count">{chargeText(level, asks)}</span>
+      <span class="race-count">{chargeText(level)}</span>
     </div>
   );
 };
@@ -270,7 +268,6 @@ const Flight = ({ shows }: { shows: Shows }) =>
         ) : (
           <Charge
             level={shows.charge.value}
-            asks={shows.asks.value}
             isLit={shows.isLit}
             isFolded={shows.isFolded}
             takes={shows.takes}
@@ -318,7 +315,6 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     taken: signal(0),
     of: signal(0),
     charge: signal(null),
-    asks: signal(1),
     isLit: signal(false),
     takes: signal(''),
     light: signal(''),
@@ -417,7 +413,6 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       // The arrival says more than the crossing alone.
       const crossing = data.crossing && arrival === undefined ? crossingText(data.crossing) : null;
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
-      shows.asks.value = charge?.asks ?? 1;
       shows.isFolded.value = charge?.isFolded ?? false;
       shows.isLit.value = (charge?.light ?? 0) > 0;
       shows.takes.value = takesText(charge?.takes ?? 0);

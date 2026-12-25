@@ -6,6 +6,7 @@
 import type { GrooveSign, GrooveVerdict } from '@/render/momentum/groove-sign';
 import { map, type momentum } from '@/sim';
 import { bobOf, flyAhead, GROOVE_HIGH, type PathPoint, spotIn } from '@/sim/map';
+import { type Climb, isToSteady, type Lap } from './laps';
 import { bowlLine } from './loop';
 
 type Flight = Readonly<momentum.Flight>;
@@ -19,6 +20,8 @@ const TUNING = {
   sure: 0.97,
   /** How big the bounce is stands there for so long after the catch, s. */
   bounceTold: 1.2,
+  /** A ship that rises or falls slower than this is at the turn of its swing, cu/s. */
+  still: 12,
   /** It is looked for within so long: more than half a swing, s. */
   swing: 1.2,
 };
@@ -48,6 +51,7 @@ export function grooveOf(
   isBlocked: boolean,
   { invertPitch }: Hands,
   bounce: Bounce | null = null,
+  lap: Lap | null = null,
 ): GrooveSign | null {
   const { whirlpool: w, destination } = s.leg;
   if (!w || s.outcome !== null) return null;
@@ -60,13 +64,23 @@ export function grooveOf(
     const side = spotIn(w, destination).high < 0 ? -1 : 1;
     const back = side * dot(s.up, n);
     const next = high + lifts * TUNING.soon;
-    const isClear = !isBlocked && way !== null && isOver(s, way.places, side);
+    const isMissed = lap?.clears === false;
+    const isClear = !isMissed && !isBlocked && way !== null && isOver(s, way.places, side);
     const isTold = bounce !== null && s.t - bounce.t < TUNING.bounceTold;
+    const steadies = !isTold && !isClear && lap !== null && isToSteady(lap);
+    const swing = steadies ? lap.swing : null;
+    // Against the swing: down as the ship rises. At the turn of the swing there is nothing to push against.
+    const push = !steadies ? 1 : Math.abs(lifts) < TUNING.still ? 0 : -side * Math.sign(lifts);
     return {
-      ...{ ...base, next, crosses: null, isClear, bounce: isTold ? bounce.size : null },
+      ...{ ...base, next, crosses: null, isClear, bounce: isTold ? bounce.size : swing },
+      ...(steadies && { steadies }),
+      ...(isMissed && { isMissed }),
       verdict: next > GROOVE_HIGH ? 'high' : next < -GROOVE_HIGH ? 'low' : 'in',
       // A stick that is pulled back lifts the nose, unless the player has turned that round.
-      stick: isClear ? null : { right: side * dot(s.right, n), up: invertPitch ? back : -back },
+      stick:
+        isClear || push === 0
+          ? null
+          : { right: push * side * dot(s.right, n), up: push * (invertPitch ? back : -back) },
     };
   }
   if (!way || s.slingSeconds > 0 || wide > TUNING.from * w.rim) return null;
@@ -78,6 +92,14 @@ export function grooveOf(
   else if (next < -GROOVE_HIGH) verdict = 'low';
   else if (bobOf(s, next, falls) > TUNING.sure * GROOVE_HIGH) verdict = 'steep';
   return { ...base, next, crosses, verdict, isClear: null, stick: null };
+}
+
+/** The stick that lifts a held ship out of the bowl on the side of the gate, as the ship is rolled now. */
+export function climbOf(s: Flight): Climb {
+  const { whirlpool: w, destination } = s.leg;
+  if (!w) return { pitch: 1, yaw: 0 };
+  const side = spotIn(w, destination).high < 0 ? -1 : 1;
+  return { pitch: side * dot(s.up, w.normal), yaw: side * dot(s.right, w.normal) };
 }
 
 /** The bounce of a ship that a fed star has caught just now, flown ahead with the stick let go, or null at any other star. */

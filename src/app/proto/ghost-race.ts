@@ -137,7 +137,6 @@ export class GhostRace {
   private readonly taken = new Set<number>();
   /** The player's charge when it was last asked for. */
   private charge = 0;
-  private asks = 1;
   private marks = 0;
   private pastes = 0;
 
@@ -151,7 +150,6 @@ export class GhostRace {
   /** Call it with every new flight, also on the same course. */
   start(choice: ghosts.CourseChoice, { leg, tuning }: Pick<Flight, 'leg' | 'tuning'>): void {
     this.seconds = this.charge = this.marks = 0;
-    this.asks = map.asksOf(leg);
     this.slots.fill(null);
     this.taken.clear();
     this.tuning = tuning;
@@ -214,11 +212,11 @@ export class GhostRace {
   }
 
   /**
-   * In a system: the marks that the charge has passed since the last call, seldom more than one. Call it at every step
+   * In a system: the marks that the charge, in shares of what the gate asks for, has passed since the last call, seldom more than one. Call it at every step
    * or every frame of the flight, with the ship as it is. On a course of rings nothing ever comes.
    */
   splits({ charge, seconds }: Readonly<Pick<Flight, 'charge' | 'seconds'>>): SplitNews[] {
-    const passed = ghosts.marksBetween(this.charge, charge, this.asks);
+    const passed = ghosts.marksBetween(this.charge, charge);
     this.charge = charge;
     this.marks += passed.length;
     return passed.map((mark) => ({

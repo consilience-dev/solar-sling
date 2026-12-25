@@ -89,7 +89,7 @@ export function resultData({ report, flight, rivals, race, splits, canWatch }: E
     system: !isSystem
       ? null
       : {
-          charge,
+          charge: charge / asks,
           gate: report.seconds,
           splits: race.splits.map(({ name, seconds, gaps }) => ({
             name,

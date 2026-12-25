@@ -23,6 +23,10 @@ export interface GrooveSign {
   isClear: boolean | null;
   /** Just after the star has caught the ship: how far off the plane it will swing to each side with hands off, cu. */
   bounce: number | null;
+  /** The pilot is to steady the ship first: the arrow for the stick is against its swing. */
+  steadies?: boolean;
+  /** When the gate comes ahead on this lap the ship cannot clear the rim. */
+  isMissed?: boolean;
   /** Where the stick has to go to climb out, right and up as it lies in the hand, for the ship as it is rolled. */
   stick: { right: number; up: number } | null;
 }
@@ -80,7 +84,14 @@ export function bounceWords({ bounce, reach }: Pick<GrooveSign, 'bounce' | 'reac
 }
 
 /** What stands over the scale. */
-export function grooveWords({ verdict, isClear }: Pick<GrooveSign, 'verdict' | 'isClear'>): Says {
+export function grooveWords({
+  verdict,
+  isClear,
+  steadies,
+  isMissed,
+}: Pick<GrooveSign, 'verdict' | 'isClear' | 'steadies' | 'isMissed'>): Says {
+  if (isMissed) return { text: 'NOT THIS PASS', isGood: false };
+  if (steadies) return { text: 'STEADY IT', isGood: false };
   if (isClear !== null) return { text: isClear ? 'RIM CLEAR' : 'RIM AHEAD', isGood: isClear };
   return { text: SAYS[verdict], isGood: verdict === 'in' };
 }

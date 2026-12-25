@@ -9,6 +9,7 @@ import { map, type momentum } from '@/sim';
 import { flyAhead, isInReach, type PathPoint, STAR_HOLD, waitsFor } from '@/sim/map';
 import { type Flight, isStar, nearestTo } from './adapter';
 import { FLING } from './fling';
+import { type Climb, type Lap, lapOf } from './laps';
 
 const TUNING = {
   /** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
@@ -91,6 +92,8 @@ export class HeldAhead {
   isStar = false;
   /** What the held way runs into, and when by the clock of the map. */
   met: { t: number; what: 'star' | 'rock' | 'thick gas' } | null = null;
+  /** What this lap round a fed star comes to, or null anywhere else. */
+  lap: Lap | null = null;
   /** Why the star will let go, or has. */
   ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
@@ -99,10 +102,11 @@ export class HeldAhead {
   private most = 0;
   private since = 0;
 
-  update(s: Flight | null, dt: number): void {
+  /** `climb` is the stick that lifts a held ship out of a bowl. */
+  update(s: Flight | null, dt: number, climb: Climb = { pitch: 1, yaw: 0 }): void {
     const line = s?.sling ?? s?.hold;
     if (!s || !line) {
-      this.way = this.work = this.met = null;
+      this.way = this.work = this.met = this.lap = null;
       this.most = 0;
       return;
     }
@@ -130,6 +134,7 @@ export class HeldAhead {
       }
       this.work = null;
       this.way = this.told();
+      this.lap = lapOf(s, this.places, climb);
       return;
     }
   }

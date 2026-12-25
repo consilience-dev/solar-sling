@@ -80,7 +80,7 @@ export function flowOf({
   return { pays: net >= 0, piece: { from: Math.min(head, end), fill: Math.abs(end - head) } };
 }
 
-/** The same in words, rounded, so that they can be read: in hundredths a second where a gate asks for 1, or else in tenths. */
+/** The same in words: hundredths of what the gate asks for a second, rounded, so that they can be read. */
 export function flowWords(
   { light, hold, asks = 1 }: Readonly<Pick<Flying, 'light' | 'hold' | 'asks'>>,
   losing = 0,
@@ -92,18 +92,17 @@ export function flowWords(
   color: string;
 } | null {
   if (!hold) return null;
-  const round = asks === 1 ? TUNING.flow.round : 10;
-  const near = (rate: number) => round * Math.round((100 * rate) / round);
-  const said = (much: number) => (asks === 1 ? `${much}` : (much / 100).toFixed(1));
+  const { round } = TUNING.flow;
+  const near = (rate: number) => round * Math.round((100 * rate) / asks / round);
   const { round: step } = TUNING.speed;
   const slows = step * Math.round(lossOf(hold, losing) / step);
   const net = near(light - hold.cost);
   const sign = net > 0 ? '+' : net < 0 ? '-' : '';
   return {
-    gives: `+${said(near(light))}`,
-    takes: near(hold.cost) > 0 ? `-${said(near(hold.cost))}` : null,
+    gives: `+${near(light)}`,
+    takes: near(hold.cost) > 0 ? `-${near(hold.cost)}` : null,
     slows: slows > 0 ? `-${slows} SPEED` : null,
-    net: `${sign}${said(Math.abs(net))} A SECOND`,
+    net: `${sign}${Math.abs(net)} A SECOND`,
     color: net < 0 ? COLORS.takes : COLORS.gives,
   };
 }
@@ -140,7 +139,7 @@ export function slowed(
 export function dialShown({ charge, light, asks = 1 }: Readonly<Charging>): number {
   if (charge >= asks) return 0;
   const [from, to] = TUNING.light;
-  return charge / asks >= TUNING.stays ? 1 : clamp01((light - from) / (to - from));
+  return charge / asks >= TUNING.stays ? 1 : clamp01((light / asks - from) / (to - from));
 }
 
 /** The words beside it: how full the charge is, and for a moment that the gate is open. */
@@ -150,13 +149,10 @@ export function dialWords(
 ): { text: string; color: string } | null {
   // Never more than there is: 99.9% is not yet a gate.
   const { asks = 1 } = s;
-  if (s.charge < asks) {
-    const text =
-      asks === 1
-        ? `${Math.floor(100 * s.charge + 1e-9)}%`
-        : `${(Math.floor(10 * s.charge + 1e-9) / 10).toFixed(1)} OF ${asks.toFixed(1)}`;
-    return dialShown(s) > 0 ? { text, color: COLORS.shut } : null;
-  }
+  if (s.charge < asks)
+    return dialShown(s) > 0
+      ? { text: `${Math.floor((100 * s.charge) / asks + 1e-9)}%`, color: COLORS.shut }
+      : null;
   return openFor < TUNING.open.words ? { text: 'GATE OPEN', color: COLORS.open } : null;
 }
 

@@ -27,17 +27,28 @@ describe('what a pilot is told near the gate', () => {
     expect(hints.see(at(-5 * radius, 0), true, null, 0.1)).toBeNull();
   });
 
-  it('says nothing to a ship that goes through, turns away in front, passes far off, or finds it shut', () => {
+  it('says nothing to a ship that goes through, turns away in front or passes far off', () => {
     const passes: [number, number, boolean][] = [
       [5, radius - 5, true],
       [-10, radius + 16, true],
       [5, 6 * radius, true],
-      [5, radius + 16, false],
     ];
     for (const [past, side, isOpen] of passes) {
       const hints = new Hints();
       hints.see(at(-20, side), isOpen, null, 0.1);
       expect(hints.see(at(past, side), isOpen, null, 0.1)).toBeNull();
+    }
+  });
+
+  it('tells a ship that comes through a shut gate why nothing happens, for a while', () => {
+    for (const side of [0, radius + 16]) {
+      const hints = new Hints();
+      expect(hints.see(at(-20, side), false, null, 0.1)).toBeNull();
+      expect(hints.see(at(5, side), false, null, 0.1)).toContain('The gate is shut');
+      for (let i = 0; i < 25; i++)
+        expect(hints.see(at(30 + 50 * i, side), false, null, 0.1)).toContain('shut');
+      for (let i = 0; i < 10; i++) hints.see(at(2000, side), false, null, 0.1);
+      expect(hints.see(at(2000, side), false, null, 0.1)).toBeNull();
     }
   });
 
@@ -49,7 +60,6 @@ describe('what a pilot is told near the gate', () => {
 
   it('says nothing to a ship that was beyond the gate before it opened', () => {
     const hints = new Hints();
-    hints.see(at(-20, radius + 16), false, null, 0.1);
     hints.see(at(5, radius + 16), false, null, 0.1);
     expect(hints.see(at(30, radius + 16), true, null, 0.1)).toBeNull();
     expect(hints.see(at(60, radius + 16), true, null, 0.1)).toBeNull();

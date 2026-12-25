@@ -65,13 +65,13 @@ export function copyOf(s: Readonly<Visitor>): Visitor {
 
 /**
  * Where the ship goes from here with hands off but for a held drift, and so with the sling let go, by the rules it flies by, one place after the other, so that the work
- * can be spread over several frames. With `held` the pilot goes on holding that, such as the sling. It begins at the ship as it is at the first `next` and ends after `seconds`, or
+ * can be spread over several frames. With `held` the pilot goes on holding that, such as the sling, or does as it says for each moment, s from now. It begins at the ship as it is at the first `next` and ends after `seconds`, or
  * where the ship runs into something or reaches the destination. The ship is not touched.
  */
 export function* flyAhead(
   s: Readonly<Visitor>,
   seconds: number,
-  held: Partial<ShipInput> = {},
+  held: Partial<ShipInput> | ((seconds: number) => Partial<ShipInput>) = {},
 ): Generator<PathPoint> {
   const ahead = copyOf(s);
   const place = (steps: number): PathPoint => {
@@ -80,7 +80,10 @@ export function* flyAhead(
     return { x, y, z, seconds: steps * STEP_SECONDS, charge, ...(line && { pull: line.pull }) };
   };
   yield place(0);
-  const hands = { ...handsOff(s), ...held };
+  const still = handsOff(s);
+  const always = typeof held === 'function' ? null : { ...still, ...held };
+  const handsAt = (seconds: number): ShipInput =>
+    always ?? { ...still, ...(held as (t: number) => Partial<ShipInput>)(seconds) };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   let isHit = false as boolean;
@@ -88,7 +91,7 @@ export function* flyAhead(
   let end: Pick<PathPoint, 'ends'> = {};
   for (let i = 1; i <= steps && !isOver; i++) {
     const { hold } = ahead;
-    const from = flyMap(ahead, hands, (event) => {
+    const from = flyMap(ahead, handsAt((i - 1) * STEP_SECONDS), (event) => {
       if (event.type === 'crash') {
         isOver = isHit = true;
       }

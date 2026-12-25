@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
+import { arrivalSeconds, crossingAhead, crossingSeconds, lightYearsFor } from './crossing';
 
 describe('The crossing ahead', () => {
   it('takes the seconds of the planner’s table for 4 light-years', () => {
@@ -30,10 +30,13 @@ describe('The crossing ahead', () => {
     expect(crossingAhead({ charge: 4, light: 0.3 }).rate).toBeLessThan(1);
   });
 
-  it('counts the charge that the ship truly carries where a gate asks for more', () => {
-    expect(crossingAhead({ charge: 2, light: 1 }, undefined, 2.8).seconds).toBeNull();
-    expect(crossingAhead({ charge: 3, light: 1 }, undefined, 2.8).seconds).toBe(crossingSeconds(3));
-    expect(arrivalSeconds(5, 0.1, 2.8)).toBe(5 + crossingSeconds(2.8));
-    expect(crossingSeconds(2.8)).toBeLessThan(crossingSeconds(1));
+  it('goes farther where a gate asks for more', () => {
+    // Such a gate stands before a longer crossing, and its mark is the same share of that crossing's full burn.
+    expect([lightYearsFor(2.8), lightYearsFor(7.3)].map(Math.round)).toEqual([12, 31]);
+    expect(arrivalSeconds(5, 0.1, 7.3)).toBe(5 + crossingSeconds(1, lightYearsFor(7.3)));
+    expect(arrivalSeconds(5, 14.6, 7.3)).toBe(5 + crossingSeconds(2, lightYearsFor(7.3)));
+    // The full burn takes 8.1 s of the ship's time over 4.2 light-years and 8.9 over 31, by the physicists.
+    expect(crossingSeconds(40)).toBeCloseTo(8.1, 1);
+    expect(crossingSeconds(40, lightYearsFor(7.3))).toBeCloseTo(8.9, 1);
   });
 });

@@ -65,11 +65,11 @@ import {
   ROW,
   tipOf,
 } from './courses';
-import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
+import { arrivalSeconds, crossingAhead, crossingSeconds, lightYearsFor } from './crossing';
 import { FlingMeter, throwAhead, withTrueGas } from './fling';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
-import { type Bounce, bounceOf, grooveLine, grooveOf } from './groove';
+import { type Bounce, bounceOf, climbOf, grooveLine, grooveOf } from './groove';
 import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
@@ -262,12 +262,15 @@ const share = (w: number): number => Math.tanh(w);
 const chargeOf = (s: Readonly<Flight>): Readout['charge'] =>
   ghosts.isSystem(s.leg)
     ? {
-        ...{ level: s.charge, asks: map.asksOf(s.leg), light: s.light },
-        ...{ isFolded: s.folded > 0, takes: s.hold?.cost ?? 0 },
+        ...{ level: s.charge / map.asksOf(s.leg), light: s.light / map.asksOf(s.leg) },
+        ...{ isFolded: s.folded > 0, takes: (s.hold?.cost ?? 0) / map.asksOf(s.leg) },
       }
     : null;
 
-const aheadOf = (s: Readonly<Flight>) => crossingAhead(s, undefined, map.asksOf(s.leg));
+const aheadOf = ({ charge, light, leg }: Readonly<Flight>) => {
+  const asks = map.asksOf(leg);
+  return crossingAhead({ charge: charge / asks, light: light / asks }, lightYearsFor(asks));
+};
 
 /** The numbers of a flight for the display. */
 const readout = (s: Readonly<Flight>, crossing: Readout['crossing']): Readout => ({
@@ -914,10 +917,15 @@ class Page {
             rim !== null,
             { invertPitch: this.settings.invertPitch },
             this.bounce,
+            this.heldAhead.lap,
           )
         : null;
     this.view.setGroove(this.groove);
-    this.heldAhead.update(this.isTest && isFlying && !this.loading ? this.flight : null, dt);
+    this.heldAhead.update(
+      this.isTest && isFlying && !this.loading ? this.flight : null,
+      dt,
+      climbOf(this.flight),
+    );
     this.view.setHeld(this.heldAhead.way);
     const canThrow = this.isTest && isFlying && !this.loading;
     this.view.setThrow(canThrow ? throwAhead(this.flight, toModel(this.hands)) : null);
@@ -972,11 +980,17 @@ class Page {
     const flings = this.flight.tuning.slingFling && sling ? this.fling.holding() : null;
     if (flings) return calm(flings);
     const ends = way?.endsIn ?? null;
+    if (hold && this.groove?.isMissed)
+      return calm('Not this pass: the swing takes you into the rim. Hold on for another lap');
     const isClear = hold ? this.groove?.isClear : null;
     // Whoever is on the way out lets the star go, and need not be told that it will.
     if (isClear && (ends === null || why === 'high') && !this.isShutOut())
       return calm('The rim is clear. Let go when the white mark is on the gate');
     if (ends === null || ends > TUNING.gripTold) {
+      if (this.groove?.steadies)
+        return calm(
+          `The ${this.controls.device === 'pad' ? 'stick' : 'nose'} against the swing steadies it: follow the arrow`,
+        );
       if (hold?.isSliding) return calm('Too fast to hold this low');
       if (isClear === false)
         return calm(
@@ -1272,15 +1286,17 @@ class Page {
       if (!s.leg.whirlpool && this.coach.explain(isFirst ? 'charge' : 'flyFree'))
         this.hud.toast(isFirst ? CHARGE_TOAST : FREE_TOAST, now, TUNING.chargeToast);
     }
+    const asks = map.asksOf(s.leg);
+    const share = s.charge / asks;
     for (const { name, gaps } of this.race.splits({
-      charge: s.charge,
+      charge: share,
       seconds: momentum.clockOf(s),
     })) {
       // A doubling saves one level of the crossing.
-      const asks = map.asksOf(s.leg);
-      const level = asks * 2 ** Math.floor(Math.log2(s.charge / asks));
+      const level = 2 ** Math.floor(Math.log2(share));
+      const far = lightYearsFor(asks);
       const saved =
-        level > asks ? { saved: crossingSeconds(level / 2) - crossingSeconds(level) } : {};
+        level > 1 ? { saved: crossingSeconds(level / 2, far) - crossingSeconds(level, far) } : {};
       this.hud.notice({ kind: 'split', name, gap: gaps[0], ...saved });
     }
   }

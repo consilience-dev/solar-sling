@@ -126,7 +126,7 @@ const shipText = ({ sling, driftRemoved }: Readonly<FlightReport>): string =>
 
 /** In a system: the charge, and the time that counts, which goes on to the next star. */
 const chargeText = (r: Readonly<FlightReport>, charge: number): string =>
-  `charge ${charge.toFixed(2)}${r.outcome === 'arrived' ? `, next star at ${one(arrivalSeconds(r.seconds, charge, r.asks))} s` : ''}`;
+  `charge ${(charge / r.asks).toFixed(2)}${r.outcome === 'arrived' ? `, next star at ${one(arrivalSeconds(r.seconds, charge, r.asks))} s` : ''}`;
 
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {

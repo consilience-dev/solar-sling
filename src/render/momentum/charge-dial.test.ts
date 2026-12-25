@@ -177,14 +177,14 @@ it('says beside a fed star whether its rings shine on the ship, or behind its li
   expect(givenBy('+20', undefined, { x: 0, y: 0, z: 0 }).gives).toBe('+20');
 });
 
-it('keeps the unit of the charge at a gate that asks for more, and says how much of how much there is', () => {
+it('counts in shares of what the gate asks for', () => {
   const dial = new ChargeDial();
   const shut = drawn(dial, 1.4, 0.5, 1 / 60, dear);
-  expect(shut.words).toEqual(['1.4 OF 2.8']);
+  expect(shut.words).toEqual(['50%']);
   expect(shut.hoops.at(-1)!.fill).toBeCloseTo(0.5);
-  expect(drawn(dial, 2.79, 0.5, 1 / 60, dear).words).toEqual(['2.7 OF 2.8']);
+  expect(drawn(dial, 2.79, 0.5, 1 / 60, dear).words).toEqual(['99%']);
   expect(drawn(dial, 2.81, 0.5, 1 / 60, dear).words).toEqual(['GATE OPEN']);
   const hold = { cost: 0 } as NonNullable<momentum.FlightState['hold']>;
-  expect(flowWords({ light: 3.87, hold, asks: 7.3 })!.gives).toBe('+3.9');
+  expect(flowWords({ light: 3.87, hold, asks: 7.3 })!.gives).toBe('+55');
   expect(flowOf({ charge: 1.4, light: 1, hold, asks: 2.8 })!.piece.fill).toBeCloseTo(0.6 / 2.8);
 });

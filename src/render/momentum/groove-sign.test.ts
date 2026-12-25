@@ -40,6 +40,12 @@ it('says in words how the ship comes to the ring, and once it is held only wheth
   expect(grooveWords({ ...base, verdict: 'in', isClear: false }).isGood).toBe(false);
 });
 
+it('says that the ship is to be steadied while the arrow points against its swing', () => {
+  const sign = { verdict: 'in', isClear: false, steadies: true, bounce: 17 } as const;
+  expect(drawn(sign).words.toSorted()).toEqual(['BOUNCE 17', 'STEADY IT']);
+  expect(grooveWords({ ...base, ...sign, isMissed: true }).text).toBe('NOT THIS PASS');
+});
+
 it('says how big the bounce is just after the catch, and shows it on the scale', () => {
   const held = { ...base, isClear: false };
   expect(bounceWords({ ...held, bounce: 15.2 })).toEqual({ text: 'BOUNCE 15', isGood: false });

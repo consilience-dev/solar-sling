@@ -98,6 +98,10 @@ describe('the result of a flight', () => {
       ],
     });
     expect(seconds - 41).toBeCloseTo(11.9, 1);
+    // Where the gate asks for more it is said in shares of that, over the longer crossing.
+    const dear = resultData({ ...ended, report: { ...report, charge: 14.6, asks: 7.3 } });
+    expect(dear.system!.charge).toBeCloseTo(2, 6);
+    expect(dear.seconds - 41).toBeGreaterThan(seconds - 41);
     // The par is a time at the gate, and the least charge that opens it.
     expect(par!.seconds - 46.875).toBeCloseTo(16.8, 1);
   });
