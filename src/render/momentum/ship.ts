@@ -181,7 +181,7 @@ export class TumblingShip {
     roll.done = Math.min(1, roll.done + dt / TUNING.roll.seconds);
     barrelRoll(pose.attitude, roll.way, roll.done, spin);
     const all = Array.isArray(stars) ? stars : [stars];
-    this.dressed?.update(p, spin, s.thrusting, time, dt, all[0]);
+    this.dressed?.update(p, spin, s.thrusting && !pose.gravity, time, dt, all[0]);
     this.object.matrix
       // The model pitches its nose up by itself, for the old flight. Here the nose is where the ship points.
       .makeRotationFromQuaternion(this.level.copy(this.body.quaternion).invert().premultiply(spin))

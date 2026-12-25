@@ -21,14 +21,15 @@ const TUNING = {
   ship: [-4.2, -2.6, -12],
   way: { cloud: [0.1, 0.04, -1], ring: [0.12, 0.04, -1], galaxy: [0.1, 0.04, -1] },
   /** From how far to how near the ship flies, in shares of the distance that it is drawn for, and how long there and back takes, s. */
-  flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.34], galaxy: [-0.7, 0.42], period: 80 },
+  flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.26], galaxy: [-0.7, 0.42], period: 80 },
   /** The cloud whose shapes come closest to picture 11. */
   seed: { cloud: 3, ring: 0 },
   /** The band of our own galaxy is dimmed behind the ring and the galaxy, as in pictures 12 and 13: what is left, and the dark it sinks into. */
   dim: { left: 0.2, dark: [0.0015, 0.003, 0.012], order: -960, radius: 50 },
   drift: 0.05,
   pole: [0.3, 0.55, 0.78],
-  away: 2.2,
+  /** In radii of its disc: immense and far away, and three times as large to compare. */
+  away: { galaxy: 6.6, large: 2.2 },
   /** Slices painted between two rests of the page. */
   slices: 2,
 } as const;
@@ -115,7 +116,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
   };
 }
 
-async function galaxy({ ctx }: Kit): Promise<Shown> {
+async function galaxy(away: number, { ctx }: Kit): Promise<Shown> {
   const baker = new DeepBaker(ctx);
   const map = new GalaxyMap(ctx, baker, new Vector3(3, 1, 4));
   await painted(
@@ -124,7 +125,7 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
   );
   const way = v3(TUNING.way.galaxy).normalize();
   const it = new DeepGalaxy(ctx, map, {
-    ...{ way, away: TUNING.away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },
+    ...{ way, away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },
   });
   it.shown = 1;
   const there = flight();
@@ -136,7 +137,7 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
     update({ time }) {
       it.moved
         .copy(way)
-        .multiplyScalar(TUNING.away * MathUtils.lerp(...TUNING.flight.galaxy, there(time)));
+        .multiplyScalar(away * MathUtils.lerp(...TUNING.flight.galaxy, there(time)));
       it.update(0);
     },
   };
@@ -145,5 +146,11 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
 export default [
   { id: 'cloud', name: 'Nebula', order: 6, make: (kit) => nebula('cloud', kit) },
   { id: 'nebring', name: 'Blue ring nebula', order: 7, make: (kit) => nebula('ring', kit) },
-  { id: 'galaxy', name: 'Galaxy', order: 8, make: galaxy },
+  { id: 'galaxy', name: 'Galaxy', order: 8, make: (kit) => galaxy(TUNING.away.galaxy, kit) },
+  {
+    id: 'galaxylarge',
+    name: 'Galaxy, large',
+    order: 8.5,
+    make: (kit) => galaxy(TUNING.away.large, kit),
+  },
 ] satisfies PlaceDef[];

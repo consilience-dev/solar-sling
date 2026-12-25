@@ -16,6 +16,7 @@ Elsewhere, call `createCruiseSky(backdrop, ctx)`. Then `update(frame, progress)`
 2. A 64-pixel preview is ready at once. The start of the leg, then its end, follow in strips, one strip per frame. `progress` blends the two.
 3. `glsl/shade.glsl` turns the physics into light for each pixel at its Doppler factor. At speed nothing is hand-animated.
 4. `stars.ts` is one draw call. Far stars follow the shape of the galaxy. Near stars live in a grid of cells that moves with the ship, and a recycled cell gets new places for its stars.
+5. `half.ts` works out the colours of the painted sky at half size just before the frame. The painted sky has no detail that needs more, and it is the costly part.
 
 ## Kinds of place
 

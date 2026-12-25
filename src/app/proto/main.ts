@@ -531,6 +531,7 @@ class Page {
       else if (command === 'mute')
         this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
       else if (command === 'frames') this.showFrames = !this.showFrames;
+      else if (command === 'fire') this.hud.toast(this.ships.nextFire(), now);
       else if (command.startsWith('ship')) {
         if (HAS_SHIPS)
           this.ships

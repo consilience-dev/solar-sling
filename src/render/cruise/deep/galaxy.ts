@@ -34,8 +34,13 @@ const DEFINES = {
   ...MAP,
   THIN: '0.012',
   DUST: '1.15',
-  STAR_CELL: '9.0',
-  STAR_GAIN: '0.55',
+  /** Least pixels between two stars, how many sizes of them there are, and their light. */
+  STAR_CELL: '5.0',
+  STAR_SIZES: '4',
+  STAR_GAIN: '0.5',
+  /** Least and most of the fine threads in the light of the arms and in their dust. */
+  SILK: 'vec2(0.45, 2.6)',
+  SOOT: 'vec2(0.7, 0.8)',
   HIDE: '5.0',
   HEAT: '6500.0',
 };
@@ -49,8 +54,10 @@ export const GALAXY_COLORS = {
 /** The painted map of one kind of spiral. Many galaxies can use it, each seen from its own side. */
 export class GalaxyMap {
   readonly baking: Baking;
+  readonly grain;
   constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3, detail = 1) {
     const size = Math.round(TUNING.size[ctx.quality.tier] * detail);
+    this.grain = baker.grain.texture;
     this.baking = baker.bake({
       ...{ name: 'deep-galaxy', order: BAKE_ORDER.later, ms: TUNING.ms },
       ...{ frag: bakeFrag, width: size, height: size, count: 1, tiles: TUNING.tiles },
@@ -102,6 +109,7 @@ export class DeepGalaxy {
     this.heart = look.way.clone().multiplyScalar(look.away);
     this.uniforms = {
       uMap: { value: map.baking.target.texture },
+      uGrain: { value: map.grain },
       uFrame: { value: frame },
       uEye: { value: new Vector3() },
       uFade: { value: 1 },

@@ -31,11 +31,11 @@ const TUNING = {
   samples: 4,
   /** What is painted, for each unit of the sum. A long smear is faint. */
   gain: '1.8',
-  /** The finest level is painted in so many strips a side, since it is most of the work. */
+  /** The finest level is painted in so many strips a side, since it is most of the work, and each other in a quarter. */
   strips: 48,
   /** A side no larger than this is there from the start. */
   first: 192,
-  cost: 2.5,
+  cost: 5,
   /** Finer levels come in over so long, s each. */
   blend: 0.5,
 };
@@ -46,13 +46,14 @@ interface Slice {
   strip: number;
 }
 
+const stripsOf = (level: number) => Math.max(1, Math.floor(TUNING.strips / 4 ** level));
+
 /** Everything there is to paint, from coarse to fine, so that a star can be shown early. */
 export function slices(levels: number): Slice[] {
   const all: Slice[] = [];
   for (let level = levels - 1; level >= 0; level--)
     for (let side = 0; side < 6; side++)
-      for (let strip = 0; strip < (level === 0 ? TUNING.strips : 1); strip++)
-        all.push({ level, side, strip });
+      for (let strip = 0; strip < stripsOf(level); strip++) all.push({ level, side, strip });
   return all;
 }
 
@@ -114,14 +115,13 @@ export class StarThreads {
         const { target } = this;
         const wide = Math.max(1, this.size >> level);
         const [most, least] = TUNING.grains as [number, number];
-        const isWhole = level > 0;
-        const high = isWhole ? wide : wide / TUNING.strips;
+        const high = wide / stripsOf(level);
         own.uSide.value = side;
         own.uTexel.value = 2 / wide;
         own.uGrains.value = Math.max(least, ((most / TUNING.size.fine) * this.size) / 2 ** level);
         own.uStride.value = TUNING.stride / own.uGrains.value;
         target.viewport.set(0, 0, wide, wide);
-        target.scissor.set(0, isWhole ? 0 : strip * high, wide, high);
+        target.scissor.set(0, strip * high, wide, high);
         target.scissorTest = true;
         renderer.setRenderTarget(target, side, level);
         renderer.render(this.quad, eye);

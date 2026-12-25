@@ -40,7 +40,7 @@ void cloud(vec2 q, float z) {
   float outer = exp(-pow((r - 0.92) / 0.16, 2.0)) * smoothstep(1.5, 1.35, r);
   float inner = exp(-pow(r / 0.42, 2.0));
   float share = 64.0 / float(STEPS);
-  light += through * share * shell * mix(uHot, uWarm, smoothstep(0.60, 0.78, r)) * (0.03 + 2.6 * knot * knot * knot + 0.45 * comb * comb) * 0.105;
+  light += through * share * shell * mix(uHot, uWarm, smoothstep(0.60, 0.78, r)) * (0.01 + 1.6 * knot * knot * knot + 5.0 * pow(knot, 8.0) + 0.45 * comb * comb) * 0.105;
   light += through * share * outer * mix(uWarm * vec3(0.79, 0.46, 1.0), uCool, smoothstep(0.80, 1.05, r)) * comb * comb * comb * (0.15 + 1.9 * knot * knot) * 0.07;
   light += through * share * inner * uCool * (0.06 + 1.5 * knot * knot) * 0.034;
   through *= exp(-0.018 * share * (shell + 0.4 * outer));

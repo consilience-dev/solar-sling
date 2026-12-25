@@ -25,18 +25,14 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { STAR_LAYER, toSharp } from '../core/sharp';
+import { STAR_LAYER, toFront, toSharp } from '../core/sharp';
 import type { LightInfo } from '../core/types';
-import type { Drive } from '../ship/study/hull';
-import { createFlightPose, type FlightPose } from './pose';
+import type { Engines, StyleId } from '../ship/engines';
+import { Wake } from '../ship/engines/wake';
 
 const TUNING = {
   /** As large as the saucer of today, whose rim is a little wider than 1. */
   scale: 2.6,
-  /** How far behind its middle the engines end, in the model's own size. */
-  tail: 1,
-  /** How fast the engine follows the thrust, 1/s. */
-  push: 9,
   mirror: {
     size: 256,
     /** One side of the surroundings is drawn anew in every so many frames, so that no frame has much to do. */
@@ -81,13 +77,6 @@ export function joined(model: Group): Group {
       material.envMapIntensity =
         (o.userData.mirrors as number | undefined) ??
         TUNING.mirror.paint + TUNING.mirror.metal * material.metalness;
-    if (o.userData.isApart) {
-      const apart = new Mesh(o.geometry, material);
-      apart.applyMatrix4(o.matrixWorld);
-      apart.renderOrder = TUNING.order + o.renderOrder;
-      out.add(apart);
-      return;
-    }
     const plain = (o.geometry as BufferGeometry).clone().applyMatrix4(o.matrixWorld);
     const part = plain.index ? plain.toNonIndexed() : plain;
     for (const name of Object.keys(part.attributes))
@@ -128,7 +117,9 @@ function reachOf(hull: Group): number {
 export class DressedHull {
   readonly object = new Group();
   private readonly hull: Group;
-  private readonly drive: Drive;
+  readonly engines: Engines;
+  /** The light along the way that was flown. */
+  readonly wake: Wake;
   private readonly key: DirectionalLight;
   private readonly back: DirectionalLight;
   private readonly target: WebGLCubeRenderTarget;
@@ -138,17 +129,23 @@ export class DressedHull {
   private seen: WebGLRenderTarget | null = null;
   private frames = 0;
   private readonly way = new Vector3();
-  private readonly behind = createFlightPose();
-  private readonly position = new Vector3();
 
   constructor(
     build: () => Group,
     private readonly renderer: WebGLRenderer,
   ) {
     const model = build();
-    this.drive = model.userData.drive as Drive;
-    this.drive.uPush.value = 0;
+    this.engines = model.userData.engines as Engines;
+    this.engines.uniforms.uPush.value = 0;
+    // They are few draws already, and need the axes they were made in.
+    this.engines.object.removeFromParent();
     this.hull = joined(model);
+    this.engines.object.traverse((o) => {
+      if (o instanceof Mesh && o.material.transparent) o.renderOrder += TUNING.order;
+    });
+    this.engines.setScale(TUNING.scale);
+    this.hull.add(this.engines.object);
+    this.wake = new Wake(this.engines, TUNING.scale);
     this.hull.scale.setScalar(TUNING.scale);
     this.object.name = 'dressed-hull';
     const { key, rim, mirror, lamps } = TUNING;
@@ -157,7 +154,14 @@ export class DressedHull {
     this.back = new DirectionalLight(rim.color, rim.power);
     this.back.position.fromArray(rim.way);
     // They shine toward the middle of the group, wherever the ship is.
-    this.object.add(this.hull, this.key, this.key.target, this.back, this.back.target);
+    this.object.add(
+      this.hull,
+      toFront(this.wake.object),
+      this.key,
+      this.key.target,
+      this.back,
+      this.back.target,
+    );
     this.target = new WebGLCubeRenderTarget(mirror.size, {
       ...{ type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter },
     });
@@ -192,17 +196,16 @@ export class DressedHull {
   update(
     at: Vector3,
     attitude: Quaternion,
-    isPushing: boolean,
+    push: boolean | number,
     time: number,
     dt: number,
     star: LightInfo | undefined,
   ): void {
-    const { drive, key, object, way } = this;
+    const { engines, key, object, way } = this;
     object.position.copy(at);
     this.hull.quaternion.copy(attitude);
-    drive.uTime.value = time;
-    drive.uPush.value +=
-      ((isPushing ? 1 : 0) - drive.uPush.value) * (1 - Math.exp(-TUNING.push * dt));
+    engines.update(time, Number(push), dt);
+    this.wake.update(at, attitude, dt);
     const { power, least } = TUNING.key;
     if (star) {
       way.copy(star.position).sub(at).normalize();
@@ -217,11 +220,13 @@ export class DressedHull {
     this.key.visible = this.back.visible = on;
   }
 
-  /** The flight as seen from between the engines, where the ribbon of light begins. */
-  tail(pose: FlightPose): FlightPose {
-    const { behind, position } = this;
-    position.copy(pose.position).addScaledVector(pose.nose, -TUNING.tail * TUNING.scale);
-    return Object.assign(behind, pose, { position });
+  /** The engines flare up: the ship was kicked forward. */
+  boost(): void {
+    this.engines.boost();
+  }
+
+  setStyle(style: StyleId): void {
+    this.engines.setStyle(style);
   }
 
   /** What its metal mirrors, for other metal near by. */
@@ -264,6 +269,8 @@ export class DressedHull {
 
   dispose(): void {
     this.object.removeFromParent();
+    this.engines.dispose();
+    this.wake.dispose();
     for (const o of [...this.hull.children, ...this.lamps]) {
       if (!(o instanceof Mesh)) continue;
       o.geometry.dispose();
