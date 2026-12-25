@@ -16,8 +16,11 @@ const LEAD = 60;
 /** Frames kept so that a picture can be taken before an event. */
 const BEFORE = 120;
 const SEED = 3;
-/** The prototype's budget for a MacBook. */
-const MAX_DRAW_CALLS = 60;
+/**
+ * The prototype's budget for a MacBook was 60. What flies near the ship is drawn once more over the hull, which is up to 20
+ * small ones more. The whole game may take 300.
+ */
+const MAX_DRAW_CALLS = 80;
 const MAX_TRIANGLES = 400_000;
 
 export interface Take {
