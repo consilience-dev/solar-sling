@@ -21,6 +21,10 @@ const ctx = {
   shared: { uTime: { value: 0 }, uResolution: { value: { x: 1000, y: 640 } } },
   glsl: (x: string) => x,
   registerChunk: () => {},
+  quality: { tier: 'high' },
+  renderer: { domElement: { addEventListener() {} } },
+  // Everything is painted already.
+  bakes: { add: () => ({ isDone: true, want() {}, finish() {}, again() {}, cancel() {} }) },
 } as unknown as RenderContext;
 const still = { vx: 0, vy: 0, vz: 0 };
 const base = { ...momentum.makeLeg(3), rocks: [], wisps: [], orbs: [] };
@@ -185,7 +189,10 @@ describe('the star of a race map', () => {
   it('is drawn as the stars of the systems are, and not as the old one', () => {
     const at = { x: 5, y: 0, z: 9, radius: 100, kind: 'star', rock: 0 };
     const star = new LandmarkStar(ctx, at, base);
-    star.update(new PerspectiveCamera(), 1);
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, 0, 500);
+    camera.updateMatrixWorld();
+    star.update(camera, 1);
     const names: string[] = [];
     star.object.traverse((o) => {
       const { material } = o as Mesh<BufferGeometry, ShaderMaterial>;
