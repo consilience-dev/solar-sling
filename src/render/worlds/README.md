@@ -25,6 +25,8 @@ pixel, fewer the farther it is. If it is too slow, lower the layer counts in the
 
 ## Large black holes
 
+The flight has the newer hole of `../celestial/hole` instead. This one is left on the demo page.
+
 `HeavyHole` (`hole.ts`) is a hole that is flown past closely. It uses the light paths of `../bodies/blackhole` in their
 near version (`NEAR` in the shaders, the `near` argument of `createBlackHoleView`), which differs from the one on the map:
 

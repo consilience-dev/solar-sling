@@ -12,7 +12,10 @@ import { crowdOf, type Fineness } from './nets';
 
 /** All rocks of some shapes in one pass: one draw for each net, with a list of the rocks that need it. */
 export class Crowd {
-  private readonly parts: { mesh: Mesh<InstancedBufferGeometry>; list: InstancedBufferAttribute }[];
+  private readonly parts: {
+    mesh: Mesh<InstancedBufferGeometry>;
+    list: InstancedBufferAttribute;
+  }[];
   private readonly counts: number[];
   triangles = 0;
 
@@ -55,7 +58,8 @@ export class Crowd {
   /** Hands the lists over to the graphics card. */
   finish(): void {
     this.triangles = 0;
-    this.parts.forEach(({ mesh, list }, i) => {
+    this.parts.forEach((part, i) => {
+      const { mesh, list } = part;
       const n = this.counts[i]!;
       mesh.visible = n > 0;
       mesh.geometry.instanceCount = n;
@@ -68,7 +72,8 @@ export class Crowd {
   }
 
   dispose(): void {
-    for (const { mesh } of this.parts) {
+    for (const part of this.parts) {
+      const { mesh } = part;
       mesh.geometry.dispose();
       (mesh.material as ShaderMaterial).dispose();
     }

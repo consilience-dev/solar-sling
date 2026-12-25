@@ -109,7 +109,7 @@ export default [
   nebula('cloud', 'near', [0.05, -0.03, 0.4]),
   nebula('ring', 'far', [0, 0, 0]),
   nebula('ring', 'near', [0.05, -0.03, 0.4]),
-  ...[1, 2, 3, 4, 5, 6].map((n) => nebula('cloud', `seed${n}`, [0, 0, 0], n, 0.13)),
+  ...[1, 2, 3, 4, 5, 6].map((n) => nebula('cloud', `seed${n}`, [0, 0, 0], n, 0.3)),
   galaxy('far', 0, TUNING.pole),
   galaxy('near', 0.66, TUNING.pole),
   galaxy('small', -5, TUNING.pole),

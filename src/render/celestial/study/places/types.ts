@@ -35,6 +35,8 @@ export interface Shown {
   fov: number;
   /** Where the ship hangs, in the axes of the camera. */
   ship: Vector3;
+  /** The ship flies straight ahead, its tail to us, instead of showing its side. */
+  isStraight?: boolean;
   /** The painted sky of the game stands behind it. Without, the place draws all of the sky itself. */
   hasSky: boolean;
   /** The system of the game that is behind it, from `exhibits.ts`, and whether its bodies are seen. */

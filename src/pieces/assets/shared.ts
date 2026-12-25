@@ -70,6 +70,7 @@ export const SHARED: readonly Picture[] = [
   ),
   shared('common', 'Common sums of the shaders', 'Small functions that most shaders use.', [
     'render/shaders/common.glsl',
+    'render/shaders/star-cover.glsl',
   ]),
   shared(
     'world-shape',
@@ -112,10 +113,11 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/bodies/placeholder.ts': 'a plain ball for a body without a look',
   'render/bodies/placeholder.glsl': 'a plain ball for a body without a look',
   'render/celestial/exhibits.ts': 'the list of the page of all bodies',
+  'render/celestial/rocks/':
+    'asteroids of the new look, on the page of the look only, not yet in the game',
   'render/celestial/stage.ts': 'the page of all bodies and its stills',
-  'render/celestial/study/': 'studies of a new look, drawn as stills only, not yet in the game',
-  'render/celestial/hole/':
-    'the black hole of the new look, on the page of the look only, not yet in the game',
+  'render/celestial/study/':
+    'the new look on its page; of it, only the stars are drawn in the game too, by celestial/looks/star',
   'render/celestial/types.ts': 'types',
   'render/crossing/depart.ts': 'the way from a flight onto the line of a crossing',
   'render/crossing/index.ts': 'puts the view of a crossing together',

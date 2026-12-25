@@ -71,7 +71,7 @@ export const NEBULA_COLORS = {
     hot: new Color(0.2, 0.85, 1.05),
     warm: new Color(1.25, 0.32, 0.42),
     cool: new Color(0.55, 0.12, 0.75),
-    ember: new Color(1.15, 0.5, 0.2),
+    ember: new Color(1.15, 0.42, 0.26),
   },
   ring: {
     hot: new Color(0.1, 0.62, 1.25),

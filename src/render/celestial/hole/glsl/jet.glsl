@@ -3,7 +3,6 @@
 uniform float uJets;
 uniform vec3 uJetColor;
 uniform vec3 uJetCore;
-uniform float uClock;
 uniform sampler2D uSmoke;   // the tiling gas of the usual black hole: streaks along x
 
 // `p` is that point, `dir` the way of the light there, `foot` the size of a pixel.

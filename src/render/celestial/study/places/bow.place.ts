@@ -2,23 +2,25 @@ import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3, type WebGLRend
 import { setRelativity } from '../../../relativity/uniforms';
 import { createLightspeed, type Lightspeed } from '../../lightspeed';
 import { bowAt, LEVELS } from '../../lightspeed/trip';
-import { v3, value } from './sheet';
+import { color, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
 /** Pictures 16 and 17 in motion: two moments of one trip, from the sky at rest to near light speed and back. */
 const TUNING = {
   fov: 74,
-  ship: [0, -3.3, -21],
+  ship: [0, -2.7, -15],
+  /** The ring's gold on the ship's rear, in the axes of the camera. */
+  glow: { from: [6, 14, 10], color: [2.4, 1.6, 1] },
   /** Seconds, and the level reached then. Between two rows the speed changes softly. */
   trip: [
     [0, 0],
     [2, 0],
-    [11, LEVELS.cloud],
-    [18, LEVELS.cloud],
-    [22, LEVELS.black],
-    [30, LEVELS.black],
-    [40, 0],
+    [13, LEVELS.cloud],
+    [20, LEVELS.cloud],
+    [24, LEVELS.black],
+    [31, LEVELS.black],
     [42, 0],
+    [44, 0],
   ],
   /** Levels a second that count as a full push. */
   hard: 0.3,
@@ -59,7 +61,8 @@ function mirrored() {
           float x = acos(clamp(dot(normalize(vD), uAhead), -1.0, 1.0)) / uRing;
           float ring = exp(-pow((x - 1.0) / 0.13, 2.0));
           vec3 c = vec3(0.30, 0.58, 1.35) * (2.4 * exp(-x * x * 9.0) + 0.3 * exp(-x * 1.5)) + vec3(1.0, 0.45, 0.15) * ring * 0.8
-            + vec3(0.30, 0.05, 0.03) * uCloud * smoothstep(1.0, 1.4, x) * exp(-max(x - 1.4, 0.0) * 0.6);
+            + vec3(0.30, 0.05, 0.03) * uCloud * smoothstep(1.0, 1.4, x) * exp(-max(x - 1.4, 0.0) * 0.6)
+            + vec3(0.9, 0.42, 0.18) * 0.35 * smoothstep(0.0, 1.0, -dot(normalize(vD), uAhead));
           gl_FragColor = vec4(c, uCover);
         }`,
     }),
@@ -69,7 +72,7 @@ function mirrored() {
   return { dome, uniforms };
 }
 
-/** The three places show one and the same sky, which is painted once. */
+/** The sky is painted once. */
 let shared: Lightspeed | null = null;
 function painted(renderer: WebGLRenderer): Lightspeed {
   if (shared) return shared;
@@ -78,23 +81,27 @@ function painted(renderer: WebGLRenderer): Lightspeed {
   return shared;
 }
 
-function makeBow({ renderer, ctx }: Kit, fixed?: number): Shown {
+function makeBow({ renderer, ctx }: Kit): Shown {
   const element = painted(renderer);
   const { dome, uniforms } = mirrored();
   const [ahead, way] = [new Vector3(0, 0, -1), new Vector3()];
   const right = new Vector3(1, 0, 0);
   let started: number | null = null;
-  let now = { level: fixed ?? 0, change: 0 };
+  let now = { level: 0, change: 0 };
   return {
     system: { name: 'white-star', isSeen: false },
     ...{ object: element.object, parts: element.object.children, fov: TUNING.fov },
-    ...{ ship: v3(TUNING.ship), double: dome },
+    ...{ ship: v3(TUNING.ship), isStraight: true, double: dome },
+    light: {
+      position: v3(TUNING.glow.from).multiplyScalar(1000),
+      color: color(...TUNING.glow.color),
+    },
     get hasSky() {
       return bowAt(now.level).cover < TUNING.covered;
     },
     move(time, turn, camera) {
       started ??= time;
-      if (fixed === undefined) now = tripAt(time - started);
+      now = tripAt(time - started);
       const bow = bowAt(now.level);
       uniforms.uAhead.value.copy(ahead);
       uniforms.uRing.value = bow.ring;
@@ -126,6 +133,4 @@ function makeBow({ renderer, ctx }: Kit, fixed?: number): Shown {
 
 export default [
   { id: 'bow', name: 'Light speed', order: 5, make: (kit) => makeBow(kit) },
-  { id: 'bowcloud', name: 'In the red cloud', order: 6, make: (kit) => makeBow(kit, LEVELS.cloud) },
-  { id: 'bowblack', name: 'In the black', order: 7, make: (kit) => makeBow(kit, LEVELS.black) },
 ] satisfies PlaceDef[];

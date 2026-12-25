@@ -94,10 +94,16 @@ void main() {
     float body = (t - 0.55) / 0.52;
     body = exp(-body * body);
     vec3 gold = mix(vec3(0.9, 0.85, 0.95), mix(vec3(1.25, 0.80, 0.42), vec3(0.95, 0.22, 0.08), smoothstep(0.45, 1.0, t)), smoothstep(0.0, 0.5, t));
-    c += mix(rainbow(t), gold, 0.42) * body * uneven * (0.22 + 1.5 * dust * dust + 0.9 * max(heaps, 0.0)) * 0.80 * uRainbow * (1.0 + 0.6 * push);
+    // It grows out of the sky: first its bright threads, then what lies between them.
+    float thread = 1.5 * dust * dust + 0.9 * max(heaps, 0.0);
+    float grown = mix(smoothstep(0.55, 1.3, thread), 1.0, uRainbow * uRainbow) * uRainbow;
+    c += mix(rainbow(t), gold, 0.42) * body * uneven * (0.22 + thread) * 0.80 * grown * (1.0 + 0.6 * push);
     // The skin of the bubble: a thin line of light, and a glow that gathers inside it.
-    float skin = x - 0.80 - 0.010 * edge, line = skin / 0.008;
-    c += vec3(0.45, 0.85, 1.6) * uBubble * (0.55 * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
+    // It is no circle: it wavers, and here and there it thins out.
+    vec4 rim = textureGrad(uDust, vec2(round, 0.37 + 2.0 * uRise.x), vec2(ux.x, 0.0), vec2(uy.x, 0.0));
+    float strong = smoothstep(0.25, 0.75, rim.a + 0.35 * (rim.g - 0.5));
+    float skin = x - 0.80 - 0.045 * (rim.a - 0.5) - 0.012 * (rim.g - 0.5), line = skin / mix(0.012, 0.007, strong);
+    c += vec3(0.45, 0.85, 1.6) * uBubble * (0.60 * mix(0.10, 1.0, strong) * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
   }
   float gone = uCloud * smoothstep(0.98, 1.35, x) * exp(-max(x - 1.15, 0.0) * 1.35);
   if (gone > 0.001) {
@@ -105,5 +111,11 @@ void main() {
     vec3 gas = clouds(gas1, g1x, g1y, gas2, g2x, g2y) * 3.0;
     c += 0.62 * gone * (vec3(0.80, 0.07, 0.07) * gas.r + vec3(1.2, 0.36, 0.16) * gas.g);
   }
-  outColor = vec4(c * uCover, uCover);
+  float cover = uCover;
+  if (cover < 1.0) {
+    // The old sky gives way first where there is a cloud, and its last gaps close at the end.
+    vec3 n = sqrt(clouds(gas1, g1x, g1y, gas2, g2x, g2y));
+    cover = smoothstep(0.0, 1.0, clamp(1.7 * uCover - 0.7 * (1.0 - min(1.0, 1.1 * (inside > 0.5 ? n.b : n.r))), 0.0, 1.0));
+  }
+  outColor = vec4(c * cover, cover);
 }

@@ -15,8 +15,8 @@ const TUNING = {
   /** Share of the burn, and the level shown then. In the cloud it stays for a moment before the sides go black. */
   burn: [
     [0, 0],
-    [0.5, LEVELS.cloud],
-    [0.66, LEVELS.cloud],
+    [0.62, LEVELS.cloud],
+    [0.74, LEVELS.cloud],
     [1, LEVELS.black],
   ],
   /** The last level for a ring that goes on closing until it is one point of light. */
@@ -50,7 +50,8 @@ export class Bubble {
   readonly object = this.sky.object;
 
   constructor(private readonly ctx: RenderContext) {
-    const { renderer, bakes } = ctx;
+    const { renderer, bakes, quality } = ctx;
+    this.sky.setSimple(quality.tier === 'low');
     this.object.visible = false;
     this.object.name = 'light-speed-bubble';
     this.bake = bakes.add({

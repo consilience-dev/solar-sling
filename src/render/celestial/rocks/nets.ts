@@ -9,13 +9,13 @@ export function levelsOf(fine: number): number {
   return Math.round(Math.log2(fine / COARSEST)) + 1;
 }
 
-/** Six faces of `parts` squares each way. A corner is its place on the net and its face. */
-export function net(parts: number): BufferGeometry {
+/** Six faces of `parts` squares each way, or one. A corner is its place on the net and its face. */
+export function net(parts: number, faces = 6): BufferGeometry {
   const side = parts + 1;
-  const at = new Int16Array(6 * side * side * 3);
-  const index = new Uint32Array(6 * parts * parts * 6);
+  const at = new Int16Array(faces * side * side * 3);
+  const index = new Uint32Array(faces * parts * parts * 6);
   let [a, t] = [0, 0];
-  for (let face = 0; face < 6; face++) {
+  for (let face = 0; face < faces; face++) {
     for (let y = 0; y < side; y++)
       for (let x = 0; x < side; x++) {
         at[a++] = x;

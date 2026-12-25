@@ -18,6 +18,14 @@ export interface Kind {
   /** Pieces that keep a rock of this kind company, and how small they are for its size. */
   company?: Company;
 }
+export interface Strewn {
+  /** Where each lies: from the middle of its rock, for a rock of size 1. */
+  at: readonly (readonly [number, number, number])[];
+  /** Their size, m, and how much of that is under the ground. */
+  size: readonly [number, number];
+  sunk: number;
+  shapes: readonly [number, number];
+}
 export interface Company {
   many: number;
   size: readonly [number, number];
@@ -32,7 +40,14 @@ export interface FieldSpec {
   /** A round way through the belt, level with it, which every rock keeps clear of by its own size and `wide` metres more. */
   way?: { middle: readonly [x: number, z: number]; radius: number; wide: number };
   /** Rocks that stand in a place of their own. */
-  placed?: readonly { at: readonly [number, number, number]; size: number; shape: number }[];
+  placed?: readonly {
+    at: readonly [number, number, number];
+    size: number;
+    shape: number;
+    isStill?: boolean;
+  }[];
+  /** Boulders that lie on the first placed rock and turn with it. */
+  strewn?: Strewn;
   /** What keeps the placed ones company. */
   company?: Company;
 }
@@ -49,6 +64,8 @@ const TUNING = {
   company: { from: 1.75, to: 4.2, flat: 0.5, round: 0.02, sees: 1100 },
   bright: [0.78, 1.12],
   /** Rocks of at least this size are not put inside each other, if that is found in so many tries. */
+  /** Boulders are seen from this many times their size, m. */
+  lying: { sees: 900 },
   apart: { size: 3, tries: 40 },
   /** A stretched rock reaches this many sizes from its middle. */
   girth: 1.6,
@@ -67,6 +84,8 @@ interface Rock {
   turn: number;
   /** The rock it keeps company with, or -1. */
   of: number;
+  /** It lies on that rock. */
+  isLying?: boolean;
 }
 
 export class Field {
@@ -86,7 +105,7 @@ export class Field {
       return [v[0] * k, v[1] * k, v[2] * k];
     };
     const add = (
-      rock: Pick<Rock, 'x' | 'y' | 'z' | 'size' | 'reach' | 'high' | 'of'>,
+      rock: Pick<Rock, 'x' | 'y' | 'z' | 'size' | 'reach' | 'high' | 'of' | 'isLying'>,
       shape: number,
     ) => {
       this.rocks.push({
@@ -112,9 +131,17 @@ export class Field {
         add({ ...place, size: size * sizeIn(own.size), reach: 0, high: 0, of }, pick(own.shapes));
       }
     };
-    for (const { at, size, shape } of spec.placed ?? []) {
+    for (const { at, size, shape, isStill } of spec.placed ?? []) {
       add({ x: at[0], y: at[1], z: at[2], size, reach: 0, high: 0, of: -1 }, shape);
+      if (isStill) Object.assign(this.rocks.at(-1)!, { speed: 0, turn: 0 });
       if (spec.company) withCompany(spec.company, size);
+    }
+    for (const at of spec.strewn?.at ?? []) {
+      const { shapes, sunk } = spec.strewn!;
+      const size = sizeIn(spec.strewn!.size);
+      const k = 1 - (sunk * size) / (this.rocks[0]!.size * Math.hypot(...at));
+      const place = { x: at[0] * k, y: at[1] * k, z: at[2] * k };
+      add({ ...place, size, reach: 0, high: 0, of: 0, isLying: true }, pick(shapes));
     }
     for (const kind of spec.kinds) {
       for (let i = 0; i < kind.many; i++) {
@@ -134,6 +161,38 @@ export class Field {
     this.data = new Float32Array(this.count * PER_ROCK);
     for (let i = 0; i < this.count; i++)
       this.data.set(more.slice(i * 3, i * 3 + 3), i * PER_ROCK + 8);
+  }
+
+  /** A boulder goes where the rock under it goes. */
+  private lay(r: Rock, o: number, ex: number, ey: number, ez: number): void {
+    const { data } = this;
+    const p = r.of * PER_ROCK;
+    const [size, qx, qy, qz, qw] = [
+      data[p + 3]!,
+      data[p + 4]!,
+      data[p + 5]!,
+      data[p + 6]!,
+      data[p + 7]!,
+    ];
+    // The place turned by the rock's turn.
+    const tx = 2 * (qy * r.z - qz * r.y);
+    const ty = 2 * (qz * r.x - qx * r.z);
+    const tz = 2 * (qx * r.y - qy * r.x);
+    const x = data[p]! + size * (r.x + qw * tx + qy * tz - qz * ty);
+    const y = data[p + 1]! + size * (r.y + qw * ty + qz * tx - qx * tz);
+    const z = data[p + 2]! + size * (r.z + qw * tz + qx * ty - qy * tx);
+    const off = Math.hypot(x - ex, y - ey, z - ez);
+    data[o] = x;
+    data[o + 1] = y;
+    data[o + 2] = z;
+    data[o + 3] = r.size * grown(1 - off / (TUNING.lying.sees * r.size), TUNING.edge);
+    // Its own turn, which stays, and then the rock's.
+    const s = Math.sin(r.turn / 2);
+    const [ax, ay, az, aw] = [r.axis[0] * s, r.axis[1] * s, r.axis[2] * s, Math.cos(r.turn / 2)];
+    data[o + 4] = qw * ax + qx * aw + qy * az - qz * ay;
+    data[o + 5] = qw * ay - qx * az + qy * aw + qz * ax;
+    data[o + 6] = qw * az + qx * ay - qy * ax + qz * aw;
+    data[o + 7] = qw * aw - qx * ax - qy * ay - qz * az;
   }
 
   /** Boxes should be whole times as wide as each other: then what is apart here stays so wherever the eye goes. */
@@ -156,6 +215,10 @@ export class Field {
     for (let i = 0, o = 0; i < rocks.length; i++, o += PER_ROCK) {
       const r = rocks[i]!;
       let { x, y, z, size } = r;
+      if (r.isLying) {
+        this.lay(r, o, ex, ey, ez);
+        continue;
+      }
       if (r.of >= 0) {
         const p = r.of * PER_ROCK;
         const whole = data[p + 3]! / rocks[r.of]!.size;

@@ -1,4 +1,4 @@
-import { Color, Group, Vector3 } from 'three';
+import { Color, Group, MathUtils, Vector3 } from 'three';
 import { DeepBaker } from '../../../cruise/deep/baker';
 import { DeepGalaxy, GalaxyMap } from '../../../cruise/deep/galaxy';
 import { DeepNebula, NEBULA_COLORS, type NebulaKind } from '../../../cruise/deep/nebula';
@@ -10,8 +10,12 @@ const TUNING = {
   fov: 52,
   ship: [-4.2, -2.6, -12],
   way: { cloud: [0.1, 0.04, -1], ring: [0.12, 0.04, -1], galaxy: [0.1, 0.04, -1] },
-  /** Share of the distance to it that the ship covers, there and back, and how long that takes, s. */
-  flight: { cloud: 0.4, ring: 0.45, galaxy: 0.72, period: 70 },
+  /** From how far to how near the ship flies, in shares of the distance that it is drawn for, and how long there and back takes, s. */
+  flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.34], galaxy: [-0.7, 0.42], period: 80 },
+  /** The page starts its clock here, s: the ship is then farthest away. */
+  start: 8,
+  /** The cloud whose shapes come closest to picture 11. */
+  seed: { cloud: 3, ring: 0 },
   drift: 0.05,
   pole: [0.3, 0.55, 0.78],
   away: 2.2,
@@ -20,7 +24,8 @@ const TUNING = {
 } as const;
 
 /** 0 at the start, 1 at half the period, and back. */
-const there = (time: number) => 0.5 - 0.5 * Math.cos((2 * Math.PI * time) / TUNING.flight.period);
+const there = (time: number) =>
+  0.5 - 0.5 * Math.cos((2 * Math.PI * (time - TUNING.start)) / TUNING.flight.period);
 
 const view = (object: Group): Omit<Shown, 'move'> => ({
   ...{ object, parts: [object], fov: TUNING.fov, ship: v3(TUNING.ship), hasSky: true },
@@ -47,7 +52,7 @@ async function painted(isDone: () => boolean, want: () => void): Promise<void> {
 async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
   const baker = new DeepBaker(ctx);
   const cloud = new DeepNebula(ctx, baker, {
-    ...{ kind, seed: 0, tilt: 0, way: v3(TUNING.way[kind]).normalize() },
+    ...{ kind, seed: TUNING.seed[kind], tilt: 0, way: v3(TUNING.way[kind]).normalize() },
     ...NEBULA_COLORS[kind],
   });
   await painted(
@@ -63,7 +68,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
       cloud.eye.set(
         drift * Math.sin(time * 0.11),
         0.6 * drift * Math.sin(time * 0.083),
-        flight[kind] * there(time),
+        MathUtils.lerp(flight[kind][0], flight[kind][1], there(time)),
       );
       cloud.update(time, 0);
     },
@@ -92,7 +97,9 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
     ...view(object),
     move: aim,
     update({ time }) {
-      it.moved.copy(way).multiplyScalar(TUNING.flight.galaxy * TUNING.away * there(time));
+      it.moved
+        .copy(way)
+        .multiplyScalar(TUNING.away * MathUtils.lerp(...TUNING.flight.galaxy, there(time)));
       it.update(0);
     },
   };
