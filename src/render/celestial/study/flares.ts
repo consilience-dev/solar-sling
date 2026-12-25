@@ -1,9 +1,10 @@
 import {
   AddEquation,
-  type BufferGeometry,
+  BufferGeometry,
   CatmullRomCurve3,
   type Color,
   CustomBlending,
+  DoubleSide,
   Float32BufferAttribute,
   type IUniform,
   Matrix3,
@@ -11,7 +12,6 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
-  TubeGeometry,
   Vector3,
   ZeroFactor,
 } from 'three';
@@ -35,8 +35,32 @@ const TUNING = {
   apart: 0.085,
   /** One flare builds up, stands, and breaks loose in so long, s. */
   life: [15, 30],
-  along: 34,
+  along: 32,
+  next: 0.002,
 };
+
+/** A flat band along a curve. The shader turns it to the camera. `aNext` is a little farther on, `uv` along and across. */
+function ribbon(curve: CatmullRomCurve3): BufferGeometry {
+  const { along } = TUNING;
+  const [position, next, uv, index]: number[][] = [[], [], [], []];
+  for (let i = 0; i <= along; i++) {
+    const t = i / along;
+    const at = curve.getPointAt(t);
+    const on = curve.getTangentAt(t).multiplyScalar(TUNING.next).add(at);
+    for (const side of [-1, 1]) {
+      position!.push(...at);
+      next!.push(...on);
+      uv!.push(t, side);
+    }
+    const k = 2 * i;
+    if (i < along) index!.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+  }
+  const g = new BufferGeometry().setIndex(index!);
+  g.setAttribute('position', new Float32BufferAttribute(position!, 3));
+  g.setAttribute('aNext', new Float32BufferAttribute(next!, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(uv!, 2));
+  return g;
+}
 
 /** One flare in a life: how it stands on the star. The columns are its run, its way out, and the side of both. */
 export function stand(place: number, life: number, eye: Vector3, look: Vector3): Matrix3 {
@@ -116,7 +140,7 @@ export function flares(
         );
       });
       const thick = size * (isVeil ? rng.range(0.05, 0.1) : rng.range(0.004, 0.011));
-      const g = new TubeGeometry(new CatmullRomCurve3(points), TUNING.along, thick, 4);
+      const g = ribbon(new CatmullRomCurve3(points));
       const { count } = g.getAttribute('position');
       const own = [life, start, isVeil ? 0.09 : 0.15 + 1.5 * rng.float() ** 2, rng.range(0, 90)];
       const values = Array.from({ length: count }, () => own).flat();
@@ -130,7 +154,7 @@ export function flares(
   const mesh = new Mesh(
     mergeGeometries(all),
     new ShaderMaterial({
-      ...{ transparent: true, depthWrite: false, blending: CustomBlending },
+      ...{ side: DoubleSide, transparent: true, depthWrite: false, blending: CustomBlending },
       ...{ blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
       // What covers the stars of the sky stays as it was.
       ...{ blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor },
@@ -138,33 +162,31 @@ export function flares(
         ...{ uClock: clock, uPixel: { value: 0.001 }, uTurn: { value: turns } },
         ...{ uK: { value: bright }, uA: { value: tint[0] }, uB: { value: tint[1] } },
       },
-      vertexShader: `attribute vec4 aOwn; attribute float aThick, aPlace; uniform mat3 uTurn[${TUNING.places}]; uniform float uClock, uPixel; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn; varying float vBefore;
+      vertexShader: `attribute vec4 aOwn; attribute float aThick, aPlace; attribute vec3 aNext; uniform mat3 uTurn[${TUNING.places}]; uniform float uClock, uPixel; varying float vThin; varying vec2 vUv; varying float vAge; varying vec4 vOwn; varying float vBefore;
+        vec3 lift(vec3 p, float up) { float r = length(p); return p / r * (0.992 + max(r - 0.992, 0.0) * up); }
         void main() {
           vUv = uv; vOwn = aOwn;
           float age = fract(uClock / aOwn.x + aOwn.y); vAge = age;
-          float r = length(position);
-          float high = max(r - 0.992, 0.0);
           // It climbs and sways for a while. In the last quarter it lets go of the star, or falls back.
           float up = smoothstep(0.0, 0.4, age) * (1.0 + 0.10 * sin(uClock * 0.7 + aOwn.w));
           float end = max(age - 0.75, 0.0) * 4.0;
           up = mod(aPlace, 2.0) < 0.5 ? up + 2.2 * end * end : up * (1.0 - end * end);
           mat3 turn = uTurn[int(aPlace + 0.5)];
-          vec3 p = turn * position / r * (0.992 + high * up);
-          vec3 outward = turn * normal;
-          // None is thinner than a pixel: it gets fainter instead, and does not break up into dots.
-          float least = 0.6 * uPixel * length((modelViewMatrix * vec4(p, 1.0)).xyz) / length(modelMatrix[0].xyz);
-          vThin = min(1.0, aThick / least);
-          p += outward * max(least - aThick, 0.0);
-          vec4 q = modelViewMatrix * vec4(p, 1.0);
-          vF = abs(dot(normalize(normalMatrix * outward), normalize(q.xyz)));
-          // The star is behind it: how far from its middle the line of sight goes on.
+          vec3 p = turn * lift(position, up), run = turn * lift(aNext, up) - p;
           vec3 eye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+          vec3 across = normalize(cross(run, p - eye) + 1e-9);
+          // None is thinner than a pixel: it gets fainter instead, and does not break up into dots.
+          float least = 0.6 * uPixel * length(p - eye);
+          vThin = min(1.0, aThick / least);
+          p += across * uv.y * max(least, aThick);
+          vec4 q = modelViewMatrix * vec4(p, 1.0);
+          // The star is behind it: how far from its middle the line of sight goes on.
           vec3 ray = normalize(p - eye);
           float middle = -dot(eye, ray);
           vBefore = middle > 0.0 ? 1.0 - smoothstep(0.975, 1.0, length(eye + ray * middle)) : 0.0;
           gl_Position = projectionMatrix * q;
         }`,
-      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn; varying float vBefore;
+      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying float vThin; varying vec2 vUv; varying float vAge; varying vec4 vOwn; varying float vBefore;
         float h(float x) { return fract(sin(x * 127.1) * 43758.5); }
         float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.0), f * f * (3.0 - 2.0 * f)); }
         void main() {
@@ -173,7 +195,8 @@ export function flares(
           // Knots of gas run from one foot to the other.
           float knots = 0.24 + 1.5 * pow(n(t * 5.0 + vOwn.w - uClock * 0.55), 3.0) + 0.35 * pow(n(t * 13.0 + vOwn.w * 2.0 - uClock * 1.3), 4.0);
           float shines = smoothstep(0.0, 0.12, vAge) * (1.0 - smoothstep(0.82, 1.0, vAge));
-          float a = vF * vF * foot * knots * uK * vOwn.z * shines * vThin;
+          // As round as a thread.
+          float a = (1.0 - vUv.y * vUv.y) * foot * knots * uK * vOwn.z * shines * vThin;
           gl_FragColor = vec4(mix(uA, uB, clamp(a, 0.0, 1.0)) * a * (1.0 - 0.8 * vBefore), min(0.9 * a, 0.65) * vBefore);
         }`,
     }),

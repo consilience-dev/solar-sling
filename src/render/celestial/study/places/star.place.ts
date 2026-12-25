@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { embers } from '../embers';
 import { flares } from '../flares';
-import { borrowCubes } from '../star-cubes';
+import { cubesFor } from '../star-cubes';
 import starFrag from '../star-live.frag.glsl?raw';
 import { blockOf, color, defining, hiding, setDefines, sheet, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
@@ -41,7 +41,7 @@ export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit):
   const way = STARS[kind];
   const from = v3(eye);
   const uEye = value(from.clone());
-  const cubes = borrowCubes(ctx);
+  const cubes = cubesFor(ctx);
   cubes.update(0, 0);
   const { mesh, material } = sheet(
     starFrag,

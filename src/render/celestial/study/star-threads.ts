@@ -25,14 +25,14 @@ const TUNING = {
   /** Cells of the grain in a radius on the finest level of the first size, and never fewer than the second. */
   grains: [330, 34],
   /** Steps to each side along a thread, and how long each is, in cells of the grain. */
-  reach: 40,
-  stride: 0.24,
+  reach: 24,
+  stride: 0.4,
   /** Threads that a pixel is the mean of. */
-  samples: 4,
+  samples: 2,
   /** What is painted, for each unit of the sum. A long smear is faint. */
   gain: '1.8',
   /** The finest level is painted in so many strips a side, since it is most of the work, and each other in a quarter. */
-  strips: 48,
+  strips: 16,
   /** A side no larger than this is there from the start. */
   first: 192,
   cost: 5,
@@ -64,6 +64,7 @@ export class StarThreads {
   private readonly bake: Bake;
   private readonly all: Slice[];
   private readonly size: number;
+  private readonly levels: number;
   private done = 0;
 
   constructor(
@@ -75,6 +76,7 @@ export class StarThreads {
     const isPlain = quality.tier === 'low';
     this.size = isPlain ? TUNING.size.plain : TUNING.size.fine;
     const levels = Math.floor(Math.log2(this.size)) + 1;
+    this.levels = levels;
     this.all = slices(levels);
     this.target = new WebGLCubeRenderTarget(this.size, {
       ...{ generateMipmaps: false, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter },
@@ -146,16 +148,10 @@ export class StarThreads {
     uFinest.value = Math.max(this.finest, Math.min(uFinest.value, 3) - dt / TUNING.blend);
   }
 
-  /** All of it now, for a page that can wait. */
-  finish(): void {
-    if (!this.bake.isDone) this.bake.finish();
-    this.uniforms.uFinest.value = 0;
-  }
-
-  dispose(): void {
-    this.bake.cancel();
-    this.target.dispose();
-    this.quad.geometry.dispose();
-    this.quad.material.dispose();
+  /** The graphics card has forgotten them. */
+  again(): void {
+    this.done = 0;
+    this.uniforms.uFinest.value = this.levels;
+    this.bake.again();
   }
 }

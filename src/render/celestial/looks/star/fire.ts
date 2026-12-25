@@ -16,7 +16,7 @@ import type { bodies } from '@/sim';
 import type { RenderContext } from '../../../core/types';
 import { type Flares, flares } from '../../study/flares';
 import { blockOf, color, setDefines, sheet, value } from '../../study/places/sheet';
-import { borrowCubes, returnCubes, type StarCubes } from '../../study/star-cubes';
+import { cubesFor, type StarCubes } from '../../study/star-cubes';
 import starFrag from '../../study/star-live.frag.glsl?raw';
 import { borrowVolume, returnVolume } from '../../study/volume';
 import type { Member } from '../../types';
@@ -143,7 +143,7 @@ export class Fire {
     const rng = makeRng(body.seed ?? 1).fork('fire');
     this.own.set(rng.normal(), rng.normal(), rng.normal(), rng.normal()).normalize();
     const active = body.activity ?? 0.5;
-    this.cubes = borrowCubes(ctx);
+    this.cubes = cubesFor(ctx);
     this.face = sheet(
       starFrag,
       {
@@ -208,7 +208,6 @@ export class Fire {
       mesh.geometry.dispose();
       (mesh.material as ShaderMaterial | MeshBasicMaterial).dispose();
     }
-    returnCubes(this.cubes);
     returnVolume();
   }
 }

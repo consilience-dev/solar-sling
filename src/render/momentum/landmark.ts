@@ -4,17 +4,21 @@ import {
   Color,
   Float32BufferAttribute,
   GLSL3,
+  Group,
   type IUniform,
   MathUtils,
   Mesh,
+  type PerspectiveCamera,
   PlaneGeometry,
   ShaderMaterial,
   TorusGeometry,
   Vector3,
 } from 'three';
 import { type BodySpec, DT, type StarVisual } from '@/contracts';
-import { momentum } from '@/sim';
+import { type bodies, momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
+import starLook from '../celestial/looks/star';
+import type { Part } from '../celestial/types';
 import { pushOut } from '../core/push-out';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
 import glareFrag from './glsl/glare.frag.glsl?raw';
@@ -26,8 +30,18 @@ import { bodyContext, type CourseBody } from './leaving';
 /** A small orange star, hot enough to light the gas round it and dim enough to be flown past closely. */
 const TUNING = {
   star: {
-    ...{ type: 'star', tempK: 4300, lumClass: 'giant', activity: 0.9, coronaScale: 1.7, seed: 11 },
-  } satisfies StarVisual,
+    ...{
+      id: 'star',
+      kind: 'star',
+      mass: 0.6,
+      radius: 4.5e5,
+      kelvin: 4300,
+      activity: 0.9,
+      seed: 11,
+    },
+  } satisfies bodies.Body,
+  /** It turns once in so long, s. */
+  day: 900,
   /** A white dwarf: small, dense and very bright. */
   dwarf: {
     ...{ type: 'star', tempK: 24000, lumClass: 'whiteDwarf', activity: 0.35, coronaScale: 1.35 },
@@ -136,7 +150,11 @@ function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
 }
 
 export class LandmarkStar implements CourseBody {
-  private readonly view: BodyView;
+  /** The white dwarf. */
+  private readonly view: BodyView | null = null;
+  /** The orange star, as those of a system are drawn. */
+  private readonly part: Part | null = null;
+  private readonly middle = new Vector3();
   readonly object: BodyView['object'];
   private readonly hoops: HoopMesh | null = null;
   private readonly glare: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
@@ -157,9 +175,18 @@ export class LandmarkStar implements CourseBody {
     const own = bodyContext(ctx);
     this.move = own.move;
     this.place = new Vector3(at.x, at.y, -at.z);
-    const body = { id: at.rock, radius: at.radius } as BodySpec;
-    this.view = createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, own.ctx);
-    this.object = this.view.object;
+    this.object = new Group();
+    if (this.isDwarf) {
+      const body = { id: at.rock, radius: at.radius } as BodySpec;
+      this.view = createStarView(body, TUNING.dwarf, own.ctx);
+      this.object.add(this.view.object);
+    } else {
+      const axis = new Vector3(0, 1, 0);
+      const turn = (2 * Math.PI) / TUNING.day;
+      const star = { body: TUNING.star, radius: at.radius, position: this.middle, axis, turn };
+      this.part = starLook.make(own.ctx, [star], null);
+      this.object.add(this.part.object);
+    }
     this.object.position.copy(this.place);
     if (this.isDwarf) {
       this.wearVisor();
@@ -203,8 +230,14 @@ export class LandmarkStar implements CourseBody {
     });
   }
 
-  update(camera: Parameters<BodyView['update']>[0]['camera'], time: number, dt = DT): void {
-    this.view.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+  update(camera: PerspectiveCamera, time: number, dt = DT): void {
+    this.view?.update({ time, dt, lights: [], camera, modeBlend: 1 }, this.at.radius);
+    if (this.part) {
+      // It works out its own place in the world.
+      this.middle.copy(this.object.position);
+      this.part.object.position.copy(this.middle).negate();
+      this.part.update({ camera, time, dt });
+    }
     const { from, to } = TUNING.visor;
     const away = this.eye
       .setFromMatrixPosition(camera.matrixWorld)
@@ -245,6 +278,7 @@ export class LandmarkStar implements CourseBody {
     this.glare?.material.dispose();
     this.hoops?.geometry.dispose();
     this.hoops?.material.dispose();
-    this.view.dispose();
+    this.view?.dispose();
+    this.part?.dispose();
   }
 }

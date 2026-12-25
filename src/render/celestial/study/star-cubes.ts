@@ -9,12 +9,12 @@ import {
   ShaderMaterial,
   WebGLCubeRenderTarget,
 } from 'three';
-import { BAKE_ORDER, type Bake } from '../../core/bakeQueue';
+import { BAKE_ORDER, type Bake, type BakeQueue } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import { withNoise } from './places/sheet';
 import bakeFrag from './star-bake.frag.glsl?raw';
 import { StarThreads } from './star-threads';
-import { borrowVolume, grainVolume, returnVolume } from './volume';
+import { borrowVolume, grainVolume } from './volume';
 
 /**
  * The broad shapes of every star, painted on the six sides of a cube now and then, so that no pixel has to work them out.
@@ -125,37 +125,25 @@ export class StarCubes {
     this.threads.update(dt);
   }
 
-  /** All that is still to be painted, now. */
-  finish(): void {
-    this.threads.finish();
-  }
-
-  dispose(): void {
-    this.threads.dispose();
-    for (const { ways, masks, bake } of this.sets) {
-      bake.cancel();
-      ways.dispose();
-      masks.dispose();
-    }
-    this.grain.dispose();
-    this.quad.geometry.dispose();
-    this.quad.material.dispose();
-    returnVolume();
+  /** The graphics card has forgotten everything. */
+  again(): void {
+    for (const set of this.sets) set.moment = null;
+    for (const set of this.sets) set.done = 0;
+    this.threads.again();
   }
 }
 
-/** All stars of a picture share them, each turned its own way. */
-let shared: { ctx: RenderContext; cubes: StarCubes; users: number } | null = null;
+/**
+ * All stars of a picture share them, each turned its own way. They stay when the last star is gone: the next system has one
+ * too, and it would have to wait for its threads again.
+ */
+const all = new WeakMap<BakeQueue, StarCubes>();
 
-export function borrowCubes(ctx: RenderContext): StarCubes {
-  if (shared?.ctx.renderer !== ctx.renderer) shared = null;
-  shared ??= { ctx, cubes: new StarCubes(ctx), users: 0 };
-  shared.users++;
-  return shared.cubes;
-}
-
-export function returnCubes(cubes: StarCubes): void {
-  if (shared?.cubes !== cubes || --shared.users > 0) return;
-  cubes.dispose();
-  shared = null;
+export function cubesFor(ctx: RenderContext): StarCubes {
+  const cubes = all.get(ctx.bakes);
+  if (cubes) return cubes;
+  const made = new StarCubes(ctx);
+  all.set(ctx.bakes, made);
+  ctx.renderer.domElement.addEventListener('webglcontextrestored', () => made.again());
+  return made;
 }
