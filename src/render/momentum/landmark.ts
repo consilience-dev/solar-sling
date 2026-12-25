@@ -15,6 +15,7 @@ import {
 import { type BodySpec, DT, type StarVisual } from '@/contracts';
 import { momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
+import { FedFace } from '../celestial/fed-star';
 import { pushOut } from '../core/push-out';
 import type { BodyView, LightInfo, RenderContext } from '../core/types';
 import glareFrag from './glsl/glare.frag.glsl?raw';
@@ -136,7 +137,7 @@ function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
 }
 
 export class LandmarkStar implements CourseBody {
-  private readonly view: BodyView;
+  private readonly view: Pick<BodyView, 'object' | 'update' | 'dispose'>;
   readonly object: BodyView['object'];
   private readonly hoops: HoopMesh | null = null;
   private readonly glare: Mesh<PlaneGeometry, ShaderMaterial> | null = null;
@@ -158,10 +159,14 @@ export class LandmarkStar implements CourseBody {
     this.move = own.move;
     this.place = new Vector3(at.x, at.y, -at.z);
     const body = { id: at.rock, radius: at.radius } as BodySpec;
-    this.view = createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, own.ctx);
+    const fed = this.isDwarf && leg.whirlpool;
+    // A star that is fed has a face of its own, with a visor of its own.
+    this.view = fed
+      ? new FedFace(own.ctx, fed)
+      : createStarView(body, this.isDwarf ? TUNING.dwarf : TUNING.star, own.ctx);
     this.object = this.view.object;
     this.object.position.copy(this.place);
-    if (this.isDwarf) {
+    if (this.isDwarf && !fed) {
       this.wearVisor();
       const { wide, color } = TUNING.glare;
       const material = new ShaderMaterial({
