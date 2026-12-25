@@ -129,5 +129,5 @@ function makeDrink(kit: Kit): Shown {
 }
 
 export default [
-  { id: 'drink', name: 'Drinking from the star', order: 3, make: makeDrink },
+  { id: 'drink', name: 'Drinking from the star', order: 2.5, make: makeDrink },
 ] satisfies PlaceDef[];
