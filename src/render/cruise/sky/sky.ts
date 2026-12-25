@@ -1,5 +1,6 @@
 import {
   Color,
+  CubeCamera,
   type CubeTexture,
   GLSL3,
   Group,
@@ -8,6 +9,7 @@ import {
   NoBlending,
   OrthographicCamera,
   PlaneGeometry,
+  Scene,
   ShaderMaterial,
   type WebGLCubeRenderTarget,
 } from 'three';
@@ -16,14 +18,15 @@ import { BAKE_ORDER, type Bake } from '../../core/bakeQueue';
 import { PALETTES } from '../../core/palettes';
 import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { installRelativityLUTs } from '../../relativity/uniforms';
+import { DeepSky } from '../deep/deep-sky';
 import { GAS_LUT_DEFINES, makeGasLUT } from '../gas';
 import { FACES, makeCube, SkyBaker, type SkyMaps } from './bake';
-import { starDensityAt } from './galaxy';
+import { skyPieces, starDensityAt } from './galaxy';
 import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
-import { darkness } from './place';
+import { darkness, placeLook } from './place';
 import { SkyStars } from './stars';
 
 const TUNING = {
@@ -173,16 +176,39 @@ export function createCruiseSky(
   mesh.renderOrder = -1000;
   const object = new Group();
   object.name = 'cruise-sky';
-  object.add(mesh, stars.object);
+  // The far things that need finer detail than the cube maps hold.
+  const pieces = skyPieces(backdrop.seed);
+  const deep = new DeepSky(ctx, backdrop.seed, from, placeLook(from, pieces));
+  object.add(mesh, stars.object, deep.object);
 
   let picture: WebGLCubeRenderTarget | null = null;
   /** Progress at which the picture was drawn, and how many of its sides are. */
   let pictureAt = Number.NEGATIVE_INFINITY;
   let sides = 0;
   let isPictureWhole = false;
+  let hasDeep = false;
   const camera = new OrthographicCamera();
   const restMesh = new Mesh(quad, restMaterial);
   restMesh.frustumCulled = false;
+
+  // The same far things at rest, seen all round.
+  const around = new Scene();
+  let eye: CubeCamera | null = null;
+  const drawDeep = (target: WebGLCubeRenderTarget) => {
+    const { renderer, shared } = ctx;
+    eye ??= new CubeCamera(0.5, 60_000, target);
+    const [beta, gamma, { autoClear }] = [shared.uRelBeta.value, shared.uRelGamma.value, renderer];
+    shared.uRelBeta.value = 0;
+    shared.uRelGamma.value = 1;
+    renderer.autoClear = false;
+    eye.position.copy(shared.uRelCamPos.value);
+    around.add(deep.object);
+    eye.update(renderer, around);
+    object.add(deep.object);
+    renderer.autoClear = autoClear;
+    shared.uRelBeta.value = beta;
+    shared.uRelGamma.value = gamma;
+  };
 
   /** One side of it. */
   const drawPicture = () => {
@@ -190,9 +216,9 @@ export function createCruiseSky(
     picture ??= makeCube(TUNING.cubeMapSize);
     face.value.fromArray([...FACES[sides]!]);
     const isLast = ++sides === FACES.length;
-    picture.texture.generateMipmaps = isLast;
     renderer.setRenderTarget(picture, sides - 1);
     renderer.render(restMesh, camera);
+    if (isLast) drawDeep(picture);
     isPictureWhole ||= isLast;
     return !isLast;
   };
@@ -211,6 +237,7 @@ export function createCruiseSky(
   const want = () => {
     if (!start.isDone) start.want();
     else if (!end.isDone) end.want();
+    else if (!deep.isDone) deep.want();
     else rest?.want();
   };
 
@@ -247,10 +274,14 @@ export function createCruiseSky(
 
   return {
     object,
-    update(_frame, progress) {
+    update(frame, progress) {
       want();
       const t = refresh(progress);
-      if (!end.isDone || Math.abs(t - pictureAt) <= TUNING.cubeMapStep) return;
+      deep.update(t, frame.dt);
+      // What stands far away is painted after the sky, and the picture is then drawn once more.
+      const isNew = deep.isDone && !hasDeep;
+      if (!end.isDone || (!isNew && Math.abs(t - pictureAt) <= TUNING.cubeMapStep)) return;
+      hasDeep = deep.isDone;
       pictureAt = t;
       sides = 0;
       if (rest) rest.again();
@@ -266,6 +297,8 @@ export function createCruiseSky(
       baker.headFor(place);
       end.again();
       stars.headFor(place);
+      deep.headFor(place, placeLook(place, pieces));
+      hasDeep = false;
     },
     get cubeMap() {
       return isPictureWhole ? picture!.texture : null;
@@ -273,12 +306,15 @@ export function createCruiseSky(
     bakeNow(part) {
       start.finish();
       if (part === 'all') end.finish();
+      deep.finish(part);
       refresh(sky.uMix.value);
     },
     contextRestored() {
       gasLines.needsUpdate = true;
       baker.restart();
       baker.finishPreview();
+      deep.contextRestored();
+      hasDeep = false;
       start.again();
       end.again();
       isPictureWhole = false;
@@ -289,6 +325,7 @@ export function createCruiseSky(
       object.removeFromParent();
       for (const bake of [start, end, rest]) bake?.cancel();
       baker.dispose();
+      deep.dispose();
       stars.dispose();
       gasLines.dispose();
       picture?.dispose();
