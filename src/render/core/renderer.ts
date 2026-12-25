@@ -112,6 +112,7 @@ class SceneRenderer implements PreparingRenderer {
     this.warmup = new Warmup(context);
     this.canvas = canvas;
     this.timer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
+    if (this.options.dynamicResolution !== false) context.bakes.measure();
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     this.choose(quality);
@@ -189,6 +190,7 @@ class SceneRenderer implements PreparingRenderer {
     const view: SceneSource = this.showsCruise ? this.cruise : this.transit;
     context.shared.uTime.value = frame.time;
     context.renderer.info.reset();
+    context.bakes.run(this.timer?.ms ?? null);
     this.timer?.begin();
     view.prepare?.(frame);
     chain.render(
@@ -234,6 +236,7 @@ class SceneRenderer implements PreparingRenderer {
     this.chain?.dispose();
     this.timer?.dispose();
     this.dropPrograms?.();
+    context?.bakes.dispose();
     if (context) {
       const { uBlueNoise, uBlackbodyLUT, uSpectrumLUT } = context.shared;
       for (const u of [uBlueNoise, uBlackbodyLUT, uSpectrumLUT]) u.value?.dispose();
@@ -334,6 +337,7 @@ class SceneRenderer implements PreparingRenderer {
     if (!context) return;
     this.lost = false;
     this.timer = new GpuTimer(context.renderer.getContext() as WebGL2RenderingContext);
+    if (this.options.dynamicResolution !== false) context.bakes.measure();
     this.chain = new PostChain(context);
     this.applySize();
     this.transitView?.contextRestored?.();

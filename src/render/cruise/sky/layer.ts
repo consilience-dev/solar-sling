@@ -18,6 +18,8 @@ export const cruiseSkyLayer: CruiseLayerFactory = (leg, ctx) => {
       }
       sky.update(frame, interpolatePose(prev, curr, frame.alpha, pose).progress);
     },
+    // The next system of a run is prepared on the way there. Its sky is not updated yet, but it is painted.
+    prepare: () => sky.want(),
     get restSky() {
       return sky.cubeMap;
     },
