@@ -138,8 +138,9 @@ seconds after a hit. The star is `gates[0]`, with `light`, so it counts as taken
   crossing after it. Each is within a sixth of the next, and they differ by how close to the small star they turn on
   the sling: the Legend 60 cu, the Ace 250, the Pilot 600. None brakes. Each follows a line of keys that still arrives with any
   one key a little off, and the tests fly those too. The Cadet flies along the buoys.
-- **`makePair({ hasTrueBridge: true })`** lets the gas fall onto the small star at its true speed, up to 150 cu/s at the face
-  in place of about 400. It is for the test pages. The race does not use it, and a run on it is another course's.
+- **`makePair({ hasTrueGas: true })`** slows all gas to what it could truly do there: a stream to 1.41 times the speed of an
+  orbit, the loop round the small star to an orbit's, and what falls onto that star to 155 cu/s at its face. It is for the test
+  pages. The race does not use it, the crew is not drawn for it, and a run on it is another course's.
 - `system` is what the view draws the stars from. There is no `landmark`.
 
 ## The straight
