@@ -13,6 +13,7 @@ import {
 } from 'three';
 import type { CruiseBackdrop, QualityTier, Rng, SkyPlace } from '@/contracts';
 import { makeRng } from '@/core/prng';
+import { toStars } from '../../core/sharp';
 import type { RenderContext } from '../../core/types';
 import { PIECE_KIND, type SkyPiece, skyPieces, starDensityAt } from './galaxy';
 import frag from './glsl/stars.frag.glsl?raw';
@@ -40,8 +41,11 @@ const TUNING = {
   centreFrom: 0.15,
   /** Brightness: N(> F) falls as F to this power. */
   /** Share of all stars that belong to each globular cluster in the sky, and their brightness limit. */
-  clusterShare: 0.006,
+  clusterShare: 0.012,
   clusterBrightest: 0.7,
+  /** Its core in shares of its radius, and the share of its stars that are not too far out to belong. */
+  clusterCore: 0.17,
+  clusterMost: 0.97,
   /** The same for a cluster that is the subject of a place. Its stars crowd into this share of its radius. */
   heroShare: { cluster: 0.022, wall: 0.17, band: 0.24 },
   heroBrightest: 3.5,
@@ -73,7 +77,6 @@ const TUNING = {
   giantK: [3200, 4700],
   warmShare: 0.28,
   brightHotShare: 0.5,
-  referenceHeight: 1080,
 } as const;
 
 const CELLS = 12;
@@ -101,6 +104,10 @@ const DEFINES = {
   /** Brightest a star can get, however fast the ship. */
   PEAK_CAP: '14.0',
   CUTOFF: '0.006',
+  /** Sizes are pixels of a screen with so many lines. */
+  REFERENCE_HEIGHT: '1080.0',
+  /** How much of the sharpness of a finer screen goes into smaller stars: 0 none, 1 all, so that they are as many pixels wide on each. */
+  FINER: '1.0',
 };
 
 export interface StarField {
@@ -161,7 +168,9 @@ export function makeStarField(
   clusters.forEach((cluster, c) => {
     for (let k = 0; k < members; k++) {
       const i = c * members + k;
-      const spread = cluster.size * 0.9 * rng.float() ** 1.4;
+      // A Plummer sphere: crowded at its heart, and it thins out without an edge.
+      const u = rng.float() * t.clusterMost;
+      const spread = cluster.size * t.clusterCore * Math.sqrt(u / (1 - u));
       at.set(rng.normal(), rng.normal(), rng.normal())
         .projectOnPlane(cluster.direction)
         .normalize();
@@ -222,7 +231,6 @@ export function placeHeroStars(
 /** Point stars: a far shell that follows the galaxy, and a near field that streams past. One draw call. */
 export class SkyStars {
   readonly object: Points<BufferGeometry, ShaderMaterial>;
-  private readonly pixelScale: IUniform<number> = { value: 1 };
   private readonly density: IUniform<number> = { value: 1 };
   private readonly progress: IUniform<number> = { value: 0 };
   private readonly field: StarField;
@@ -249,11 +257,10 @@ export class SkyStars {
     const material = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: ctx.glsl(vert),
-      fragmentShader: frag,
+      fragmentShader: ctx.glsl(frag),
       uniforms: {
         ...ctx.shared,
         ...maps,
-        uPixelScale: this.pixelScale,
         uDensity: this.density,
         uProgress: this.progress,
       },
@@ -266,6 +273,7 @@ export class SkyStars {
     this.object.name = 'sky-stars';
     this.object.frustumCulled = false;
     this.object.renderOrder = -900;
+    toStars(this.object);
   }
 
   /** Shows the stars of the system that the leg leads to. Call it once. */
@@ -282,7 +290,6 @@ export class SkyStars {
   update(progress: number): void {
     this.progress.value = progress;
     const crowd = this.crowd[0] + (this.crowd[1] - this.crowd[0]) * progress;
-    this.pixelScale.value = this.ctx.shared.uResolution.value.y / TUNING.referenceHeight;
     const local = starDensityAt(this.backdrop, progress);
     this.density.value =
       crowd * (TUNING.floor + (1 + Number.parseFloat(DEFINES.DENSITY_FADE) - TUNING.floor) * local);

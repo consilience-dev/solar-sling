@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { FrameInfo, LegSpec } from '@/contracts';
 import { light, momentum } from '@/sim';
+import { toFront } from '../core/sharp';
 import type { RenderContext } from '../core/types';
 import type { ViewHost } from '../core/views';
 // Brings in the sky and nebula layers.
@@ -116,7 +117,7 @@ export class LightStage {
       });
     this.ship = new TumblingShip(ctx, this.state.hull);
     for (const layer of this.layers) this.scene.add(layer.object);
-    this.scene.add(this.motes.object, this.ship.object);
+    this.scene.add(toFront(this.motes.object), this.ship.object);
   }
 
   /**

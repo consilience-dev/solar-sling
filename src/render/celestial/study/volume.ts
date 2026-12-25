@@ -6,6 +6,8 @@ import {
   LinearMipmapLinearFilter,
   RepeatWrapping,
   RGBAFormat,
+  RGFormat,
+  UnsignedByteType,
 } from 'three';
 
 /**
@@ -17,6 +19,9 @@ const TUNING = {
   cells: 32,
   each: 4,
 };
+
+/** The same for the grain, and the largest number it holds. `star-live.frag.glsl` knows the last. */
+const GRAIN = { cells: 32, each: 4, most: 0.75 };
 
 /** A direction for each corner of the cells, from its number. */
 function corner(x: number, y: number, z: number): number {
@@ -89,4 +94,66 @@ export function noiseVolume(): Data3DTexture {
     needsUpdate: true,
   });
   return texture;
+}
+
+/** Two grains without their slopes, in two bytes: the second is twice as fine. For what reads many of them in a row. */
+export function grainVolume(): Data3DTexture {
+  const { cells, each, most } = GRAIN;
+  const size = cells * each;
+  const data = new Uint8Array(size ** 3 * 2);
+  [each, each / 2].forEach((step, channel) => {
+    const many = size / step;
+    const slope = new Float32Array(many ** 3 * 3);
+    for (let i = 0; i < many ** 3; i++)
+      for (let k = 0; k < 3; k++)
+        slope[i * 3 + k] = (corner(i, k + 5, 11 + channel) >>> 0) / 2147483648 - 1;
+    const at = (x: number, y: number, z: number) =>
+      3 * ((x % many) + many * ((y % many) + many * (z % many)));
+    const ease = Array.from({ length: step }, (_, i) => {
+      // Half a step off the corners, where this noise is always nothing.
+      const w = (i + 0.5) / step;
+      return [w, w * w * w * (w * (w * 6 - 15) + 10)] as const;
+    });
+    for (let z = 0; z < size; z++)
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) {
+          const [cx, cy, cz] = [Math.floor(x / step), Math.floor(y / step), Math.floor(z / step)];
+          const [wx, ux] = ease[x % step]!;
+          const [wy, uy] = ease[y % step]!;
+          const [wz, uz] = ease[z % step]!;
+          let sum = 0;
+          for (let c = 0; c < 8; c++) {
+            const [a, b, d] = [c & 1, (c >> 1) & 1, c >> 2];
+            const s = at(cx + a, cy + b, cz + d);
+            const w = (a ? ux : 1 - ux) * (b ? uy : 1 - uy) * (d ? uz : 1 - uz);
+            sum += w * (slope[s]! * (wx - a) + slope[s + 1]! * (wy - b) + slope[s + 2]! * (wz - d));
+          }
+          const v = Math.max(-1, Math.min(1, sum / most));
+          data[2 * (x + size * (y + size * z)) + channel] = Math.round((v * 0.5 + 0.5) * 255);
+        }
+  });
+  const texture = new Data3DTexture(data, size, size, size);
+  Object.assign(texture, {
+    ...{ format: RGFormat, type: UnsignedByteType, generateMipmaps: true, unpackAlignment: 1 },
+    ...{ minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter },
+    ...{ wrapS: RepeatWrapping, wrapT: RepeatWrapping, wrapR: RepeatWrapping },
+    needsUpdate: true,
+  });
+  return texture;
+}
+
+/** One block for all that is drawn with it, given back when the last of them goes. */
+let shared: Data3DTexture | null = null;
+let users = 0;
+
+export function borrowVolume(): Data3DTexture {
+  shared ??= noiseVolume();
+  users++;
+  return shared;
+}
+
+export function returnVolume(): void {
+  if (--users > 0) return;
+  shared?.dispose();
+  shared = null;
 }

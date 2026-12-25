@@ -74,37 +74,6 @@ void heroCluster(vec2 q, float seed, inout vec4 light, inout vec4 gas) {
   }
 }
 
-// A whole spiral, seen from above its disc.
-void heroSpiral(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
-  float r = length(g) + 1e-3;
-  vec2 w = domainWarp(g * 2.6 + seed, 0.6, 4);
-  float ragged = fbm(w, 5);
-  float turn = atan(g.y, g.x) + 3.6 * log(r + 0.08);
-  float arm = 0.5 + 0.5 * cos(2.0 * turn + 1.5 * (ragged - 0.5));
-  float minor = 0.5 + 0.5 * cos(5.0 * turn + 3.0 * (ragged - 0.5) + 1.0);
-  // Brush strands run along the arms.
-  vec2 along = vec2(cos(turn), sin(turn)) * r;
-  float strands = ridgedFbm(along * 7.0 + seed, 5);
-  float disc = exp(-2.0 * r * r) * (1.0 - smoothstep(0.7, 1.35, r));
-  float lane = smoothstep(0.26, 0.0, abs(arm - 0.42)) * smoothstep(0.12, 0.35, r);
-  float body = disc * (0.015 + pow(arm, 2.8) + 0.14 * minor * smoothstep(0.15, 0.5, r)) * (0.35 + 1.2 * strands) * (1.0 - 0.9 * lane);
-  // Old red stars and hydrogen between the heart and the blue arms.
-  float ring = exp(-pow((r - 0.33) / 0.13, 2.0));
-  // The far sky does not show through the disc.
-  float cover = min(1.0, 1.2 * disc);
-  light.xyz *= 1.0 - 0.8 * cover;
-  light.w *= 1.0 - 0.8 * cover;
-  gas *= 1.0 - 0.7 * cover;
-  float heart = 1.5 * exp(-60.0 * r * r) + 0.35 * exp(-16.0 * r * r) * (0.6 + 0.6 * strands);
-  light.xy += (heart + 0.14 * body * exp(-3.0 * r)) * vec2(1.0, 0.47);
-  float knots = smoothstep(0.55, 0.78, fbm(along * 11.0 + seed + 3.0, 4)) * pow(arm, 3.0) * disc;
-  light.xy += 0.055 * ring * (0.1 + arm) * strands * (1.0 - 0.7 * lane) * vec2(1.0, 0.36);
-  gas.x += (0.75 * body * smoothstep(0.08, 0.4, r) + 0.5 * knots) * (1.0 - 0.75 * ring);
-  gas.y += (0.45 * body * smoothstep(0.35, 0.8, r) + 0.25 * knots) * (1.0 - ring);
-  // Blue stars whiten only the crests of the outer arms.
-  light.zw += 0.05 * body * smoothstep(0.4, 0.8, r) * vec2(1.0, 1.6);
-}
-
 // The swell of old stars around the centre, boxy, heaped into star clouds, with dust in front.
 void heroBulge(vec2 g, float seed, vec3 d, inout vec4 light, inout vec4 gas) {
   vec3 q = domainWarp(d * 3.2 + seed, 0.9, 4);
@@ -213,7 +182,8 @@ void heroShell(vec2 g, float seed, inout vec4 light, inout vec4 gas) {
 void addHero(vec3 d, inout vec4 light, inout vec4 gas) {
   int kind = int(uHeroLook.x + 0.5);
   float seed = uHeroLook.y;
-  if (kind == 0) return;
+  // A whole spiral (3) is drawn apart, with real depth: ../../deep.
+  if (kind == 0 || kind == 3) return;
   if (kind == 1) {
     heroPlane(d, seed, light, gas);
     return;
@@ -225,7 +195,6 @@ void addHero(vec3 d, inout vec4 light, inout vec4 gas) {
   }
   if (q.z == 0.0 || dot(q.xy, q.xy) > 16.0) return;
   if (kind == 2) heroCluster(q.xy, seed, light, gas);
-  else if (kind == 3) heroSpiral(q.xy, seed, light, gas);
   else if (kind == 4) heroBulge(q.xy, seed, d, light, gas);
   else heroShell(q.xy, seed, light, gas);
 }

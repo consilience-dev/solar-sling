@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  Box3,
   type BufferGeometry,
   Color,
   CubeCamera,
@@ -17,12 +18,14 @@ import {
   type Scene,
   ShaderMaterial,
   SphereGeometry,
+  type Texture,
   Vector3,
   WebGLCubeRenderTarget,
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { STAR_LAYER, toSharp } from '../core/sharp';
 import type { LightInfo } from '../core/types';
 import type { Drive } from '../ship/study/hull';
 import { createFlightPose, type FlightPose } from './pose';
@@ -107,6 +110,20 @@ export function joined(model: Group): Group {
   return out;
 }
 
+/** How far from its middle anything solid of a hull is. */
+function reachOf(hull: Group): number {
+  const box = new Box3();
+  const corner = new Vector3();
+  let most = 0;
+  for (const o of hull.children) {
+    if (!(o instanceof Mesh) || o.material instanceof ShaderMaterial) continue;
+    box.setFromBufferAttribute(o.geometry.attributes.position).applyMatrix4(o.matrix);
+    corner.copy(box.min).negate().max(box.max);
+    most = Math.max(most, corner.length());
+  }
+  return most * TUNING.scale;
+}
+
 /** A hull of the look studies in flight: lit by the star, with the sky round it in its metal and its glass. */
 export class DressedHull {
   readonly object = new Group();
@@ -167,6 +184,9 @@ export class DressedHull {
       return lamp;
     });
     this.cube.add(...this.lamps);
+    toSharp(this.hull, { middle: this.object, reach: reachOf(this.hull) });
+    // The stars are among what it mirrors. Its own hull is out of sight then.
+    this.cube.layers.enable(STAR_LAYER);
   }
 
   update(
@@ -202,6 +222,11 @@ export class DressedHull {
     const { behind, position } = this;
     position.copy(pose.position).addScaledVector(pose.nose, -TUNING.tail * TUNING.scale);
     return Object.assign(behind, pose, { position });
+  }
+
+  /** What its metal mirrors, for other metal near by. */
+  get mirror(): Texture | null {
+    return this.seen?.texture ?? null;
   }
 
   /** Draws what is round the ship for its metal to mirror. `sky` is what of the scene is far away. */

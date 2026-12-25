@@ -45,6 +45,7 @@ const LOOKS: Record<PlaceKind, ReadonlyArray<readonly [PaletteId, PaletteId]>> =
     ['crimson', 'rose'],
   ],
 };
+const DETAIL = 0.18;
 const RADIUS: Partial<Record<PlaceKind, number>> = { bulge: 5000, open: 24_000, halo: 26_000 };
 
 /** Three seeds of one kind of place, just above rest, as a leg begins. */
@@ -67,7 +68,7 @@ const shots = (Object.keys(LOOKS) as PlaceKind[]).map(
           60 + i,
         );
         const place = { kind, seed: 4000 + 131 * i, palette, accent };
-        const sky = createCruiseSky(leg, shot.ctx, place);
+        const sky = createCruiseSky(leg, shot.ctx, place, DETAIL);
         sky.bakeNow('start');
         return { sky, leg, beta: 0.1 };
       });

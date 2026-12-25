@@ -46,7 +46,8 @@ const { cluster, cloud, spiral } = PIECE_KIND;
 const MOODS: Record<PlaceKind, Mood> = {
   nebula: {
     hero: 0,
-    clouds: 1,
+    // The great cloud of the place is drawn apart (../deep). What is painted here is the gas around it.
+    clouds: 0.45,
     glow: 1,
     lanes: 1,
     deep: 1,
@@ -124,7 +125,8 @@ const MOODS: Record<PlaceKind, Mood> = {
     pieces: [cluster],
   },
   remnant: {
-    hero: 6,
+    // Its shell is drawn apart, with depth: ../deep.
+    hero: 0,
     clouds: 0.08,
     glow: 0.12,
     lanes: 1,
@@ -207,7 +209,8 @@ export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPi
     kind === 'plane' ? Math.tan(angle) : kind === 'darkCloud' ? -Math.PI / 2 - angle : -angle;
   return {
     mood: new Vector3(
-      mood.clouds,
+      // A leg without places has no great cloud apart, so its own gas is all there is.
+      place ? mood.clouds : 1,
       mood.glow,
       mood.lanes * (place ? shape.range(...TUNING.centreDust) : 1),
     ),
@@ -228,7 +231,7 @@ export function placeLook(place: SkyPlace | undefined, legPieces: readonly SkyPi
       .filter(
         (p) =>
           mood.pieces.includes(p.kind) &&
-          (mood.hero < 2 || p.direction.angleTo(at) > size + p.size + 0.1),
+          (mood.scale === 0 || p.direction.angleTo(at) > size + p.size + 0.1),
       ),
   };
 }

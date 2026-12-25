@@ -1,5 +1,6 @@
 import {
   Color,
+  CubeCamera,
   type CubeTexture,
   GLSL3,
   Group,
@@ -8,26 +9,32 @@ import {
   NoBlending,
   OrthographicCamera,
   PlaneGeometry,
+  Scene,
   ShaderMaterial,
   type WebGLCubeRenderTarget,
 } from 'three';
 import type { CruiseBackdrop, PaletteId, SkyPlace } from '@/contracts';
+import { BAKE_ORDER, type Bake } from '../../core/bakeQueue';
 import { PALETTES } from '../../core/palettes';
 import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { installRelativityLUTs } from '../../relativity/uniforms';
+import { DeepSky } from '../deep/deep-sky';
 import { GAS_LUT_DEFINES, makeGasLUT } from '../gas';
 import { FACES, makeCube, SkyBaker, type SkyMaps } from './bake';
-import { starDensityAt } from './galaxy';
+import { skyPieces, starDensityAt } from './galaxy';
 import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
-import { darkness } from './place';
+import { darkness, placeLook } from './place';
 import { SkyStars } from './stars';
 
 const TUNING = {
   /** Size of the finished picture for lensing and reflections, pixels per face. */
   cubeMapSize: 512,
+  /** GPU time of one strip of the sky and of one side of that picture on a laptop, ms, until it is measured. */
+  strip: 3,
+  side: 1,
   /** Redraw that picture after this much progress along the leg. */
   cubeMapStep: 0.2,
   /** Exponent that deepens the pale accent colours for use in gas. */
@@ -83,10 +90,12 @@ export interface CruiseSky {
   /** Add to the Cruise scene. Draws behind everything. */
   object: Group;
   /**
-   * Call every frame before the main pass, after the relativity uniforms are set. Bakes one more
-   * strip of the sky while any is missing. `progress` is 0..1 along the leg.
+   * Call every frame before the main pass, after the relativity uniforms are set. `progress` is 0..1 along the leg.
+   * While anything of the sky is missing, this also keeps its turn in the queue of bakes.
    */
   update(frame: Pick<BodyViewFrame, 'dt'>, progress: number): void;
+  /** Keeps its turn in the queue of bakes in a frame that does not show it yet. */
+  want(): void;
   /** The system the leg leads to, as soon as it is known. Its sky fades in along the leg. */
   headFor(place: SkyPlace): void;
   /** The sky at rest as a finished picture, linear HDR, without the point stars. */
@@ -103,6 +112,8 @@ export function createCruiseSky(
   backdrop: CruiseBackdrop,
   ctx: RenderContext,
   from?: SkyPlace,
+  /** Share of the full size of the nebulas. Without a graphics card a full one takes minutes, so stills take less. */
+  detail = 1,
 ): CruiseSky {
   if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
     installRelativityLUTs(ctx.shared);
@@ -167,26 +178,69 @@ export function createCruiseSky(
   mesh.renderOrder = -1000;
   const object = new Group();
   object.name = 'cruise-sky';
-  object.add(mesh, stars.object);
+  // The far things that need finer detail than the cube maps hold.
+  const pieces = skyPieces(backdrop.seed);
+  const deep = new DeepSky(ctx, backdrop.seed, from, placeLook(from, pieces), detail);
+  object.add(mesh, stars.object, deep.object);
 
   let picture: WebGLCubeRenderTarget | null = null;
-  /** Progress at which the picture was drawn. */
+  /** Progress at which the picture was drawn, and how many of its sides are. */
   let pictureAt = Number.NEGATIVE_INFINITY;
+  let sides = 0;
+  let isPictureWhole = false;
+  let hasDeep = false;
   const camera = new OrthographicCamera();
   const restMesh = new Mesh(quad, restMaterial);
   restMesh.frustumCulled = false;
 
+  // The same far things at rest, seen all round.
+  const around = new Scene();
+  let eye: CubeCamera | null = null;
+  const drawDeep = (target: WebGLCubeRenderTarget) => {
+    const { renderer, shared } = ctx;
+    eye ??= new CubeCamera(0.5, 60_000, target);
+    const [beta, gamma, { autoClear }] = [shared.uRelBeta.value, shared.uRelGamma.value, renderer];
+    shared.uRelBeta.value = 0;
+    shared.uRelGamma.value = 1;
+    renderer.autoClear = false;
+    eye.position.copy(shared.uRelCamPos.value);
+    around.add(deep.object);
+    eye.update(renderer, around);
+    object.add(deep.object);
+    renderer.autoClear = autoClear;
+    shared.uRelBeta.value = beta;
+    shared.uRelGamma.value = gamma;
+  };
+
+  /** One side of it. */
   const drawPicture = () => {
     const { renderer } = ctx;
     picture ??= makeCube(TUNING.cubeMapSize);
-    const before = renderer.getRenderTarget();
-    FACES.forEach((columns, i) => {
-      face.value.fromArray([...columns]);
-      picture!.texture.generateMipmaps = i === FACES.length - 1;
-      renderer.setRenderTarget(picture, i);
-      renderer.render(restMesh, camera);
+    face.value.fromArray([...FACES[sides]!]);
+    const isLast = ++sides === FACES.length;
+    renderer.setRenderTarget(picture, sides - 1);
+    renderer.render(restMesh, camera);
+    if (isLast) drawDeep(picture);
+    isPictureWhole ||= isLast;
+    return !isLast;
+  };
+  const strips = (part: 'start' | 'end', order: number) =>
+    ctx.bakes.add({
+      ...{ name: 'sky-strip', order, ms: TUNING.strip, isLazy: true, meshes: baker.meshes },
+      slice() {
+        // Both ends are painted over the same scratch textures, so the end never comes in between.
+        baker.advance(baker.startReady ? part : 'start');
+        return !(part === 'start' ? baker.startReady : baker.endReady);
+      },
     });
-    renderer.setRenderTarget(before);
+  const start = strips('start', BAKE_ORDER.sky);
+  const end = strips('end', BAKE_ORDER.later);
+  let rest: Bake | null = null;
+  const want = () => {
+    if (!start.isDone) start.want();
+    else if (!end.isDone) end.want();
+    else if (!deep.isDone) deep.want();
+    else rest?.want();
   };
 
   const show = (a: SkyMaps, b: SkyMaps) => {
@@ -222,36 +276,58 @@ export function createCruiseSky(
 
   return {
     object,
-    update(_frame, progress) {
-      const baked = baker.advance();
+    update(frame, progress) {
+      want();
       const t = refresh(progress);
-      if (!baked && Math.abs(t - pictureAt) > TUNING.cubeMapStep) {
-        pictureAt = t;
-        drawPicture();
-      }
+      deep.update(t, frame.dt);
+      // What stands far away is painted after the sky, and the picture is then drawn once more.
+      const isNew = deep.isDone && !hasDeep;
+      if (!end.isDone || (!isNew && Math.abs(t - pictureAt) <= TUNING.cubeMapStep)) return;
+      hasDeep = deep.isDone;
+      pictureAt = t;
+      sides = 0;
+      if (rest) rest.again();
+      else
+        rest = ctx.bakes.add({
+          ...{ name: 'sky-picture', order: BAKE_ORDER.sky, ms: TUNING.side, isLazy: true },
+          ...{ meshes: [restMesh], slice: drawPicture },
+        });
     },
+    want,
     headFor(place) {
       looks[1] = regionLook(backdrop.paletteTo, place);
       baker.headFor(place);
+      end.again();
       stars.headFor(place);
+      deep.headFor(place, placeLook(place, pieces));
+      hasDeep = false;
     },
     get cubeMap() {
-      return picture?.texture ?? null;
+      return isPictureWhole ? picture!.texture : null;
     },
     bakeNow(part) {
-      while (!(part === 'start' && baker.startReady) && baker.advance());
+      start.finish();
+      if (part === 'all') end.finish();
+      deep.finish(part);
       refresh(sky.uMix.value);
     },
     contextRestored() {
       gasLines.needsUpdate = true;
       baker.restart();
       baker.finishPreview();
+      deep.contextRestored();
+      hasDeep = false;
+      start.again();
+      end.again();
+      isPictureWhole = false;
       pictureAt = Number.NEGATIVE_INFINITY;
       refresh(sky.uMix.value);
     },
     dispose() {
       object.removeFromParent();
+      for (const bake of [start, end, rest]) bake?.cancel();
       baker.dispose();
+      deep.dispose();
       stars.dispose();
       gasLines.dispose();
       picture?.dispose();

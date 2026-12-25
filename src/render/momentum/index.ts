@@ -9,6 +9,7 @@ import {
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { PALETTES } from '../core/palettes';
 import { createRenderer } from '../core/renderer';
+import { toFront } from '../core/sharp';
 import {
   type CruiseSceneView,
   registerCruiseView,
@@ -305,6 +306,12 @@ export function createFlightView(host: ViewHost): FlightView {
       own.object,
       labels.object,
     );
+    // What can be between the camera and the ship, or lies round it.
+    for (const near of [
+      ...[made.motes, made.mist, made.gas, made.ringDust, made.field, made.dish, made.keel],
+      ...[made.sling, made.shell, made.shards, made.trail, sparks],
+    ])
+      toFront(near.object);
     if (star) scene.add(star.object);
     if (system) scene.add(system.object);
     if (body) scene.add(body.object);

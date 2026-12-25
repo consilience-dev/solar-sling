@@ -5,6 +5,7 @@ import {
   type Texture,
   WebGLRenderTarget,
 } from 'three';
+import { seeingAll } from '../core/sharp';
 import type { RenderContext } from '../core/types';
 import type { CruiseLayer } from '../cruise/layers';
 
@@ -36,7 +37,9 @@ export class SkyBehind {
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.autoClear = false;
-    for (const { object } of sky) renderer.render(object, camera);
+    seeingAll(camera, () => {
+      for (const { object } of sky) renderer.render(object, camera);
+    });
     renderer.autoClear = autoClear;
     renderer.setRenderTarget(before);
   }

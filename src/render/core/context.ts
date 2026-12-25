@@ -1,6 +1,7 @@
 import { Vector2, Vector3, type WebGLRenderer } from 'three';
 import type { QualitySettings } from '@/contracts';
 import { installRelativityLUTs } from '../relativity/uniforms';
+import { BakeQueue } from './bakeQueue';
 import { makeBlueNoiseTexture } from './blueNoise';
 import { resolveIncludes } from './glsl';
 import type { RenderContext, SharedUniforms } from './types';
@@ -31,6 +32,7 @@ export function createSharedUniforms(): SharedUniforms {
     uBlackbodyLUT: { value: null },
     uSpectrumLUT: { value: null },
     uBlueNoise: { value: null },
+    uCover: { value: null },
   };
 }
 
@@ -50,6 +52,7 @@ export function createRenderContext(
     renderer,
     quality,
     shared,
+    bakes: new BakeQueue(renderer),
     glsl: (source) => resolveIncludes(source, chunks),
     registerChunk(name, source) {
       const known = chunks[name];

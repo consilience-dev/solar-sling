@@ -8,6 +8,7 @@ import {
   Vector3,
 } from 'three';
 import type { momentum } from '@/sim';
+import { toFront, toSharp } from '../core/sharp';
 import type { LightInfo, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
 import { LightCollector } from './collector';
@@ -22,6 +23,8 @@ type FlightState = momentum.FlightState;
 const TUNING = {
   /** Drawn larger than it collides, so that its attitude can be read from the camera's distance. */
   scale: 2.9,
+  /** Everything solid of it is within this distance of its middle, before that. */
+  reach: 1.8,
   /** The lamp on the belly, as shares of its light: spent, coming back, near a rock, and just restored. */
   lamp: { dark: 0.04, part: 0.3, flash: 2, fade: 4, beat: 22 },
   /** How fast the engine's light follows the thrust, 1/s. */
@@ -105,6 +108,10 @@ export class TumblingShip {
     this.body.add(this.trim.object, this.scoop.object, this.hoops.object);
     this.body.add(this.collector.object);
     this.trail = this.ship.object.getObjectByName('trail');
+    const { scale, reach } = TUNING;
+    toSharp(this.body, { middle: this.ship.object, reach: scale * reach });
+    // Its puffs, its shield and its trail are soft and can be large: they stay in the world.
+    toFront(this.ship.object);
   }
 
   /** A hull of the look studies in place of the saucer, or null for the saucer. The caller puts it in the scene. */
