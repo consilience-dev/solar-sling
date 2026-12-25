@@ -25,7 +25,6 @@ const look: Look = {
     const gas: HoleLook | null = paint ? { ...paint, jets: disc?.hasJets ? 1 : 0 } : null;
     return createHole(ctx, {
       ...{ look: gas, position, radius, axis, sky: 'game', lap: lapOf(radius) },
-      level: ctx.quality.tier === 'low' ? 'light' : 'drawn',
     });
   },
 };

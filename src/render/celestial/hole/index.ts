@@ -44,8 +44,8 @@ const TUNING = {
   drift: 170,
   /** Fineness of the gas (up to 6), and pieces of a ray through the disc. */
   levels: {
-    drawn: { OCTAVES: 6, PIECES: 6 },
-    light: { OCTAVES: 5, PIECES: 3 },
+    drawn: [6, 4],
+    light: [4, 2],
   },
   threadRows: 256,
   pitch: [2.4, 8, 19, 44, 101, 233],
@@ -57,6 +57,12 @@ const TUNING = {
   /** The ring at the edge of the dark disc: a share of the colour of the gas, or starlight where there is none. */
   ring: { ofGas: 0.9, starlight: new Color(0.62, 0.74, 1) },
 };
+
+/** How much of the gas is worked out. Without a level of its own a hole follows the quality of the game, at any moment. */
+export function setEffort(effort: Vector2, ctx: RenderContext, level?: HoleLevel): void {
+  const now = level ?? (ctx.quality.tier === 'low' ? 'light' : 'drawn');
+  effort.fromArray(TUNING.levels[now]);
+}
 
 export type HoleLevel = keyof typeof TUNING.levels;
 
@@ -173,7 +179,12 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       uThreads: value(threads),
       uSmoke: value(smoke),
     },
-    ...{ uDrift: value(drift), uLaps: value(lapsOf(inner)), uClock: value(0) },
+    ...{
+      uDrift: value(drift),
+      uLaps: value(lapsOf(inner)),
+      uEffort: value(new Vector2()),
+      uClock: value(0),
+    },
     ...{ uIn: value(look.inner), uMid: value(look.mid), uOut: value(look.outer) },
     uGrade: value(new Vector2(...TUNING.grade[options.sky])),
     uRing: value(
@@ -187,16 +198,15 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     uSkyFrame: value(behind?.texture ?? null),
     uSkyRest: value<CubeTexture | null>(null),
   };
-  const defines = (level: HoleLevel) => ({
-    ...{ ROWS: PATHS.rows, COLUMNS: PATHS.columns },
-    ...TUNING.levels[level],
-    ...(behind && { HIDES: 1 }),
-    ...(options.look && { GAS: 1 }),
-  });
+  let { level } = options;
   const material = new ShaderMaterial({
     ...{ name: 'live-hole', glslVersion: GLSL3, transparent: true, depthWrite: behind !== null },
     blending: NoBlending,
-    defines: defines(options.level ?? 'drawn'),
+    defines: {
+      ...{ ROWS: PATHS.rows, COLUMNS: PATHS.columns, OCTAVES: TUNING.pitch.length },
+      ...(behind && { HIDES: 1 }),
+      ...(options.look && { GAS: 1 }),
+    },
     vertexShader: vert,
     fragmentShader: ctx.glsl(frag.replace('#include <hole_sky>', sky)),
     uniforms,
@@ -246,6 +256,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       uniforms.uClock.value = time;
       debris?.update(time);
       runDrift(time, drift);
+      setEffort(uniforms.uEffort.value, ctx, level);
       uniforms.uUnproject.value
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)
@@ -275,9 +286,8 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       );
       return [{ position, color: look.mid, radius, intensity: most * share * share }];
     },
-    setLevel(level: HoleLevel): void {
-      material.defines = defines(level);
-      material.needsUpdate = true;
+    setLevel(next: HoleLevel): void {
+      level = next;
     },
     dispose(): void {
       object.removeFromParent();

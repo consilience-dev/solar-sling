@@ -81,7 +81,6 @@ export class LandmarkWorld implements CourseBody {
       this.hole = createHole(ctx, {
         ...{ look: { ...HOLE_LOOKS.color, jets: 0 }, position, radius, axis, sky: 'game' },
         ...{ reach: this.reach, lap: lapOf(radius) },
-        level: ctx.quality.tier === 'low' ? 'light' : 'drawn',
       });
       this.object = this.hole.object;
     } else {

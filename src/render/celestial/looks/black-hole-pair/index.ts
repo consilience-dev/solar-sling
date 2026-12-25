@@ -18,7 +18,6 @@ const look: Look = {
     const { middle, normal, apart, seconds } = partners;
     return createHolePair(ctx, {
       ...{ members: pair, middle, normal, apart, seconds },
-      level: ctx.quality.tier === 'low' ? 'light' : 'drawn',
     });
   },
 };

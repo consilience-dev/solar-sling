@@ -55,11 +55,11 @@ void main() {
   float foot1 = min(0.5 * fwidth(r1), 3.0), foot2 = min(0.5 * fwidth(r2), 3.0);
   meetJet(path, first - 0.5 * PI, end, light, through);
   crossHalo(path, first, tilt, end, light, through);
-  crossDisc(path, first, tilt, end, foot1, PIECES, light, through);
+  crossDisc(path, first, tilt, end, foot1, uEffort.y, light, through);
   float band = ringBand(first);
   float thick = through < 0.5 ? length(placeAt(path, first) - uEye) : 0.0;
   meetJet(path, first + 0.5 * PI, end, light, through);
-  crossDisc(path, first + PI, tilt, end, foot2, PIECES / 2, light, through);
+  crossDisc(path, first + PI, tilt, end, foot2, uEffort.y / 2, light, through);
   meetJet(path, first + 1.5 * PI, end, light, through);
 
 #else

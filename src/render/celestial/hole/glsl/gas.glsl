@@ -2,6 +2,7 @@
 // it, while all of them drift inward. So the inner gas laps the outer for ever and the picture never has to begin anew.
 uniform sampler2D uThreads;       // one row for each thread: brightness round the ring, in four finenesses
 uniform float uDrift[OCTAVES];    // how far the rows of each fineness have come in, wrapped
+uniform ivec2 uEffort;             // finenesses drawn, and pieces of a ray through the disc
 uniform float uLaps;              // angle of a thread = uLaps * r^-1.5
 #ifdef PAIR
 vec3 uIn, uMid, uOut;             // those of the hole at hand
@@ -39,6 +40,7 @@ vec2 pattern(float r, float turn, float blur) {
   lr += 0.035 * broad.b / (1.0 + 0.1 * r);
   float fine = 0.0, all = 0.0, w = 1.0;
   for (int i = 1; i < OCTAVES; i++) {
+    if (i >= uEffort.x) break;
     // The veil beyond the disc is too faint for the finest threads to show.
     float seen = i > 3 && r > uGas.y ? 0.0 : 1.0 - smoothstep(0.45, 1.3, blur * PITCH[i] / r);
     if (seen > 0.0) {

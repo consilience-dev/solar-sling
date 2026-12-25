@@ -17,7 +17,7 @@ import type { LightInfo, RenderContext } from '../../core/types';
 import type { CruiseLayer } from '../../cruise/layers';
 import { SkyBehind } from '../../worlds/sky-behind';
 import type { SkyFrame } from '../types';
-import { HOLE_TUNING, type HoleLevel, type HoleLook, lapsOf, runDrift } from '.';
+import { HOLE_TUNING, type HoleLevel, type HoleLook, lapsOf, runDrift, setEffort } from '.';
 import vert from './glsl/hole.vert.glsl?raw';
 import pairFrag from './glsl/pair.frag.glsl?raw';
 import skyGame from './glsl/sky-game.glsl?raw';
@@ -78,13 +78,13 @@ function axesOf(axis: Vector3, toward: Vector3, out: Matrix3): Matrix3 {
 }
 
 export function createHolePair(ctx: RenderContext, options: PairOptions) {
-  const { members, middle, normal, apart, seconds, level = 'drawn' } = options;
+  const { members, middle, normal, apart, seconds, level } = options;
   registerChunks(ctx);
   const [inner, , tall] = TUNING.gas;
   const unit = members[0].radius;
   const most = Math.max(members[0].radius, members[1].radius);
   const outer = Math.min(TUNING.widest, (TUNING.share * apart) / most);
-  const { closest, levels, grade, ring, lap } = HOLE_TUNING;
+  const { closest, grade, ring, lap } = HOLE_TUNING;
   const total = members[0].mass + members[1].mass;
   const [thin, thick] = TUNING.wide;
   const wide = Math.min(thick, Math.max(thin, inner * (seconds / lap) ** (2 / 3)));
@@ -116,7 +116,13 @@ export function createHolePair(ctx: RenderContext, options: PairOptions) {
     ...{ uBalance: value(members[1].mass / total), uWide: value(wide) },
     uWideGain: value(TUNING.wideGain),
     ...{ uCurves: value(curves), uEyeRow: value(rows), uThreads: value(threads) },
-    ...{ uDrift: value(drift), uLaps: value(lapsOf(inner)), uClock: value(0), uTurn: value(1) },
+    ...{
+      uDrift: value(drift),
+      uLaps: value(lapsOf(inner)),
+      uEffort: value(new Vector2()),
+      uClock: value(0),
+      uTurn: value(1),
+    },
     ...{ uGas: value(new Vector4(inner, outer, tall, 0)), uVeil: value(0) },
     uGrade: value(new Vector2(...grade.game)),
     ...{ uSkyFrame: value(behind.texture), uSkyRest: value<CubeTexture | null>(null) },
@@ -127,7 +133,7 @@ export function createHolePair(ctx: RenderContext, options: PairOptions) {
     fragmentShader: ctx.glsl(pairFrag.replace('#include <hole_sky>', skyGame)),
     defines: {
       ...{ PAIR: 1, ROWS: PATHS.rows, COLUMNS: PATHS.columns, LINES: TUNING.lines },
-      ...{ LEAST_DISTANCE: closest, ...levels[level], ...(hasGas && { GAS: 1 }) },
+      ...{ LEAST_DISTANCE: closest, OCTAVES: HOLE_TUNING.pitch.length, ...(hasGas && { GAS: 1 }) },
     },
   });
   const object = new Mesh(new PlaneGeometry(2, 2), material);
@@ -155,6 +161,7 @@ export function createHolePair(ctx: RenderContext, options: PairOptions) {
       way.applyMatrix3(still);
       u.uOrbitTurn.value = Math.atan2(way.y, way.x) / (2 * Math.PI);
       runDrift(time, drift);
+      setEffort(u.uEffort.value, ctx, level);
       u.uClock.value = time;
       u.uUnproject.value
         .copy(camera.matrixWorld)

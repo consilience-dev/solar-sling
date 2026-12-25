@@ -28,6 +28,7 @@ out vec4 outColor;
 #include <hole_sky>
 
 const float RING_IN = 1.62, RING_OUT = 4.3;   // edges of the wide ring, in distances between the two
+const float RING_LEAST = 1.05;                // its threads never stray in farther than this
 
 // The way of one ray past one hole.
 struct Pass {
@@ -94,10 +95,10 @@ void drawPass(int i, Pass s, vec2 foot, inout vec3 light, inout float through) {
   gE1 = s.e1;
   gE2 = s.e2;
 #ifdef GAS
-  crossDisc(s.path, s.first, s.tilt, s.end, min(foot.x, 3.0), PIECES, light, through);
+  crossDisc(s.path, s.first, s.tilt, s.end, min(foot.x, 3.0), uEffort.y, light, through);
   if (gHit == 0.0 && through < 0.5)
     gHit = length(uHoles[i].xyz + uHoles[i].w * (placeAt(s.path, s.first) * uToLocal[i]) - uEye);
-  crossDisc(s.path, s.first + PI, s.tilt, s.end, min(foot.y, 3.0), PIECES / 2, light, through);
+  crossDisc(s.path, s.first + PI, s.tilt, s.end, min(foot.y, 3.0), uEffort.y / 2, light, through);
 #endif
   float width = max(0.012, 0.8 * s.px);
   float off = (s.path.b - SHADOW - 0.4 * width) / width;
@@ -120,11 +121,13 @@ void wideGas(vec3 from, vec3 to, float spread, inout vec3 light, inout float thr
   float slant = 1.0 / max(abs(dir.z), 0.06);
   float foot = (length(q - uToOrbit * uEye) * uPixel / uApart + r * spread) * slant;
   float angle = atan(q.y, q.x);
-  vec2 c = pattern(r * uWide, uTurn * angle / 6.2831853 + uOrbitTurn, foot * uWide);
+  bool onRing = r > RING_LEAST;
+  vec2 c = vec2(0.0);
+  if (onRing) c = pattern(r * uWide, uTurn * angle / 6.2831853 + uOrbitTurn, foot * uWide);
 
   // The two holes stir its inner edge, which goes round with them.
   float wall = RING_IN + 0.14 * cos(2.0 * angle - 1.1) - 0.5 * c.y;
-  float ring = smoothstep(wall, wall + 0.3, r + 0.2 * c.x) * smoothstep(RING_OUT, 2.0, r + 0.7 * c.y + 0.4 * c.x);
+  float ring = !onRing ? 0.0 : smoothstep(wall, wall + 0.3, r + 0.2 * c.x) * smoothstep(RING_OUT, 2.0, r + 0.7 * c.y + 0.4 * c.x);
   float arms = 0.0;
   vec2 along2 = vec2(0.0);
   for (int i = 0; i < 2; i++) {
