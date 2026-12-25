@@ -1,14 +1,18 @@
 import {
-  AdditiveBlending,
+  AddEquation,
   type BufferGeometry,
   CatmullRomCurve3,
   type Color,
+  CustomBlending,
   Float32BufferAttribute,
   type IUniform,
   Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   ShaderMaterial,
   TubeGeometry,
   Vector3,
+  ZeroFactor,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
@@ -30,7 +34,8 @@ const TUNING = {
 
 /**
  * Solar flares: bundles of fine threads that stand on the star from foot to foot. Each builds up out of the surface, with
- * gas running along it, and at last tears off and fades. All are one draw.
+ * gas running along it, and at last tears off and fades. As on the Sun, it glows before the sky and is dark before the star,
+ * which is hotter. All are one draw.
  */
 export function flares(
   radius: number,
@@ -83,12 +88,15 @@ export function flares(
   const mesh = new Mesh(
     mergeGeometries(all),
     new ShaderMaterial({
-      ...{ transparent: true, depthWrite: false, blending: AdditiveBlending },
+      ...{ transparent: true, depthWrite: false, blending: CustomBlending },
+      ...{ blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
+      // What covers the stars of the sky stays as it was.
+      ...{ blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor },
       uniforms: {
         ...{ uClock: clock, uPixel: { value: 0.001 } },
         ...{ uK: { value: bright }, uA: { value: tint[0] }, uB: { value: tint[1] } },
       },
-      vertexShader: `attribute vec4 aOwn; attribute float aThick; uniform float uClock, uPixel; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+      vertexShader: `attribute vec4 aOwn; attribute float aThick; uniform float uClock, uPixel; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn; varying float vBefore;
         void main() {
           vUv = uv; vOwn = aOwn;
           float age = fract(uClock / aOwn.x + aOwn.y); vAge = age;
@@ -103,9 +111,14 @@ export function flares(
           p += normal * max(least - aThick, 0.0);
           vec4 q = modelViewMatrix * vec4(p, 1.0);
           vF = abs(dot(normalize(normalMatrix * normal), normalize(q.xyz)));
+          // The star is behind it: how far from its middle the line of sight goes on.
+          vec3 eye = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
+          vec3 ray = normalize(p - eye);
+          float middle = -dot(eye, ray);
+          vBefore = middle > 0.0 ? 1.0 - smoothstep(0.975, 1.0, length(eye + ray * middle)) : 0.0;
           gl_Position = projectionMatrix * q;
         }`,
-      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn; varying float vBefore;
         float h(float x) { return fract(sin(x * 127.1) * 43758.5); }
         float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.0), f * f * (3.0 - 2.0 * f)); }
         void main() {
@@ -115,7 +128,7 @@ export function flares(
           float knots = 0.04 + 1.5 * pow(n(t * 5.0 + vOwn.w - uClock * 0.55), 3.0) + 0.35 * pow(n(t * 13.0 + vOwn.w * 2.0 - uClock * 1.3), 4.0);
           float shines = smoothstep(0.0, 0.12, vAge) * (1.0 - smoothstep(0.82, 1.0, vAge));
           float a = vF * vF * foot * knots * uK * vOwn.z * shines * vThin;
-          gl_FragColor = vec4(mix(uA, uB, clamp(a, 0.0, 1.0)) * a, 1.0);
+          gl_FragColor = vec4(mix(uA, uB, clamp(a, 0.0, 1.0)) * a * (1.0 - 0.8 * vBefore), min(0.9 * a, 0.65) * vBefore);
         }`,
     }),
   );
