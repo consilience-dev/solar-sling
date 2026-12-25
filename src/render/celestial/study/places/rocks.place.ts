@@ -155,8 +155,8 @@ async function makeBelt({ ctx }: Kit): Promise<Shown> {
   const placed = Array.from({ length: huge.many }, (_, i) => {
     const size = rng.range(...huge.size);
     const off = size + rng.range(...huge.near);
-    // To the right, above or below, and to the left only now and then, where the star is.
-    const lean = rng.range(-1.9, 1.9);
+    // To the right, and rather below than above: from there the sunny side is seen.
+    const lean = rng.range(-1.3, 0.7);
     const at = new Vector3(radius + off * Math.cos(lean), level + off * Math.sin(lean), 0)
       .applyAxisAngle(up, from + ((i + rng.range(0.35, 0.65)) / huge.many) * Math.PI * 2)
       .add(middle);

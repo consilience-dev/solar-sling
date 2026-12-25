@@ -46,13 +46,18 @@ const TUNING = {
     { shapes: 4, size: 256, fine: 32, craters: 30 },
   ],
   /** A side of a square of a net, in pixels: in the picture and in the shadows. */
-  side: { drawn: { picture: 5, shade: 3 }, light: { picture: 9, shade: 5 } },
+  /**
+   * The finest net in the shadows. A rock shades itself by its pictures, so only its outline counts there. It is drawn
+   * a little smaller there (SHRINK), or the coarse net would stand out of the fine one here and there and spot it.
+   */
+  shadeFine: 64,
+  side: { drawn: { picture: 5, shade: 5 }, light: { picture: 9, shade: 8 } },
   /** Rocks with less than this from middle to edge are left out, px. */
   least: { picture: 0.3, shade: 0.8 },
   row: 512,
   shade: 2048,
   stone: {
-    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.55' },
+    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.55', SHRINK: '0.025' },
     /** The grain: how steep it is, and how many pieces of it there are along a metre, for each of three sizes. */
     ...{ COARSE: '0.55', MIDDLE: '0.5', FINE: '0.45' },
     PER_METRE: 'vec3(0.115, 0.53, 2.7)',
@@ -222,6 +227,13 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   const [cone, clip] = [new Frustum(), new Matrix4()];
   const need: Fineness = { level: 0, on: 0 };
 
+  const shadeNeed = (texels: number, fine: number): Fineness => {
+    finenessOf(texels, side.shade, fine, need);
+    const finest = Math.max(0, Math.log2(fine / TUNING.shadeFine));
+    if (need.level < finest) Object.assign(need, { level: finest, on: 0 });
+    return need;
+  };
+
   return {
     ...{ object, field, shadeUniforms },
     update(camera, time, height) {
@@ -258,7 +270,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           if (!box.isDue) continue;
           const texels = r / box.texel;
           if (texels < least.shade || !boxes.touches(box, x, y, z, ball.radius)) continue;
-          set.shade[b]!.crowd.add(i, finenessOf(texels, side.shade, set.fine, need));
+          set.shade[b]!.crowd.add(i, shadeNeed(texels, set.fine));
         }
       }
       for (const set of made) {
