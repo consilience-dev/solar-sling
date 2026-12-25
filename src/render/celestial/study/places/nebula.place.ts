@@ -1,7 +1,17 @@
-import { Color, Group, MathUtils, Vector3 } from 'three';
+import {
+  BackSide,
+  Color,
+  Group,
+  MathUtils,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 import { DeepBaker } from '../../../cruise/deep/baker';
 import { DeepGalaxy, GalaxyMap } from '../../../cruise/deep/galaxy';
 import { DeepNebula, NEBULA_COLORS, type NebulaKind } from '../../../cruise/deep/nebula';
+import { BEHIND_STARS } from '../../../cruise/deep/parts';
 import { v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
@@ -16,6 +26,8 @@ const TUNING = {
   start: 8,
   /** The cloud whose shapes come closest to picture 11. */
   seed: { cloud: 3, ring: 0 },
+  /** The band of our own galaxy is dimmed behind the ring and the galaxy, as in pictures 12 and 13: what is left, and the dark it sinks into. */
+  dim: { left: 0.2, dark: [0.0015, 0.003, 0.012], order: -960, radius: 50 },
   drift: 0.05,
   pole: [0.3, 0.55, 0.78],
   away: 2.2,
@@ -38,6 +50,20 @@ const view = (object: Group): Omit<Shown, 'move'> => ({
       if (replaces?.includes('nebulae')) object.visible = false;
   },
 });
+
+/** Lies over the painted sky, behind the galaxies and the stars. */
+function dimmer(): Mesh {
+  const { left, dark, order, radius } = TUNING.dim;
+  const material = new MeshBasicMaterial({
+    ...BEHIND_STARS,
+    ...{ color: new Color(...dark), opacity: 1 - left, side: BackSide },
+    ...{ depthTest: false, fog: false, toneMapped: false },
+  });
+  const mesh = new Mesh(new SphereGeometry(radius), material);
+  mesh.renderOrder = order;
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 const aim: Shown['move'] = (_time, turn, camera) => {
   camera.position.set(0, 0, 0);
@@ -65,6 +91,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
     () => cloud.want(),
   );
   cloud.finish();
+  if (kind === 'ring') cloud.object.add(dimmer());
   return {
     ...view(cloud.object),
     move: aim,
@@ -97,7 +124,7 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
   });
   it.shown = 1;
   const object = new Group();
-  object.add(it.object);
+  object.add(dimmer(), it.object);
   return {
     ...view(object),
     move: aim,
