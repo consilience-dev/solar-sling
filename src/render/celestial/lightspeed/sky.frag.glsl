@@ -102,7 +102,7 @@ void main() {
     // It is no circle: it wavers, and here and there it thins out.
     vec4 rim = textureGrad(uDust, vec2(round, 0.37 + 2.0 * uRise.x), vec2(ux.x, 0.0), vec2(uy.x, 0.0));
     float strong = smoothstep(0.25, 0.75, rim.a + 0.35 * (rim.g - 0.5));
-    float skin = x - 0.80 - 0.045 * (rim.a - 0.5) - 0.012 * (rim.g - 0.5), line = skin / mix(0.012, 0.007, strong);
+    float skin = x - 0.80 - 0.022 * (rim.a - 0.5) - 0.012 * (rim.g - 0.5), line = skin / mix(0.012, 0.007, strong);
     c += vec3(0.45, 0.85, 1.6) * uBubble * (0.60 * mix(0.10, 1.0, strong) * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
   }
   float gone = uCloud * smoothstep(0.98, 1.35, x) * exp(-max(x - 1.15, 0.0) * 1.35);

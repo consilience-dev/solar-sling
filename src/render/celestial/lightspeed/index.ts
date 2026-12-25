@@ -28,9 +28,9 @@ import { bowAt } from './trip';
 
 const TUNING = {
   stars: 26_000,
-  embers: 16_000,
+  embers: 34_000,
   /** The simple form draws this share of them. */
-  few: 0.4,
+  few: 0.3,
   /** The stars fill a tube round the line of flight: how far along it, and how wide. */
   tube: { deep: 16, near: 0.6, wide: 13 },
   /** How fast they are passed, units/s: always, and more with each level. */
