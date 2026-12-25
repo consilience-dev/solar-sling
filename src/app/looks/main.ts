@@ -87,7 +87,7 @@ async function start(): Promise<void> {
       await show(id);
       const { frame: drawn, page } = await view.steady(TUNING.test);
       const pieces: Found['pieces'] = {};
-      for (const what of [...view.pieces, ...(id === TUNING.shared ? ['ship', 'sky'] : [])])
+      for (const what of [...view.pieces, ...(id === TUNING.shared ? view.shared : [])])
         pieces[what] = await without(what);
       const bare = await without('all');
       setLight(true);
