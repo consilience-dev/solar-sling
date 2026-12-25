@@ -35,7 +35,7 @@ export function defaultPostParams(): PostParams {
 
 export interface PostFilterInput {
   renderer: WebGLRenderer;
-  /** Graded world without overlay, display-referred sRGB values in half float. */
+  /** Graded world without overlay, display-referred sRGB values, 0 to 1 in ten bits. */
   source: Texture;
   /** Must be filled completely, in the same encoding as `source`. `null` is the canvas, for final filters. */
   target: WebGLRenderTarget | null;

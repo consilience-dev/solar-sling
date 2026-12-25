@@ -11,6 +11,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
+import { platformOf } from '../core/platform';
 
 const VERTEX = `in vec3 position;
 out vec2 vUv;
@@ -56,8 +57,17 @@ export class FullscreenPass<U extends Record<string, IUniform>> {
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
     renderer.setRenderTarget(target, layer);
+    if (target && this.fills(target) && platformOf(renderer).hasTiles)
+      renderer.clear(true, false, false);
     renderer.render(this.mesh, camera);
     renderer.autoClear = autoClear;
+  }
+
+  /** Nothing of what the target held stays, so a chip with tiles need not fetch it. To clear is how it is told. */
+  private fills({ width, height, viewport, scissorTest }: WebGLRenderTarget): boolean {
+    const isWhole = viewport.x === 0 && viewport.y === 0;
+    const isAll = isWhole && viewport.z === width && viewport.w === height;
+    return isAll && !scissorTest && this.material.blending === NoBlending;
   }
 
   dispose(): void {
