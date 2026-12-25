@@ -78,6 +78,8 @@ export class FlightFx {
   private burn = 0;
   private shove = 0;
   private readonly shoveAlong = new Vector3();
+  /** A hull with engines of its own look draws their fire itself. The gravity drive pushes any way, so its fire stays here. */
+  hasFire = true;
   private jet = 0;
   private readonly jetAlong = new Vector3();
   /** Where the ship would be if it had not dodged, and how it flew before. */
@@ -177,6 +179,8 @@ export class FlightFx {
     side.crossVectors(nose, pose.up);
     if (side.lengthSq() < 0.01) side.crossVectors(nose, at.set(0, 0, 1));
     side.normalize();
+    const isMine = this.hasFire || pose.gravity;
+    if (!isMine) this.shove = 0;
     if (this.shove > 0) {
       const { length, width, gain, seconds } = TUNING.shove;
       const half = (length * this.shove) / 2;
@@ -189,7 +193,7 @@ export class FlightFx {
     if (this.mark > 0) this.stepAside(position, dt);
     this.lastWay.copy(pose.velocity);
     this.reverse(pose, s.reverse, time, dt);
-    this.burn += ((s.thrusting ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
+    this.burn += ((s.thrusting && isMine ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
     if (this.burn > 0.02) {
       const flicker = 1 + 0.12 * Math.sin(time * 71) + 0.08 * Math.sin(time * 113);
       const half = (plume.length * this.burn * flicker) / 2;
@@ -205,13 +209,13 @@ export class FlightFx {
         this.streak(at, nose, h, width, color, plume.gain * this.burn);
       }
     }
-    if (s.thrusting) {
+    if (s.thrusting && isMine) {
       this.owed += exhaust.perSecond * dt;
       for (; this.owed >= 1; this.owed--) this.puff(pose);
     }
     at.copy(position).addScaledVector(nose, MOUTH);
     const glow = engine.idle + (engine.full - engine.idle) * this.burn;
-    sparks.add(Spark.Glow, at.x, at.y, at.z, engine.size, FIRE, glow);
+    if (isMine) sparks.add(Spark.Glow, at.x, at.y, at.z, engine.size, FIRE, glow);
 
     leg.wisps.forEach((o, i) => {
       const { look, size, gain } = TUNING.wisp;

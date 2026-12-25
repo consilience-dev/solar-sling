@@ -83,7 +83,9 @@ function makeDrink(kit: Kit): Shown {
       began = null;
       star.setLevel(level);
     },
-    update({ camera, time, mirror, ship, pixel }) {
+    update(frame) {
+      star.update?.(frame);
+      const { camera, time, mirror, ship, pixel } = frame;
       began ??= time;
       const now = phase(time - began);
       const { position: eye, quaternion: facing } = camera;

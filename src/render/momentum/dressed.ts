@@ -196,7 +196,7 @@ export class DressedHull {
   update(
     at: Vector3,
     attitude: Quaternion,
-    isPushing: boolean,
+    push: boolean | number,
     time: number,
     dt: number,
     star: LightInfo | undefined,
@@ -204,7 +204,7 @@ export class DressedHull {
     const { engines, key, object, way } = this;
     object.position.copy(at);
     this.hull.quaternion.copy(attitude);
-    engines.update(time, isPushing ? 1 : 0, dt);
+    engines.update(time, Number(push), dt);
     this.wake.update(at, attitude, dt);
     const { power, least } = TUNING.key;
     if (star) {

@@ -231,7 +231,7 @@ export function createFlightView(host: ViewHost): FlightView {
     if (!parts) return;
     parts.ship.wear(dressed);
     // A dressed hull leaves a trail of its own.
-    parts.trail.object.visible = dressed === null;
+    parts.trail.object.visible = parts.fx.hasFire = dressed === null;
     if (dressed) scene.add(dressed.object);
     sky.clear();
     const { layers, star, system, body, world } = parts;
@@ -434,7 +434,7 @@ export function createFlightView(host: ViewHost): FlightView {
         else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
           trail.boost();
-          dressed?.boost();
+          if (!pose.gravity) dressed?.boost();
           chase.punch(TUNING.punch.boost);
         }
       }
