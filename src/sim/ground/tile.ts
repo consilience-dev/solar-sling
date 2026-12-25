@@ -151,7 +151,9 @@ class Sheet {
         const { forest } = look;
         const cover = forest ? forestAt(forest, lie, x, y, z, radius, cell) : 0;
         this.cover[n] = cover;
-        if (forest) for (let k = 0; k < 3; k++) color[k]! += (forest.roof[k]! - color[k]!) * cover;
+        // Crowns are wider than the room of a tree, so few trees hide much ground.
+        const hidden = 1 - (1 - cover) * (1 - cover);
+        if (forest) for (let k = 0; k < 3; k++) color[k]! += (forest.roof[k]! - color[k]!) * hidden;
         tone.set(color, 4 * n);
       }
     // Straight up, square to the lines between the neighbours, and how deep a point lies among them.

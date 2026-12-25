@@ -218,7 +218,15 @@ export class Planet {
       });
       this.parts.push(this.terrain.object as never);
       if (forest) {
-        this.trees = new Trees(ctx, body, this.air, starK, depth);
+        this.trees = new Trees(
+          ctx,
+          body,
+          this.air,
+          starK,
+          depth,
+          forest.roof,
+          this.clouds?.shade ?? null,
+        );
         this.parts.push(this.trees.object as never);
       }
     }

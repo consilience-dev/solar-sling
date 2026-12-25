@@ -2,13 +2,23 @@ precision highp float;
 precision highp int;
 #include <relativity>
 #include <voyage-air>
-uniform vec3 uLeaf;       // light that a leaf gives back, and that of the wood
+#ifdef SHADE
+#include <voyage-shade>
+#endif
+uniform vec3 uLeaf;       // light that a leaf gives back, that of the wood, and that of the whole roof from afar
+uniform vec3 uRoof;
+uniform vec3 uLie;        // straight out of the ground here
+uniform vec2 uBlends;     // m from the eye: a tree begins to look like a part of the roof, and is one
 uniform vec3 uBark;
 uniform vec3 uUp;
 uniform vec3 uTileAt;
 uniform float uPixel;     // angle of a pixel
 uniform float uStarK;
 uniform float uCore;      // light left on the crown behind its sprays
+// The roof's light for each part of its colour, as ground.frag.glsl has it for level ground, and what makes the crowns'
+// own light and shade 1 in the middle.
+#define ROOF_TONE (1.5 * vec3(1.12, 1.1, 1.06))
+#define ROOF_EVEN 1.12
 #define SPRAY 6.0         // leaves across half a spray
 in vec3 vNormal;
 in vec3 vOut;
@@ -106,15 +116,32 @@ void main() {
   float high = smoothstep(0.1, 0.95, vLook.x);
   // Inside a wood the sky is hidden below, and the sun gets to the tops.
   float open = mix(1.0, mix(0.18, 1.0, high), 0.35 + 0.65 * vLook.w);
-  vec3 tone = mix(uBark, uLeaf * mix(vec3(0.78, 0.95, 0.9), vec3(1.25, 1.06, 0.85), vLook.z), leaves);
+  vec3 kind = mix(vec3(0.78, 0.94, 1.06), vec3(1.22, 1.06, 0.94), vLook.z);
+  vec3 tone = mix(uBark, uLeaf * kind, leaves);
   tone *= mix(1.0, mix(0.35, 1.45, shade), leaves);
 
   float sunUp = dot(uUp, uAirSun);
   vec3 sun = uAirLight * airSun(uTileAt) * smoothstep(-0.006, 0.006, sunUp);
+#ifdef SHADE
+  sun *= cloudOpen(uUp, length(uTileAt) - uAirSize.x, vToEye, vFar, uPixel);
+#endif
   float lit = max(dot(n, uAirSun), 0.0);
   // Leaves let some of the light through.
   float back = leaves * 0.35 * pow(max(dot(-vToEye, uAirSun), 0.0), 3.0) + leaves * 0.12;
   vec3 color = tone * (sun * (lit + back) * open * mix(0.7, 1.0, shade) + airSky(sunUp) * open * (0.6 + 0.4 * dot(n, uUp)));
+  // From afar the wood has to be as bright as the roof that the ground is painted with, whatever the sun and the slope.
+  // So the light there is worked out as in ground.frag.glsl, and the tree only says where it is lighter and darker.
+  float roof = smoothstep(uBlends.x, uBlends.y, vFar);
+  if (roof > 0.0) {
+    float eye = max(dot(uLie, vToEye), 0.0);
+    float full = max(dot(uLie, uAirSun), 0.0) * smoothstep(-0.05, 0.06, dot(uLie, uAirSun));
+    full *= mix(1.0, 1.55 / (0.55 + full + eye), 0.45) * (1.0 + 0.22 * pow(max(dot(vToEye, uAirSun), 0.0), 24.0));
+    vec3 flat0 = ROOF_TONE * uRoof * (sun * full + airSky(sunUp) * (0.55 + 0.45 * dot(uLie, uUp)));
+    float own = open * mix(0.35, 1.45, shade) * (0.35 + 0.65 * lit) / (0.35 + 0.65 * max(dot(uLie, uAirSun), 0.1));
+    // Darker gaps, like those of the roof. With the sun behind the eye only lit sides are seen, which the roof has in it.
+    own *= mix(0.6, 1.25, smoothstep(0.35, 1.0, own)) * (1.0 - 0.4 * (dot(vToEye, uAirSun) - sunUp * dot(vToEye, uUp)));
+    color = mix(color, flat0 * mix(vec3(0.6), kind, leaves) * own * ROOF_EVEN, roof);
+  }
   color = color * vAirLeft + vAirLight;
   if (uRelBeta > 0.0) color = relSurface(color, uStarK, relDoppler(-vToEye));
   outColor = vec4(color, 1.0);
