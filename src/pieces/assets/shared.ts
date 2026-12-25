@@ -113,6 +113,7 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/bodies/placeholder.glsl': 'a plain ball for a body without a look',
   'render/celestial/exhibits.ts': 'the list of the page of all bodies',
   'render/celestial/stage.ts': 'the page of all bodies and its stills',
+  'render/celestial/study/': 'studies of a new look, drawn as stills only, not yet in the game',
   'render/celestial/types.ts': 'types',
   'render/crossing/depart.ts': 'the way from a flight onto the line of a crossing',
   'render/crossing/index.ts': 'puts the view of a crossing together',
