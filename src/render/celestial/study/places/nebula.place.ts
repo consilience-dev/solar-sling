@@ -1,7 +1,17 @@
-import { Color, Group, MathUtils, Vector3 } from 'three';
+import {
+  BackSide,
+  Color,
+  Group,
+  MathUtils,
+  Mesh,
+  MeshBasicMaterial,
+  SphereGeometry,
+  Vector3,
+} from 'three';
 import { DeepBaker } from '../../../cruise/deep/baker';
 import { DeepGalaxy, GalaxyMap } from '../../../cruise/deep/galaxy';
 import { DeepNebula, NEBULA_COLORS, type NebulaKind } from '../../../cruise/deep/nebula';
+import { BEHIND_STARS } from '../../../cruise/deep/parts';
 import { v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
@@ -12,10 +22,10 @@ const TUNING = {
   way: { cloud: [0.1, 0.04, -1], ring: [0.12, 0.04, -1], galaxy: [0.1, 0.04, -1] },
   /** From how far to how near the ship flies, in shares of the distance that it is drawn for, and how long there and back takes, s. */
   flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.34], galaxy: [-0.7, 0.42], period: 80 },
-  /** The page starts its clock here, s: the ship is then farthest away. */
-  start: 8,
   /** The cloud whose shapes come closest to picture 11. */
   seed: { cloud: 3, ring: 0 },
+  /** The band of our own galaxy is dimmed behind the ring and the galaxy, as in pictures 12 and 13: what is left, and the dark it sinks into. */
+  dim: { left: 0.2, dark: [0.0015, 0.003, 0.012], order: -960, radius: 50 },
   drift: 0.05,
   pole: [0.3, 0.55, 0.78],
   away: 2.2,
@@ -23,16 +33,40 @@ const TUNING = {
   slices: 2,
 } as const;
 
-/** 0 at the start, 1 at half the period, and back. */
-const there = (time: number) =>
-  0.5 - 0.5 * Math.cos((2 * Math.PI * (time - TUNING.start)) / TUNING.flight.period);
+/** 0 when a place is first seen, 1 half a period later, and back. The clock of the page runs on from place to place. */
+function flight() {
+  let start: number | null = null;
+  return (time: number) => {
+    start ??= time;
+    return 0.5 - 0.5 * Math.cos((2 * Math.PI * (time - start)) / TUNING.flight.period);
+  };
+}
 
 const view = (object: Group): Omit<Shown, 'move'> => ({
   ...{ object, parts: [object], fov: TUNING.fov, ship: v3(TUNING.ship), hasSky: true },
   system: { name: 'white-star', isSeen: false },
   light: { position: new Vector3(4000, 3000, 2000), color: new Color(1, 0.95, 0.9) },
   setLevel() {},
+  // The small clouds of the flight would hang in front of the big one. The page shows them again for the next place.
+  prepare(layers) {
+    for (const { object, replaces } of layers)
+      if (replaces?.includes('nebulae')) object.visible = false;
+  },
 });
+
+/** Lies over the painted sky, behind the galaxies and the stars. */
+function dimmer(): Mesh {
+  const { left, dark, order, radius } = TUNING.dim;
+  const material = new MeshBasicMaterial({
+    ...BEHIND_STARS,
+    ...{ color: new Color(...dark), opacity: 1 - left, side: BackSide },
+    ...{ depthTest: false, fog: false, toneMapped: false },
+  });
+  const mesh = new Mesh(new SphereGeometry(radius), material);
+  mesh.renderOrder = order;
+  mesh.frustumCulled = false;
+  return mesh;
+}
 
 const aim: Shown['move'] = (_time, turn, camera) => {
   camera.position.set(0, 0, 0);
@@ -60,15 +94,17 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
     () => cloud.want(),
   );
   cloud.finish();
+  const there = flight();
+  if (kind === 'ring') cloud.object.add(dimmer());
   return {
     ...view(cloud.object),
     move: aim,
     update({ time }) {
-      const { drift, flight } = TUNING;
+      const { drift, flight: range } = TUNING;
       cloud.eye.set(
         drift * Math.sin(time * 0.11),
         0.6 * drift * Math.sin(time * 0.083),
-        MathUtils.lerp(flight[kind][0], flight[kind][1], there(time)),
+        MathUtils.lerp(range[kind][0], range[kind][1], there(time)),
       );
       cloud.update(time, 0);
     },
@@ -91,8 +127,9 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
     ...{ way, away: TUNING.away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },
   });
   it.shown = 1;
+  const there = flight();
   const object = new Group();
-  object.add(it.object);
+  object.add(dimmer(), it.object);
   return {
     ...view(object),
     move: aim,
