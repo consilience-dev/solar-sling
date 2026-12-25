@@ -97,6 +97,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     hull.reflect(scene, mirrored);
     if (double) double.visible = false;
     if (!shown.hasSky) for (const o of sky) o.visible = false;
+    const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
     for (const part of shown.parts) {
       const m = (part as Mesh).material;
       if (!(m instanceof ShaderMaterial) || !m.uniforms.uUnproject) continue;
@@ -104,9 +105,9 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)
         .multiply(camera.projectionMatrixInverse);
-      m.uniforms.uPixel!.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
+      m.uniforms.uPixel!.value = pixel;
     }
-    shown.update?.({ camera, time, dt });
+    shown.update?.({ camera, time, dt, mirror: hull.mirror, ship: at, pixel });
     shown.prepare?.(stage.layers, camera);
     game.render(frame);
   }

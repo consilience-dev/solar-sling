@@ -15,7 +15,7 @@ const TUNING = {
   round: 0.022,
   breath: 0.07,
   ship: [-5.2, -3.4, -26],
-  levels: { drawn: { REACH: 10, SHELL: 24 }, light: { REACH: 5, SHELL: 12 } },
+  levels: { drawn: { REACH: 8, SHELL: 20 }, light: { REACH: 4, SHELL: 10 } },
 } as const;
 
 const STARS = {
@@ -31,7 +31,7 @@ const STARS = {
   },
 } as const;
 
-function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Shown {
+export function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Shown {
   const { radius, eye, to, fov, round, breath } = TUNING;
   const way = STARS[kind];
   const from = v3(eye);

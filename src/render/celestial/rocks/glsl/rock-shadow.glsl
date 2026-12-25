@@ -1,0 +1,28 @@
+// Shadows of the field on anything in it: three boxes round the eye, each wider and coarser than the last.
+uniform highp sampler2DShadow uShade0;
+uniform highp sampler2DShadow uShade1;
+uniform highp sampler2DShadow uShade2;
+uniform mat4 uShadeView[3];
+uniform vec3 uShadeTexel; // world size of a texel of each
+uniform float uShadeSize;
+float shadeIn(highp sampler2DShadow map, vec3 at, float wide) {
+  // Nine reads, each a soft one, a little apart.
+  float e = wide / uShadeSize, sum = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) sum += texture(map, vec3(at.xy + e * vec2(x, y), at.z));
+  return sum / 9.0;
+}
+// 1 in the light and 0 in a shadow. `lift` moves the place off its own surface, so that a rock does not spot itself.
+float rockShade(vec3 world, vec3 lift) {
+  float lit = 0.0, left = 1.0;
+  for (int i = 0; i < 3 && left > 0.0; i++) {
+    vec3 at = (uShadeView[i] * vec4(world + lift * uShadeTexel[i], 1.0)).xyz;
+    vec3 off = abs(at);
+    float in01 = (1.0 - smoothstep(0.82, 0.96, max(off.x, off.y))) * step(off.z, 1.0);
+    if (in01 <= 0.0) continue;
+    at = at * 0.5 + 0.5;
+    float here = i == 0 ? shadeIn(uShade0, at, 1.5) : i == 1 ? shadeIn(uShade1, at, 1.0) : shadeIn(uShade2, at, 0.8);
+    lit += left * in01 * here;
+    left *= 1.0 - in01;
+  }
+  return lit + left;
+}

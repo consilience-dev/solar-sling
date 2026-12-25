@@ -28,17 +28,22 @@ vec2 silk(vec3 p, vec3 slope, float foot) {
   vec2 sum = vec2(0.0);
   float all = 0.0;
   float half1 = float(REACH);
+  bool isNear = foot * 260.0 < 0.22;
   vec3 boil = vec3(0.0, uClock * 0.35, 0.0);
   float phase = uClock * 2.6 + 6.0 * n1T(p * 9.0, 0.0);
   for (int side = -1; side <= 1; side += 2) {
-    vec3 q = p;
+    vec3 q = p, t = vec3(0.0);
     for (int i = 0; i < REACH; i++) {
-      vec3 g = slope + 0.4 * gradT(q * 37.0 + 1.0, 37.0 * foot).xyz;
-      vec3 t = normalize(cross(q, g) + 0.16 * (g - q * dot(g, q)));
-      q = normalize(q + float(side) * t * (0.012 / half1));
+      // A thread bends slowly: its way is looked up at every other step.
+      if (i % 2 == 0) {
+        vec3 g = slope + 0.4 * gradT(q * 37.0 + 1.0, 37.0 * foot).xyz;
+        t = normalize(cross(q, g) + 0.16 * (g - q * dot(g, q)));
+      }
+      q = normalize(q + float(side) * t * 0.0017);
       float along = float(side) * (float(i) + 1.0) / half1;
       float w = (1.0 - abs(along) * 0.92) * (1.0 + 0.75 * cos(along * 5.0 - phase));
-      sum.x += w * (n1T(q * 260.0 + boil, 260.0 * foot) + 0.3 * n1T(q * 110.0 + boil * 0.5, 110.0 * foot));
+      // From afar the fine grain is gone, and a coarser one takes its place.
+      sum.x += w * (isNear ? 1.15 * n1T(q * 260.0 + boil, 260.0 * foot) : n1T(q * 260.0 + boil, 260.0 * foot) + 0.4 * n1T(q * 110.0 + boil * 0.5, 110.0 * foot));
       sum.y += w * n1T(q * 560.0 + 5.0 + boil, 560.0 * foot);
       all += w;
     }
