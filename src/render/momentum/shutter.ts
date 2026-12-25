@@ -19,6 +19,8 @@ export class Shutter {
   private readonly open = { value: 1 };
   private readonly charge = { value: 0 };
   private started = false;
+  /** A gate of the new look stands in its place. */
+  isHidden = false;
 
   constructor(ctx: RenderContext, leg: momentum.FlightLeg) {
     this.object = new Mesh(
@@ -39,6 +41,11 @@ export class Shutter {
     this.object.visible = false;
   }
 
+  /** How far it is open, and how much of the light it waits for is there, both 0 to 1. */
+  get state(): { open: number; charge: number } {
+    return { open: this.open.value, charge: this.charge.value };
+  }
+
   /** Another moment of the flight: it is open or shut at once. */
   settle(): void {
     this.started = false;
@@ -51,7 +58,7 @@ export class Shutter {
     if (isShut(leg, s)) open.value = 0;
     else open.value = this.started ? Math.min(1, open.value + dt / TUNING.opens) : 1;
     this.started = true;
-    this.object.visible = open.value < 1;
+    this.object.visible = open.value < 1 && !this.isHidden;
   }
 
   dispose(): void {

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { createGate, type DesignId } from '../../../gate';
+import { createGate, type DesignId } from '../../gate';
 import { color, hiding, v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
@@ -57,9 +57,9 @@ export function wayAt(t: number, out: Vector3): Vector3 {
   return out.set(at(1), at(2), at(3));
 }
 
-function makePlace(design: DesignId, _: Kit): Shown {
+function makePlace(design: DesignId, { ctx }: Kit): Shown {
   const { radius, fills, opens, takes, ahead, back, way } = TUNING;
-  const gate = createGate(design);
+  const gate = createGate(design, ctx);
   gate.object.scale.setScalar(radius);
   const round = way.at(-1)![0];
   const [to, forth, up, side] = [

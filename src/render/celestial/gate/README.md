@@ -1,4 +1,4 @@
-# src/render/gate
+# src/render/celestial/gate
 
 The gate out of a star system, in two designs. Shut and open differ in shape, not only in colour.
 
@@ -8,7 +8,7 @@ The gate out of a star system, in two designs. Shut and open differ in shape, no
 **May import:** the same as `src/render`.
 
 ```ts
-const gate = createGate('iris'); // its opening has radius 1 and faces along z
+const gate = createGate('iris', ctx); // its opening has radius 1 and faces along z
 gate.object.scale.setScalar(radius);
 gate.update({ open, charge, time }, camera, pixel, mirror); // each frame
 ```

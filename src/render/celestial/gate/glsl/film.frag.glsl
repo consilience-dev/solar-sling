@@ -1,4 +1,5 @@
 // What is seen through a gate, and its glow. THROUGH: 0 a funnel of light, 1 the next star.
+#include <relativity>
 uniform float uTime;
 uniform float uOpen;
 uniform vec3 uState;
@@ -7,6 +8,7 @@ uniform vec3 uEye;
 uniform float uPix; // the width of a pixel here, radii
 uniform sampler2D uMap; // threads, cloud, veins, specks
 in vec2 vP;
+in float vShift;
 out vec4 outColor;
 
 const float TAU = 6.2831853;
@@ -117,5 +119,6 @@ void main() {
   glow *= max(uOpen, 0.45 * far);
 #endif
   c += uState * glow * edge * near * (1.0 + 16.0 * far) * (0.8 + 0.6 * uOpen);
+  if (uRelBeta > 0.0) c = relSurface(c, 5800.0, vShift);
   outColor = vec4(c, cover);
 }

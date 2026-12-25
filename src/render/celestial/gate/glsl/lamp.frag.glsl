@@ -1,3 +1,4 @@
+#include <relativity>
 uniform float uTime;
 uniform float uOpen;
 uniform float uCharge;
@@ -6,6 +7,7 @@ uniform vec3 uState;
 uniform vec3 uStar;
 in vec3 vLamp;
 in vec2 vAt;
+in float vShift;
 out vec4 outColor;
 
 void main() {
@@ -28,5 +30,7 @@ void main() {
   }
   // From afar it is thinner than a pixel, and has to be as much brighter to be seen.
   float far = 1.0 + min(uPix * 90.0, 5.0);
-  outColor = vec4(c * core * vLamp.z * far, 1.0);
+  c *= core * vLamp.z * far;
+  if (uRelBeta > 0.0) c = relSurface(c, 5800.0, vShift);
+  outColor = vec4(c, 1.0);
 }

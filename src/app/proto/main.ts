@@ -187,6 +187,12 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
 const ENDINGS = window.location.hash.slice(1).split('-');
 const HAS_LESSONS = ENDINGS.includes(TUNING.lessons);
+/** Designs of the gate that are not in the game yet, to be tried: `#bladegate` and `#ringgate`. */
+const NEW_GATE = ENDINGS.includes('bladegate')
+  ? 'iris'
+  : ENDINGS.includes('ringgate')
+    ? 'rings'
+    : null;
 /** The course that the page opens with. */
 const FIRST_SEED = HAS_LESSONS
   ? LESSONS_AT
@@ -336,6 +342,7 @@ class Page {
     applySettings(this.settings, this.tuning);
     this.ships = new TryShips(view);
     if (HAS_SHIPS) void this.ships.start();
+    void this.tryGate();
     this.setControls();
     this.flight = this.newFlight();
     this.lock = new RingLock(this.flight.leg);
@@ -423,6 +430,12 @@ class Page {
   private pilotView(): ghosts.PilotView {
     const [lookX, lookY] = this.controls.look();
     return { freeCam: this.settings.camera === 'free', lookX, lookY };
+  }
+
+  private async tryGate(): Promise<void> {
+    if (!NEW_GATE) return;
+    const { createGate } = await import('@/render/celestial/gate');
+    this.view.setGate?.((ctx) => createGate(NEW_GATE, ctx));
   }
 
   private begin(): void {

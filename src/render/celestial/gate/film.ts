@@ -12,7 +12,7 @@ import {
 } from 'three';
 import filmFrag from './glsl/film.frag.glsl?raw';
 import filmVert from './glsl/film.vert.glsl?raw';
-import type { GateUniforms } from './parts';
+import type { GateKit } from './parts';
 
 /** What is seen through an open gate. */
 export const THROUGH = {
@@ -29,7 +29,7 @@ const TUNING = {
 };
 
 /** The light in the opening and round the gate: one flat sheet. */
-export function createFilm(shared: GateUniforms, map: DataTexture, through: number) {
+export function createFilm({ ctx, uniforms }: GateKit, map: DataTexture, through: number) {
   const own = {
     /** How far from the middle it is free, radii. */
     uHole: { value: 0 },
@@ -38,8 +38,8 @@ export function createFilm(shared: GateUniforms, map: DataTexture, through: numb
     uMap: { value: map },
   };
   const material = new ShaderMaterial({
-    ...{ name: 'gate-film', glslVersion: GLSL3, uniforms: { ...shared, ...own } },
-    ...{ vertexShader: filmVert, fragmentShader: filmFrag },
+    ...{ name: 'gate-film', glslVersion: GLSL3, uniforms: { ...uniforms, ...own } },
+    ...{ vertexShader: ctx.glsl(filmVert), fragmentShader: ctx.glsl(filmFrag) },
     ...{ side: DoubleSide, transparent: true, depthWrite: false },
     ...{ blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
     defines: { THROUGH: through, WIDE: TUNING.wide.toFixed(3) } as Record<string, number | string>,

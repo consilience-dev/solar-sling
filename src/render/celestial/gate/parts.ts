@@ -17,7 +17,8 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
-import { canvas, wear } from '../ship/study/model';
+import type { RenderContext } from '../../core/types';
+import { canvas, wear } from '../../ship/study/model';
 import lampFrag from './glsl/lamp.frag.glsl?raw';
 import lampVert from './glsl/lamp.vert.glsl?raw';
 
@@ -29,13 +30,15 @@ const TUNING = {
   /** A little less than bare metal, so that the sun lights it from every side. */
   metal: 0.9,
   /** Radians of a circle that one straight piece may span. */
-  step: 0.022,
+  step: 0.04,
   /** How strongly metal mirrors the sky round the ship. */
   mirror: 5.2,
   /** How far the gate's own light reaches over its metal, radii. */
   reach: 0.06,
   /** Light of the gate on its metal. */
   spill: 0.16,
+  /** Light of the sky on sides that no star shines on, so that they are never black. */
+  sky: [0.1, 0.13, 0.2],
   tile: { size: 512, cells: 8, octaves: 5, bend: 0.45 },
 };
 
@@ -55,6 +58,12 @@ export interface GateUniforms {
   uState: IUniform<Color>;
   /** The colour of the starlight it is filled with. */
   uStar: IUniform<Color>;
+}
+
+/** What the parts of a gate are made with. */
+export interface GateKit {
+  ctx: RenderContext;
+  uniforms: GateUniforms;
 }
 
 /** Collects triangles with a position, a normal and a place on the surface. */
@@ -219,10 +228,10 @@ export function lamp(
   return g;
 }
 
-export const lampMaterial = (uniforms: GateUniforms): ShaderMaterial =>
+export const lampMaterial = ({ ctx, uniforms }: GateKit): ShaderMaterial =>
   new ShaderMaterial({
     ...{ name: 'gate-lamp', glslVersion: GLSL3, uniforms },
-    ...{ vertexShader: lampVert, fragmentShader: lampFrag },
+    ...{ vertexShader: ctx.glsl(lampVert), fragmentShader: ctx.glsl(lampFrag) },
   });
 
 /** Joins what one material covers. */
@@ -257,7 +266,7 @@ export const engraving = (): CanvasTexture =>
 export function metal(
   color: string,
   roughness: number,
-  uniforms: GateUniforms,
+  { ctx, uniforms }: GateKit,
   more: MeshPhysicalMaterialParameters = {},
 ): MeshPhysicalMaterial {
   const material = new MeshPhysicalMaterial({
@@ -266,10 +275,29 @@ export function metal(
     roughnessMap: wear(`gate-${color}`, roughness, 0.1, 260),
     ...more,
   });
+  const chunk = ctx.glsl('#include <relativity>');
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uState: uniforms.uState });
+    // All of them: those of the relativity chunk are among them.
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGateP; varying vec3 vGateN;')
+      .replace(
+        '#include <common>',
+        `#include <common>\n${chunk}\nvarying vec3 vGateP; varying vec3 vGateN; varying float vShift;`,
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        {
+          vec4 at = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            at = instanceMatrix * at;
+          #endif
+          vec3 world = (modelMatrix * at).xyz;
+          vShift = relDoppler(normalize(world - uRelCamPos));
+          mvPosition = viewMatrix * vec4(relWorldPosition(world), 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }`,
+      )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -281,7 +309,12 @@ export function metal(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 uState; varying vec3 vGateP; varying vec3 vGateN;',
+        `#include <common>\n${chunk}\nuniform vec3 uState; varying vec3 vGateP; varying vec3 vGateN; varying float vShift;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+        if (uRelBeta > 0.0) gl_FragColor.rgb = relSurface(gl_FragColor.rgb, 5800.0, vShift);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -292,6 +325,7 @@ export function metal(
           vec3 toLight = vec3(vGateP.xy / max(gr, 1e-3) * (0.99 - gr), -vGateP.z);
           float away = length(toLight);
           float faces = 0.25 + 0.75 * max(dot(normalize(vGateN), toLight / max(away, 1e-3)), 0.0);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(${TUNING.sky.join(', ')});
           totalEmissiveRadiance += uState * (0.25 + diffuseColor.rgb) * ${TUNING.spill} * faces * exp(-away / ${TUNING.reach});
         }`,
       );

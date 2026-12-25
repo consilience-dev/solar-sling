@@ -1,5 +1,6 @@
 import {
   Color,
+  type DataTexture,
   Group,
   type InstancedMesh,
   type IUniform,
@@ -7,7 +8,9 @@ import {
   type PerspectiveCamera,
   type Texture,
 } from 'three';
-import { GAME_COLORS } from '../core/palettes';
+import { GAME_COLORS } from '../../core/palettes';
+import type { RenderContext } from '../../core/types';
+import { bodyContext } from '../../momentum/leaving';
 import { createFilm } from './film';
 import { createIris } from './iris';
 import { type GateUniforms, tile } from './parts';
@@ -37,11 +40,19 @@ export interface Gate {
     pixel: number,
     mirror: Texture | null,
   ): void;
+  /** Shows it as a ship at this share of light speed sees it, with so much of the true dimming. */
+  move(beta: number, beam: number): void;
   dispose(): void;
 }
 
-export function createGate(id: DesignId): Gate {
+/** Painted once for all gates. */
+let painted: DataTexture | null = null;
+
+export function createGate(id: DesignId, context: RenderContext): Gate {
+  // At rest while the ship flies the course. Only a gate that is left behind is seen as from a fast ship.
+  const { ctx, move } = bodyContext(context);
   const uniforms: GateUniforms = {
+    ...ctx.shared,
     uTime: { value: 0 } as IUniform<number>,
     uOpen: { value: 0 },
     uCharge: { value: 0 },
@@ -49,9 +60,11 @@ export function createGate(id: DesignId): Gate {
     uState: { value: new Color() },
     uStar: { value: TUNING.star },
   };
-  const map = tile();
-  const design: Design = id === 'iris' ? createIris(uniforms) : createRings(uniforms, map);
-  const film = createFilm(uniforms, map, design.through);
+  painted ??= tile();
+  const map = painted;
+  const kit = { ctx, uniforms };
+  const design: Design = id === 'iris' ? createIris(kit) : createRings(kit, map);
+  const film = createFilm(kit, map, design.through);
   const free = GAME_COLORS.anchor.clone().lerp(new Color(1, 1, 1), TUNING.white);
   const object = new Group();
   object.name = `gate-${id}`;
@@ -60,12 +73,14 @@ export function createGate(id: DesignId): Gate {
   return {
     object,
     film: film.mesh,
+    move,
     update(moment, camera, pixel, mirror) {
       uniforms.uTime.value = moment.time;
       uniforms.uOpen.value = moment.open;
       uniforms.uCharge.value = moment.charge;
       const turned = Math.min(1, moment.open * 3);
       uniforms.uState.value.copy(TUNING.shut).lerp(free, turned);
+      if (moment.said) uniforms.uState.value.lerp(moment.said.color, moment.said.level);
       uHole.value = design.update(moment);
       object.updateMatrixWorld();
       object.worldToLocal(uEye.value.setFromMatrixPosition(camera.matrixWorld));
@@ -85,7 +100,6 @@ export function createGate(id: DesignId): Gate {
         for (const m of [mesh.material].flat()) m.dispose();
         if ('isInstancedMesh' in mesh) mesh.dispose();
       });
-      map.dispose();
     },
   };
 }

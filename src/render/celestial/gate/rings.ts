@@ -13,7 +13,7 @@ import { THROUGH } from './film';
 import ballFrag from './glsl/ball.frag.glsl?raw';
 import ballVert from './glsl/ball.vert.glsl?raw';
 import {
-  type GateUniforms,
+  type GateKit,
   join,
   LAMP,
   lamp,
@@ -52,13 +52,13 @@ const soft = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-export function createRings(uniforms: GateUniforms, map: Texture): Design {
+export function createRings(kit: GateKit, map: Texture): Design {
   const object = new Group();
-  const bright = metal('#a3adc2', 0.23, uniforms);
-  const navy = metal('#2c418c', 0.2, uniforms);
-  const gold = metal('#e0a868', 0.18, uniforms);
-  const dark = metal('#2a3044', 0.42, uniforms);
-  const lights = lampMaterial(uniforms);
+  const bright = metal('#a3adc2', 0.23, kit);
+  const navy = metal('#2c418c', 0.2, kit);
+  const gold = metal('#e0a868', 0.18, kit);
+  const dark = metal('#2a3044', 0.42, kit);
+  const lights = lampMaterial(kit);
   const covers = [bright, navy, bright];
 
   const rings = TUNING.rings.map(({ r: [r0, r1], deep }, k) => {
@@ -135,8 +135,8 @@ export function createRings(uniforms: GateUniforms, map: Texture): Design {
     new SphereGeometry(1, 64, 40),
     new ShaderMaterial({
       ...{ name: 'gate-ball', glslVersion: GLSL3, transparent: true, depthWrite: false },
-      uniforms: { ...uniforms, uMap: { value: map } },
-      ...{ vertexShader: ballVert, fragmentShader: ballFrag },
+      uniforms: { ...kit.uniforms, uMap: { value: map } },
+      ...{ vertexShader: kit.ctx.glsl(ballVert), fragmentShader: kit.ctx.glsl(ballFrag) },
     }),
   );
   ball.renderOrder = 41;

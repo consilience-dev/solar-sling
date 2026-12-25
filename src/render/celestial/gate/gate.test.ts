@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { wayAt } from '../celestial/study/places/gate.place';
+import { wayAt } from '../study/places/gate.place';
 import { bend } from './iris';
 import { plate, sweep } from './parts';
 

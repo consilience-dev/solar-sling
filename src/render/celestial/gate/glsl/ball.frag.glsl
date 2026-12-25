@@ -1,4 +1,5 @@
 // Starlight that is kept in a ball: a sun behind dark glass that grows as it fills.
+#include <relativity>
 uniform float uTime;
 uniform float uOpen;
 uniform float uCharge;
@@ -8,6 +9,7 @@ uniform sampler2D uMap; // threads, cloud, veins, specks
 in vec3 vP;
 in vec3 vN;
 in vec3 vE;
+in float vShift;
 out vec4 outColor;
 
 void main() {
@@ -54,5 +56,6 @@ void main() {
   // As the way opens, the glass goes first. The sun moves off to be the next star: the film goes on with it.
   float gone = smoothstep(0.25, 0.7, uOpen);
   float solid = mix(0.55 + 0.35 * rim, 1.0, limb);
+  if (uRelBeta > 0.0) c = relSurface(c, 5800.0, vShift);
   outColor = vec4(c, solid) * (1.0 - gone);
 }

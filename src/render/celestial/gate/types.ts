@@ -1,4 +1,4 @@
-import type { Group, MeshPhysicalMaterial } from 'three';
+import type { Color, Group, MeshPhysicalMaterial } from 'three';
 
 export interface GateMoment {
   /** 0 is shut, 1 is open. */
@@ -7,6 +7,8 @@ export interface GateMoment {
   charge: number;
   /** Seconds. */
   time: number;
+  /** What the flight says of the way to it: its lights take this colour, by so much. */
+  said?: { color: Color; level: number };
 }
 
 /** One way to build a gate. */

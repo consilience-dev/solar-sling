@@ -11,7 +11,7 @@ import {
 import { THROUGH } from './film';
 import {
   engraving,
-  type GateUniforms,
+  type GateKit,
   join,
   LAMP,
   lamp,
@@ -150,14 +150,14 @@ function bladeShape(pairs: readonly [Pair, Pair][]) {
   return { g, across, data, place };
 }
 
-export function createIris(uniforms: GateUniforms): Design {
+export function createIris(kit: GateKit): Design {
   const { blades, cells } = TUNING;
   const object = new Group();
-  const steel = metal('#a9b2c6', 0.25, uniforms);
-  const navy = metal('#2c418c', 0.22, uniforms);
-  const gold = metal('#e0a868', 0.2, uniforms);
-  const dark = metal('#2a3044', 0.45, uniforms);
-  const lights = lampMaterial(uniforms);
+  const steel = metal('#a9b2c6', 0.25, kit);
+  const navy = metal('#2c418c', 0.22, kit);
+  const gold = metal('#e0a868', 0.2, kit);
+  const dark = metal('#2a3044', 0.45, kit);
+  const lights = lampMaterial(kit);
   const all = [-0.0001, TURN] as const;
 
   const share = TURN / blades;
@@ -260,7 +260,7 @@ export function createIris(uniforms: GateUniforms): Design {
   );
   const uv = strip.g.getAttribute('uv') as BufferAttribute;
   for (let i = 0; i < count; i++) uv.setY(i, i % 2);
-  const blade = metal('#808cab', 0.24, uniforms, { vertexColors: true, map: engraving() });
+  const blade = metal('#808cab', 0.24, kit, { vertexColors: true, map: engraving() });
   const turns = Array.from({ length: blades }, (_, i) => new Matrix4().makeRotationZ(i * share));
   for (const [g, m] of [
     [body.g, blade],
