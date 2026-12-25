@@ -22,8 +22,6 @@ const TUNING = {
   way: { cloud: [0.1, 0.04, -1], ring: [0.12, 0.04, -1], galaxy: [0.1, 0.04, -1] },
   /** From how far to how near the ship flies, in shares of the distance that it is drawn for, and how long there and back takes, s. */
   flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.34], galaxy: [-0.7, 0.42], period: 80 },
-  /** The page starts its clock here, s: the ship is then farthest away. */
-  start: 8,
   /** The cloud whose shapes come closest to picture 11. */
   seed: { cloud: 3, ring: 0 },
   /** The band of our own galaxy is dimmed behind the ring and the galaxy, as in pictures 12 and 13: what is left, and the dark it sinks into. */
@@ -35,9 +33,14 @@ const TUNING = {
   slices: 2,
 } as const;
 
-/** 0 at the start, 1 at half the period, and back. */
-const there = (time: number) =>
-  0.5 - 0.5 * Math.cos((2 * Math.PI * (time - TUNING.start)) / TUNING.flight.period);
+/** 0 when a place is first seen, 1 half a period later, and back. The clock of the page runs on from place to place. */
+function flight() {
+  let start: number | null = null;
+  return (time: number) => {
+    start ??= time;
+    return 0.5 - 0.5 * Math.cos((2 * Math.PI * (time - start)) / TUNING.flight.period);
+  };
+}
 
 const view = (object: Group): Omit<Shown, 'move'> => ({
   ...{ object, parts: [object], fov: TUNING.fov, ship: v3(TUNING.ship), hasSky: true },
@@ -91,16 +94,17 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
     () => cloud.want(),
   );
   cloud.finish();
+  const there = flight();
   if (kind === 'ring') cloud.object.add(dimmer());
   return {
     ...view(cloud.object),
     move: aim,
     update({ time }) {
-      const { drift, flight } = TUNING;
+      const { drift, flight: range } = TUNING;
       cloud.eye.set(
         drift * Math.sin(time * 0.11),
         0.6 * drift * Math.sin(time * 0.083),
-        MathUtils.lerp(flight[kind][0], flight[kind][1], there(time)),
+        MathUtils.lerp(range[kind][0], range[kind][1], there(time)),
       );
       cloud.update(time, 0);
     },
@@ -123,6 +127,7 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
     ...{ way, away: TUNING.away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },
   });
   it.shown = 1;
+  const there = flight();
   const object = new Group();
   object.add(dimmer(), it.object);
   return {
