@@ -17,19 +17,31 @@ export function holdSling(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): voi
   if (isPressed && !s.sling && s.tuning.slingPull > 0) throwAnchor(s, input, tell);
 }
 
+/** How long a line is thrown at this speed through the gas, cu. */
+export function throwLength(
+  speed: number,
+  { slingReach, slingPull, slingLong }: Ship['tuning'],
+): number {
+  return slingLong && slingPull > 0
+    ? Math.max(slingReach, (speed * speed) / slingPull)
+    : slingReach;
+}
+
 /**
  * What the line does for a ship at this speed through its gas, cu/s: it holds the circle and the speed, or pays out and
- * takes speed until it holds, or parts. The engine of the ship is left out.
+ * takes speed until it holds, or parts. `long` is how far it is thrown. The engine of the ship is left out.
  */
 export function slingAt(
   speed: number,
-  { slingPull, slingReach, slingParts, slingLeast }: Ship['tuning'],
+  tuning: Ship['tuning'],
+  long = throwLength(speed, tuning),
 ): 'holds' | 'pays' | 'parts' | 'none' {
+  const { slingPull, slingParts, slingLeast } = tuning;
   if (slingPull <= 0 || speed < slingLeast) return 'none';
   const force = speed * speed;
-  if (force <= slingPull * slingReach) return 'holds';
+  if (force <= slingPull * long) return 'holds';
   // From tangent to tangent it swings out to where the work of the line is the speed that the ship has lost.
-  const most = (2 * slingPull * slingReach * slingParts * slingParts) / (slingParts + 1);
+  const most = (2 * slingPull * long * slingParts * slingParts) / (slingParts + 1);
   return force < most ? 'pays' : 'parts';
 }
 
@@ -94,7 +106,7 @@ export function swing(s: Ship, tell: Tell<ShipEvent>, dt: number): void {
   s.vz = gas[2] + v[2] * kept;
   if (!isSpring && needed <= slingPull) return;
   sling.length = Math.max(long, next);
-  if (sling.length >= slingParts * slingReach) endSling(s, 'parted', tell);
+  if (sling.length >= slingParts * (sling.thrown ?? slingReach)) endSling(s, 'parted', tell);
 }
 
 /** Burns the fuel for the pull, and says whether there was enough. A line that asks for little holds on an empty tank. */
@@ -117,15 +129,16 @@ export function slingSide(s: Ship, input: ShipInput): Dir {
 }
 
 function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
-  const { slingLeast, slingReach, slingDry } = s.tuning;
+  const { slingLeast, slingDry, slingLong } = s.tuning;
   const u: Dir = [s.vx - s.gas[0], s.vy - s.gas[1], s.vz - s.gas[2]];
   const speed = length(u);
+  const long = throwLength(speed, s.tuning);
   const why =
     s.slingWait > 0
       ? 'wait'
       : speed < slingLeast
         ? 'slow'
-        : s.fuel <= 0 && (speed * speed) / slingReach > slingDry
+        : s.fuel <= 0 && (speed * speed) / long > slingDry
           ? 'dry'
           : null;
   if (why) {
@@ -135,11 +148,14 @@ function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>): void {
   const way: Dir = [u[0] / speed, u[1] / speed, u[2] / speed];
   const side = sideOf(s, way, input);
   const at: Point = {
-    x: s.x + side[0] * slingReach,
-    y: s.y + side[1] * slingReach,
-    z: s.z + side[2] * slingReach,
+    x: s.x + side[0] * long,
+    y: s.y + side[1] * long,
+    z: s.z + side[2] * long,
   };
-  s.sling = { ...at, length: slingReach, pull: 0, gas: [...s.gas], slip: [0, 0, 0] };
+  s.sling = {
+    ...{ ...at, length: long, pull: 0, gas: [...s.gas], slip: [0, 0, 0] },
+    ...(slingLong && { thrown: long }),
+  };
   s.slings += 1;
   tell({ type: 'sling', ...at });
 }

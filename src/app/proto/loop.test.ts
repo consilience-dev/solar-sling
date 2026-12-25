@@ -29,6 +29,9 @@ describe('the test page with a sling that holds at full speed', () => {
     expect(loopOf(['manual', 'pair'])).toBeNull();
     expect(LOOP).toEqual({ slingGrip: 20, slingPull: 2100 });
     expect(loopOf(['loop', 'grip10', 'pull1800'])).toEqual({ slingGrip: 10, slingPull: 1800 });
+    // The longer line is as strong as that of the race.
+    const { slingPull } = momentum.FLIGHT_TUNING;
+    expect(loopOf(['long'])).toEqual({ slingGrip: 20, slingPull, slingLong: true });
   });
 
   it('gives no medals and no crew times', () => {
@@ -159,6 +162,7 @@ describe('the test page with a star to hold', () => {
     expect(HOLD).toEqual({ starField: 10, starPrice: 0.18, starAmps: 3.8 });
     expect(holdOf(['hold', 'cost200'])).toEqual({ ...HOLD, starPrice: 0.36 });
     expect(holdOf(['hold', 'amps24'])).toEqual({ ...HOLD, starAmps: 2.4 });
+    expect(holdOf(['hold', 'slide'])).toEqual({ ...HOLD, starSlide: true });
   });
 
   it('leads a ship at 500 cu/s half round the Lighthouse, and tells the way', () => {

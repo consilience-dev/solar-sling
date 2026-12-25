@@ -48,11 +48,16 @@ const TUNING = {
   open: 100,
   /** What the computer aims to have between hull and face for a ship that was aimed just inside the edge, cu. */
   graze: 6,
+  /** The lowest circle that the line can carry is looked for in steps of so many cu, with this much of it to spare. */
+  low: { step: 4, spare: 1.03 },
   /** The gas is at least this thick for the price, although the map draws none so near the face. */
   thin: 0.3,
   /** How fast the ship comes round to its way with the star under it, 1/s. */
   turns: 12,
 };
+
+/** A push that leans farther off the star than 60 degrees is reckoned as one that leans so far. */
+const LEAST_SHARE = cos(PI / 3);
 
 /** The hold of a ship on a star. */
 export interface Hold extends Point {
@@ -75,7 +80,11 @@ export interface Hold extends Point {
   /** The push now, cu/s²: toward the star above 0. And the most that field and line can give there. */
   pull: number;
   most: number;
-  /** How deep the line hangs, cu. Close to the face it has no room for more. */
+  /** It cannot be held so low at this speed, and slides out. */
+  isSliding: boolean;
+  /** Which way the push goes above 0, square to the ship's way. The line hangs to the side that it pulls to. */
+  toward: Dir;
+  /** How deep it hangs there, cu. Close to the face it has no room for more. */
   bow: number;
   /** The current in it now, million amperes. */
   amps: number;
@@ -114,6 +123,15 @@ function fieldAt({ axis, radius }: Star, out: Readonly<Dir>, far: number, polar:
 const mostOf = ({ tuning }: Visitor, tesla: number, bow: number): number =>
   Math.min(tuning.slingPull, TUNING.perAmp * (tuning.starAmps ?? 0) * tesla * bow);
 
+/** How deep the line can hang to a side of the ship, cu: as far as it is long, or to the face where that is in the way. */
+function bowOf(r: Readonly<Dir>, side: Readonly<Dir>, sign: number, radius: number): number {
+  const most = TUNING.line / PI;
+  const along = sign * dot(r, side);
+  const inside = along * along - (dot(r, r) - radius * radius);
+  if (along >= 0 || inside < 0) return most;
+  return clamp(-along - Math.sqrt(inside), 0, most);
+}
+
 /** Where the ship is from a star, and what field and line can do for it there. */
 function seen(s: Visitor, star: Star) {
   const r: Dir = [s.x - star.x, s.y - star.y, s.z - star.z];
@@ -130,13 +148,15 @@ function seen(s: Visitor, star: Star) {
   const falls: Dir = [0, 0, 0];
   for (const pull of s.leg.pulls ?? []) addPull(pull, s, falls, s.t);
   const rises = speed * dot(way, out);
-  const bow = clamp(far - star.radius, 0, TUNING.line / PI);
+  // A ship on its way into the face is bent off it, and any other is held toward the star.
+  const past = far * Math.sqrt(Math.max(0, 1 - (rises / speed) * (rises / speed)));
+  const isDive = rises < 0 && past <= star.radius + s.tuning.radius;
+  const bow = bowOf(r, push, isDive ? -1 : 1, star.radius);
   return {
-    ...{ far, out, way, speed, push, square, rises, bow },
+    ...{ far, out, way, speed, r, push, square, rises, bow, past, isDive },
     /** Toward the star, cu/s²: what a circle takes here beyond the star's own pull, and that pull, below 0. */
     needed: (speed * speed - rises * rises) / far + dot(falls, out),
     falls: dot(falls, out),
-    most: mostOf(s, square, bow),
     tilt: dot(star.axis, out),
   };
 }
@@ -154,6 +174,34 @@ function bendClear(
 ): number {
   const edge = radius + tuning.radius + TUNING.graze;
   return (2 * speed * speed * (edge - aside)) / Math.max(1, far * far - edge * edge);
+}
+
+/**
+ * How far from the middle of the star the lowest circle is that the line can carry at this speed, cu, or null when there
+ * is none in reach. The field falls with the cube of the distance, and the star's own pull with the square.
+ */
+function lowestOf(
+  s: Visitor,
+  { far, speed, square, falls, out, push }: ReturnType<typeof seen>,
+  { radius }: Star,
+): number | null {
+  const { step, spare } = TUNING.low;
+  const share = Math.max(LEAST_SHARE, Math.abs(dot(push, out)));
+  const over = (at: number): number => {
+    const near = far / at;
+    const most = mostOf(s, square * near * near * near, clamp(at - radius, 0, TUNING.line / PI));
+    // On the way down there the star's pull makes it faster, and slower on the way up.
+    const fast = speed * speed - 2 * falls * far * (near - 1);
+    return share * most - spare * (fast / at + falls * near * near);
+  };
+  let before = over(radius);
+  if (before >= 0) return radius;
+  for (let at = radius + step; at <= radius + TUNING.reach; at += step) {
+    const now = over(at);
+    if (now >= 0) return at - (step * now) / (now - before);
+    before = now;
+  }
+  return null;
 }
 
 /** Whether a press now would take hold of the star, for a pilot of the computer's too. */
@@ -220,11 +268,9 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
   if ((isPressed || s.holdWaits) && !s.sling && holdable(s)) {
     s.holdWaits = false;
     const star = starOf(s.leg)!;
-    const { far, rises, speed, push } = seen(s, star);
+    const { far, rises, speed, push, past, isDive } = seen(s, star);
     const isComing = rises < 0;
-    const past = isComing ? Math.sqrt(Math.max(0, 1 - (rises / speed) * (rises / speed))) : 1;
-    const wide = far * past;
-    const isDive = isComing && wide <= star.radius + s.tuning.radius;
+    const wide = isComing ? past : far;
     const { x, y, z } = s.leg.destination;
     // The gate is on the side to which the line then turns the way. Not where the line cannot bend it clear any more.
     const goal: Dir = [x - star.x, y - star.y, z - star.z];
@@ -243,6 +289,8 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
       pull: 0,
       most: 0,
       bow: 0,
+      isSliding: false,
+      toward: [...push],
       amps: 0,
       cost: 0,
       tilt: 0,
@@ -283,42 +331,55 @@ export function roundStar(
   const { hold } = s;
   if (!hold) return;
   const now = seen(s, hold);
-  const { far, speed, way, out, push, rises, needed, falls, most, tilt } = now;
+  const { r, far, speed, way, out, push, rises, needed, falls, square: tesla, tilt } = now;
   hold.tilt = tilt;
   if (isOffBelt(hold) || far - hold.radius > TUNING.reach) {
     letGo(s, 'parted', tell);
     return;
   }
   const { trim, keeps, climb } = TUNING;
-  const asks = clamp(pitch, -1, 1) * climb;
+  let asks = clamp(pitch, -1, 1) * climb;
   const { side } = hold;
+  const lowest = lowestOf(s, now, hold);
+  const canStay = s.tuning.starSlide && lowest !== null;
+  hold.isSliding = !hold.isComing && lowest !== null && far < lowest - TUNING.low.step;
   // The circle of a ship that was bent off is where that ends.
   if (hold.isComing && side) hold.wide = far;
   else hold.wide += asks * dt;
   if ((far <= hold.wide && !side) || rises >= 0) hold.isComing = false;
   let wanted: number;
+  // It rests there from then on, also when the gas has slowed the ship. Lower is the pilot's to ask for.
+  if (canStay && !hold.isComing && hold.wide < lowest) {
+    hold.wide = lowest;
+    asks = Math.max(0, asks);
+  }
   // Which way along `push` the star is to be, once the ship is at its side.
   if (hold.isComing && side && dot(push, side) < 0) for (let i = 0; i < 3; i++) push[i] = -push[i]!;
   const isDive = hold.isComing && side !== null;
+  const mostIn = mostOf(s, tesla, bowOf(r, push, 1, hold.radius));
+  const mostOut = () => mostOf(s, tesla, bowOf(r, push, -1, hold.radius));
   if (isDive) {
     // Off the face: all that there is for a ship aimed at the middle, and for others at least the bend whose circle just
     // clears it. The stick asks for more or less.
     const clears = bendClear(s, hold, far, speed, -far * dot(out, side));
-    wanted = -most * clamp(Math.max(hold.dive, clears / most) + pitch, 0, 1);
+    const able = mostOut();
+    wanted = able > 0 ? -able * clamp(Math.max(hold.dive, clears / able) + pitch, 0, 1) : 0;
   } else if (hold.isComing) {
     // Straight along the line that touches the circle, which takes no push but the one against the star's pull.
     const aside = hold.wide / far;
     wanted = falls + trim * (rises + speed * Math.sqrt(1 - aside * aside));
   } else wanted = needed + trim * (rises - asks - clamp(keeps * (hold.wide - far), -climb, climb));
   // The share of the push that points at the star.
-  const share = isDive ? 1 : Math.max(cos((60 * PI) / 180), -dot(push, out));
+  const share = isDive ? 1 : Math.max(LEAST_SHARE, -dot(push, out));
+  const most = wanted < 0 ? mostOut() : mostIn;
   const force = clamp(wanted / share, -most, most);
   // More than the line can give: it slides out, and stays where that ends.
-  if (force === most && !hold.isComing) hold.wide = Math.max(hold.wide, far);
+  if (force === most && !hold.isComing && !canStay) hold.wide = Math.max(hold.wide, far);
+  const bow = bowOf(r, push, force < 0 ? -1 : 1, hold.radius);
   hold.pull = force;
-  hold.bow = now.bow;
+  hold.bow = bow;
+  hold.toward = [...push];
   hold.most = most;
-  const { square: tesla, bow } = now;
   // The heat of the current that this push takes: with less room to hang it takes more of it.
   const asked = (force * (TUNING.line / PI)) / (1000 * Math.max(bow, TUNING.shallow));
   const thick = Math.max(TUNING.thin, s.mist);

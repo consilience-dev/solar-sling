@@ -21,6 +21,7 @@ import {
   throwShip,
 } from '../flight/index';
 import { gripStar, letGo, roundStar } from './hold';
+import { clearLine } from './line';
 import { addMoves, placeAt } from './orbit';
 import { type FirstTouch, firstTouch, withScar } from './scars';
 import { spotOn } from './surfaces';
@@ -103,7 +104,7 @@ export function flyMap(
   dt = STEP_SECONDS,
 ): Dir {
   s.invuln = Math.max(0, s.invuln - dt);
-  steerShip(s, gripStar(s, input, tell), tell, dt);
+  steerShip(s, clearLine(s, gripStar(s, input, tell), tell), tell, dt);
   pullIn(s, dt);
   drift(s, dt, tell);
   roundStar(s, input, tell, dt);

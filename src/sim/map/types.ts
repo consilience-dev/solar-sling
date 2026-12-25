@@ -254,4 +254,9 @@ export interface MapTuning {
   starPrice?: number;
   /** And the most current that the line carries then, million amperes. */
   starAmps?: number;
+  /**
+   * Whether a ship that the line cannot hold so low slides out no farther than to the lowest circle that the line can
+   * carry at its speed. Without it the circle is left where the swing of the slide ends.
+   */
+  starSlide?: boolean;
 }

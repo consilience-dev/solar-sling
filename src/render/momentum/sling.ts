@@ -191,7 +191,7 @@ export class Sling {
     if (sling && !this.held) {
       this.held = this.take();
       this.lost = null;
-      this.length = slingReach;
+      this.length = sling.thrown ?? slingReach;
     }
     if (!sling && this.held) this.held = null;
     for (const k of this.knots) {
@@ -234,7 +234,8 @@ export class Sling {
     this.px.value = line.px * (1 + (pays.thicker - 1) * this.slips.value);
     this.anchor.value.set(sling.x, sling.y, -sling.z);
     this.pull.value = line.slack + (1 - line.slack) * Math.min(1, sling.pull / slingPull);
-    this.paid.value = Math.max(0, sling.length / slingReach - 1) / (slingParts - 1);
+    this.paid.value =
+      Math.max(0, sling.length / (sling.thrown ?? slingReach) - 1) / (slingParts - 1);
   }
 
   /** Another moment of the flight: nothing is left of the knots. */

@@ -13,6 +13,8 @@ const TUNING = {
   /** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
   grip: 20,
   pull: 2100,
+  /** The pull of the line that is thrown longer instead: that of the race. */
+  longPull: 1000,
   /** So far ahead it looks, s: more than one turn. */
   horizon: 2.6,
   /** Seconds between two looks, and places of the way that are worked out in a frame: 60 steps. */
@@ -26,25 +28,30 @@ const TUNING = {
   near: 150,
 };
 
-/** What the page's address asks for: `loop` is the test, and `grip20` and `pull1000` move it. Null without it. */
+/** What the page's address asks for: `loop` is the test, and `grip20` and `pull1000` move it. `long` is the other test: a
+ * line as strong as in the race that a fast ship throws farther. Null without either. */
 export function loopOf(
   endings: readonly string[],
-): Pick<momentum.FlightTuning, 'slingGrip' | 'slingPull'> | null {
-  if (!endings.includes('loop')) return null;
+): Pick<momentum.FlightTuning, 'slingGrip' | 'slingPull' | 'slingLong'> | null {
+  const isLong = endings.includes('long');
+  if (!isLong && !endings.includes('loop')) return null;
   const of = (name: string, usual: number): number => {
     const found = endings.find((ending) => new RegExp(`^${name}\\d+$`).test(ending));
     return found ? Number(found.slice(name.length)) : usual;
   };
-  return { slingGrip: of('grip', TUNING.grip), slingPull: of('pull', TUNING.pull) };
+  const slingGrip = of('grip', TUNING.grip);
+  if (isLong) return { slingGrip, slingPull: of('pull', TUNING.longPull), slingLong: true };
+  return { slingGrip, slingPull: of('pull', TUNING.pull) };
 }
 
 /**
  * `hold` is the second test: beside the star the sling takes hold of the star itself. `cost200` sets what that takes, in
- * hundredths of the usual, and `amps24` the most current, in tenths of a million amperes. Null without it.
+ * hundredths of the usual, and `amps24` the most current, in tenths of a million amperes. With
+ * `slide` a ship that is too fast for its circle slides out no farther than it has to. Null without it.
  */
 export function holdOf(
   endings: readonly string[],
-): Pick<momentum.FlightTuning, 'starField' | 'starPrice' | 'starAmps'> | null {
+): Pick<momentum.FlightTuning, 'starField' | 'starPrice' | 'starAmps' | 'starSlide'> | null {
   if (!endings.includes('hold')) return null;
   const of = (name: string): number | null => {
     const found = endings.find((ending) => new RegExp(`^${name}\\d+$`).test(ending));
@@ -55,6 +62,7 @@ export function holdOf(
     ...STAR_HOLD,
     starPrice: (STAR_HOLD.starPrice * (of('cost') ?? 100)) / 100,
     ...(amps !== null && { starAmps: amps / 10 }),
+    ...(endings.includes('slide') && { starSlide: true }),
   };
 }
 

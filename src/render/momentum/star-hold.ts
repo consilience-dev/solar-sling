@@ -67,8 +67,7 @@ export class StarHold {
   private readonly trail = new Vector3();
   private readonly bend = new Vector3();
   private readonly hang = new Vector3();
-  /** How much of its half circle the line hangs, below 0 on the side away from the star. */
-  private hangs = 0;
+  private readonly sinks = new Vector3();
   private readonly arcs = [new Vector2(), new Vector2()] as const;
   private readonly ends = [new Vector3(), new Vector3()] as const;
   private readonly spots = [
@@ -163,7 +162,7 @@ export class StarHold {
     light.value += Math.min(step, Math.max(-step, wanted - light.value));
     this.object.visible = light.value > 0;
     if (!hold) {
-      if (!this.object.visible) this.hangs = 0;
+      if (!this.object.visible) this.hang.set(0, 0, 0);
       return;
     }
     middle.set(hold.x, hold.y, -hold.z);
@@ -179,13 +178,10 @@ export class StarHold {
     const far = out.length();
     bend.copy(out).multiplyScalar((-0.5 * hold.pull * back * back) / far);
     const side = Math.min(1, Math.max(-1, hold.pull / line.taut));
-    this.hangs += (side - this.hangs) * (1 - Math.exp(-line.rate * dt));
-    // Square to the way, as the push.
-    hang
-      .copy(out)
-      .addScaledVector(velocity, -out.dot(velocity) / (speed * speed))
-      .normalize()
-      .multiplyScalar(-this.hangs * hold.bow);
+    // To the side that it pulls to, which is away from the star for a ship that is bent off its face.
+    const [x, y, z] = hold.toward;
+    this.sinks.set(x, y, -z).multiplyScalar(side * hold.bow);
+    hang.lerp(this.sinks, 1 - Math.exp(-line.rate * dt));
     this.ends[0].copy(ship).addScaledVector(trail, 0.02);
     this.ends[1].copy(ship).add(trail).add(bend);
 

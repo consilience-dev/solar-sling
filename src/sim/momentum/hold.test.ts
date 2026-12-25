@@ -229,6 +229,40 @@ describe('the hold on a star', () => {
     expect(most(60, 2100, 1.2).bow).toBeCloseTo(120 / Math.PI, 6);
   });
 
+  it('hangs to the side that it pulls to, with all of its depth where a ship is bent off the face', () => {
+    // On its way into the face from close by, where a line that hung toward the star would have no room.
+    const s = beside({ speed: 400, aside: 60, short: star.radius + 60 });
+    const hold = held(s, 6 * DT).at(-1)!;
+    expect(hold.pull).toBeLessThan(0);
+    expect(farOf(s)).toBeLessThan(50);
+    expect(hold.bow).toBeCloseTo(120 / Math.PI, 6);
+    // Beside the star it hangs toward it, and the room is the height.
+    const low = held(beside({ speed: 400, aside: star.radius + 20 }), 2 * DT).at(-1)!;
+    expect(low.pull).toBeGreaterThan(0);
+    expect(Math.abs(low.bow - 20)).toBeLessThan(0.5);
+  });
+
+  it('slides out no farther than to the lowest circle that the line can carry, where that is switched on', () => {
+    const rests = (starSlide: boolean, pitch = 0) => {
+      const s = beside({ speed: 583, aside: star.radius + 20, charge: 0.9 });
+      s.leg = { ...leg, gates: [{ ...star, light: { at: 600, rate: 0.2 } }] };
+      if (starSlide) s.tuning.starSlide = true;
+      const slid = held(s, 0.3).some(({ isSliding }) => isSliding);
+      expect(slid).toBe(true);
+      held(s, 4, { pitch });
+      expect(s.hits).toBe(0);
+      return { high: farOf(s), hold: s.hold! };
+    };
+    const [left, mended] = [rests(false), rests(true)];
+    expect(mended.high).toBeLessThan(left.high - 15);
+    // There the line gives nearly all that it can, and no more.
+    expect(mended.hold.pull).toBeGreaterThan(0.93 * mended.hold.most);
+    expect(mended.hold.pull).toBeLessThanOrEqual(mended.hold.most);
+    expect(mended.hold.isSliding).toBe(false);
+    // Whoever pushes on toward the star meanwhile is held there as well.
+    expect(Math.abs(rests(true, -1).high - mended.high)).toBeLessThan(25);
+  });
+
   it('waits at the very face until the line has room, and throws no sling into the star', () => {
     const s = beside({ speed: 580, aside: star.radius + 5 });
     s.tuning.starAmps = 2.4;

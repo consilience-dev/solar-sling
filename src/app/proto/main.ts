@@ -165,6 +165,7 @@ const PARTED_TOAST = 'The line parted: too fast to hold';
 const SLING_TOASTS = {
   dry: 'Tank empty. The line let go',
   none: 'Tank empty. The sling holds only when you are slow',
+  star: 'A star is in the way of the line. Point the nose to the other side',
   slow: 'Too slow for the sling. It turns speed, and there is none',
 };
 /** On the test page with a star to hold. */
@@ -214,7 +215,8 @@ const LETS_GO = {
 /** On the start card of a test page. SLING is the button. */
 const TEST_LINE = [
   'Test page:',
-  LOOP && 'the sling holds at full speed, and swings you round in half a second.',
+  LOOP &&
+    `the sling holds at full speed, and swings you round ${LOOP.slingLong ? 'wide, on a longer line' : 'in half a second'}.`,
   HOLD &&
     `${LOOP ? 'Beside' : 'beside'} the star, hold SLING and it takes hold of the star itself.`,
   'No medals or crew times here.',
@@ -416,7 +418,8 @@ class Page {
   private fitSling(): void {
     this.tuning.slingGrip = 0;
     // They are not among the settings of the race, not even at 0.
-    for (const name of ['starField', 'starPrice', 'starAmps'] as const) delete this.tuning[name];
+    for (const name of ['starField', 'starPrice', 'starAmps', 'starSlide', 'slingLong'] as const)
+      delete this.tuning[name];
     this.tuning.slingPull = this.settings.slingPull;
     if (this.isTest) Object.assign(this.tuning, LOOP, HOLD);
   }
@@ -882,6 +885,7 @@ class Page {
         isAlarm: true,
       };
     }
+    if (hold?.isSliding) return calm('Too fast to hold this low');
     const ends = way?.endsIn ?? null;
     if (ends === null || ends > TUNING.gripTold)
       return hold && this.isShutOut() ? calm('Let go now and the gate is still shut') : null;
@@ -1011,7 +1015,7 @@ class Page {
       else if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
         this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
       if (type === 'slingNo' && event.why && event.why !== 'wait')
-        this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : 'slow'], now);
+        this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : event.why], now);
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);

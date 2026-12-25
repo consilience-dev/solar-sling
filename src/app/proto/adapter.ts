@@ -41,8 +41,9 @@ export function slingOffer(s: Readonly<Flight>): SlingOffer {
   const { tuning, sling, slingWait, gas, fuel } = s;
   if (sling || slingWait > 0) return null;
   const speed = Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]);
+  const long = momentum.throwLength(speed, tuning);
   const slingPull = fuel > 0 ? tuning.slingPull : Math.min(tuning.slingPull, tuning.slingDry);
-  const line = momentum.slingAt(speed, { ...tuning, slingPull });
+  const line = momentum.slingAt(speed, { ...tuning, slingPull }, long);
   return line === 'holds' || line === 'pays' ? line : null;
 }
 
