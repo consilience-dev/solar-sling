@@ -19,11 +19,18 @@ uniform vec3 uBackWay;
 uniform vec3 uBack;
 uniform vec3 uSkyUp;
 uniform vec3 uSkyDown;
+#ifdef RINGS
+// Rings of light near by: middle and radius, the way through, and their light.
+uniform vec4 uRing[RINGS];
+uniform vec3 uRingAxis[RINGS];
+uniform vec3 uRingLight[RINGS];
+#endif
 in vec2 vAt;
 in vec3 vWorld;
 in vec3 vOwn;
 flat in vec4 vTurn;
 flat in ivec2 vLayer;
+flat in vec3 vSun;
 flat in vec4 vMore;
 out vec4 outColor;
 
@@ -86,11 +93,15 @@ void main() {
   // Some are greyer than others.
   rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.55, 0.15))), GREY * vMore.y) * vMore.z;
 
-  vec3 sun = turnedBack(uSunWay, vTurn), back = turnedBack(uBackWay, vTurn);
+  vec3 sun = turnedBack(vSun, vTurn), back = turnedBack(uBackWay, vTurn);
   vec3 eye = normalize(cameraPosition - vWorld), see = turnedBack(eye, vTurn);
   float shade = open8(highA, highB, sun, up, u, v, SOFT);
   float facing = dot(n, sun);
-  if (shade * facing > 0.0) shade *= rockShade(vWorld, turned(plain, vTurn) * LIFT + uSunWay * LIFT) * shipShade(vWorld, uSunWay);
+  if (shade * facing > 0.0) {
+    // The boxes lie along the light at the eye. Where a near sun shines another way, their shadows would be wrong.
+    float same = smoothstep(0.93, 0.98, dot(vSun, uSunWay));
+    shade *= mix(1.0, rockShade(vWorld, (turned(plain, vTurn) + vSun) * LIFT), same) * shipShade(vWorld, vSun);
+  }
   // Bare dust throws light back the way it came, so a rock does not darken to its edge as a ball of chalk would.
   float mu0 = max(facing, 0.0), mu = max(dot(n, see), 0.0);
   float lit = mix(mu0, 2.0 * mu0 / (mu0 + mu + 0.15), DUSTY);
@@ -103,6 +114,17 @@ void main() {
   light += mix(uSkyDown, uSkyUp, out3.y * 0.5 + 0.5) * air;
   // Light that comes off the sunny ground close by.
   light += uSun * BOUNCE * rock * air * max(dot(up, sun) + 0.35, 0.0) * (1.0 - shade * mu0);
+#ifdef RINGS
+  for (int i = 0; i < RINGS; i++) {
+    if (uRingLight[i] == vec3(0.0)) continue;
+    vec3 off = vWorld - uRing[i].xyz;
+    vec3 inPlane = off - uRingAxis[i] * dot(off, uRingAxis[i]);
+    // The light comes from the nearest point of the ring.
+    vec3 way = uRing[i].xyz + normalize(inPlane + 1e-4) * uRing[i].w - vWorld;
+    float d = length(way) / RING_REACH;
+    light += uRingLight[i] * saturate1(dot(out3, way) / max(length(way), 1e-3)) / (1.0 + d * d * d) * air;
+  }
+#endif
   float D = relDoppler(-eye);
   outColor = vec4(relSurface(rock * light, uSunK, D), 1.0);
 }

@@ -9,19 +9,24 @@ import {
   WebGLRenderTarget,
 } from 'three';
 
-/** Three square boxes round the eye, along the sunlight. Each is wider and coarser than the one inside it. */
+/** Square boxes round the eye, along the sunlight, three at most. Each is wider and coarser than the one inside it. */
 
 const TUNING = {
-  /** Half the side of each, m. */
-  half: [42, 230, 1500],
   /** How far ahead of the eye the middle is, in halves. */
   ahead: 0.62,
-  /** Each is drawn anew after so many frames: far shadows go so slowly that a few frames late cannot be seen. */
-  every: [1, 2, 4],
 } as const;
 
+export interface ShadeSpec {
+  /** Texels along a side. */
+  size: number;
+  /** Half the side of each, m. */
+  half: readonly number[];
+  /** Each is drawn anew after so many frames: far shadows go so slowly that a few frames late cannot be seen. */
+  every: readonly number[];
+}
+
 export interface ShadeBox {
-  /** Whether it is drawn anew in this frame. */
+  /** Whether it is to be drawn anew. Whoever draws it says so with `drawn`. */
   isDue: boolean;
   half: number;
   /** World size of a texel, m. */
@@ -41,11 +46,12 @@ export class ShadeBoxes {
   readonly toSun = new Vector3();
 
   constructor(
-    readonly size: number,
+    private readonly spec: ShadeSpec,
     toSun: Vector3,
   ) {
     this.turn(toSun);
-    this.boxes = TUNING.half.map((half) => {
+    const { size } = spec;
+    this.boxes = spec.half.map((half) => {
       const depth = new DepthTexture(size, size, UnsignedIntType);
       depth.compareFunction = LessEqualCompare;
       depth.minFilter = depth.magFilter = LinearFilter;
@@ -71,8 +77,8 @@ export class ShadeBoxes {
     const { right, over, toSun, at } = this;
     const frame = this.frame++;
     for (const [i, box] of this.boxes.entries()) {
-      // One at a time, and all of them in the first frame.
-      box.isDue = frame === 0 || (frame + i) % TUNING.every[i]! === 0;
+      // One at a time. One that was due and not drawn, as all are at first, still is.
+      box.isDue ||= (frame + i) % this.spec.every[i]! === 0;
       if (!box.isDue) continue;
       const { half, texel, middle, view } = box;
       at.copy(eye).addScaledVector(nose, half * TUNING.ahead);

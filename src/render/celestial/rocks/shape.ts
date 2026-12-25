@@ -33,6 +33,20 @@ const TUNING = {
       [0.85, 1.1],
     ],
   },
+  /** For one that a ship hits as a ball: broken and struck, and nowhere far from that ball. */
+  round: {
+    deepAt: [0.86, 0.95],
+    at: [0.92, 1],
+    widest: 0.36,
+    rough: 0.85,
+    wide: 0.045,
+    deep: [0.1, 0.18],
+    stretch: [
+      [1, 1.04],
+      [0.96, 1],
+      [0.98, 1.02],
+    ],
+  },
   /** For one that is so large that its surface is ground to fly over: hills, not cliffs. */
   ground: {
     deepAt: [0.93, 1],
@@ -49,15 +63,15 @@ const TUNING = {
   },
   /** A crater reaches this many times its width, with its lip and the wobble of its edge. */
   reach: 2.05,
+  /** The farthest place of a round one is so far out, for a ball of 1, looked for in so many ways. */
+  ball: { most: 1.06, ways: 3000 },
 } as const;
+
+export type RockKind = 'whole' | 'round' | 'ground';
 
 export const CUTS = TUNING.cuts;
 
-export function rockShape(
-  name: string,
-  craters: number,
-  kind: 'whole' | 'ground' = 'whole',
-): RockShape {
+export function rockShape(name: string, craters: number, kind: RockKind = 'whole'): RockShape {
   const own = TUNING[kind];
   const rng = makeRng(derive(0, name));
   const between = ([a, b]: readonly [number, number]) => rng.range(a, b);
@@ -70,7 +84,7 @@ export function rockShape(
   const [x, y, z] = own.stretch;
   const { widest, rough, wide, deep } = own;
   const { first, rest, power } = TUNING.hole;
-  return {
+  const shape: RockShape = {
     seed,
     rough,
     stretch: [between(x), between(y), between(z)],
@@ -86,6 +100,33 @@ export function rockShape(
       deep: between(deep),
     })),
   };
+  return kind === 'round' ? fitted(shape) : shape;
+}
+
+/** So many ways out of the middle, evenly spread. */
+export function waysOut(many: number): Way[] {
+  const turn = Math.PI * (3 - Math.sqrt(5));
+  return Array.from({ length: many }, (_, i) => {
+    const y = 1 - (2 * i + 1) / many;
+    const r = Math.sqrt(1 - y * y);
+    return [r * Math.cos(turn * i), y, r * Math.sin(turn * i)];
+  });
+}
+
+/** Where the surface is in one way out, for a rock of size 1. */
+export function surfaceAt(shape: RockShape, way: Way): Way {
+  const r = heightAt(shape, way);
+  const [x, y, z] = shape.stretch;
+  return [way[0] * r * x, way[1] * r * y, way[2] * r * z];
+}
+
+/** The same rock, as large as fits the ball that a ship hits. */
+function fitted(shape: RockShape): RockShape {
+  const { most, ways } = TUNING.ball;
+  const far = Math.max(...waysOut(ways).map((way) => Math.hypot(...surfaceAt(shape, way))));
+  const [x, y, z] = shape.stretch;
+  const k = most / far;
+  return { ...shape, stretch: [x * k, y * k, z * k] };
 }
 
 /** The craters that can touch a round patch of the ball. */

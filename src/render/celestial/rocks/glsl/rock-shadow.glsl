@@ -1,9 +1,16 @@
-// Shadows of the field on anything in it: three boxes round the eye, each wider and coarser than the last.
+// Shadows of the field on anything in it: up to three boxes round the eye, each wider and coarser than the last.
+#ifndef SHADES
+#define SHADES 3
+#endif
 uniform highp sampler2DShadow uShade0;
+#if SHADES > 1
 uniform highp sampler2DShadow uShade1;
+#endif
+#if SHADES > 2
 uniform highp sampler2DShadow uShade2;
-uniform mat4 uShadeView[3];
-uniform vec3 uShadeTexel; // world size of a texel of each
+#endif
+uniform mat4 uShadeView[SHADES];
+uniform float uShadeTexel[SHADES]; // world size of a texel of each
 uniform float uShadeSize;
 uniform vec4 uShip;       // the ship's middle, and its radius: 0 for none
 uniform vec4 uShipUp;     // its own up, and its height for its width
@@ -28,13 +35,20 @@ float shadeIn(highp sampler2DShadow map, vec3 at, float wide) {
 // 1 in the light and 0 in a shadow. `lift` moves the place off its own surface, so that a rock does not spot itself.
 float rockShade(vec3 world, vec3 lift) {
   float lit = 0.0, left = 1.0;
-  for (int i = 0; i < 3 && left > 0.0; i++) {
+  for (int i = 0; i < SHADES && left > 0.0; i++) {
     vec3 at = (uShadeView[i] * vec4(world + lift * uShadeTexel[i], 1.0)).xyz;
     vec3 off = abs(at);
     float in01 = (1.0 - smoothstep(0.82, 0.96, max(off.x, off.y))) * step(off.z, 1.0);
     if (in01 <= 0.0) continue;
     at = at * 0.5 + 0.5;
-    float here = i == 0 ? shadeIn(uShade0, at, 1.5) : i == 1 ? shadeIn(uShade1, at, 1.0) : shadeIn(uShade2, at, 0.8);
+    float here = 1.0;
+    if (i == 0) here = shadeIn(uShade0, at, 1.5);
+#if SHADES > 1
+    if (i == 1) here = shadeIn(uShade1, at, 1.0);
+#endif
+#if SHADES > 2
+    if (i == 2) here = shadeIn(uShade2, at, 0.8);
+#endif
     lit += left * in01 * here;
     left *= 1.0 - in01;
   }

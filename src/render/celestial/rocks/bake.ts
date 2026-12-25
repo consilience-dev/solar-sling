@@ -52,8 +52,8 @@ export interface BakeSpec {
 const TUNING = {
   /** Texels round a face, as a share of the picture. */
   rim: 1 / 64,
-  /** Tiles along a side: only the craters near a tile are looked at. */
-  tiles: 4,
+  /** Tiles along a side for each so many texels, four at most: only the craters near a tile are looked at. */
+  tile: { texels: 256, most: 4 },
   holes: 96,
   broken: 0.85,
   grain: 0.0085,
@@ -87,7 +87,8 @@ export function* bakeRocks(
   glsl: (source: string) => string,
   { shapes, size, fine }: BakeSpec,
 ): Generator<void, RockPictures> {
-  const { tiles, holes, broken, grain, horizon } = TUNING;
+  const { tile, holes, broken, grain, horizon } = TUNING;
+  const tiles = Math.min(tile.most, Math.ceil(size / tile.texels));
   const layers = shapes.length * 6;
   const half = size / 2;
   const rim = size * TUNING.rim;
