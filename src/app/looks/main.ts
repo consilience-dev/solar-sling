@@ -61,10 +61,11 @@ async function start(): Promise<void> {
     view.setLevel(on ? 'light' : 'drawn');
   };
   const test = button('Test my speed', () => void measure());
-  const bar = el('div', 'bar', ...choices, simple, test);
+  test.className = 'test';
+  const bar = el('div', 'bar', ...choices, simple);
   const said = el('section', 'said');
   said.hidden = true;
-  panel.append(bar, said);
+  panel.append(bar, test, said);
 
   /** One frame with something left out, ms. */
   const without = async (what: string): Promise<number> => {
@@ -79,15 +80,16 @@ async function start(): Promise<void> {
     isTesting = true;
     const [before, wasLight] = [view.place, isLight];
     said.hidden = true;
-    for (const node of bar.querySelectorAll('button')) node.disabled = true;
+    const locked = [test, ...bar.querySelectorAll('button')];
+    for (const node of locked) node.disabled = true;
     const found: Found[] = [];
     for (const [i, { id, name }] of PLACES.entries()) {
-      speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}…`;
+      speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}. Leave this tab in front…`;
       setLight(false);
       await show(id);
       const { frame: drawn, page } = await view.steady(TUNING.test);
       const pieces: Found['pieces'] = {};
-      for (const what of [...view.pieces, ...(id === TUNING.shared ? ['ship', 'sky'] : [])])
+      for (const what of [...view.pieces, ...(id === TUNING.shared ? view.shared : [])])
         pieces[what] = await without(what);
       const bare = await without('all');
       setLight(true);
@@ -100,7 +102,7 @@ async function start(): Promise<void> {
     const { frame: again } = await view.steady(TUNING.test);
     setLight(wasLight);
     await show(before);
-    for (const node of bar.querySelectorAll('button')) node.disabled = false;
+    for (const node of locked) node.disabled = false;
     report(found, again);
     isTesting = false;
   }
