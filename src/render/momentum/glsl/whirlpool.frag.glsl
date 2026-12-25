@@ -1,8 +1,9 @@
-// BODY: the thick middle of the whirlpool, which no hull survives. TOP: the thin gas over it. DOME: the curtains that
+// BODY: the thick middle of the whirlpool, which stops a fast ship. TOP: the thin gas over it. DOME: the curtains that
 // follow the field from the rim to the star. CAPS: where they strike it. GROOVE: the marks of the plane in the bowl.
 #include <common>
 #include <noise>
 uniform float uTime;
+uniform float uOpen; // 1 while the ship is in the thick gas
 uniform vec4 uEdges; // of the star, of the groove, of the whirlpool: rim and end
 in vec3 vAt;
 in vec2 vPart;
@@ -45,6 +46,9 @@ void main() {
   float away = length(vEye);
   vec3 eye = vEye / away;
 #ifdef BODY
+  // It opens round a ship in it, in a grain that the eye takes for thin gas.
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (uOpen * (1.0 - smoothstep(60.0, 170.0, away)) > grain) discard;
   float gas = bandsAt(r, angle, 9.0, away);
   float rim = exp(-max(r - uEdges.z, 0.0) / 9.0);
   // Clots with dark lanes between them: it looks like a floor, and not like a cloud.

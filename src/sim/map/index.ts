@@ -5,9 +5,9 @@ export {
   layerAt,
   layerOf,
   type Spot,
-  solidUpTo,
   spotIn,
   thicknessOf,
+  thickUpTo,
 } from './bowl';
 export { bobOf, GROOVE_HIGH, isInReach, slowsAt, waitsFor } from './catch';
 export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';

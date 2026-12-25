@@ -199,8 +199,9 @@ const GAS_TOASTS = {
   mist: 'Mist slows and steadies you, and fills the tank',
   dust: 'Ring dust. It slows and steadies the ship, and fills the tank',
   stream: 'Stream. It carries you along',
-  top: 'The whirlpool. Its top can be flown, its glowing middle wrecks a ship',
+  top: 'The whirlpool. Its top can be flown, its glowing middle stops a ship',
 };
+const MIRE_TOAST = 'Thick gas stops the ship. Nose to the open side, and burn your way out';
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
 
@@ -902,7 +903,8 @@ class Page {
     const inBowl = leg.whirlpool ? grooveLine(this.flight, this.groove) : null;
     if (inBowl) return calm(inBowl.replace('SLING', this.hud.slingName()));
     const rim = leg.whirlpool && !sling ? this.ahead.whirlpoolIn(this.flight) : null;
-    if (!hold && rim !== null && rim < TUNING.gripTold)
+    const { isMired } = this.flight as Partial<momentum.Flight>;
+    if (!hold && !isMired && rim !== null && rim < TUNING.gripTold)
       return calm(`The whirlpool is ${rim.toFixed(1)} s ahead. Nose out of it, and burn`);
     if (this.flight.holdWaits) return calm('Keep holding. The star is about to catch you');
     if (!sling && !hold) {
@@ -1035,6 +1037,7 @@ class Page {
       // The star has the ship now, and what the gas does is no longer the news.
       if (type === 'sling' && s.hold)
         for (const words of [...Object.values(GAS_TOASTS), HELD_TOAST]) this.hud.takeBack(words);
+      if (type === 'mire') this.hud.toast(MIRE_TOAST, now, TUNING.edgeToast);
       if (type === 'mistIn') {
         const gas = gasRound(s);
         if (!s.hold && this.coach.meetsGas(gas))

@@ -258,23 +258,44 @@ describe('the hold in the bowl', () => {
 });
 
 describe('the whirlpool', () => {
-  it('has a middle that is as good as a body, and throws a ship back out over it', () => {
-    const { of, log } = fly(() => ({}), 0.5, {}, beside(1000, 600, 60));
-    // Level over it at two thicknesses, it strikes at once.
-    expect(of('hit')).toHaveLength(1);
-    expect(log.at(-1)!.high).toBeGreaterThan(60);
+  it('has a middle that stops a fast ship without a blow, and lets it wade out at about 50 cu/s', () => {
+    const { of, s } = fly(() => ({}), 1.5, {}, beside(1000, 600, 20));
+    expect(of('hit')).toHaveLength(0);
+    expect(of('mire')).toHaveLength(1);
+    const flow = map.layerAt(w, s)!.flow;
+    expect(Math.hypot(s.vx - flow[0], s.vy - flow[1], s.vz - flow[2])).toBeLessThan(20);
+    expect(s.outcome).toBeNull();
+    // Straight up with the engine on.
+    const climb = (one: Flight): Hands => {
+      Object.assign(one, { nose: [...w.normal], up: [-1, 0, 0] });
+      return { thrust: true };
+    };
+    const up = fly(climb, 1.5, {}, beside(1000, 0, 0));
+    const { lifts, high } = placeOf(up.s);
+    expect(high).toBeGreaterThan(30);
+    expect(lifts).toBeLessThan(130);
+    const out = fly(climb, 4, {}, beside(1000, 0, 0));
+    expect(out.s.isMired).toBe(false);
   });
 
-  it('turns a ship at its rim back into the bowl', () => {
-    const start = (s: Flight): void => {
-      beside(340, 0)(s);
-      s.vx = -600;
-    };
-    const { of, log } = fly(() => ({}), 0.6, {}, start);
-    expect(of('hit')).toHaveLength(1);
-    expect(log.at(-1)!.over).toBeLessThan(w.rim - w.radius);
-    const way = [...map.flyAhead(fly(() => ({}), 0.01, {}, start).s, 1)];
-    expect(way.at(-1)).toMatchObject({ isHit: true, isGas: true });
+  it('brakes a ship that clips its rim by as much gas as it flew through, and never throws it back', () => {
+    const at =
+      (high: number) =>
+      (s: Flight): void => {
+        beside(340, 0, high)(s);
+        s.vx = -600;
+      };
+    const [deep, clip] = [fly(() => ({}), 0.6, {}, at(0)), fly(() => ({}), 0.6, {}, at(52))];
+    expect(deep.of('hit')).toHaveLength(0);
+    expect(speedOf(deep.s)).toBeLessThan(150);
+    expect(speedOf(clip.s)).toBeGreaterThan(300);
+    expect(speedOf(clip.s)).toBeLessThan(590);
+    // Outward all the way.
+    for (const { s } of [deep, clip]) expect(placeOf(s).over).toBeGreaterThan(w.rim - w.radius);
+    const start = fly(() => ({}), 0.01, {}, at(0)).s;
+    const last = [...map.flyAhead(start, 1)].at(-1)!;
+    expect(last.isGas).toBe(true);
+    expect(last.isHit).toBeUndefined();
   });
 
   it('slows a hull in its thin top by the density and the square of the speed', () => {
@@ -340,7 +361,10 @@ describe('a flight through the bowl', () => {
   });
 
   it('ends at the rim for a pilot who does not climb', () => {
-    const { of } = fly((s) => (s.seconds >= 3.8 ? {} : pilot({ out: 9 })(s)), 6);
-    expect(of('hit').length).toBeGreaterThan(0);
+    const { of, s } = fly((one) => (one.seconds >= 3.8 ? {} : pilot({ out: 9 })(one)), 9);
+    expect(of('mire')).toHaveLength(1);
+    // The rim is no springboard to the gate.
+    expect(s.outcome).toBeNull();
+    expect(speedOf(s)).toBeLessThan(250);
   });
 });

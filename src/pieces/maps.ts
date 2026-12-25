@@ -77,7 +77,7 @@ export const MAPS: readonly MapPiece[] = [
   },
   {
     id: 'bowl',
-    version: 2,
+    version: 3,
     name: 'The Bowl',
     line: 'Drop into the clear bowl round a white dwarf and let its field swing you round.',
     kmPerCu,

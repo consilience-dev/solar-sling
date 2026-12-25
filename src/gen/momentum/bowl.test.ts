@@ -29,7 +29,7 @@ describe('the bowl', () => {
 
   it('has its whole gate over the gas that a hull would hit', () => {
     const { high, wide } = map.spotIn(w, gate);
-    const floor = map.solidUpTo(w, 600) * map.thicknessOf(w, wide);
+    const floor = map.thickUpTo(w) * map.thicknessOf(w, wide);
     expect(high - gate.radius).toBeGreaterThan(floor);
   });
 });

@@ -20,7 +20,7 @@ export interface PathPoint extends Point {
   ends?: 'dry' | 'pole' | 'far' | 'high';
   /** The last place, where it runs into something. */
   isHit?: boolean;
-  /** That is the middle of a whirlpool. */
+  /** The last place, where it comes into gas that stops it. */
   isGas?: boolean;
 }
 
@@ -83,7 +83,7 @@ export function* flyAhead(
   const hands = { ...handsOff(s), ...held };
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
-  let isHit = false;
+  let isHit = false as boolean;
   let isGas = false as boolean;
   let end: Pick<PathPoint, 'ends'> = {};
   for (let i = 1; i <= steps && !isOver; i++) {
@@ -91,8 +91,8 @@ export function* flyAhead(
     const from = flyMap(ahead, hands, (event) => {
       if (event.type === 'crash') {
         isOver = isHit = true;
-        isGas = 'isGas' in event;
       }
+      if (event.type === 'mire') isOver = isGas = true;
       if (event.type !== 'slingEnd' || !hold) return;
       if (event.cause === 'dry') end = { ends: 'dry' };
       if (event.cause === 'parted') {
@@ -102,7 +102,7 @@ export function* flyAhead(
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
     if (!isOver && i !== steps && i % TUNING.every !== 0) continue;
-    yield isHit ? { ...place(i), ...end, isHit, ...(isGas && { isGas }) } : { ...place(i), ...end };
+    yield { ...place(i), ...end, ...(isHit && { isHit }), ...(isGas && { isGas }) };
     end = {};
   }
 }

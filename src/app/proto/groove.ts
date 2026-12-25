@@ -120,7 +120,9 @@ export function grooveLine(s: Flight, sign: GrooveSign | null): string | null {
   const line = bowlLine(s);
   if (!sign || s.hold || s.sling || line?.startsWith('You are heading')) return line;
   const { verdict } = sign;
-  if (verdict === 'high') return 'Too high for the ring. Let it sink';
+  // The engine still lifts a ship whose nose is up.
+  if (verdict === 'high')
+    return `Too high for the ring. Nose down${s.thrusting ? ', or stop the burn' : ' and burn'}`;
   if (verdict === 'low') return 'Too low for the ring. Lift the nose and burn';
   if (verdict === 'steep') return 'Falling too fast for the star to hold. Lift the nose and burn';
   if (s.holdWaits) return 'Keep holding. The star is about to catch you';

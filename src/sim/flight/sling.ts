@@ -6,6 +6,11 @@ import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
  * only ever pulls toward that anchor, so it turns the ship and never speeds it up.
  */
 
+const TUNING = {
+  /** A long line is thrown so far that a ship swings with this pull, cu/s², however much more the line stands. */
+  longPull: 900,
+};
+
 type SlingEnd = Extract<ShipEvent, { type: 'slingEnd' }>['cause'];
 
 /** Throws the anchor on a fresh press, and draws it in when the button is let go. */
@@ -23,7 +28,7 @@ export function throwLength(
   { slingReach, slingPull, slingLong }: Ship['tuning'],
 ): number {
   return slingLong && slingPull > 0
-    ? Math.max(slingReach, (speed * speed) / slingPull)
+    ? Math.max(slingReach, (speed * speed) / TUNING.longPull)
     : slingReach;
 }
 

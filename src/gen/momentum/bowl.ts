@@ -64,7 +64,7 @@ export function makeBowl(): BowlMap {
   const { radius } = star;
   return {
     id: 'bowl',
-    version: 2,
+    version: 3,
     seed: 0,
     length: start.far,
     par: TUNING.par,

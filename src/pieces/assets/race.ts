@@ -524,14 +524,18 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     still: 'momentum-bowl-start',
     variety: 'part: Any width, rim and tilt, in one colour.',
     checks: {
-      afar: 'yes: A glowing floor with a dark hole round the star, under a dome of curtains.',
-      near: 'yes: The rim is a bright wall, and the plane of the hold is marked in the bowl.',
+      afar: 'yes: A glowing sheet with a dark hole round the star, under a dome of curtains.',
+      near: 'yes: The rim is bright, the plane of the hold is marked in the bowl, and the thick gas opens round a ship in it.',
       card: 'yes: The start card says what to do, and what is left out.',
       physics:
         'no: Layers, hold and price follow the sheet Z24, which the rulebook does not have yet. It is drawn far redder than it is.',
       flight: 'no: Only a script has flown it so far.',
     },
-    answers: { ...GAS, carries: 'part: Its thin top flows, and slows or takes a ship along.' },
+    answers: {
+      ...GAS,
+      carries:
+        'yes: It flows and takes a ship along. Its thick middle brakes a fast one to a crawl, without a hit.',
+    },
   },
   {
     ...{ id: 'gas/ring-dust', kind: 'gas', name: 'Dust of a planet’s ring', places: ['race'] },

@@ -20,7 +20,7 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
-import { isSolid, layerAt, slowedBy, solidUpTo, spotIn, thicknessOf } from './bowl';
+import { isThick, layerAt, slowedBy } from './bowl';
 import { gripGroove, needGas, roundBowl } from './catch';
 import { gripStar, letGo, roundStar } from './hold';
 import { clearLine } from './line';
@@ -65,11 +65,6 @@ const TUNING = {
   wallReturn: 60,
   /** A hit folds the collector for so many seconds. Else falling onto a star would be the quickest way to charge. */
   foldSeconds: 3,
-  /**
-   * The middle of a whirlpool puts a ship so far clear of itself, cu, and sends it off this fast at least, cu/s. Less deep
-   * than this behind the rim it does so into the bowl.
-   */
-  floor: { clear: 1, shove: 120, rimDeep: 30 },
 };
 
 /** What a ship is on a map before it has touched anything. */
@@ -240,8 +235,8 @@ function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
 }
 
 /**
- * The gas of a whirlpool slows a ship by its density and the square of the speed through it. Its thick middle is as good
- * as a body: it throws a ship back out that comes into it too fast.
+ * The gas of a whirlpool slows a ship by its density and the square of the speed through it, without end toward its
+ * middle: that stops a fast ship, and lets it wade out slowly.
  */
 function wade(s: Visitor, w: Whirlpool, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   const wasIn = s.mist > 0;
@@ -250,13 +245,16 @@ function wade(s: Visitor, w: Whirlpool, dt: number, tell: Tell<ShipEvent | MapEv
   if (wasIn !== s.mist > 0) tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
   setGas(s, layer?.flow ?? [0, 0, 0]);
   if (s.sling) setAnchorGas(s, layerAt(w, s.sling)?.flow ?? [0, 0, 0]);
-  if (!layer) return;
-  const { flow, density, fuel } = layer;
-  const speed = speedIn(s, flow);
-  if (isSolid(density, speed)) {
-    bounceOff(s, w, speed, tell);
+  const wasMired = s.isMired === true;
+  if (!layer) {
+    if (wasMired) s.isMired = false;
     return;
   }
+  const { flow, density, fuel } = layer;
+  const speed = speedIn(s, flow);
+  const isMired = isThick(density);
+  if (isMired !== wasMired) s.isMired = isMired;
+  if (isMired && !wasMired) tell({ type: 'mire', speed, x: s.x, y: s.y, z: s.z });
   // As a share of the speed that is left, so that a long step in thick gas cannot turn the ship round.
   const lost = speed > 0 ? (slowedBy(density, speed) * dt) / speed : 0;
   const share = lost / (1 + lost);
@@ -268,32 +266,6 @@ function wade(s: Visitor, w: Whirlpool, dt: number, tell: Tell<ShipEvent | MapEv
 
 const speedIn = ({ vx, vy, vz }: Visitor, [x, y, z]: Readonly<Dir>): number =>
   Math.sqrt((vx - x) * (vx - x) + (vy - y) * (vy - y) + (vz - z) * (vz - z));
-
-/** Out over the top of the whirlpool, or at its rim back into the bowl. */
-function bounceOff(
-  s: Visitor,
-  w: Whirlpool,
-  speed: number,
-  tell: Tell<ShipEvent | MapEvent>,
-): void {
-  const { high, wide, out } = spotIn(w, s);
-  const { normal } = w;
-  const { rimDeep, clear, shove } = TUNING.floor;
-  const side = high < 0 ? -1 : 1;
-  const top = solidUpTo(w, speed) * thicknessOf(w, wide);
-  const isRim = wide - w.rim < Math.min(rimDeep, top - Math.abs(high));
-  const [lift, move] = isRim ? [0, w.rim - clear - wide] : [side * (top + clear) - high, 0];
-  const way: Dir = [0, 0, 0];
-  for (let i = 0; i < 3; i++) way[i] = isRim ? -out[i]! : side * normal[i]!;
-  const place = {
-    x: s.x + normal[0] * lift + out[0] * move,
-    y: s.y + normal[1] * lift + out[1] * move,
-    z: s.z + normal[2] * lift + out[2] * move,
-  };
-  throwShip(s, place, way, shove);
-  if (!strike(s, tell)) return;
-  tell({ type: 'crash', isGas: true, speed, x: s.x, y: s.y, z: s.z });
-}
 
 /** The mist pulls the ship toward its own velocity, and feeds it. */
 function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent>): void {

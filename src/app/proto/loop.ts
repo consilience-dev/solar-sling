@@ -13,8 +13,6 @@ const TUNING = {
   /** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
   grip: 20,
   pull: 2100,
-  /** The pull of the line that is thrown longer instead: that of the race. */
-  longPull: 1000,
   /** So far ahead it looks, s: more than one turn. */
   horizon: 2.6,
   /** Seconds between two looks, and places of the way that are worked out in a frame: 60 steps. */
@@ -28,8 +26,8 @@ const TUNING = {
   near: 150,
 };
 
-/** What the page's address asks for: `loop` is the test, and `grip20` and `pull1000` move it. `long` is the other test: a
- * line as strong as in the race that a fast ship throws farther. Null without either. */
+/** What the page's address asks for: `loop` is the test, and `grip20` and `pull1000` move it. `long` is the other test: the
+ * same line, which a fast ship throws farther. Null without either. */
 export function loopOf(
   endings: readonly string[],
 ): Pick<momentum.FlightTuning, 'slingGrip' | 'slingPull' | 'slingLong'> | null {
@@ -40,8 +38,7 @@ export function loopOf(
     return found ? Number(found.slice(name.length)) : usual;
   };
   const slingGrip = of('grip', TUNING.grip);
-  if (isLong) return { slingGrip, slingPull: of('pull', TUNING.longPull), slingLong: true };
-  return { slingGrip, slingPull: of('pull', TUNING.pull) };
+  return { slingGrip, slingPull: of('pull', TUNING.pull), ...(isLong && { slingLong: true }) };
 }
 
 /**
@@ -90,7 +87,7 @@ export class HeldAhead {
   /** What is held is a star, also just after the hold has ended. */
   isStar = false;
   /** What the held way runs into, and when by the clock of the map. */
-  met: { t: number; what: 'star' | 'rock' | 'whirlpool' } | null = null;
+  met: { t: number; what: 'star' | 'rock' | 'thick gas' } | null = null;
   /** Why the star will let go, or has. */
   ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
@@ -142,9 +139,9 @@ export class HeldAhead {
       const { index, room, skin } = nearestTo({ x, y, z, leg, t: t + seconds });
       return { index, room: Math.max(0, room - hull), skin };
     });
-    const isHit = last.isHit === true;
+    const isHit = last.isHit === true || last.isGas === true;
     const met = nears.at(-1)!;
-    const what = last.isGas ? 'whirlpool' : isStar(leg, met.index) ? 'star' : 'rock';
+    const what = last.isGas ? 'thick gas' : isStar(leg, met.index) ? 'star' : 'rock';
     this.met = isHit ? { t: t + last.seconds, what } : null;
     let pass: HeldWay['pass'] = null;
     nears.forEach(({ room, skin }, i) => {

@@ -4,14 +4,14 @@ import type { Whirlpool } from './types';
 
 /**
  * The whirlpool of a fed magnetic star, by the physics thread's sheet. The star's field stops the gas at a rim. Inside it
- * lies a clear bowl under a dome of thin curtains, which follow the field to a cap near each pole. The whirlpool has a
- * middle that no hull survives and a thin top that a ship can fly in.
+ * lies a clear bowl under a dome of thin curtains, which follow the field to a cap near each pole. The whirlpool is
+ * gas all the way: a thin top that a ship can fly in, and a middle that stops a fast one.
  */
 const TUNING = {
   /** A hull slows by so much, cu/s², in gas of this density, kg/m³, at this speed through it, and by its square. */
   hull: { slows: 120, density: 1.3e-5, speed: 600 },
-  /** Gas that would slow a ship by more than this is as good as a body, cu/s². */
-  solid: 2000,
+  /** Gas that slows a ship at that speed by more than this is thick: it stops the ship within a hull's length or a few, cu/s². */
+  thick: 2000,
   /** Between these densities, kg/m³, it is ever more of the gas that a sling grips and that fills the tank. */
   top: [1e-7, 1e-5],
   /** Fuel that it gives there, per second, as every gas of the race. */
@@ -90,14 +90,14 @@ export function slowedBy(density: number, speed: number): number {
   return hull.slows * (density / hull.density) * share * share;
 }
 
-/** Whether a ship so fast through it has struck it as a body. */
-export const isSolid = (density: number, speed: number): boolean =>
-  slowedBy(density, speed) > TUNING.solid;
+/** Whether it stops a fast ship. */
+export const isThick = (density: number): boolean =>
+  slowedBy(density, TUNING.hull.speed) > TUNING.thick;
 
-/** How high over the middle the gas is a body for a ship so fast through it, in thicknesses. 0 where it never is. */
-export function solidUpTo(w: Whirlpool, speed: number): number {
-  const at = (TUNING.solid * w.middle) / Math.max(slowedBy(w.middle, speed), TUNING.solid);
-  return layerOf(w, at);
+/** How high over the middle it does so, in thicknesses. */
+export function thickUpTo(w: Whirlpool): number {
+  const { hull, thick } = TUNING;
+  return layerOf(w, (thick * hull.density) / hull.slows);
 }
 
 /** Whether a place lies in the clear bowl: under the dome, whose curtains follow the field from the rim to the caps. */

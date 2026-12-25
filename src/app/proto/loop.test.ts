@@ -29,9 +29,8 @@ describe('the test page with a sling that holds at full speed', () => {
     expect(loopOf(['manual', 'pair'])).toBeNull();
     expect(LOOP).toEqual({ slingGrip: 20, slingPull: 2100 });
     expect(loopOf(['loop', 'grip10', 'pull1800'])).toEqual({ slingGrip: 10, slingPull: 1800 });
-    // The longer line is as strong as that of the race.
-    const { slingPull } = momentum.FLIGHT_TUNING;
-    expect(loopOf(['long'])).toEqual({ slingGrip: 20, slingPull, slingLong: true });
+    // The longer line is as strong.
+    expect(loopOf(['long'])).toEqual({ slingGrip: 20, slingPull: 2100, slingLong: true });
   });
 
   it('gives no medals and no crew times', () => {

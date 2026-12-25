@@ -19,14 +19,14 @@ import frag from './glsl/whirlpool.frag.glsl?raw';
 import vert from './glsl/whirlpool.vert.glsl?raw';
 
 /**
- * What lies round a star that is fed and has a strong field: the whirlpool, whose middle is as good as a floor, the thin
+ * What lies round a star that is fed and has a strong field: the whirlpool, whose thick middle stops a ship, the thin
  * gas over it that a ship can fly in, the clear bowl inside its rim under a dome of curtains, and the two bright caps
  * where those strike the star. In the bowl faint marks show the plane where the star can hold a ship.
  */
 const TUNING = {
-  /** The speed whose floor is drawn, cu/s. */
-  speed: 600,
   segments: 192,
+  /** The thick gas opens round a ship in it within so long, s. */
+  opens: 0.15,
   /** Rings from the rim to the end, closer together at the rim, and round the rim itself. */
   rings: 44,
   rim: 7,
@@ -76,9 +76,9 @@ function turned(profiles: readonly (readonly Step[])[], segments: number): Buffe
 const widths = ({ rim, outer }: map.Whirlpool): number[] =>
   Array.from({ length: TUNING.rings + 1 }, (_, i) => rim * (outer / rim) ** (i / TUNING.rings));
 
-/** The floor: over the top from the end to the rim, round that, and back out below. */
+/** The thick gas: over the top from the end to the rim, round that, and back out below. */
 function bodyOf(w: map.Whirlpool): Step[] {
-  const deep = map.solidUpTo(w, TUNING.speed);
+  const deep = map.thickUpTo(w);
   const half = (wide: number): number => deep * map.thicknessOf(w, wide);
   const side = (sign: number): Step[] =>
     widths(w).map((wide): Step => [wide, sign * half(wide), 0, 0]);
@@ -94,6 +94,7 @@ function bodyOf(w: map.Whirlpool): Step[] {
 export class WhirlpoolView {
   readonly object = new Group();
   private readonly parts: Part[] = [];
+  private readonly open = { value: 0 };
 
   constructor(ctx: RenderContext, { whirlpool: w, caps }: momentum.FlightLeg & { caps?: number }) {
     this.object.name = 'whirlpool';
@@ -116,7 +117,7 @@ export class WhirlpoolView {
           RATE: rate.toFixed(4),
           WIND: wind.toFixed(1),
         },
-        uniforms: { uTime: ctx.shared.uTime, uEdges: edges },
+        uniforms: { uTime: ctx.shared.uTime, uEdges: edges, uOpen: this.open },
         ...(!isBody && {
           ...{ transparent: true, depthWrite: false },
           ...{ blending: CustomBlending, blendEquation: AddEquation },
@@ -167,6 +168,13 @@ export class WhirlpoolView {
       new Vector3(0, 1, 0),
       new Vector3(w.normal[0], w.normal[1], -w.normal[2]),
     );
+  }
+
+  /** While the ship is in the thick gas, that opens round it, so that the pilot sees it and the way out. */
+  update(isIn: boolean, dt: number): void {
+    const step = dt / TUNING.opens;
+    const { open } = this;
+    open.value = Math.min(1, Math.max(0, open.value + (isIn ? step : -step)));
   }
 
   dispose(): void {

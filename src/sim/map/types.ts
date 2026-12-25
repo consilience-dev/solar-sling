@@ -223,12 +223,14 @@ export interface Visitor extends Ship {
   holdWaits: boolean;
   /** A stick that led the ship in a bowl's hold does not turn it at once when that ends: until then, s. */
   stickEases?: number;
+  /** It is in gas that stops a fast ship. */
+  isMired?: boolean;
   /** Where it ran into things, the latest last. No rule of the flight reads them. */
   scars: readonly Scar[];
 }
 
 /**
- * What the world did. `crash`: the ship ran into a rock or a surface, straight at it at `speed`, cu/s. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `crash`: the ship ran into a rock or a surface, straight at it at `speed`, cu/s. `mire`: it came into gas that stops a fast ship. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time, or has gathered all of its light. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
@@ -238,8 +240,8 @@ export type MapEvent = Point &
     | { type: 'crash'; index: number; speed: number }
     | { type: 'break'; index: number }
     | { type: 'crash'; surface: number; speed: number }
-    // The middle of a whirlpool.
-    | { type: 'crash'; isGas: true; speed: number }
+    // The thick middle of a whirlpool, at that speed through it.
+    | { type: 'mire'; speed: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }

@@ -258,7 +258,7 @@ const SYSTEM_LEADS: Readonly<
   'The Bowl': (sling, _, side) =>
     'You come in too steep: lift the nose and burn until the scale beside the ship says ON THE RING. ' +
     `Hold ${sling} and the star swings you round. To leave, steer toward the arrow until the rim is clear, ` +
-    `and let go when the white mark is on the gate, on the ${side}. The glowing middle of the whirlpool wrecks a ship.`,
+    `and let go when the white mark is on the gate, on the ${side}. The glowing middle of the whirlpool stops a ship.`,
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */

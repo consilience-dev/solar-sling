@@ -525,6 +525,7 @@ export function createFlightView(host: ViewHost): FlightView {
       const one = (star ?? parts.world)?.lightOn(pose.position);
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
       ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
+      parts.whirlpool.update((curr as Partial<momentum.Flight>).isMired === true, dt);
       haze.update(pose, camera, time, dt, ctx.quality.shake);
       hud.isLate = late;
       hud.landing = landing;

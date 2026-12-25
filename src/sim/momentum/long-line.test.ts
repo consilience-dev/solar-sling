@@ -32,20 +32,20 @@ describe('a sling that holds at speed by a longer line', () => {
     expect(s.sling).not.toHaveProperty('thrown');
   });
 
-  it('throws 250 cu at 500 cu/s and 360 at 600, and never less than the usual', () => {
+  it('throws 278 cu at 500 cu/s and 400 at 600, and never less than the usual', () => {
     const long = (speed: number): number => {
       const s = flying(speed, true);
       held(s, DT);
       return s.sling!.thrown!;
     };
-    expect(long(500)).toBeCloseTo(250, 6);
-    expect(long(600)).toBeCloseTo(360, 6);
+    expect(long(500)).toBeCloseTo(500 ** 2 / 900, 6);
+    expect(long(600)).toBeCloseTo(400, 6);
     expect(long(200)).toBe(momentum.FLIGHT_TUNING.slingReach);
   });
 
   it('swings a fast ship round without paying out, on a pull no harder than that of the race', () => {
     const s = flying(550, true);
-    held(s, 0.85);
+    held(s, 0.95);
     expect(s.sling!.length).toBeLessThan(1.03 * s.sling!.thrown!);
     expect(s.sling!.pull).toBeLessThanOrEqual(1000);
     // A quarter turn, and it costs the share that the gas takes.
@@ -54,8 +54,16 @@ describe('a sling that holds at speed by a longer line', () => {
     expect(speedOf(s)).toBeLessThan(549);
     // The short line of the race loses far more of it.
     const short = flying(550, false);
-    held(short, 0.85);
+    held(short, 0.95);
     expect(speedOf(short)).toBeLessThan(speedOf(s) - 50);
+  });
+
+  it('is as long on a stronger line, and pulls no harder', () => {
+    const s = flying(550, true);
+    s.tuning.slingPull = 2100;
+    held(s, 0.95);
+    expect(s.sling!.thrown).toBeCloseTo(550 ** 2 / 900, 6);
+    expect(s.sling!.pull).toBeLessThan(1000);
   });
 
   it('is not thrown through a star, once for each press', () => {
