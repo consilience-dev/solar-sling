@@ -8,6 +8,7 @@
 //   All colours are linear; all materials write HDR values (stars > 4.0 at the core).
 import type * as THREE from 'three';
 import type { BodySpec, BodyVisual, QualitySettings } from '@/contracts';
+import type { BakeQueue } from './bakeQueue';
 
 export interface SharedUniforms {
   uTime: THREE.IUniform<number>;
@@ -30,6 +31,8 @@ export interface RenderContext {
   quality: QualitySettings;
   /** One object shared by every material: spread it into ShaderMaterial.uniforms. */
   shared: SharedUniforms;
+  /** Whatever is painted into a texture over several frames takes its turn here. */
+  bakes: BakeQueue;
   /** Resolve `#include <chunk>` against the shared chunk library. */
   glsl(source: string): string;
   /** Register a shared GLSL chunk under a name (no angle brackets). */
