@@ -11,7 +11,7 @@ const { game, view } = await openCrossing(canvas, quality); // or createCrossing
 await view.load({ distance: 4.2 }); // compiles and uploads everything the shot will need
 view.update(moment, frame); // every frame, then game.render(frame)
 view.jump(); // before a restart
-view.setLook('dot'); // or 'sky', at any moment
+view.setLook('dot'); // or 'bubble', 'point', 'sky', at any moment. Before `load` if it is not to paint the bubble for nothing
 ```
 
 `moment` is `{ seconds, total, burn, coast, level, leftLy }` on the ship's clock. `seconds` below 0 waits at the gate, above `total` has arrived. `leftLy` must be exact near its end, because the new star's size comes from it. Any moment can be drawn by itself. The sky is painted one strip a frame, so call `update` for a second or two before the start.
@@ -47,6 +47,7 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 | Constellations a few light-years on                    | `moved-stars.ts`                                            |
 | Brightness and colour of the light ahead               | `light.ts`                                                  |
 | The point ahead, and the next star while it is a point | `glare.ts`                                                  |
+| The bubble of light, and the level it is shown at      | `bubble.ts`, drawn by `../celestial/lightspeed`             |
 | Main drive                                             | `drive.ts`                                                  |
 | Shield                                                 | `shield.ts`                                                 |
 | When the drive burns and the ship turns                | `moment.ts`                                                 |
@@ -58,7 +59,9 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 
 The source is "The sky through a crossing" in the physics rulebook. Places, shifts and the afterglow are worked out. Dust and radio glow are the rulebook's rows.
 
-**Two views.** `dot` is the bare eye: the sky folds up ahead, turns blue and goes out, and then it is black and still but for one point of light, with no rays, no shield and nothing magnified. `sky`, the default, is the same sky through the canopy as a telescope.
+**The bubble.** `bubble`, the default, is painted: a clear bubble with a rainbow round it, in red cloud and then in the black. A burn passes dozens of levels in seconds, so it is shown at a level of its own that takes the whole burn to reach 2.31, and the brake to fall again. Everything outside the ship is seen at that level, while places and times stay true. `point` is the same with a ring that closes to one point of light. In the sky at rest and in the join at the middle it leaves no trace.
+
+**Two older views.** `dot` is the bare eye: the sky folds up ahead, turns blue and goes out, and then it is black and still but for one point of light, with no rays, no shield and nothing magnified. `sky` is the same sky through the canopy as a telescope.
 
 **The canopy is a telescope.** From level 5.4 the real view is a black sky with one point of light, because the whole sky is packed into a patch that is soon smaller than the eye can see. The canopy magnifies that patch, and `view.magnification` says by how much (about 60 times at level 10, 600 at level 14, a million at level 35). What it shows is in its true place on the magnified map and has its true shift: the lines of the galaxy's gas as rings, then its dust at 20 K, then the Big Bang's afterglow at 2.7 K, blue-hot in the middle and red at the rim. The galaxy's dust is a bow because the band goes all the way round, and the part behind the ship is folded to the sides. From level 20 the galaxy's radio glow lights the very middle. At this magnification it is less than a degree wide, so it is the point there.
 

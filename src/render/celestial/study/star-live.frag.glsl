@@ -26,42 +26,40 @@ vec4 cubes(samplerCube a, samplerCube b, vec3 p) {
   if (uShare >= 1.0) return texture(b, p);
   return mix(texture(a, p), texture(b, p), uShare);
 }
-// Two grains in one read, the second twice as fine.
-vec2 grainT(vec3 p, float wide) { return textureLod(uGrain, p / 32.0, log2(max(wide * 4.0, 0.001))).rg * 2.0 - 1.0; }
-// Threads: fine grain smeared along the field. The window of the smear runs along it, and so the gas seems to flow.
-vec2 silk(vec3 p, vec3 way, float foot) {
-  vec2 sum = vec2(0.0);
-  float all = 0.0;
-  float half1 = float(REACH);
-  // From afar the fine grain is gone, and grain twice as coarse, and twice again, takes its place.
-  float level = clamp(log2(max(foot * 260.0 / 0.22, 1.0)), 0.0, 3.0);
-  float coarse = floor(level), into = level - coarse;
-  float K = 260.0 * exp2(-coarse), stride = 0.0017 * exp2(level);
-  vec3 boil = vec3(0.0, uClock * 0.35, 0.0);
-  float phase = uClock * 2.6 + 6.0 * n1T(p * 9.0, 0.0);
-  for (int side = -1; side <= 1; side += 2) {
-    vec3 q = p, t = way;
-    for (int i = 0; i < REACH; i++) {
-      // A thread bends slowly: its way is looked up again only half way.
-      if (i == REACH / 2) t = normalize(cubes(uWays0, uWays1, q).xyz * 2.0 - 1.0);
-      q = normalize(q + float(side) * t * stride);
-      float along = float(side) * (float(i) + 1.0) / half1;
-      float w = (1.0 - abs(along) * 0.92) * (1.0 + 0.75 * cos(along * 5.0 - phase));
-      vec2 grain = grainT(q * K + boil, K * foot);
-      if (into > 0.0) grain = mix(grain, grainT(q * K * 0.5 + boil, 0.5 * K * foot), into);
-      sum += w * grain;
-      all += w;
-    }
-  }
-  return 0.75 * vec2(1.15, 1.0) * sum / all;
+uniform samplerCube uThreads;
+uniform float uFinest;    // the finest level of them that is painted
+uniform float uSides;     // pixels along a side of them
+#include <star_shared>
+// Broad noise from the grain: four octaves in two reads.
+float gas(vec3 p, float wide) {
+  vec2 a = grainT(p, wide), b = grainT(p * 4.1 + 11.7, wide * 4.1);
+  return 0.75 * (0.5 * a.x + 0.26 * a.y + 0.135 * b.x + 0.07 * b.y);
+}
+// The threads (star-silk.frag.glsl) at this moment: broad ones that flow, and fine ones.
+vec2 silk(vec3 p, vec3 way, float phase, float foot) {
+#ifdef NO_THREADS
+  return vec2(0.0);
+#else
+  // The middle of a side has the largest pixels. A little softer than one for one, or it glitters where streams part.
+  float level = max(log2(max(foot * uSides * 0.5, 1e-3)) + 0.15, uFinest);
+  vec4 sum = textureLod(uThreads, p, level);
+  sum -= 0.5;
+  float broad = sum.x + 0.75 * (cos(phase) * sum.y + sin(phase) * sum.z);
+  // Lines of equal height of what is smeared run along the threads as well, and are as sharp as the screen.
+  vec2 at = vec2(sum.w + 0.35 * broad, sum.w - 0.5 * broad) * 5.5;
+  vec2 line = (1.0 - 4.0 * abs(fract(at) - 0.5)) * (1.0 - smoothstep(0.15, 0.9, fwidth(at)));
+  float fine = 0.15 * (line.x + line.y);
+  return 0.75 * vec2(1.15 * broad, fine);
+#endif
 }
 vec3 spectrum(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
 
 vec3 surface(vec3 p, float mu, float foot) {
   vec4 f = cubes(uWays0, uWays1, p), m = cubes(uMasks0, uMasks1, p);
   f.w = (f.w - 0.5) * 2.5;
-  vec2 s = silk(p, normalize(f.xyz * 2.0 - 1.0), foot);
   float big = (m.r - 0.5) / 0.7;
+  // Neighbours do not pulse together.
+  vec2 s = silk(p, normalize(f.xyz * 2.0 - 1.0), uClock * 2.6 + 5.0 * f.w + 7.0 * big, foot);
   float spot = smoothstep(0.28, 0.5, abs(f.w) + 0.25 * big + 0.5 * s.x) * uSpots;
   float plage = smoothstep(0.16, 0.4, abs(f.w) + 0.35 * big) * (1.0 - spot);
   float far = smoothstep(0.0015, 0.006, foot);
@@ -69,9 +67,10 @@ vec3 surface(vec3 p, float mu, float foot) {
   float grains = 0.0;
   for (int i = 0; i < 2; i++) {
     float k = i == 0 ? 170.0 : 420.0;
-    grains += (0.5 - abs(n1T(p * k + uClock * 0.5, k * foot) + 0.5 * n1T(p * k * 2.0 - uClock * 0.4, k * 2.0 * foot))) * (1.0 - smoothstep(0.16, 0.5, k * 2.0 * foot)) * (i == 0 ? 0.5 : 0.4);
+    vec2 cell = 0.75 * grainT(p * k + vec3(uClock * 0.5), k * foot);
+    grains += (0.5 - abs(cell.x + 0.5 * cell.y)) * (1.0 - smoothstep(0.16, 0.5, k * 2.0 * foot)) * (i == 0 ? 0.5 : 0.4);
   }
-  float heat = 0.42 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + mix(0.8, 0.42, far) * plage + 0.13 * m.a;
+  float heat = 0.47 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + mix(0.8, 0.42, far) * plage + 0.13 * m.a;
   // From afar it is one glowing ball: its dark parts are lit up by what is too fine to see.
   heat += 0.26 * far * (1.0 - plage);
   heat = mix(heat, 0.10 + 0.9 * max(s.x + s.y, 0.0), 0.85 * spot);
@@ -106,8 +105,13 @@ void main() {
     vec3 p = normalize(uEye + ray * way);
     float mu = max(-dot(p, ray), 0.0);
     solid = smoothstep(1.0, 1.0 - 1.5 * foot, b);
+#ifdef NO_SURFACE
+    c = uBase * solid;
+#else
     c = surface(p, mu, way * uPixel / pow(max(mu, 0.06), 0.3)) * solid;
+#endif
   }
+#ifndef NO_EDGE
   // The gas over the edge, through a thin shell in steps: hairs of fire, sheets that tear off, and a wide thin glow.
   if (middle > 0.0 && b < 1.6) {
     float out1 = sqrt(max(1.32 * 1.32 - b * b, 0.0));
@@ -126,7 +130,8 @@ void main() {
         if (high < 0.0) continue;
         vec3 u = q / r;
         vec3 lean = lean1 * high;
-        float hair = pow(max(1.0 - 2.4 * abs(n1T((u + lean) * 95.0 + uClock * 0.4, 95.0 * foot)), 0.0), 3.0) + 0.7 * pow(max(1.0 - 2.4 * abs(n1T((u + lean * 1.4) * 230.0 - uClock * 0.7, 230.0 * foot)), 0.0), 3.0);
+        vec2 strand = max(1.0 - 1.8 * abs(grainT((u + lean) * 105.0 + uClock * 0.4, 105.0 * foot)), 0.0);
+        float hair = strand.x * strand.x * strand.x + 0.7 * strand.y * strand.y * strand.y;
         float low = exp(-high * mix(75.0, 26.0, place));
         sum += smoothstep(0.93, 1.0, b) * (hair * low * 3.2) * step1 * mix(uHot, uRim, clamp(high * 14.0, 0.0, 1.0));
       }
@@ -136,16 +141,16 @@ void main() {
       vec3 u = near / b;
       for (int i = 0; i < 3; i++) {
         float k = float(i);
-        float group = smoothstep(0.02, 0.4, n1T(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.05, 0.0) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
-        float tall = (0.012 + 0.16 * group * group) * uFlames * (1.0 - 0.25 * k);
+        float group = smoothstep(-0.08, 0.36, n1T(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.07, 0.0) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
+        float tall = (0.012 + 0.21 * group * group) * uFlames * (1.0 - 0.25 * k);
         float up = high / tall;
         if (up > 1.6) continue;
         vec3 q = u * (26.0 + 21.0 * k) + 3.7 * k;
-        q += 1.3 * gradT(vec3(u * 15.0) + up * 0.7 + k + uClock * 0.1, 0.0).xyz * up;
+        q += 1.9 * gradT(vec3(u * 15.0) + up * 0.7 + k + uClock * 0.1, 0.0).xyz * up;
         q += u.zxy * (up * 1.5 - uClock * 0.6);
-        float body = fbmT(q, 30.0 * foot, 4) + 0.42 - 0.62 * up;
-        float line = pow(max(1.0 - 3.4 * abs(fbmT(q * 1.7 + 5.0, 50.0 * foot, 3)), 0.0), 3.0);
-        float fire = smoothstep(0.0, 0.5, body) * (0.25 + 1.5 * line);
+        float body = gas(q, 30.0 * foot) + 0.42 - 0.62 * up;
+        float line = pow(max(1.0 - 3.4 * abs(gas(q * 1.7 + 5.0, 50.0 * foot)), 0.0), 3.0);
+        float fire = smoothstep(0.0, 0.5, body) * (0.18 + 1.8 * line);
         vec3 tint = mix(uHot * 1.3, uRim, smoothstep(0.0, 0.55, up + 0.4 * (0.5 - body)));
         if (uHolo > 0.0) tint = mix(tint, spectrum(0.5 * up + 0.3 * k + 0.1) * 1.5, 0.8 * uHolo);
         c += fire * tint * (1.1 - 0.2 * k) * uLight * (1.0 - smoothstep(1.0, 1.6, up));
@@ -159,5 +164,6 @@ void main() {
     }
     c += (sum + halo) * uLight * 0.8;
   }
+#endif
   outColor = vec4(c, solid);
 }

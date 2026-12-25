@@ -10,14 +10,14 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { NebulaSpec, PaletteId, QualityTier } from '@/contracts';
+import type { LegSpec, NebulaSpec, PaletteId, QualityTier } from '@/contracts';
 import { aberrate } from '@/core/lorentz';
 import { makeRng } from '@/core/prng';
 import { createRenderContext } from '../../core/context';
 import { PALETTES } from '../../core/palettes';
 import { defaultQuality } from '../../core/quality';
 import { setRelativity } from '../../relativity/uniforms';
-import { createNebulaField, type NebulaItem } from '.';
+import { createNebulaField, type NebulaItem, shownNebulae } from '.';
 import { apparentCone, coneBounds } from './cone';
 import { resolveCloud } from './items';
 import { fitLines, LINE_NM, LINE_TABLE_DEFINES, makeLineTable, wideLine } from './lines';
@@ -286,10 +286,75 @@ describe('nebula field', () => {
     const field = createNebulaField(context('high', renderer), [spec('emission')]);
     field.update(frame());
     field.prepare();
-    expect(renderer.render).toHaveBeenCalledTimes(1);
+    // A strip of the still of this far cloud, and the clouds as they are now.
+    expect(renderer.render).toHaveBeenCalledTimes(2);
     expect(renderer.autoClear).toBe(true);
     expect(calls.at(-1)).toBe('before');
     expect(renderer.setClearColor.mock.lastCall?.[1]).toBe(0.4);
+  });
+
+  describe('stills of far clouds', () => {
+    const renderer = () => ({
+      autoClear: true,
+      getRenderTarget: () => null,
+      setRenderTarget: vi.fn(),
+      getClearColor: (c: Color) => c,
+      getClearAlpha: () => 1,
+      setClearColor: vi.fn(),
+      clear: vi.fn(),
+      render: vi.fn(),
+    });
+    const flown = (items: NebulaItem[]) => {
+      const gl = renderer();
+      const ctx = context('high', gl);
+      const field = createNebulaField(ctx, items);
+      const at = (z: number, frames = 1) => {
+        setRelativity(ctx.shared, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z }, false);
+        gl.render.mockClear();
+        for (let i = 0; i < frames; i++) {
+          field.update(frame());
+          field.prepare();
+        }
+        const [slot] = offscreen(field) as unknown as [{ mesh: Mesh; laid: Mesh }];
+        return {
+          isStill: slot.laid.visible,
+          isMarched: slot.mesh.visible,
+          passes: gl.render.mock.calls.length,
+        };
+      };
+      return { field, at };
+    };
+
+    it('marches a cloud until its still is painted, and then no more', () => {
+      const { at } = flown([spec('emission')]);
+      expect(at(0, 4)).toEqual({ isStill: false, isMarched: true, passes: 8 });
+      expect(at(0, 10)).toEqual({ isStill: true, isMarched: false, passes: 10 });
+    });
+
+    it('paints again after the ship has moved enough to see it, and not before', () => {
+      const { at } = flown([spec('emission')]);
+      at(0, 5);
+      expect(at(-1).passes).toBe(1);
+      expect(at(-60).passes).toBe(2);
+    });
+
+    it('marches clouds that are near, or that a solid body stands before', () => {
+      const { field, at } = flown([spec('emission')]);
+      at(0, 5);
+      expect(at(-500)).toMatchObject({ isStill: false, isMarched: true });
+      expect(at(0).isStill).toBe(true);
+      field.setSolids([{ position: new Vector3(0, 0, -500), radius: 40 }]);
+      expect(at(0)).toMatchObject({ isStill: false, isMarched: true });
+      field.setSolids([{ position: new Vector3(900, 0, -500), radius: 40 }]);
+      expect(at(0).isStill).toBe(true);
+    });
+
+    it('paints everything again when the graphics card has lost it', () => {
+      const { field, at } = flown([spec('emission')]);
+      at(0, 5);
+      field.contextRestored();
+      expect(at(0)).toMatchObject({ isStill: false, isMarched: true });
+    });
   });
 
   it('disposes everything it made', () => {
@@ -321,5 +386,26 @@ describe('nebula field', () => {
     expect(meshes.length).toBe(items.length + 3);
     field.dispose();
     expect(alive.size).toBe(0);
+  });
+});
+
+describe('nebulae under a sky that is a nebula', () => {
+  const [through, distant] = [spec('emission'), spec('reflection', { x: 2000 })];
+  const leg = (kind?: string) =>
+    ({
+      landmarks: [{ kind: 'nebula', x: through.x, y: through.y, z: through.z, radius: 250 }],
+      backdrop: {
+        nebulae: [through, distant],
+        placeFrom: kind && { kind, seed: 1, palette: 'rose' },
+      },
+    }) as unknown as LegSpec;
+
+  it('keeps only those that the ship flies through', () => {
+    expect(shownNebulae(leg('nebula'))).toEqual([through]);
+    expect(shownNebulae(leg('remnant'))).toEqual([through]);
+  });
+  it('keeps all of them under any other sky', () => {
+    expect(shownNebulae(leg('halo'))).toEqual([through, distant]);
+    expect(shownNebulae(leg())).toEqual([through, distant]);
   });
 });

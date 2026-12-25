@@ -44,10 +44,10 @@ vec3 paintStarlight(vec3 light, float hot, float D) {
 vec3 shadeSky(vec3 rest, float D) {
   vec4 light = texture(uLightA, rest);
   vec4 gas = texture(uGasA, rest);
-  vec4 lightB = texture(uLightB, rest);
-  vec4 gasB = texture(uGasB, rest);
-  light = mix(light, lightB, uMix);
-  gas = mix(gas, gasB, uMix);
+  if (uMix > 0.0) {
+    light = mix(light, texture(uLightB, rest), uMix);
+    gas = mix(gas, texture(uGasB, rest), uMix);
+  }
 
   vec3 color = STARLIGHT * (light.x * relBlackbody(light.y * 1e4, D) + light.z * relBlackbody(light.w * 1e4, D));
   color = paintStarlight(color, smoothstep(0.95, 1.4, light.w) * light.z / max(light.x + light.z, 1e-6), D);

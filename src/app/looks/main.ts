@@ -4,13 +4,15 @@ import { openMoving } from '@/render/celestial/study/moving';
 import { gpuName } from '@/render/core/gpuInfo';
 import { el } from '../proto/dom';
 import { PLACES } from './places';
-import { type Found, lineOf, median, verdict } from './timing';
+import { type Found, lineOf, verdict } from './timing';
 
 /** The page of the new look in motion: a few places to look round in, and a test of how fast each is drawn. */
 
 const TUNING = {
-  /** Frames that are drawn before those that count, and those that count. */
-  test: { warm: 6, frames: 24 },
+  /** How long each thing is timed at least, ms. */
+  test: 450,
+  /** The place where what all places share is left out too. */
+  shared: 'star',
   longestFrame: 0.1,
   /** How often the speed in the corner is renewed, s. */
   renew: 0.5,
@@ -59,20 +61,18 @@ async function start(): Promise<void> {
     view.setLevel(on ? 'light' : 'drawn');
   };
   const test = button('Test my speed', () => void measure());
-  const bar = el('div', 'bar', ...choices, simple, test);
+  test.className = 'test';
+  const bar = el('div', 'bar', ...choices, simple);
   const said = el('section', 'said');
   said.hidden = true;
-  panel.append(bar, said);
+  panel.append(bar, test, said);
 
-  const time = async (): Promise<number> => {
-    const all: number[] = [];
-    for (let i = 0; i < TUNING.test.warm + TUNING.test.frames; i++) {
-      const ms = view.timed();
-      if (i >= TUNING.test.warm) all.push(ms);
-      // The page stays alive between two of them.
-      if (i % 4 === 3) await new Promise((go) => setTimeout(go));
-    }
-    return median(all);
+  /** One frame with something left out, ms. */
+  const without = async (what: string): Promise<number> => {
+    const undo = view.without(what);
+    const { frame } = await view.steady(TUNING.test);
+    undo();
+    return frame;
   };
 
   async function measure(): Promise<void> {
@@ -80,32 +80,39 @@ async function start(): Promise<void> {
     isTesting = true;
     const [before, wasLight] = [view.place, isLight];
     said.hidden = true;
-    for (const node of bar.querySelectorAll('button')) node.disabled = true;
+    const locked = [test, ...bar.querySelectorAll('button')];
+    for (const node of locked) node.disabled = true;
     const found: Found[] = [];
     for (const [i, { id, name }] of PLACES.entries()) {
-      speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}…`;
+      speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}. Leave this tab in front…`;
       setLight(false);
       await show(id);
-      const drawn = await time();
+      const { frame: drawn, page } = await view.steady(TUNING.test);
+      const pieces: Found['pieces'] = {};
+      for (const what of [...view.pieces, ...(id === TUNING.shared ? view.shared : [])])
+        pieces[what] = await without(what);
+      const bare = await without('all');
       setLight(true);
-      const light = await time();
-      view.setBare(true);
-      const bare = await time();
-      view.setBare(false);
-      found.push({ name, bare, drawn, light });
+      const { frame: light } = await view.steady(TUNING.test);
+      found.push({ name, bare, drawn, light, page, pieces });
     }
+    speed.textContent = 'Testing the first once more…';
+    setLight(false);
+    await show(PLACES[0]!.id);
+    const { frame: again } = await view.steady(TUNING.test);
     setLight(wasLight);
     await show(before);
-    for (const node of bar.querySelectorAll('button')) node.disabled = false;
-    report(found);
+    for (const node of locked) node.disabled = false;
+    report(found, again);
     isTesting = false;
   }
 
-  function report(found: readonly Found[]): void {
+  function report(found: readonly Found[], again: number): void {
     const { world, screen } = view.drawn();
     const gl = canvas.getContext('webgl2');
     const text = lineOf(
       found,
+      again,
       `${world.width} × ${world.height} of ${screen.width} × ${screen.height}`,
       gl ? gpuName(gl) : '',
     );

@@ -13,6 +13,12 @@ const at = (kind: PlaceKind, seed: number) => {
 };
 
 describe('what stands far away in the sky of a place', () => {
+  it('shows the galaxy of the halo small enough to look far away', () => {
+    const whole = at('halo', 5).galaxies.at(-1)!;
+    // The disc is less than a third of the height of the view across.
+    expect(2 / whole.away).toBeLessThan(0.45);
+  });
+
   it('is a cloud in a nebula, a ring where a star blew up, and a whole galaxy in the halo', () => {
     expect(at('nebula', 5).nebula?.kind).toBe('cloud');
     expect(at('remnant', 5).nebula?.kind).toBe('ring');

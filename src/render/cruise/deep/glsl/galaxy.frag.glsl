@@ -5,6 +5,7 @@ precision highp int;
 #include <relativity>
 #include <deephash>
 uniform sampler2D uMap;
+uniform sampler2D uGrain; // fine threads, repeating
 uniform mat3 uFrame;      // columns: the axes of the disc, the middle one its pole
 uniform vec3 uEye;        // the ship, from the heart of the galaxy, in radii of its disc and in its axes
 uniform float uFade;
@@ -20,7 +21,7 @@ out vec4 outColor;
 vec3 points(vec2 p, float px, vec2 flat2, float slope, vec3 warm, vec3 blue, float share) {
   float level = log2(1.0 / (px * STAR_CELL));
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < STAR_SIZES; i++) {
     float l = floor(level) - float(i);
     float f = exp2(l);
     vec2 g = p * f;
@@ -35,6 +36,16 @@ vec3 points(vec2 p, float px, vec2 flat2, float slope, vec3 warm, vec3 blue, flo
     sum += grown * bright * exp(-r * r * 1.1) * mix(warm, blue, step(h.z, 0.55 * share));
   }
   return sum;
+}
+
+// Threads along the arms, finer than the map holds. The first number of the look-up runs along an arm and the second
+// across it, both with the logarithm of the distance, so they keep their shape near the heart and far out.
+// `many` has to be whole, or a seam shows.
+float threads(vec2 p, float r, float px, float many, float shift) {
+  float turn = atan(p.y, p.x), out1 = log(r);
+  vec2 uv = many / 6.2832 * vec2(turn + PITCH * out1, out1 / PITCH - turn);
+  float lod = log2(max(float(textureSize(uGrain, 0).x) * many / (6.2832 * PITCH * r) * px, 1e-4));
+  return textureLod(uGrain, uv + shift, max(lod, 0.0)).z;
 }
 
 void main() {
@@ -70,6 +81,11 @@ void main() {
     vec2 slide = clamp(-d.xz / steep, -9.0, 9.0) * THIN * side;
     // Flat to the eye there is more of everything in the way.
     float slant = min(1.0 / abs(steep), 4.0);
+    float out1 = max(length(mid), 0.02);
+    float wide = px / sqrt(max(abs(d.y), 0.1));
+    float fine = 0.55 * threads(mid, out1, wide, 5.0, 0.1) + 0.45 * threads(mid, out1, wide, 13.0, 0.6);
+    // Nothing is torn at the very heart, where the old stars are.
+    fine = mix(0.35, fine, smoothstep(0.05, 0.3, out1));
     for (int i = 0; i < 3; i++) {
       vec2 p = mid - slide * (1.0 - float(i));
       float r = length(p);
@@ -79,8 +95,8 @@ void main() {
       vec3 tint = mix(uOld, vec3(0.86, 0.84, 0.95) * luminance3(uOld), smoothstep(0.12, 0.55, r));
       vec3 glow = tint * m.r * m.r * 0.5 * disc * sqrt(slant);
       float share = i == 1 ? 1.0 : 0.0;
-      glow += share * (uYoung * (m.g * m.g * YOUNG_MOST * skirt) * 0.95 + uRed * (m.a * m.a * RED_MOST * skirt) * 1.1);
-      vec3 pass = exp(-vec3(0.68, 1.0, 1.45) * (m.b * DUST_MOST * (i == 0 ? 0.72 : i == 1 ? 0.28 : 0.0) * DUST * exp(-0.6 * r) * sqrt(slant)));
+      glow += share * ((SILK.x + SILK.y * fine * fine) * uYoung * (m.g * m.g * YOUNG_MOST * skirt) * 0.95 + uRed * (m.a * m.a * RED_MOST * skirt) * 1.1);
+      vec3 pass = exp(-vec3(0.68, 1.0, 1.45) * ((SOOT.x + SOOT.y * fine) * m.b * DUST_MOST * (i == 0 ? 0.72 : i == 1 ? 0.28 : 0.0) * DUST * exp(-0.6 * r) * sqrt(slant)));
       through *= pass;
       light += through * glow;
     }

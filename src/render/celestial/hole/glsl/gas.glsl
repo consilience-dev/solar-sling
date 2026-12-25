@@ -3,9 +3,13 @@
 uniform sampler2D uThreads;       // one row for each thread: brightness round the ring, in four finenesses
 uniform float uDrift[OCTAVES];    // how far the rows of each fineness have come in, wrapped
 uniform float uLaps;              // angle of a thread = uLaps * r^-1.5
+#ifdef PAIR
+vec3 uIn, uMid, uOut;             // those of the hole at hand
+#else
 uniform vec3 uIn;
 uniform vec3 uMid;
 uniform vec3 uOut;
+#endif
 uniform vec4 uGas;                // inner edge, outer edge, height over radius, how far the thin veil reaches
 uniform float uVeil;
 uniform float uClock;
@@ -35,7 +39,8 @@ vec2 pattern(float r, float turn, float blur) {
   lr += 0.035 * broad.b / (1.0 + 0.1 * r);
   float fine = 0.0, all = 0.0, w = 1.0;
   for (int i = 1; i < OCTAVES; i++) {
-    float seen = 1.0 - smoothstep(0.45, 1.3, blur * PITCH[i] / r);
+    // The veil beyond the disc is too faint for the finest threads to show.
+    float seen = i > 3 && r > uGas.y ? 0.0 : 1.0 - smoothstep(0.45, 1.3, blur * PITCH[i] / r);
     if (seen > 0.0) {
       vec4 t = rings(i, lr, turn);
       fine += w * seen * (i == 1 ? t.g : i == 2 ? t.b : t.a);

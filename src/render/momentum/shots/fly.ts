@@ -2,6 +2,7 @@ import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
 import { DT, type FrameInfo, type QualityTier } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
+import type { StyleId } from '../../ship/engines/styles';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { type Approach, type CameraMode, type Landing, openFlight, type Taken } from '..';
@@ -18,10 +19,10 @@ const BEFORE = 120;
 const SEED = 3;
 /**
  * The budget for a MacBook, far inside that of the plan (300 draws, 1.5 million triangles). It was 60 draws before the
- * ship got a sharp picture of its own and rocks got shadows, which take up to ten. The new stars and rocks have finer
- * nets.
+ * ship got a sharp picture of its own, over which what flies near it is drawn once more (up to 20 small ones), and rocks
+ * got shadows, which take up to ten. The new stars and rocks have finer nets.
  */
-const MAX_DRAW_CALLS = 72;
+const MAX_DRAW_CALLS = 90;
 const MAX_TRIANGLES = 600_000;
 
 export interface Take {
@@ -54,8 +55,9 @@ export interface Take {
   isFine?: boolean;
   /** Another quality than high. */
   tier?: QualityTier;
-  /** With a hull of the look studies. */
+  /** With a hull of the look studies, and how its engines look. */
   isDressed?: boolean;
+  engines?: StyleId;
   /** A round stone half way from the camera to the ship, so far to its right, cu. */
   blockedBy?: number;
   /** Fly it a second time, and fail if that compiles the shader of the signs again. */
@@ -127,6 +129,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const dpr = take.isFine ? 2 : 1;
   game.resize(shot.width / dpr, shot.height / dpr, dpr);
   if (take.isDressed) view.setHull(SHAPES.saucer!);
+  if (take.engines) view.setEngines(take.engines);
   const { leg, frames } = fly(take);
   // `renderer.info` has the type of a program, but not its own types.
   const signs = () => {

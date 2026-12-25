@@ -69,6 +69,15 @@ button:disabled {
   cursor: default;
 }
 
+button.test {
+  position: fixed;
+  top: 14px;
+  right: 18px;
+  border-color: #ffb054;
+  background: #ffb054;
+  color: #1a0f02;
+}
+
 .speed {
   position: fixed;
   top: 14px;

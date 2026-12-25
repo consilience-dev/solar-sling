@@ -4,6 +4,7 @@ import {
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
+  LinearMipmapNearestFilter,
   RepeatWrapping,
   RGBAFormat,
   RGFormat,
@@ -96,7 +97,8 @@ export function noiseVolume(): Data3DTexture {
   return texture;
 }
 
-/** Two grains without their slopes, in two bytes: the second is twice as fine. For what reads many of them in a row. */
+/** Two grains without their slopes, in two bytes: the second is twice as fine. For what reads many of them in a row:
+ * it takes the nearest level of detail, since a read of two levels of a block costs the card twice as much. */
 export function grainVolume(): Data3DTexture {
   const { cells, each, most } = GRAIN;
   const size = cells * each;
@@ -135,7 +137,7 @@ export function grainVolume(): Data3DTexture {
   const texture = new Data3DTexture(data, size, size, size);
   Object.assign(texture, {
     ...{ format: RGFormat, type: UnsignedByteType, generateMipmaps: true, unpackAlignment: 1 },
-    ...{ minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter },
+    ...{ minFilter: LinearMipmapNearestFilter, magFilter: LinearFilter },
     ...{ wrapS: RepeatWrapping, wrapT: RepeatWrapping, wrapR: RepeatWrapping },
     needsUpdate: true,
   });

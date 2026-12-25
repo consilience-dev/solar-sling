@@ -1,47 +1,33 @@
 import {
-  ClampToEdgeWrapping,
   Color,
   type CubeTexture,
-  DataTexture,
-  DataUtils,
-  FloatType,
   GLSL3,
   Group,
-  HalfFloatType,
-  type IUniform,
-  LinearFilter,
   Matrix3,
   Matrix4,
   Mesh,
-  NearestFilter,
   NoBlending,
   type PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
-  RedFormat,
-  RGBAFormat,
   ShaderMaterial,
   Vector2,
   Vector3,
   Vector4,
-  type WebGLRenderer,
 } from 'three';
 import { makeGasTexture } from '../../bodies/blackhole/gasTexture';
 import type { LightInfo, RenderContext } from '../../core/types';
 import type { CruiseLayer } from '../../cruise/layers';
 import { drawnRadius, type Reach } from '../../worlds/distance';
 import { SkyBehind } from '../../worlds/sky-behind';
-import studyNoise from '../study/noise.glsl?raw';
 import type { SkyFrame } from '../types';
 import { makeDebris } from './debris';
-import gas from './glsl/gas.glsl?raw';
 import frag from './glsl/hole.frag.glsl?raw';
 import vert from './glsl/hole.vert.glsl?raw';
-import jet from './glsl/jet.glsl?raw';
-import paths from './glsl/paths.glsl?raw';
 import skyGame from './glsl/sky-game.glsl?raw';
 import skyStudy from './glsl/sky-study.glsl?raw';
-import { eyeRow, makePaths, PATHS, type Paths } from './paths';
+import { curvesTexture, fitFrame, registerChunks, rowsTexture, thePaths, value } from './kit';
+import { eyeRow, PATHS } from './paths';
 import { makeThreads } from './threads';
 import { paintVeil } from './veil';
 
@@ -134,6 +120,20 @@ export interface HoleOptions {
   skySize?: number;
 }
 
+/** What two holes have in common with one. */
+export { TUNING as HOLE_TUNING };
+
+/** Angle of a thread at one horizon radius when the gas began, for gas with this inner edge. */
+export const lapsOf = (inner: number): number =>
+  (2 * Math.PI * inner ** 1.5 * TUNING.drift) / TUNING.lap / 1.5;
+
+/** How far the threads of each fineness have come in. Counted round and round, so that the numbers stay small. */
+export function runDrift(time: number, drift: Float32Array): void {
+  TUNING.pitch.forEach((pitch, i) => {
+    drift[i] = ((pitch * time) / TUNING.drift) % TUNING.threadRows;
+  });
+}
+
 /** Seconds for the gas at the inner edge to go once round. Never less than the true time, or it would outrun light. */
 export const lapOf = (radius: number): number =>
   Math.max(
@@ -141,46 +141,15 @@ export const lapOf = (radius: number): number =>
     (2 * Math.PI * Math.SQRT2 * radius * HOLE_LOOKS.gold.gas[0] ** 1.5) / TUNING.speedOfLight,
   );
 
-const value = <T>(v: T): IUniform<T> => ({ value: v });
-
-let kept: Paths | null = null;
-/** They are the same for every hole there is. */
-const thePaths = () => {
-  kept ??= makePaths();
-  return kept;
-};
-
-function curvesTexture(renderer: WebGLRenderer): DataTexture {
-  const { curves } = thePaths();
-  const isFine = renderer.extensions.has('OES_texture_float_linear');
-  const data = isFine ? curves : Uint16Array.from(curves, (v) => DataUtils.toHalfFloat(v));
-  const type = isFine ? FloatType : HalfFloatType;
-  const texture = new DataTexture(data, PATHS.columns, 2 * PATHS.rows, RedFormat, type);
-  texture.minFilter = texture.magFilter = LinearFilter;
-  texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
-  texture.needsUpdate = true;
-  return texture;
-}
-
 export function createHole(ctx: RenderContext, options: HoleOptions) {
   const { position, radius, axis, reach: stretch } = options;
   const look = options.look ?? HOLE_LOOKS.gold;
   /** All that moves here is worked out for `TUNING.lap`, and its clock then runs slower or faster. */
   const pace = TUNING.lap / (options.lap ?? TUNING.lap);
   const { renderer } = ctx;
-  const chunks: Record<string, string> = {
-    ...{ study_noise: studyNoise, hole_paths: paths, hole_gas: gas, hole_jet: jet },
-  };
-  for (const [name, source] of Object.entries(chunks)) ctx.registerChunk(name, source);
+  registerChunks(ctx);
   const sky = options.sky === 'game' ? skyGame : skyStudy;
-  const row = new DataTexture(
-    new Float32Array(8 * PATHS.rows),
-    2 * PATHS.rows,
-    1,
-    RGBAFormat,
-    FloatType,
-  );
-  row.minFilter = row.magFilter = NearestFilter;
+  const row = rowsTexture(new Float32Array(8 * PATHS.rows));
   const curves = curvesTexture(renderer);
   const threads = makeThreads();
   const smoke = makeGasTexture();
@@ -204,7 +173,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       uThreads: value(threads),
       uSmoke: value(smoke),
     },
-    ...{ uDrift: value(drift), uLaps: value((rate * TUNING.drift) / 1.5), uClock: value(0) },
+    ...{ uDrift: value(drift), uLaps: value(lapsOf(inner)), uClock: value(0) },
     ...{ uIn: value(look.inner), uMid: value(look.mid), uOut: value(look.outer) },
     uGrade: value(new Vector2(...TUNING.grade[options.sky])),
     uRing: value(
@@ -245,7 +214,6 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
   const turned = new Quaternion();
   const up = new Vector3(0, 0, 1);
   const turn = new Matrix4();
-  const seen = new Vector3();
   let distance = 0;
 
   return {
@@ -277,10 +245,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       uniforms.uFarthest.value = away / Math.sqrt(1 - 1 / away);
       uniforms.uClock.value = time;
       debris?.update(time);
-      // Rows are counted round and round, so that the numbers stay small however long it runs.
-      TUNING.pitch.forEach((pitch, i) => {
-        drift[i] = ((pitch * time) / TUNING.drift) % TUNING.threadRows;
-      });
+      runDrift(time, drift);
       uniforms.uUnproject.value
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)
@@ -292,7 +257,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       const wide = away < across ? Math.PI : Math.max(least, Math.asin(across / away));
       uniforms.uReach.value.set(wide === Math.PI ? 4 : wide * from, wide === Math.PI ? 5 : wide);
       // The study's sky is drawn here too, so there it is always the whole picture.
-      if (behind) fit(camera, wide);
+      if (behind) sheet.visible = fitFrame(camera, position, wide, uniforms.uFrame.value);
     },
     prepare(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void {
       if (!behind) return;
@@ -323,29 +288,4 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       behind?.dispose();
     },
   };
-
-  /** Only the part of the picture that the hole bends is drawn. From near by that is all of it. */
-  function fit(camera: PerspectiveCamera, wide: number): void {
-    const frame = uniforms.uFrame.value.set(0, 0, 1, 1);
-    seen.copy(position).applyMatrix4(camera.matrixWorldInverse);
-    const behindEye = seen.z >= 0;
-    const off = Math.atan2(Math.hypot(seen.x, seen.y), Math.abs(seen.z));
-    sheet.visible = !(behindEye && Math.PI - off - wide > Math.PI / 2);
-    if (behindEye || off + wide > 1.3) return;
-    const half = Math.tan((camera.fov * Math.PI) / 360);
-    // Never less than the cone covers, wherever in the picture it is.
-    const size = Math.tan(off + wide) - Math.tan(off);
-    const [x, y] = [seen.x / -seen.z, seen.y / -seen.z];
-    const low = new Vector2(x - size, y - size).divide(new Vector2(half * camera.aspect, half));
-    const high = new Vector2(x + size, y + size).divide(new Vector2(half * camera.aspect, half));
-    low.clampScalar(-1, 1);
-    high.clampScalar(-1, 1);
-    sheet.visible = high.x > low.x && high.y > low.y;
-    frame.set(
-      (low.x + high.x) / 2,
-      (low.y + high.y) / 2,
-      (high.x - low.x) / 2,
-      (high.y - low.y) / 2,
-    );
-  }
 }
