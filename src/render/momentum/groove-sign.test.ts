@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { Glyph, type Marks } from '../cruise/marks';
-import { drawGroove, type GrooveSign, grooveWords, onScale } from './groove-sign';
+import { bounceWords, drawGroove, type GrooveSign, grooveWords, onScale } from './groove-sign';
 import type { Labels } from './labels';
 
 const base: GrooveSign = {
@@ -42,11 +42,17 @@ it('says in words how the ship comes to the ring, and once it is held only wheth
 
 it('says how big the bounce is just after the catch, and shows it on the scale', () => {
   const held = { ...base, isClear: false };
-  expect(grooveWords({ ...held, bounce: 15.2 })).toEqual({ text: 'BOUNCE 15', isGood: false });
-  expect(grooveWords({ ...held, bounce: 4 })).toEqual({
+  expect(bounceWords({ ...held, bounce: 15.2 })).toEqual({ text: 'BOUNCE 15', isGood: false });
+  expect(bounceWords({ ...held, bounce: 4 })).toEqual({
     text: 'FLAT CATCH, BOUNCE 4',
     isGood: true,
   });
+  // The word about the rim keeps its place.
+  expect(drawn({ isClear: false, bounce: 15 }).words.toSorted()).toEqual([
+    'BOUNCE 15',
+    'RIM AHEAD',
+  ]);
+  expect(drawn({ isClear: true, bounce: null }).words).toEqual(['RIM CLEAR']);
   const bars = (bounce: number | null) =>
     drawn({ isClear: false, bounce }).glyphs.filter(({ id }) => id === Glyph.Bar).length;
   expect(bars(15)).toBe(bars(null) + 2);

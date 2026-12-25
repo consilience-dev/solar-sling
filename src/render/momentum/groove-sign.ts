@@ -40,7 +40,7 @@ const TUNING = {
   /** px */
   bar: { zone: 24, plane: 34, ship: 38, linePx: 4, shipPx: 11, next: 14 },
   gain: 2.4,
-  words: { over: 1.75, scale: 1.55 },
+  words: { over: 1.75, scale: 1.55, under: 0.85, small: 1.15 },
   /** A catch is flat with a bounce of at most this share of the groove. The bounce is shown by two short bars, px. */
   flat: 0.3,
   bounce: { px: 30, linePx: 7 },
@@ -67,20 +67,20 @@ export function onScale(high: number, reach: number): number {
   return Math.sign(high) * Math.min(end, far <= 1 ? half * far : half + grows * Math.log2(far));
 }
 
-/** What stands over the scale. */
-export function grooveWords({
-  verdict,
-  isClear,
-  bounce,
-  reach,
-}: Pick<GrooveSign, 'verdict' | 'isClear' | 'bounce' | 'reach'>): {
+interface Says {
   text: string;
   isGood: boolean;
-} {
-  if (bounce !== null) {
-    const isGood = bounce <= TUNING.flat * reach;
-    return { text: `${isGood ? 'FLAT CATCH, ' : ''}BOUNCE ${Math.round(bounce)}`, isGood };
-  }
+}
+
+/** What stands below it just after a catch, or null. */
+export function bounceWords({ bounce, reach }: Pick<GrooveSign, 'bounce' | 'reach'>): Says | null {
+  if (bounce === null) return null;
+  const isGood = bounce <= TUNING.flat * reach;
+  return { text: `${isGood ? 'FLAT CATCH, ' : ''}BOUNCE ${Math.round(bounce)}`, isGood };
+}
+
+/** What stands over the scale. */
+export function grooveWords({ verdict, isClear }: Pick<GrooveSign, 'verdict' | 'isClear'>): Says {
   if (isClear !== null) return { text: isClear ? 'RIM CLEAR' : 'RIM AHEAD', isGood: isClear };
   return { text: SAYS[verdict], isGood: verdict === 'in' };
 }
@@ -122,8 +122,12 @@ export function drawGroove(
   glyph(Glyph.Circle, onScale(next, reach), bar.next, color, 1, bar.linePx);
   glyph(Glyph.Bar, onScale(high, reach), bar.ship, STICK, isIn ? 1 : 0.75, bar.shipPx);
   const hue = says.isGood ? WORDS.good : WORDS.bad;
-  if (bounce !== null) {
-    const mark = says.isGood ? GAME_COLORS.gain : GAME_COLORS.loss;
+  const catches = bounceWords(sign);
+  if (bounce !== null && catches) {
+    const mark = catches.isGood ? GAME_COLORS.gain : GAME_COLORS.loss;
+    const low = put(-aside, -words.under);
+    const tint = catches.isGood ? WORDS.good : WORDS.bad;
+    labels.add(catches.text, tint, low.x, low.y, low.z, spread, 1, words.small);
     for (const y of [bounce, -bounce])
       glyph(Glyph.Bar, onScale(y, reach), TUNING.bounce.px, mark, 1, TUNING.bounce.linePx);
   }
