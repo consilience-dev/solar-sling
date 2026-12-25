@@ -24,12 +24,12 @@ const TUNING = {
   weave: { side: 90, high: 38, rate: 0.42 },
   speed: { drift: 60, push: 130, boost: 260 },
   /** How it leans into its turns, and once in a while rolls right round. */
-  lean: 1.1,
+  lean: 0.6,
   roll: { every: 16, seconds: 2.6 },
   /** The turn of the views: adrift, under thrust, then a boost in the middle of it, s. */
   show: { drift: 4, push: 7, boost: 7.5 },
   /** From where it is seen, rad and cu, and the frame, degrees. */
-  eye: { round: 0.62, high: 0.34, far: 11, fov: 42, near: 0.3 },
+  eye: { round: 0.62, high: 0.46, far: 11, fov: 42, near: 0.3 },
   zoom: { rate: 0.0012, least: 4, most: 60 },
   drag: 3,
   /** The camera swings with the turns of the ship, but not with its roll, 1/s. */

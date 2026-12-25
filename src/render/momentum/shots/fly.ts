@@ -2,6 +2,7 @@ import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
 import { DT, type FrameInfo } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
+import type { StyleId } from '../../ship/engines/styles';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { type Approach, type CameraMode, type Landing, openFlight, type Taken } from '..';
@@ -48,8 +49,9 @@ export interface Take {
   fuel?: number;
   /** As on a MacBook: two pixels of the screen for each of the page, and one and a half of the world. */
   isFine?: boolean;
-  /** With a hull of the look studies. */
+  /** With a hull of the look studies, and how its engines look. */
   isDressed?: boolean;
+  engines?: StyleId;
   /** A round stone half way from the camera to the ship, so far to its right, cu. */
   blockedBy?: number;
   /** Fly it a second time, and fail if that compiles the shader of the signs again. */
@@ -117,6 +119,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const dpr = take.isFine ? 2 : 1;
   game.resize(shot.width / dpr, shot.height / dpr, dpr);
   if (take.isDressed) view.setHull(SHAPES.saucer!);
+  if (take.engines) view.setEngines(take.engines);
   const { leg, frames } = fly(take);
   // `renderer.info` has the type of a program, but not its own types.
   const signs = () => {

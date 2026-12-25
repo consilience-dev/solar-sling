@@ -20,6 +20,17 @@ const leaning: Take = {
   hands: (t) => ({ roll: tap(t, 0, 0.3), yaw: tap(t, 0.6, 0.9), thrust: t > 0.8 }),
 };
 
+/** A turn under thrust, whose trail swings into the picture, and a boost. */
+const turning: Take = {
+  ...{ isFine: true, isDressed: true, seconds: 2.2 },
+  hands: (t) => ({ thrust: true, yaw: 0.8, roll: tap(t, 1, 1.4) }),
+};
+const boosting: Take = {
+  ...{ isFine: true, isDressed: true },
+  hands: (t) => ({ thrust: true, boost: t > 0.8, yaw: 0.3 }),
+  after: { type: 'boost', seconds: 0.2 },
+};
+
 /** The hull is not in the picture of the world, but its shadow has to be, for the rocks of a system with a sun. */
 const shadow: ShotDef = {
   id: 'sharp-hull-shadow',
@@ -67,6 +78,10 @@ export default [
   shadow,
   flight('fine-ship', leaning),
   flight('fine-hull', { ...leaning, isDressed: true }),
+  flight('fine-engines-drift', { ...turning, hands: () => ({ yaw: 0.8 }) }),
+  flight('fine-engines-turn', turning),
+  flight('fine-engines-boost', { ...boosting, engines: 'storm' }),
+  flight('fine-engines-aurora', { ...turning, engines: 'aurora' }),
   // The stone's edge goes across the ship and hides what is behind it, stars too.
   flight('fine-ship-behind', { ...leaning, blockedBy: 1 }),
   flight('fine-hull-behind', { ...leaning, isDressed: true, blockedBy: 1 }),
