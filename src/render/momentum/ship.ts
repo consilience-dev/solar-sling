@@ -11,6 +11,7 @@ import type { momentum } from '@/sim';
 import type { LightInfo, RenderContext } from '../core/types';
 import { createShip, type ShipView, type ShipVisualState } from '../ship';
 import { LightCollector } from './collector';
+import type { DressedHull } from './dressed';
 import type { FlightPose } from './pose';
 import { GasScoop } from './scoop';
 import { SpinHoops } from './spin-hoops';
@@ -58,6 +59,7 @@ export class TumblingShip {
   private readonly body: Object3D;
   private readonly level = new Quaternion();
   private burn = 0;
+  private dressed: DressedHull | null = null;
   private flash = 0;
   /**
    * The hull's own fire: a jet, and hoops and sparks when it starts. They lie along the way of the old flight and not
@@ -103,6 +105,12 @@ export class TumblingShip {
     this.body.add(this.trim.object, this.scoop.object, this.hoops.object);
     this.body.add(this.collector.object);
     this.trail = this.ship.object.getObjectByName('trail');
+  }
+
+  /** A hull of the look studies in place of the saucer, or null for the saucer. The caller puts it in the scene. */
+  wear(hull: DressedHull | null): void {
+    this.dressed = hull;
+    this.object.visible = hull === null;
   }
 
   /** The dodge came back at once. */
@@ -165,6 +173,8 @@ export class TumblingShip {
     const { roll, spin } = this;
     roll.done = Math.min(1, roll.done + dt / TUNING.roll.seconds);
     barrelRoll(pose.attitude, roll.way, roll.done, spin);
+    const all = Array.isArray(stars) ? stars : [stars];
+    this.dressed?.update(p, spin, s.thrusting, time, dt, all[0]);
     this.object.matrix
       // The model pitches its nose up by itself, for the old flight. Here the nose is where the ship points.
       .makeRotationFromQuaternion(this.level.copy(this.body.quaternion).invert().premultiply(spin))

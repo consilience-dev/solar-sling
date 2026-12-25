@@ -32,7 +32,7 @@ import {
 } from './adapter';
 import { Ahead, isOnWay } from './approach';
 import { Coach, Drills } from './coach';
-import { type Command, commandsFor, SHAKES } from './commands';
+import { type Command, commandsFor, HAS_SHIPS, SHAKES } from './commands';
 import { copyState } from './copy';
 import { CoursePicker } from './course-picker';
 import {
@@ -67,6 +67,7 @@ import { type FlightReport, uncounted } from './results';
 import { flyRow, type RowMove } from './row';
 import { SketchView } from './sketch-view';
 import { Sound } from './sound';
+import { TryShips } from './try-ships';
 import {
   applySettings,
   cameraValues,
@@ -256,6 +257,7 @@ class Page {
   private readonly drills = new Drills();
   /** The player has been to the lessons in this visit. */
   private isLearning = false;
+  private readonly ships: TryShips;
   private readonly lessons = new LessonDesk(
     {
       again: () => this.restart(this.seed),
@@ -332,6 +334,8 @@ class Page {
       this.lessons,
     );
     applySettings(this.settings, this.tuning);
+    this.ships = new TryShips(view);
+    if (HAS_SHIPS) void this.ships.start();
     this.setControls();
     this.flight = this.newFlight();
     this.lock = new RingLock(this.flight.leg);
@@ -527,7 +531,12 @@ class Page {
       else if (command === 'mute')
         this.hud.toast(this.sound.toggle() ? 'Sound off' : 'Sound on', now);
       else if (command === 'frames') this.showFrames = !this.showFrames;
-      else if (this.watching) this.commandWatch(this.watching, command);
+      else if (command.startsWith('ship')) {
+        if (HAS_SHIPS)
+          this.ships
+            .press(command as 'ship')
+            .then((name) => this.hud.toast(name, performance.now() / 1000));
+      } else if (this.watching) this.commandWatch(this.watching, command);
       else if (this.hud.cardUp) {
         // With a card up, R, Enter, A and Menu start or restart; N and View take the next course.
         const isPad = this.controls.device === 'pad';

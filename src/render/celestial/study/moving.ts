@@ -1,0 +1,187 @@
+import {
+  type Mesh,
+  type Object3D,
+  PCFShadowMap,
+  type PerspectiveCamera,
+  Quaternion,
+  type Scene,
+  ShaderMaterial,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import { defaultQuality } from '../../core/quality';
+import { DressedHull } from '../../momentum/dressed';
+import { SHAPES } from '../../ship/study/shapes';
+import { exhibit } from '../exhibits';
+import { openStage } from '../stage';
+import { value } from './places/sheet';
+import type { Kit, Level, PlaceDef, Shown } from './places/types';
+import { noiseVolume } from './volume';
+
+/** The pictures of the look that PG liked, in motion. Each is a place of its own (`places/*.place.ts`), to be timed. */
+
+const TUNING = {
+  drag: 2.4,
+  /** The sky is waited for no longer than this. */
+  strips: 2000,
+  /** The flares and the turning have been going on for so long at the start, s. */
+  start: 8,
+};
+
+export type { Level };
+
+/** Lets the page draw itself, between two long sums. */
+const rest = () => new Promise((go) => setTimeout(go));
+
+export async function openMoving(canvas: HTMLCanvasElement, places: readonly PlaceDef[]) {
+  const renderer = new WebGLRenderer({
+    ...{ canvas, antialias: false, alpha: false, depth: false, stencil: false },
+    powerPreference: 'high-performance',
+  });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
+  const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
+  const clock = value(0);
+  const kit: Kit = { renderer, ctx: stage.ctx, volume: noiseVolume(), clock };
+  const own = new Map<string, Shown>();
+  const sky = scene.children.slice();
+  let behind = '';
+  const hull = new DressedHull(SHAPES.saucer!, renderer);
+  scene.add(hull.object);
+  const turn = { x: 0, y: 0 };
+  let place = places[0]!.id;
+  let shown: Shown | null = null;
+  let level: Level = 'drawn';
+  let time = TUNING.start;
+  let height = 1;
+  const [at, tilt, lean] = [new Vector3(), new Quaternion(), new Quaternion()];
+  const still = { position: new Vector3(), nose: new Vector3(0, 0, -1), up: new Vector3(0, 1, 0) };
+  const [up, back] = [new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
+  const mirrored = new Set<Object3D>();
+
+  function draw(dt: number): void {
+    if (!shown) return;
+    time += dt;
+    clock.value = time;
+    shown.move(time, turn, camera);
+    camera.updateMatrixWorld();
+    // The game's sky, round the camera. It has a camera of its own idea, which is put back.
+    const [home, facing] = [camera.position.clone(), camera.quaternion.clone()];
+    const frame = { alpha: 1, dt, time };
+    still.position.copy(home);
+    still.nose.set(0, 0, -1).applyQuaternion(facing);
+    still.up.set(0, 1, 0).applyQuaternion(facing);
+    for (const o of sky) o.visible = true;
+    stage.show({ ...still, speed: 0 }, frame, false);
+    camera.position.copy(home);
+    camera.quaternion.copy(facing);
+    camera.fov = shown.fov;
+    camera.near = 0.5;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    if (stage.system) stage.system.object.visible = shown.system.isSeen;
+
+    const sway = Math.sin(time * 0.5);
+    at.copy(shown.ship);
+    at.y += 0.18 * Math.sin(time * 0.8);
+    at.applyQuaternion(facing).add(home);
+    lean.setFromAxisAngle(up, -0.55 + 0.12 * sway);
+    tilt.copy(facing).multiply(lean);
+    lean.setFromAxisAngle(back, -0.25 + 0.2 * sway);
+    tilt.multiply(lean);
+    const light = shown.light && { ...shown.light, intensity: 1, radius: 1 };
+    hull.update(at, tilt, false, time, dt, light);
+    const { double } = shown;
+    if (double) double.visible = true;
+    hull.reflect(scene, mirrored);
+    if (double) double.visible = false;
+    if (!shown.hasSky) for (const o of sky) o.visible = false;
+    for (const part of shown.parts) {
+      const m = (part as Mesh).material;
+      if (!(m instanceof ShaderMaterial) || !m.uniforms.uUnproject) continue;
+      m.uniforms.uUnproject.value
+        .copy(camera.matrixWorld)
+        .setPosition(0, 0, 0)
+        .multiply(camera.projectionMatrixInverse);
+      m.uniforms.uPixel!.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
+    }
+    shown.update?.({ camera, time, dt });
+    shown.prepare?.(stage.layers, camera);
+    game.render(frame);
+  }
+
+  async function go(next: string): Promise<void> {
+    place = next;
+    const made = own.get(next) ?? (await places.find(({ id }) => id === next)!.make(kit));
+    own.set(next, made);
+    const { name } = made.system;
+    if (behind !== name) {
+      behind = name;
+      await stage.setSystem(exhibit(name).system());
+      // The sky is painted in strips. A coarse one is not what this is for, so all of them come now.
+      let strips = 0;
+      do {
+        stage.show({ ...still, speed: 0 }, { alpha: 1, dt: 0, time }, false);
+        if (++strips % 8 === 0) await rest();
+      } while (!stage.isReady && strips < TUNING.strips);
+    }
+    if (place !== next) return;
+    hull.setLights(!made.hasSun);
+    if (shown) {
+      scene.remove(shown.object);
+      if (shown.double) scene.remove(shown.double);
+    }
+    made.setLevel(level);
+    shown = made;
+    scene.add(made.object);
+    if (made.double) scene.add(made.double);
+    mirrored.clear();
+    for (const o of sky) mirrored.add(o);
+    if (stage.system) mirrored.add(stage.system.object);
+    if (made.double) mirrored.add(made.double);
+    turn.x = turn.y = 0;
+  }
+
+  const gl = renderer.getContext();
+  const one = new Uint8Array(4);
+  /** One frame, and the wait until the graphics card is done with it, ms. */
+  const timed = (): number => {
+    const start = performance.now();
+    draw(1 / 60);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+    // three.js keeps track of what is bound, and has to look again.
+    renderer.state.reset();
+    return performance.now() - start;
+  };
+
+  return {
+    go,
+    draw,
+    timed,
+    get place() {
+      return place;
+    },
+    get level() {
+      return level;
+    },
+    setLevel(next: Level) {
+      level = next;
+      shown?.setLevel(next);
+    },
+    /** Shows a place without what the study adds to it, or with it. */
+    setBare(isBare: boolean) {
+      for (const part of shown?.parts ?? []) part.visible = !isBare;
+    },
+    drag(x: number, y: number) {
+      turn.x -= x * TUNING.drag;
+      turn.y = Math.max(-1, Math.min(1, turn.y + y * TUNING.drag));
+    },
+    resize(width: number, high: number, dpr: number) {
+      game.resize(width, high, dpr);
+      height = game.drawn().world.height;
+    },
+    drawn: () => game.drawn(),
+  };
+}
