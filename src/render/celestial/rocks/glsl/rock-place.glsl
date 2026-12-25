@@ -1,0 +1,39 @@
+// Where a corner of the net of a rock is. Every rock of the field is drawn from the same nets, and its shape is read
+// from a picture. As a rock comes nearer its net gets finer, and the new corners start on the lines of the old net and
+// move out from there, so that nothing jumps.
+#include <rock-face>
+uniform highp sampler2DArray uCorners;
+uniform highp sampler2D uRocks; // three texels for each: place and size; turn; which shape, and a number of its own
+uniform vec3 uStretch[SHAPES];
+uniform int uFirst;             // number of the first of these shapes
+uniform int uStep;              // corners of the finest net for each one of this net
+uniform float uFine;            // parts of the finest net along a face
+in vec2 aRock;                  // which rock, and how far on the way to the next coarser net it is
+struct Corner { vec3 own; vec3 world; vec2 at; int layer; int shape; vec4 place; vec4 turn; vec2 more; };
+
+vec3 turned(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+vec3 cornerAt(ivec2 c, int layer, int face, vec3 stretch) {
+  return faceWay(face, vec2(c) / uFine * 2.0 - 1.0) * texelFetch(uCorners, ivec3(c, layer), 0).r * stretch;
+}
+Corner corner() {
+  Corner o;
+  int row = int(aRock.x);
+  ivec2 t = ivec2((row % ROW) * 3, row / ROW);
+  o.place = texelFetch(uRocks, t, 0);
+  o.turn = texelFetch(uRocks, t + ivec2(1, 0), 0);
+  vec4 more = texelFetch(uRocks, t + ivec2(2, 0), 0);
+  o.shape = int(more.x) - uFirst;
+  o.more = more.yz;
+  int face = int(position.z);
+  o.layer = o.shape * 6 + face;
+  ivec2 c = ivec2(position.xy), odd = c & 1;
+  vec3 stretch = uStretch[o.shape];
+  o.own = cornerAt(c * uStep, o.layer, face, stretch);
+  if (aRock.y > 0.0 && odd != ivec2(0)) {
+    vec3 on = 0.5 * (cornerAt((c - odd) * uStep, o.layer, face, stretch) + cornerAt((c + odd) * uStep, o.layer, face, stretch));
+    o.own = mix(o.own, on, aRock.y);
+  }
+  o.at = vec2(c * uStep) / uFine * 2.0 - 1.0;
+  o.world = o.place.xyz + turned(o.own * o.place.w, o.turn);
+  return o;
+}
