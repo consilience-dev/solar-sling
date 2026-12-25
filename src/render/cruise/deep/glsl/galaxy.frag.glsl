@@ -1,5 +1,5 @@
 // A galaxy with thickness: the disc is marched through, so dust stands in front of what is behind it,
-// and the near side is nearer than the far side. Colour is added, alpha is how much of the sky behind is left.
+// and the near side is nearer than the far side. Colour is added, alpha is how much of the sky behind is hidden.
 precision highp int;
 #include <common>
 #include <relativity>
@@ -9,7 +9,6 @@ uniform mat3 uFrame;      // columns: the axes of the disc, the middle one its p
 uniform vec3 uEye;        // the ship, from the heart of the galaxy, in radii of its disc and in its axes
 uniform float uFade;
 uniform float uGain;
-uniform float uPixel;     // angle of one pixel
 uniform float uPoints;    // 0 for one so far away that no star shows by itself
 uniform vec3 uOld;
 uniform vec3 uYoung;
@@ -18,7 +17,7 @@ in vec3 vRay;
 out vec4 outColor;
 
 // Stars one by one, at the size that shows at this distance: closer, those seen stay and fainter ones come out.
-vec3 points(vec2 p, float px, vec3 warm, vec3 blue, float share) {
+vec3 points(vec2 p, float px, vec2 flat2, float slope, vec3 warm, vec3 blue, float share) {
   float level = log2(1.0 / (px * STAR_CELL));
   vec3 sum = vec3(0.0);
   for (int i = 0; i < 3; i++) {
@@ -28,7 +27,9 @@ vec3 points(vec2 p, float px, vec3 warm, vec3 blue, float share) {
     ivec2 c = ivec2(floor(g));
     vec4 h = hash4(ivec3(c, int(l) + 40));
     if (h.z > 0.55) continue;
-    float r = length(g - vec2(c) - 0.2 - 0.6 * h.xy) / (f * px);
+    vec2 off = (g - vec2(c) - 0.25 - 0.5 * h.xy) / (f * px);
+    // Round to the eye, however flat the disc is seen.
+    float r = length(vec2(dot(off, vec2(-flat2.y, flat2.x)), dot(off, flat2) * slope));
     float grown = i == 0 ? fract(level) : 1.0;
     float bright = (0.15 + 2.2 * pow(h.w, 6.0)) * (1.0 + 0.7 * float(i));
     sum += grown * bright * exp(-r * r * 1.1) * mix(warm, blue, step(h.z, 0.55 * share));
@@ -39,6 +40,8 @@ vec3 points(vec2 p, float px, vec3 warm, vec3 blue, float share) {
 void main() {
   vec3 seen = normalize(vRay);
   vec3 d = relUnaberrate(seen) * uFrame;
+  // The angle that one pixel covers here.
+  float pixel = max(length(dFdx(d)), length(dFdy(d)));
   float along = -dot(uEye, d);
   vec3 closest = uEye + d * along;
   float miss = length(closest);
@@ -46,7 +49,7 @@ void main() {
   float steep = abs(d.y) < 0.02 ? (d.y < 0.0 ? -0.02 : 0.02) : d.y;
   float cross0 = -uEye.y / steep;
   vec2 mid = uEye.xz + d.xz * cross0;
-  float px = max(cross0, 0.01) * uPixel;
+  float px = max(cross0, 0.01) * pixel;
   // Footprint of a pixel on the disc: longer the flatter the disc is seen.
   vec2 flat2 = normalize(d.xz + 1e-5);
   vec2 gx = vec2(-flat2.y, flat2.x) * px / (2.0 * REACH);
@@ -73,7 +76,7 @@ void main() {
       vec4 m = textureGrad(uMap, p / (2.0 * REACH) + 0.5, gx, gy);
       float end = smoothstep(REACH, 0.5 * REACH, r);
       float disc = exp(-4.0 * r) * end, skirt = exp(-1.35 * r) * end;
-      vec3 tint = mix(uOld, vec3(0.95, 0.82, 0.78) * luminance3(uOld), smoothstep(0.1, 0.7, r));
+      vec3 tint = mix(uOld, vec3(0.86, 0.84, 0.95) * luminance3(uOld), smoothstep(0.12, 0.55, r));
       vec3 glow = tint * m.r * m.r * 0.5 * disc * sqrt(slant);
       float share = i == 1 ? 1.0 : 0.0;
       glow += share * (uYoung * (m.g * m.g * YOUNG_MOST * skirt) * 0.95 + uRed * (m.a * m.a * RED_MOST * skirt) * 1.1);
@@ -87,10 +90,12 @@ void main() {
   if (uPoints > 0.0 && cross0 > 0.0 && rim < REACH) {
     vec4 m = textureGrad(uMap, mid / (2.0 * REACH) + 0.5, gx * 6.0, gy * 6.0);
     float many = m.g * m.g * YOUNG_MOST * exp(-1.55 * rim) + 0.6 * exp(-3.1 * rim);
-    light += uPoints * STAR_GAIN * sqrt(many) * mix(vec3(1.0), through, 0.6) * points(mid, px, uOld, uYoung, m.g) * smoothstep(REACH, 0.7 * REACH, rim);
+    light += uPoints * STAR_GAIN * sqrt(many) * mix(vec3(1.0), through, 0.6) * points(mid, px, flat2, max(abs(d.y), 0.2), uOld, uYoung, m.g) * smoothstep(REACH, 0.7 * REACH, rim);
   }
   float dense = luminance3(light);
-  float left = luminance3(through) * exp(-HIDE * dense);
+  // So many stars together hide what is behind them.
+  float cover = cross0 > 0.0 ? smoothstep(0.95, 0.4, rim) : 0.0;
+  float left = luminance3(through) * exp(-HIDE * dense) * (1.0 - 0.92 * cover);
   light = relSurface(light, HEAT, relDopplerApparent(seen));
-  outColor = vec4(uFade * uGain * light, mix(1.0, left, uFade));
+  outColor = vec4(uFade * uGain * light, uFade * (1.0 - left));
 }

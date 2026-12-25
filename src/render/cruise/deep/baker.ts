@@ -20,8 +20,8 @@ import type { RenderContext } from '../../core/types';
 import grainFrag from './glsl/grain.frag.glsl?raw';
 import hashChunk from './glsl/hash.glsl?raw';
 import quadVert from './glsl/quad.vert.glsl?raw';
-import volumeChunk from './glsl/volume.glsl?raw';
 import volumeFrag from './glsl/volume.frag.glsl?raw';
+import volumeChunk from './glsl/volume.glsl?raw';
 
 const TUNING = {
   /** The block of noise: texels a side, and cells of noise a side. */

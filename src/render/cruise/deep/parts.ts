@@ -6,14 +6,14 @@ import {
   Matrix3,
   Mesh,
   OneFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   ShaderMaterial,
-  SrcAlphaFactor,
   Vector3,
 } from 'three';
 import type { RenderContext } from '../../core/types';
 
-/** What is laid over the sky: its light is added, and its alpha is how much of the sky is left behind it. */
+/** What is laid over the sky: its light is added, and its alpha is how much of the sky behind is hidden. */
 export const OVER = {
   transparent: true,
   depthTest: false,
@@ -21,7 +21,7 @@ export const OVER = {
   blending: CustomBlending,
   blendEquation: AddEquation,
   blendSrc: OneFactor,
-  blendDst: SrcAlphaFactor,
+  blendDst: OneMinusSrcAlphaFactor,
 } as const;
 
 export function skyMesh(

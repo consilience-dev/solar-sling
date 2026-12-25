@@ -10,7 +10,9 @@ import { skyMesh } from './parts';
 
 const TUNING = {
   size: { low: 1024, medium: 2048, high: 3072, ultra: 4096 } satisfies Record<QualityTier, number>,
-  tiles: [6, 6],
+  /** Share of that for a map that only small galaxies use. */
+  coarse: 0.5,
+  tiles: [8, 8],
   /** Behind the stars of the sky, in front of its painted glow. */
   order: -950,
   /** One that reaches further from its middle than this, tan, is drawn over the whole screen. */
@@ -25,7 +27,7 @@ const MAP = {
   YOUNG_MOST: '4.0',
   DUST_MOST: '2.5',
   RED_MOST: '2.0',
-  PITCH: '0.42',
+  PITCH: '0.34',
 };
 const DEFINES = {
   ...MAP,
@@ -46,8 +48,9 @@ export const GALAXY_COLORS = {
 /** The painted map of one kind of spiral. Many galaxies can use it, each seen from its own side. */
 export class GalaxyMap {
   readonly baking: Baking;
-  constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3) {
-    const size = TUNING.size[ctx.quality.tier];
+  /** `isFine` for one that fills much of the view. Small ones need less. */
+  constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3, isFine = true) {
+    const size = TUNING.size[ctx.quality.tier] * (isFine ? 1 : TUNING.coarse);
     this.baking = baker.bake({
       ...{ frag: bakeFrag, width: size, height: size, count: 1, tiles: TUNING.tiles },
       uniforms: { uSize: { value: size }, uSeed: { value: seed } },
@@ -100,7 +103,6 @@ export class DeepGalaxy {
       uEye: { value: new Vector3() },
       uFade: { value: 1 },
       uGain: { value: (look.gain ?? 1) * TUNING.gain },
-      uPixel: { value: 0.001 },
       uPoints: { value: 1 },
       uOld: { value: GALAXY_COLORS.old },
       uYoung: { value: GALAXY_COLORS.young },
@@ -125,8 +127,7 @@ export class DeepGalaxy {
     this.object.add(this.wide, this.patch);
   }
 
-  /** `pixel` is the angle that one pixel of the picture covers, rad. */
-  update(pixel: number, fade = 1): void {
+  update(fade = 1): void {
     const u = this.uniforms;
     const to = u.uWay.value.copy(this.heart).sub(this.moved);
     const away = to.length();
@@ -134,7 +135,6 @@ export class DeepGalaxy {
     to.divideScalar(away);
     const reach = Number(MAP.REACH) / Math.max(away, 1e-3);
     u.uWide.value = reach / Math.sqrt(Math.max(1 - reach * reach, 0.01));
-    u.uPixel.value = pixel;
     u.uFade.value = fade;
     const isReady = this.map.baking.done && fade > 0;
     // At speed the sky ahead is squeezed too much for a flat window.

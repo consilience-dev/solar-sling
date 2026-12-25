@@ -22,6 +22,7 @@ import type { RenderContext } from '../../core/types';
 import {
   galacticPosition,
   MAX_PIECES,
+  PIECE_KIND,
   pieceUniforms,
   type SkyPiece,
   skyGain,
@@ -144,7 +145,6 @@ const MODEL = {
   THREAD_GAIN: '3.0',
   THREADS: '0.85',
   CLUSTER_K: '0.52',
-  SPIRAL_TILT: '0.5',
   COMPANION: '0.4',
   COMPANION_A: 'vec4(0.72, -0.545, -0.43, 0.075)',
   COMPANION_B: 'vec4(0.45, -0.70, -0.555, 0.045)',
@@ -396,7 +396,10 @@ export class SkyBaker {
     (u.uSummed!.value as Vector2).set(light / size / across, TUNING.border / across);
     skyGain(job.radiusLy, u.uGain!.value as Vector2);
     cloudStrength(job.radiusLy, u.uClouds!.value as Vector2);
-    const slots = pieceUniforms(job.look.pieces);
+    const slots = pieceUniforms(
+      // Other galaxies are drawn apart, finer than these maps are: ../deep.
+      job.look.pieces.filter((p) => p.kind !== PIECE_KIND.spiral),
+    );
     u.uPieceAt!.value = slots.at;
     u.uPieceLook!.value = slots.look;
     u.uMood!.value = job.look.mood;

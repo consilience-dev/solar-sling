@@ -1,4 +1,4 @@
-// A cloud of gas from its three slabs, over the sky and its stars: colour is added, alpha is how much of them is left.
+// A cloud of gas from its three slabs, over the sky and its stars: colour is added, alpha is how much of them is hidden.
 #include <common>
 #include <relativity>
 uniform sampler2D uNear;
@@ -45,5 +45,5 @@ void main() {
   vec3 light = near.light + near.through * (mid.light + mid.through * far.light);
   float through = near.through * mid.through * far.through;
   light = relSurface(light, HEAT, relDopplerApparent(seen));
-  outColor = vec4(uFade * uGain * light, mix(1.0, through, uFade));
+  outColor = vec4(uFade * uGain * light, uFade * (1.0 - through));
 }

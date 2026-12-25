@@ -27,8 +27,8 @@ export type NebulaKind = 'cloud' | 'ring';
 const TUNING = {
   kinds: {
     // Half its width and height as angles, rad; half its depth; the size of its picture on the `high` tier.
-    cloud: { reach: [1.02, 0.87], depth: 1.1, size: [2560, 2176], tiles: [8, 8], gain: 1 },
-    ring: { reach: [0.6, 0.6], depth: 1.2, size: [2048, 2048], tiles: [6, 6], gain: 1 },
+    cloud: { reach: [1.02, 0.87], depth: 1.1, size: [2048, 1744], tiles: [8, 8], gain: 1 },
+    ring: { reach: [0.6, 0.6], depth: 1.2, size: [1536, 1536], tiles: [6, 6], gain: 1 },
   },
   scale: { low: 0.375, medium: 0.625, high: 1, ultra: 1.25 } satisfies Record<QualityTier, number>,
   /** Before the stars of the sky, which are at -900, so that dust hides them. */

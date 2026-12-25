@@ -18,8 +18,8 @@ const TUNING = {
   fov: 60,
   place: { kind: 'open', seed: 5, palette: 'indigo', accent: null } as SkyPlace,
   way: [0.08, 0.04, -1],
-  pole: [0.28, 0.62, 0.55],
-  away: 2.6,
+  pole: [0.3, 0.55, 0.78],
+  away: 2.2,
 } as const;
 
 function open(shot: ShotContext) {
@@ -38,7 +38,6 @@ function open(shot: ShotContext) {
   return {
     scene,
     camera,
-    pixel: (2 * Math.tan((TUNING.fov * Math.PI) / 360)) / (shot.height * shot.scale),
     render() {
       const chain = new PostChain(ctx);
       const [w, h] = [shot.width * shot.scale, shot.height * shot.scale].map(Math.round);
@@ -56,7 +55,13 @@ const def = (id: string, setup: ShotDef['setup']): ShotDef => ({
   expect: { minLuma: 0.005, maxLuma: 0.8 },
 });
 
-const nebula = (kind: NebulaKind, name: string, eye: readonly [number, number, number], seed = 0, detail = 0.3) =>
+const nebula = (
+  kind: NebulaKind,
+  name: string,
+  eye: readonly [number, number, number],
+  seed = 0,
+  detail = 0.3,
+) =>
   def(`deep-${kind}-${name}`, (shot) => {
     const view = open(shot);
     // Coarse, because without a graphics card the full one takes minutes.
@@ -81,7 +86,7 @@ const galaxy = (name: string, nearer: number, pole: readonly [number, number, nu
       ...{ way, away: TUNING.away, pole: new Vector3(...pole).normalize(), turned: 0.4 },
     });
     it.moved.copy(way).multiplyScalar(TUNING.away * nearer);
-    it.update(view.pixel);
+    it.update();
     view.scene.add(it.object);
     view.render();
   });

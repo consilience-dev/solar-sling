@@ -13,8 +13,8 @@ const TUNING = {
   /** Share of the distance to it that the ship covers, there and back, and how long that takes, s. */
   flight: { cloud: 0.4, ring: 0.45, galaxy: 0.72, period: 70 },
   drift: 0.05,
-  pole: [0.28, 0.62, 0.55],
-  away: 2.6,
+  pole: [0.3, 0.55, 0.78],
+  away: 2.2,
 } as const;
 
 /** 0 at the start, 1 at half the period, and back. */
@@ -73,10 +73,9 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
   return {
     ...view(object),
     move: aim,
-    update({ camera, time }) {
+    update({ time }) {
       it.moved.copy(way).multiplyScalar(TUNING.flight.galaxy * TUNING.away * there(time));
-      const lines = ctx.shared.uResolution.value.y;
-      it.update((2 * Math.tan((camera.fov * Math.PI) / 360)) / lines);
+      it.update();
     },
   };
 }

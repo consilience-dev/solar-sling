@@ -1,5 +1,6 @@
 import {
   Color,
+  CubeCamera,
   type CubeTexture,
   GLSL3,
   Group,
@@ -8,6 +9,7 @@ import {
   NoBlending,
   OrthographicCamera,
   PlaneGeometry,
+  Scene,
   ShaderMaterial,
   type WebGLCubeRenderTarget,
 } from 'three';
@@ -15,14 +17,15 @@ import type { CruiseBackdrop, PaletteId, SkyPlace } from '@/contracts';
 import { PALETTES } from '../../core/palettes';
 import type { BodyViewFrame, RenderContext } from '../../core/types';
 import { installRelativityLUTs } from '../../relativity/uniforms';
+import { DeepSky } from '../deep/deep-sky';
 import { GAS_LUT_DEFINES, makeGasLUT } from '../gas';
 import { FACES, makeCube, SkyBaker, type SkyMaps } from './bake';
-import { starDensityAt } from './galaxy';
+import { skyPieces, starDensityAt } from './galaxy';
 import faceVert from './glsl/face.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
 import shadeChunk from './glsl/shade.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
-import { darkness } from './place';
+import { darkness, placeLook } from './place';
 import { SkyStars } from './stars';
 
 const TUNING = {
@@ -167,7 +170,10 @@ export function createCruiseSky(
   mesh.renderOrder = -1000;
   const object = new Group();
   object.name = 'cruise-sky';
-  object.add(mesh, stars.object);
+  // The far things that need finer detail than the cube maps hold.
+  const pieces = skyPieces(backdrop.seed);
+  const deep = new DeepSky(ctx, backdrop.seed, from, placeLook(from, pieces));
+  object.add(mesh, stars.object, deep.object);
 
   let picture: WebGLCubeRenderTarget | null = null;
   /** Progress at which the picture was drawn. */
@@ -175,6 +181,25 @@ export function createCruiseSky(
   const camera = new OrthographicCamera();
   const restMesh = new Mesh(quad, restMaterial);
   restMesh.frustumCulled = false;
+
+  // The same far things at rest, seen all round.
+  const around = new Scene();
+  let eye: CubeCamera | null = null;
+  const drawDeep = (target: WebGLCubeRenderTarget) => {
+    const { renderer, shared } = ctx;
+    eye ??= new CubeCamera(0.5, 60_000, target);
+    const [beta, gamma, { autoClear }] = [shared.uRelBeta.value, shared.uRelGamma.value, renderer];
+    shared.uRelBeta.value = 0;
+    shared.uRelGamma.value = 1;
+    renderer.autoClear = false;
+    eye.position.copy(shared.uRelCamPos.value);
+    around.add(deep.object);
+    eye.update(renderer, around);
+    object.add(deep.object);
+    renderer.autoClear = autoClear;
+    shared.uRelBeta.value = beta;
+    shared.uRelGamma.value = gamma;
+  };
 
   const drawPicture = () => {
     const { renderer } = ctx;
@@ -186,6 +211,7 @@ export function createCruiseSky(
       renderer.setRenderTarget(picture, i);
       renderer.render(restMesh, camera);
     });
+    drawDeep(picture);
     renderer.setRenderTarget(before);
   };
 
@@ -222,9 +248,10 @@ export function createCruiseSky(
 
   return {
     object,
-    update(_frame, progress) {
-      const baked = baker.advance();
+    update(frame, progress) {
+      const baked = baker.advance() || deep.advance();
       const t = refresh(progress);
+      deep.update(t, frame.dt);
       if (!baked && Math.abs(t - pictureAt) > TUNING.cubeMapStep) {
         pictureAt = t;
         drawPicture();
@@ -234,24 +261,29 @@ export function createCruiseSky(
       looks[1] = regionLook(backdrop.paletteTo, place);
       baker.headFor(place);
       stars.headFor(place);
+      deep.headFor(place, placeLook(place, pieces));
     },
     get cubeMap() {
       return picture?.texture ?? null;
     },
     bakeNow(part) {
       while (!(part === 'start' && baker.startReady) && baker.advance());
+      if (part === 'start') deep.finishStart();
+      else while (deep.advance());
       refresh(sky.uMix.value);
     },
     contextRestored() {
       gasLines.needsUpdate = true;
       baker.restart();
       baker.finishPreview();
+      deep.contextRestored();
       pictureAt = Number.NEGATIVE_INFINITY;
       refresh(sky.uMix.value);
     },
     dispose() {
       object.removeFromParent();
       baker.dispose();
+      deep.dispose();
       stars.dispose();
       gasLines.dispose();
       picture?.dispose();
