@@ -20,7 +20,7 @@ export const PATHS = {
   crowd: 4,
 } as const;
 
-const TUNING = { step: 0.012, maxSweep: 14, closest: 0.3 };
+const TUNING = { step: 0.012, maxSweep: 14, closest: 0.3, square: 0.1 };
 const { rows: H, columns: W, crowd } = PATHS;
 
 /** The impact parameter of a row. */
@@ -116,20 +116,21 @@ export const sineOf = (b: number, distance: number): number =>
   (b * Math.sqrt(1 - 1 / distance)) / distance;
 
 /**
- * What a frame needs for each row, four numbers: the whole angle, how much farther along the path the eye stands than
- * it would without bending, the angle at which the path crosses `outer`, and nothing.
+ * What a frame needs for each row, four numbers: the whole angle, where the eye stands, the angle at which the path
+ * crosses `outer`, and nothing. For light that passes, the second is the angle of the eye along the path over what it
+ * would be on a straight line. Both go to 0 together where a ray leaves the eye square to the hole, so that only their
+ * share is smooth. For light that falls in it is the difference of the two.
  */
 export function eyeRow(paths: Paths, distance: number, outer: number, into: Float32Array): void {
   for (let j = 0; j < 2 * H; j++) {
     const passes = j < H;
     const sine = sineOf(impactOfRow(j % H, passes), distance);
+    const straight = passes ? Math.acos(Math.min(1, sine)) : Math.asin(Math.min(1, sine));
+    const at = passes && straight < TUNING.square ? null : angleAt(paths, j, 1 / distance);
     into[4 * j] = paths.whole[j]!;
-    let more = 0;
-    if (sine < 1) {
-      const straight = passes ? Math.acos(sine) : Math.asin(sine);
-      more = (angleAt(paths, j, 1 / distance) ?? 0) - straight;
-    } else if (j > 0) more = into[4 * (j - 1) + 1]!;
-    into[4 * j + 1] = more;
+    // Past the last ray there is, the numbers run on as they were going.
+    if (at === null) into[4 * j + 1] = j < 2 ? 1 : 2 * into[4 * j - 3]! - into[4 * j - 7]!;
+    else into[4 * j + 1] = passes ? at / straight : at - straight;
     into[4 * j + 2] = angleAt(paths, j, 1 / outer) ?? 0;
     into[4 * j + 3] = 0;
   }

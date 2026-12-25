@@ -9,6 +9,10 @@ uniform float uFarthest;    // the largest b there is from here
 uniform float uTurn;        // 1 or -1: which way the gas goes round
 uniform float uPixel;       // size of a pixel, rad
 uniform vec2 uReach;        // the bending fades out between these angles from the hole, rad
+#ifdef HIDES
+uniform float uRadius;      // of the horizon, in the lengths of the scene
+uniform mat4 uToClip;
+#endif
 in vec2 vAt;
 out vec4 outColor;
 #include <hole_paths>
@@ -69,6 +73,12 @@ void main() {
   float through = 1.0;
   meetJet(path, first - 0.5 * PI, end, light, through);
   crossDisc(path, first, tilt, end, foot1, PIECES, light, through);
+#ifdef HIDES
+  // Thick gas and the dark disc hide what is farther away than they are. The bent sky lies behind everything.
+  float hit = through < 0.5 ? length(placeAt(path, first) - uEye) : isLost(path) ? away : 0.0;
+  vec4 at = uToClip * vec4(cameraPosition + apparent * hit * uRadius, 1.0);
+  gl_FragDepth = hit > 0.0 && at.w > 0.0 ? clamp(0.5 + 0.5 * at.z / at.w, 0.0, 1.0) : 1.0;
+#endif
   meetJet(path, first + 0.5 * PI, end, light, through);
   crossDisc(path, first + PI, tilt, end, foot2, PIECES / 2, light, through);
   meetJet(path, first + 1.5 * PI, end, light, through);

@@ -3,12 +3,11 @@
 #include <relativity>
 uniform sampler2D uSkyFrame;
 uniform samplerCube uSkyRest;
-uniform mat4 uToScreen;
 const float FRAME_FADE = 0.8;
 const float SKY_K = 6000.0;
 
 vec3 skyFrom(vec3 d, vec3 apparent) {
-  vec4 at = uToScreen * vec4(d, 0.0);
+  vec4 at = uToClip * vec4(d, 0.0);
   vec2 rim = abs(at.xy) / max(at.w, 1e-4);
   float framed = at.w <= 0.0 ? 0.0 : 1.0 - smoothstep(FRAME_FADE, 1.0, max(rim.x, rim.y));
   vec3 light = vec3(0.0);

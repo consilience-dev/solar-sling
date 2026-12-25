@@ -11,7 +11,7 @@ vec3 jetAt(vec3 p, vec3 dir, float foot) {
   float high = abs(p.z);
   float wide = 0.10 + 0.045 * high;
   float across = length(p.xy);
-  float bright = smoothstep(1.0, 3.0, high) * exp(-high * 0.075);
+  float bright = smoothstep(1.0, 3.0, high) * exp(-high * 0.075) * smoothstep(64.0, 26.0, high);
   float near = across / wide;
   if (near > 3.2 || bright < 0.004) return vec3(0.0);
   float slant = max(length(cross(dir, vec3(0.0, 0.0, 1.0))), 0.12);

@@ -6,6 +6,7 @@ import {
   DataUtils,
   FloatType,
   GLSL3,
+  Group,
   HalfFloatType,
   type IUniform,
   LinearFilter,
@@ -31,6 +32,7 @@ import type { CruiseLayer } from '../../cruise/layers';
 import { SkyBehind } from '../../worlds/sky-behind';
 import studyNoise from '../study/noise.glsl?raw';
 import type { SkyFrame } from '../types';
+import { makeDebris } from './debris';
 import gas from './glsl/gas.glsl?raw';
 import frag from './glsl/hole.frag.glsl?raw';
 import vert from './glsl/hole.vert.glsl?raw';
@@ -112,6 +114,10 @@ export interface HoleOptions {
   axis: Vector3;
   /** `study` brings the sky of the pictures. `game` bends the sky of the flight, and wants `prepare` for it. */
   sky: 'study' | 'game';
+  /** Rocks and moons round it, which show how large it is. */
+  hasDebris?: boolean;
+  /** Pixels along one side of the study's painted sky. */
+  skySize?: number;
 }
 
 const value = <T>(v: T): IUniform<T> => ({ value: v });
@@ -155,7 +161,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
   const threads = makeThreads();
   const smoke = makeGasTexture();
   const behind = options.sky === 'game' ? new SkyBehind() : null;
-  const veil = behind ? null : paintVeil(ctx);
+  const veil = behind ? null : paintVeil(ctx, options.skySize);
   const toLocal = new Matrix3();
   const eye = new Vector3();
   const drift = new Float32Array(TUNING.pitch.length);
@@ -164,8 +170,9 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
   const rate = (2 * Math.PI * inner ** 1.5) / TUNING.lap;
   const uniforms = {
     ...ctx.shared,
-    ...{ uUnproject: value(new Matrix4()), uToScreen: value(new Matrix4()), uPixel: value(0.001) },
+    ...{ uUnproject: value(new Matrix4()), uToClip: value(new Matrix4()), uPixel: value(0.001) },
     ...{ uToLocal: value(toLocal), uEye: value(eye), uFarthest: value(1), uTurn: value(1) },
+    uRadius: value(radius),
     ...{ uReach: value(new Vector2()), uFrame: value(new Vector4(0, 0, 1, 1)) },
     ...{
       uCurves: value(curves),
@@ -184,19 +191,26 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
   const defines = (level: HoleLevel) => ({
     ...{ ROWS: PATHS.rows, COLUMNS: PATHS.columns },
     ...TUNING.levels[level],
+    ...(behind && { HIDES: 1 }),
   });
   const material = new ShaderMaterial({
-    ...{ name: 'live-hole', glslVersion: GLSL3, transparent: true, depthWrite: false },
+    ...{ name: 'live-hole', glslVersion: GLSL3, transparent: true, depthWrite: behind !== null },
     blending: NoBlending,
     defines: defines('drawn'),
     vertexShader: vert,
     fragmentShader: ctx.glsl(frag.replace('#include <hole_sky>', sky)),
     uniforms,
   });
-  const object = new Mesh(new PlaneGeometry(2, 2), material);
+  const sheet = new Mesh(new PlaneGeometry(2, 2), material);
+  sheet.frustumCulled = false;
+  sheet.renderOrder = -690;
+  const object = new Group();
   object.name = 'live-hole';
-  object.frustumCulled = false;
-  object.renderOrder = -690;
+  object.add(sheet);
+  const debris = options.hasDebris
+    ? makeDebris(ctx, { position, radius, axis, glow: look.mid, rate })
+    : null;
+  if (debris) object.add(debris.object);
   const turned = new Quaternion();
   const up = new Vector3(0, 0, 1);
   const turn = new Matrix4();
@@ -205,6 +219,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
 
   return {
     object,
+    sheet,
     material,
     uniforms,
     /** After the camera has moved. */
@@ -226,6 +241,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
       }
       uniforms.uFarthest.value = away / Math.sqrt(1 - 1 / away);
       uniforms.uClock.value = time;
+      debris?.update(time);
       // Rows are counted round and round, so that the numbers stay small however long it runs.
       TUNING.pitch.forEach((pitch, i) => {
         drift[i] = ((pitch * time) / TUNING.drift) % TUNING.threadRows;
@@ -236,11 +252,12 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
         .multiply(camera.projectionMatrixInverse);
       const height = ctx.shared.uResolution.value.y;
       uniforms.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
-      uniforms.uToScreen.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      uniforms.uToClip.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const { across, least, from } = TUNING.reach;
       const wide = away < across ? Math.PI : Math.max(least, Math.asin(across / away));
       uniforms.uReach.value.set(wide === Math.PI ? 4 : wide * from, wide === Math.PI ? 5 : wide);
-      fit(camera, wide);
+      // The study's sky is drawn here too, so there it is always the whole picture.
+      if (behind) fit(camera, wide);
     },
     prepare(layers: readonly CruiseLayer[], camera: PerspectiveCamera): void {
       if (!behind) return;
@@ -263,10 +280,10 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     },
     dispose(): void {
       object.removeFromParent();
-      object.geometry.dispose();
+      sheet.geometry.dispose();
       material.dispose();
       for (const t of [row, curves, threads, smoke]) t.dispose();
-      veil?.dispose();
+      debris?.dispose();
       behind?.dispose();
     },
   };
@@ -277,7 +294,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     seen.copy(position).applyMatrix4(camera.matrixWorldInverse);
     const behindEye = seen.z >= 0;
     const off = Math.atan2(Math.hypot(seen.x, seen.y), Math.abs(seen.z));
-    object.visible = !(behindEye && Math.PI - off - wide > Math.PI / 2);
+    sheet.visible = !(behindEye && Math.PI - off - wide > Math.PI / 2);
     if (behindEye || off + wide > 1.3) return;
     const half = Math.tan((camera.fov * Math.PI) / 360);
     // Never less than the cone covers, wherever in the picture it is.
@@ -287,7 +304,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     const high = new Vector2(x + size, y + size).divide(new Vector2(half * camera.aspect, half));
     low.clampScalar(-1, 1);
     high.clampScalar(-1, 1);
-    object.visible = high.x > low.x && high.y > low.y;
+    sheet.visible = high.x > low.x && high.y > low.y;
     frame.set(
       (low.x + high.x) / 2,
       (low.y + high.y) / 2,

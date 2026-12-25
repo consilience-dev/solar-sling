@@ -25,9 +25,18 @@ const FACES = [
   [-1, 0, 0, 0, -1, 0, 0, 0, -1],
 ] as const;
 
+/** One sky for all holes of a renderer. */
+const kept = new WeakMap<RenderContext, WebGLCubeRenderTarget>();
+
 /** The veil behind the stars of the study's sky, painted once: it is far too dear to work out for each frame. */
-export function paintVeil(ctx: RenderContext): WebGLCubeRenderTarget {
-  const target = new WebGLCubeRenderTarget(TUNING.size, {
+export function paintVeil(ctx: RenderContext, size = TUNING.size): WebGLCubeRenderTarget {
+  const target = kept.get(ctx) ?? paint(ctx, size);
+  kept.set(ctx, target);
+  return target;
+}
+
+function paint(ctx: RenderContext, size: number): WebGLCubeRenderTarget {
+  const target = new WebGLCubeRenderTarget(size, {
     ...{ format: RGBAFormat, type: HalfFloatType, depthBuffer: false },
     ...{ minFilter: LinearFilter, magFilter: LinearFilter },
   });

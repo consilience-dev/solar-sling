@@ -22,7 +22,7 @@ describe('light paths by table', () => {
       if (b > DISTANCE) continue;
       const stepped = trace(rayFor(b, DISTANCE), 4000).sweep!;
       const inward = Math.PI / 2 - Math.asin((b * Math.sqrt(1 - 1 / DISTANCE)) / DISTANCE);
-      expect(row[4 * j]! + inward + row[4 * j + 1]!).toBeCloseTo(stepped, 3);
+      expect(row[4 * j]! + inward * row[4 * j + 1]!).toBeCloseTo(stepped, 3);
     }
   });
 
@@ -35,7 +35,7 @@ describe('light paths by table', () => {
         if (!(at! > 0)) continue;
         const straight = Math.asin((b * Math.sqrt(1 - 1 / DISTANCE)) / DISTANCE);
         const psi = passes
-          ? Math.abs(1.9 - (Math.PI / 2 - straight) - row[4 * k + 1]!)
+          ? Math.abs(1.9 - (Math.PI / 2 - straight) * row[4 * k + 1]!)
           : 1.9 + straight + row[4 * k + 1]!;
         const t = (psi / paths.whole[k]!) * (W - 1);
         const i = Math.floor(t);
@@ -50,5 +50,20 @@ describe('light paths by table', () => {
     expect(angleAt(paths, j, 1 / 12)).toBeNull();
     expect(row[4 * j + 2]).toBe(0);
     expect(impactOfRow(0, true)).toBeGreaterThan(SHADOW_RADIUS);
+  });
+
+  it('has no seam between light from ahead and light from behind', () => {
+    // Seen square to the hole the eye is where the path is nearest: a hair to either side must give nearly one path.
+    for (const distance of [3, 5, 24]) {
+      eyeRow(paths, distance, 12, row);
+      const b = distance / Math.sqrt(1 - 1 / distance);
+      const j = Math.floor(rowOfImpact(b));
+      const near = 0.12;
+      const k = Math.floor(rowOfImpact(b * Math.cos(near)));
+      // From u'' = 1.5 u^2 - u at the nearest point, for an eye at rest there.
+      const limit = Math.sqrt(1 - 1 / distance) / (1 - 1.5 / distance);
+      expect(row[4 * j + 1]! / limit).toBeCloseTo(1, 1);
+      expect(Math.abs(row[4 * j + 1]! - row[4 * k + 1]!)).toBeLessThan(0.02);
+    }
   });
 });

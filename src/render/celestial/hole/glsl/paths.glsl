@@ -29,7 +29,7 @@ Path pathOf(float b, float inward) {
   p.near = eye.z;
   if (p.passes > 0.5) {
     p.way = 1.0;
-    p.from = inward + (inward < 0.0 ? -eye.y : eye.y);
+    p.from = inward * eye.y;
   } else {
     p.way = inward < 0.0 ? -1.0 : 1.0;
     p.from = -(0.5 * PI - abs(inward) + eye.y);

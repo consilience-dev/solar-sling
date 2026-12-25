@@ -8,16 +8,21 @@ const TUNING = {
   /** Of the horizon. The hole is this many times as far away as the camera is from it in radii. */
   radius: 400,
   ...{ away: 24, side: 2.5, fov: 46, round: 0.05, sway: 0.07 },
+  /** It comes nearer and goes away again: by so much, and how fast, rad/s. */
+  ...{ nearer: 9, breath: 0.14 },
   high: { gold: 0.085, color: 0.2 },
   ship: [-13, -8.2, -44],
 } as const;
 
+/** When the page begins, s. */
+const START = 8;
+
 function makeHole(kind: keyof typeof HOLE_LOOKS, { ctx }: Kit): Shown {
-  const { away, side, fov, round, sway, radius, high } = TUNING;
+  const { away, side, fov, round, sway, radius, high, nearer, breath } = TUNING;
   const look = HOLE_LOOKS[kind];
   const position = new Vector3();
   const hole = createHole(ctx, {
-    ...{ look, position, radius, sky: 'study' },
+    ...{ look, position, radius, sky: 'study', hasDebris: true },
     axis: new Vector3(0, 1, 0),
   });
   const object = new Group();
@@ -25,7 +30,7 @@ function makeHole(kind: keyof typeof HOLE_LOOKS, { ctx }: Kit): Shown {
   const [ahead, right, up] = [new Vector3(), new Vector3(), new Vector3()];
   return {
     system: { name: 'yellow-star', isSeen: false },
-    ...{ object, parts: [hole.object], fov, ship: v3(TUNING.ship), hasSky: false },
+    ...{ object, parts: [hole.sheet], fov, ship: v3(TUNING.ship), hasSky: false },
     light: { position, color: look.mid },
     move(time, turn, camera) {
       const a = round * time + turn.x;
@@ -37,7 +42,12 @@ function makeHole(kind: keyof typeof HOLE_LOOKS, { ctx }: Kit): Shown {
       camera.position.set(0, 0, 0);
       camera.up.copy(up);
       camera.lookAt(ahead);
-      position.copy(ahead).multiplyScalar(away).addScaledVector(right, side).multiplyScalar(radius);
+      const far = away - nearer * (0.5 - 0.5 * Math.cos(breath * (time - START)));
+      position
+        .copy(ahead)
+        .multiplyScalar(far)
+        .addScaledVector(right, (side * far) / away)
+        .multiplyScalar(radius);
     },
     update: (frame) => hole.update(frame),
     setLevel: (level) => hole.setLevel(level),

@@ -82,11 +82,11 @@ vec4 gasBetween(vec3 a, vec3 b, float turnSense, float foot) {
   vec4 sum = vec4(cover * glow * 1.15, 0.80 * cover);
 
   // Beyond the bright disc a thin veil of cold gas goes on toward the eye. It shows that the disc lies in depth.
-  float far = smoothstep(uGas.y * 0.55, uGas.y * 0.95, r) * smoothstep(uGas.w, uGas.w * 0.45, r + 5.0 * c.y);
+  float far = smoothstep(uGas.y * 0.45, uGas.y * 0.8, r) * smoothstep(uGas.w, uGas.w * 0.45, r + 5.0 * c.y);
   if (uVeil * far > 0.0) {
-    float wisps = clamp(0.10 + 1.6 * c.x + 1.3 * c.y, 0.0, 1.5);
+    float wisps = clamp(0.22 + 2.4 * c.x + 1.3 * c.y, 0.0, 1.5);
     float thin = 1.0 - exp(-uVeil * body * far * wisps * len * 1.1 / (0.3 + 0.10 * r));
-    sum.rgb += (1.0 - sum.a) * thin * uOut * (0.05 + 1.1 * warm) * side;
+    sum.rgb += (1.0 - sum.a) * thin * uOut * (0.10 + 1.5 * warm) * side;
     sum.a += (1.0 - sum.a) * 0.6 * thin;
   }
   return sum;
