@@ -68,7 +68,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
       cloud.eye.set(
         drift * Math.sin(time * 0.11),
         0.6 * drift * Math.sin(time * 0.083),
-        MathUtils.lerp(...flight[kind], there(time)),
+        MathUtils.lerp(flight[kind][0], flight[kind][1], there(time)),
       );
       cloud.update(time, 0);
     },
