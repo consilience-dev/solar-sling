@@ -12,6 +12,7 @@ export interface NebulaLayer {
   readonly replaces: readonly ['nebulae', 'clouds'];
   update(prev: CruiseState, curr: CruiseState, frame: FrameInfo): void;
   prepare(): void;
+  contextRestored(): void;
   dispose(): void;
 }
 
@@ -59,6 +60,7 @@ export function createNebulaLayer(
       field.update(view);
     },
     prepare: () => field.prepare(),
+    contextRestored: () => field.contextRestored(),
     dispose: () => field.dispose(),
   };
 }
