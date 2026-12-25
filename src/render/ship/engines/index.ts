@@ -63,8 +63,8 @@ const TUNING = {
   },
   /** Straight pieces in each. */
   segments: 24,
-  /** The least half width of a strip of light, as a share of its distance: about a pixel and a half. */
-  least: 0.0016,
+  /** The least half width of a strip of light, as a share of its distance: about two and a half pixels with its glow. */
+  least: 0.0028,
   /** How far the glare reaches, radii. */
   reach: 6,
   steps: 24,
