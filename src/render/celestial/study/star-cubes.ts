@@ -13,6 +13,7 @@ import { BAKE_ORDER, type Bake } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import { withNoise } from './places/sheet';
 import bakeFrag from './star-bake.frag.glsl?raw';
+import { StarThreads } from './star-threads';
 import { borrowVolume, grainVolume, returnVolume } from './volume';
 
 /**
@@ -61,6 +62,7 @@ export class StarCubes {
   readonly uniforms: CubeUniforms;
   private readonly sets = [new Moment(), new Moment()] as const;
   private readonly grain = grainVolume();
+  private readonly threads: StarThreads;
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
 
   constructor(ctx: RenderContext) {
@@ -93,15 +95,17 @@ export class StarCubes {
         },
       });
     const [a, b] = this.sets;
+    this.threads = new StarThreads(ctx, a.ways.texture, this.grain, eye);
     this.uniforms = {
       ...{ uWays0: { value: a.ways.texture }, uWays1: { value: b.ways.texture } },
       ...{ uMasks0: { value: a.masks.texture }, uMasks1: { value: b.masks.texture } },
       ...{ uShare: { value: 0 }, uGrain: { value: this.grain } },
+      ...this.threads.uniforms,
     };
   }
 
   /** Before a frame that shows a star. */
-  update(time: number): void {
+  update(time: number, dt: number): void {
     const { first, second, share } = moments(time);
     for (const moment of [first, second]) {
       const set = this.sets[Math.abs(moment) % 2]!;
@@ -116,9 +120,18 @@ export class StarCubes {
       } else set.bake.want();
     }
     this.uniforms.uShare!.value = first % 2 === 0 ? share : 1 - share;
+    // They follow the ways of the first set.
+    if (this.sets[0].done === 0) this.sets[0].bake.finish();
+    this.threads.update(dt);
+  }
+
+  /** All that is still to be painted, now. */
+  finish(): void {
+    this.threads.finish();
   }
 
   dispose(): void {
+    this.threads.dispose();
     for (const { ways, masks, bake } of this.sets) {
       bake.cancel();
       ways.dispose();
