@@ -3,6 +3,7 @@ import {
   HalfFloatType,
   type IUniform,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix3,
   Mesh,
   NoBlending,
@@ -27,9 +28,11 @@ const TUNING = {
   from: 2,
   /** Pixels on a side, and steps through the cloud: more than a live one gets, because they are paid once. */
   size: { low: 256, medium: 384, high: 512, ultra: 768 } satisfies Record<QualityTier, number>,
-  steps: 64,
-  /** A still is painted in so many strips, one in a frame. */
-  strips: 4,
+  /** Nearer than so many radii it fills more of the view, and its still is larger by this factor. */
+  close: { within: 3, factor: 1.5 },
+  steps: 160,
+  /** A still is painted in strips, one in a frame: so many for the usual size, and more for a larger one. */
+  strips: 10,
   /** Largest error of an angle that a still may show, rad: about a pixel of the small picture that clouds are drawn into. */
   error: 0.002,
   /** The light from outside may turn so far, as the cosine of the angle. */
@@ -37,6 +40,9 @@ const TUNING = {
   /** Room round the edge. */
   margin: 1.02,
 } as const;
+
+/** Steps of a still. The march is compiled once for stills and live clouds, so its loop has room for both. */
+export const STILL_STEPS = TUNING.steps;
 
 /** A cloud as the stills see it. */
 export interface Subject {
@@ -54,6 +60,7 @@ interface Still {
   from: Vector3;
   axes: Matrix3;
   wide: number;
+  strips: number;
   lights: Vector3[];
   lit: boolean[];
 }
@@ -127,13 +134,17 @@ export class Stills {
     const { work } = this;
     if (!work) return;
     const { subject, still } = work;
-    const strips = TUNING.strips;
+    const { strips } = still;
     const rect = uniformsOf(subject.painter).uRect!.value as Vector4;
     rect.set(-1, (2 * work.strip) / strips - 1, 1, (2 * (work.strip + 1)) / strips - 1);
     this.brush.material = subject.painter;
+    const isLast = ++work.strip === strips;
+    // From afar it is seen smaller than it was painted.
+    for (const texture of still.target.textures) texture.generateMipmaps = isLast;
     renderer.setRenderTarget(still.target);
     renderer.render(this.scene, camera);
-    if (++work.strip < strips) return;
+    // Any other target makes the renderer finish this one, with its smaller copies.
+    if (!isLast) return;
     if (subject.still) this.spare.push(subject.still);
     subject.still = still;
     this.work = null;
@@ -195,21 +206,26 @@ export class Stills {
   }
 
   private begin(subject: Subject): Still {
-    const size = TUNING.size[this.tier()];
+    const live = uniformsOf(subject.mesh.material);
+    const from: Vector3 = live.uOrigin!.value;
+    const { close, strips } = TUNING;
+    const factor = from.length() < close.within ? close.factor : 1;
+    const size = Math.round(TUNING.size[this.tier()] * factor);
     const still = this.spare.pop() ?? {
       target: new WebGLRenderTarget(size, size, {
         ...{ count: 2, type: HalfFloatType, format: RGBAFormat, depthBuffer: false },
-        ...{ minFilter: LinearFilter, magFilter: LinearFilter },
+        ...{ minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter },
       }),
       from: new Vector3(),
       axes: new Matrix3(),
       wide: 1,
+      strips,
       lights: [new Vector3(), new Vector3()],
       lit: [false, false],
     };
     if (still.target.width !== size) still.target.setSize(size, size);
-    const live = uniformsOf(subject.mesh.material);
-    still.from.copy(live.uOrigin!.value);
+    still.strips = Math.round(strips * factor * factor);
+    still.from.copy(from);
     lookAtMiddle(still.from, still.axes);
     still.wide = TUNING.margin * Math.tan(Math.asin(1 / still.from.length()));
     const u = uniformsOf(subject.painter);

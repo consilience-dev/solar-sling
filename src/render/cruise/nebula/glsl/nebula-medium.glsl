@@ -43,7 +43,7 @@ float shapeAt(vec3 p, float lod, out vec4 broad, out float depth, out vec3 warpe
   float hull = 1.0 - smoothstep(0.3, 1.25, edge);
   // The bounding sphere must not show, so the fade towards it bites in at uneven depths.
   hull *= 1.0 - smoothstep(0.66, 1.0, length(p) * (1.0 + 1.6 * max(w.b - 0.44, 0.0)));
-  return hull * smoothstep(-0.03, 0.09, depth) * smoothstep(0.3, 0.62, broad.r + 0.24 * hull);
+  return hull * smoothstep(-0.04, 0.14, depth + 0.16 * (broad.a - 0.5)) * smoothstep(0.3, 0.62, broad.r + 0.24 * hull);
 }
 float coarse(vec3 p, float lod) {
   vec4 b;
@@ -59,20 +59,29 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float body = shapeAt(p, lod, broad, depth, q);
   float r = length(p - uStar.xyz);
   float inside = 1.0 - smoothstep(0.7, 1.0, length(p));
-  m.glow.x = 0.9 * exp(-r * r * 22.0) * inside;
+  // The hollow round the star is not empty: threads of gas cross it, with darker air between them.
+  float heart = exp(-r * r * 22.0) * inside;
+  if (heart > 0.02) {
+    vec4 thread = noiseAt(TURN_B * (q + 0.3 * (broad.xyz - 0.5)) * vec3(1.1, 2.3, 1.5) + uSeed.yxz, lod + 1.2);
+    float web = ridge(thread.g, 7.0) + 0.7 * ridge(thread.b, 11.0);
+    m.glow.x = heart * (0.05 + 1.7 * web * smoothstep(0.3, 0.62, thread.r));
+    m.glow.y = heart * 0.9 * web;
+  }
   // A faint glow of thin gas reaches well past the cloud itself.
   float aura = 1.0 - smoothstep(0.15, 0.95, length(p));
   m.glow.z = 0.5 * aura * aura * (0.4 + broad.a);
   m.stride = mix(1.5, 0.4, smoothstep(0.0, 0.12, body));
   if (body < 0.004) return m;
   vec4 fine = noiseAt(TURN_B * (q + 0.3 * (broad.xyz - 0.5)) * 1.05 + uSeed.zxy, lod + 0.9);
-  vec4 grain = noiseAt(TURN_A * (q + 0.16 * (fine.xyz - 0.5)) * 2.7, lod + 1.9);
+  // Fibres run along the folds, and tear the gas into strands with crisp ends.
+  vec4 grain = noiseAt(TURN_A * (q + 0.16 * (fine.xyz - 0.5)) * vec3(1.5, 4.6, 2.7), lod + 2.2);
+  float strand = ridge(grain.g, 5.0) + 0.6 * ridge(grain.r, 8.0);
   vec4 flow = calm(TURN_B * (q + 0.25 * (broad.xyz - 0.5)) * 0.62 + uSeed.zyx, lod);
   float ink = marble(flow.a + 0.07 * fine.b, 5.0, 6.0);
-  float eat = 0.72 * (1.0 - fine.r) + 0.12 * (1.0 - grain.g) + 0.2 * (1.0 - ink);
+  float eat = 0.72 * (1.0 - fine.r) + 0.3 * (1.0 - min(strand, 1.0)) + 0.2 * (1.0 - ink);
   // Toward the outside the cloud thins to translucent wisps instead of ending in a wall.
   float thin = smoothstep(0.3, 1.0, length(p * uStretch));
-  float d = saturate1((body - eat * (1.0 - 0.55 * body)) * mix(2.2, 1.3, thin));
+  float d = saturate1((body - eat * (1.0 - 0.55 * body)) * mix(3.2, 2.2, thin));
   // A thin veil fills the gaps, so the cloud has soft air around its hard forms.
   float veil = body * (0.015 + 0.07 * fine.b * fine.b);
   if (d + veil <= 0.0) return m;
@@ -80,10 +89,11 @@ Medium mediumAt(vec3 p, float lod, float shade) {
   float front = exp(-max(depth, 0.0) * 9.0) * (0.25 + 0.75 * lit);
   float skin = 1.0 - smoothstep(0.1, 0.7, d);
   m.sigma = (22.0 * d * d + 2.0 * d) * mix(1.0, 0.3, thin) + veil;
+  float silk = 0.25 + 1.3 * strand;
   float warm = smoothstep(0.42, 0.7, broad.b + 0.5 * front);
-  m.glow.x += d * (60.0 * front * front * front * (0.12 + ink) + 5.0 * ink * warm * lit);
-  m.glow.y = d * skin * (20.0 * front + 6.0 * lit) * (0.12 + 1.8 * ink) + 0.8 * veil * front;
-  m.glow.z += (d * (0.2 + 15.0 * lit * lit) * (0.06 + 1.8 * fine.g * fine.g * fine.g + 0.9 * ink) + 3.0 * veil * (0.3 + lit)) * (1.0 - 0.5 * warm) * (1.0 - 0.7 * front);
+  m.glow.x += d * silk * (60.0 * front * front * front * (0.12 + ink) + 5.0 * ink * warm * lit);
+  m.glow.y += d * skin * silk * (20.0 * front + 6.0 * lit) * (0.12 + 1.8 * ink) + 0.8 * veil * front;
+  m.glow.z += (d * silk * (0.2 + 15.0 * lit * lit) * (0.06 + 1.8 * fine.g * fine.g * fine.g + 0.9 * ink) + 3.0 * veil * (0.3 + lit)) * (1.0 - 0.5 * warm) * (1.0 - 0.7 * front);
   m.glow.w = d * (2.5 + 4.0 * broad.b);
   return m;
 }

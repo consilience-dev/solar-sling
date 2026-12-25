@@ -23,6 +23,7 @@ field.prepare(); // offscreen, before the main pass
 ```
 
 - Draw the sky (-1000) and the stars (-900) first: the clouds composite at -800 and dim what is behind them.
+- A far cloud is a still, and stands in the scene itself at -801 with the full sharpness of the frame. Only clouds that are marched go through the half-size picture, and with none of them that picture and its composite cost nothing.
 - Rocks and cargo in front of a cloud keep their light, by depth. Anything within 60 units, such as the ship, is always in front.
 - Pass large solid bodies to `setSolids` (the nearest four count), so that gas passes both in front of and behind them.
 - `setQualityScale(0.5..1)` lowers the step count under load.

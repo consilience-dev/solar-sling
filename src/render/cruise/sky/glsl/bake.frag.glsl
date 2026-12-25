@@ -27,7 +27,8 @@ vec3 pieceSpace(vec3 d, vec4 at, float tilt) {
   return vec3(rotate2(tilt) * vec2(dot(d, e1), dot(d, e2)) / (c * at.w), 1.0);
 }
 
-void addPiece(vec3 d, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
+// `cloth` is the weave of the clouds here: how much of a thread, and how torn.
+void addPiece(vec3 d, vec2 cloth, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
   vec3 q = pieceSpace(d, at, look.z);
   if (q.z == 0.0 || dot(q.xy, q.xy) > 4.0) return;
   float r = length(q.xy);
@@ -36,13 +37,17 @@ void addPiece(vec3 d, vec4 at, vec4 look, inout vec4 light, inout vec4 gas) {
     float ball = pow(1.0 + 90.0 * r * r, -1.5) + 0.03 * exp(-4.0 * r);
     light.xy += 0.6 * look.w * ball * (1.0 - smoothstep(0.6, 2.0, r)) * vec2(1.0, CLUSTER_K);
   } else {
-    // Star-forming cloud: a bright hollow with ragged walls.
+    // Star-forming cloud: a torn heap of the same threads as the clouds around it, lit from its middle.
     vec2 w = domainWarp(q.xy * 1.4 + look.y, 0.9, 4);
-    float wall = ridgedFbm(w, 5);
-    float shape = 1.0 - smoothstep(0.25, 1.0, r + 0.7 * (fbm(w * 0.8 + 5.0, 4) - 0.5));
-    gas.x += look.w * shape * (0.25 + 2.2 * wall * wall);
-    gas.y += look.w * shape * exp(-6.0 * r * r) * (0.5 + wall);
-    light.zw += look.w * 0.5 * exp(-14.0 * r * r) * vec2(1.0, 1.4);
+    float edge = r + 0.9 * (fbm(w * 0.8 + 5.0, 4) - 0.5) + 0.5 * (cloth.y - 0.5);
+    float shape = 1.0 - smoothstep(0.0, 1.05, edge);
+    // Holes and dark lanes go right through it, so the sky shows between its strands.
+    float heap = shape * smoothstep(0.3, 0.78, fbm(q.xy * 2.1 + 0.35 * w + 23.0, 5) + 0.35 * shape - 0.1);
+    float silk = heap * (0.05 + PIECE_SILK * cloth.x * cloth.x * cloth.x * (0.2 + 1.4 * smoothstep(0.3, 0.7, cloth.y)));
+    float near = exp(-3.5 * r * r);
+    gas.x += look.w * silk * (1.3 - 1.0 * near);
+    gas.y += look.w * silk * (0.15 + 1.3 * near);
+    light.zw += look.w * 0.9 * silk * exp(-9.0 * r * r) * vec2(1.0, 1.4);
   }
 }
 
@@ -99,7 +104,7 @@ void main() {
   vec4 farLight = vec4(0.0);
   vec4 farGas = vec4(0.0);
   for (int i = 0; i < PIECES; i++) {
-    if (uPieceLook[i].x > 0.5) addPiece(d, uPieceAt[i], uPieceLook[i], farLight, farGas);
+    if (uPieceLook[i].x > 0.5) addPiece(d, vec2(thread, torn), uPieceAt[i], uPieceLook[i], farLight, farGas);
   }
   // Two irregular companion galaxies, low in the southern sky.
   for (int i = 0; i < 2; i++) {

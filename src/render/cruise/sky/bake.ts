@@ -144,6 +144,8 @@ const MODEL = {
   THREAD_SCALE: '4.5',
   THREAD_GAIN: '3.0',
   THREADS: '0.85',
+  /** How bright the strands of a star-forming cloud are. */
+  PIECE_SILK: '2.7',
   CLUSTER_K: '0.52',
   COMPANION: '0.4',
   COMPANION_A: 'vec4(0.72, -0.545, -0.43, 0.075)',
