@@ -6,7 +6,7 @@
 import type { GrooveSign, GrooveVerdict } from '@/render/momentum/groove-sign';
 import { map, type momentum } from '@/sim';
 import { bobOf, flyAhead, GROOVE_HIGH, type PathPoint, spotIn } from '@/sim/map';
-import { type Climb, isToSteady, type Lap } from './laps';
+import { type Climb, isEarly, isSkimming, isSteady, isToSteady, type Lap } from './laps';
 import { bowlLine } from './loop';
 
 type Flight = Readonly<momentum.Flight>;
@@ -69,16 +69,18 @@ export function grooveOf(
     const isTold = bounce !== null && s.t - bounce.t < TUNING.bounceTold;
     const steadies = !isTold && !isClear && lap !== null && isToSteady(lap);
     const swing = steadies ? lap.swing : null;
+    const waits = !steadies && !isClear && !isMissed && lap !== null && isEarly(lap);
     // Against the swing: down as the ship rises. At the turn of the swing there is nothing to push against.
     const push = !steadies ? 1 : Math.abs(lifts) < TUNING.still ? 0 : -side * Math.sign(lifts);
     return {
       ...{ ...base, next, crosses: null, isClear, bounce: isTold ? bounce.size : swing },
       ...(steadies && { steadies }),
       ...(isMissed && { isMissed }),
+      ...(waits && { waits: isSteady(lap) ? 'steady' : 'swinging' }),
       verdict: next > GROOVE_HIGH ? 'high' : next < -GROOVE_HIGH ? 'low' : 'in',
       // A stick that is pulled back lifts the nose, unless the player has turned that round.
       stick:
-        isClear || push === 0
+        isClear || waits || push === 0
           ? null
           : { right: push * side * dot(s.right, n), up: push * (invertPitch ? back : -back) },
     };
@@ -114,11 +116,11 @@ export function bounceOf(s: Flight): Bounce | null {
   return { size: Math.max(...(turns.length > 0 ? turns : [off(s)])), t: s.t };
 }
 
-/** Whether the way goes out over the rim on that side of the plane. Under it there is no gate. */
+/** Whether the way goes out over the rim on that side of the plane, and clear of the gas there. Under it there is no gate. */
 function isOver(s: Flight, places: readonly PathPoint[], side: number): boolean {
   const w = s.leg.whirlpool!;
   const out = places.map((p) => spotIn(w, p)).find(({ wide }) => wide > w.rim);
-  return out !== undefined && side * out.high > 0;
+  return out !== undefined && side * out.high > 0 && !isSkimming(s, places);
 }
 
 /** Where the way comes nearest to the star: how high that is, how fast it moves off the plane there, and where it went through. */

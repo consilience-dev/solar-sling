@@ -27,6 +27,8 @@ export interface GrooveSign {
   steadies?: boolean;
   /** When the gate comes ahead on this lap the ship cannot clear the rim. */
   isMissed?: boolean;
+  /** The gate is still far round the star, so there is no arrow yet: with a ship that lies still, or one that swings. */
+  waits?: 'steady' | 'swinging';
   /** Where the stick has to go to climb out, right and up as it lies in the hand, for the ship as it is rolled. */
   stick: { right: number; up: number } | null;
 }
@@ -89,9 +91,11 @@ export function grooveWords({
   isClear,
   steadies,
   isMissed,
-}: Pick<GrooveSign, 'verdict' | 'isClear' | 'steadies' | 'isMissed'>): Says {
+  waits,
+}: Pick<GrooveSign, 'verdict' | 'isClear' | 'steadies' | 'isMissed' | 'waits'>): Says {
   if (isMissed) return { text: 'NOT THIS PASS', isGood: false };
   if (steadies) return { text: 'STEADY IT', isGood: false };
+  if (waits === 'steady') return { text: 'STEADY', isGood: true };
   if (isClear !== null) return { text: isClear ? 'RIM CLEAR' : 'RIM AHEAD', isGood: isClear };
   return { text: SAYS[verdict], isGood: verdict === 'in' };
 }

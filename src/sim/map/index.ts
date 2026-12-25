@@ -1,10 +1,12 @@
 export { type FlownWay, type RingAim, ringAim } from './aim';
 export { type Approach, approachTo } from './approach';
 export {
+  densityAt,
   isInBowl,
   layerAt,
   layerOf,
   type Spot,
+  slowedBy,
   spotIn,
   thicknessOf,
   thickUpTo,

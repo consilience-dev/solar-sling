@@ -44,6 +44,9 @@ it('says that the ship is to be steadied while the arrow points against its swin
   const sign = { verdict: 'in', isClear: false, steadies: true, bounce: 17 } as const;
   expect(drawn(sign).words.toSorted()).toEqual(['BOUNCE 17', 'STEADY IT']);
   expect(grooveWords({ ...base, ...sign, isMissed: true }).text).toBe('NOT THIS PASS');
+  const waits = { verdict: 'in', isClear: false } as const;
+  expect(grooveWords({ ...waits, waits: 'steady' })).toEqual({ text: 'STEADY', isGood: true });
+  expect(grooveWords({ ...waits, waits: 'swinging' }).text).toBe('RIM AHEAD');
 });
 
 it('says how big the bounce is just after the catch, and shows it on the scale', () => {

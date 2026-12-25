@@ -992,6 +992,9 @@ class Page {
           `The ${this.controls.device === 'pad' ? 'stick' : 'nose'} against the swing steadies it: follow the arrow`,
         );
       if (hold?.isSliding) return calm('Too fast to hold this low');
+      const waits = this.groove?.waits;
+      if (waits)
+        return calm(`${waits === 'steady' ? 'Steady. ' : ''}Hold on and wait for the gate`);
       if (isClear === false)
         return calm(
           `To leave: ${this.controls.device === 'pad' ? 'stick' : 'steer'} toward the arrow until the rim is clear`,

@@ -4,7 +4,7 @@
  */
 
 import type { momentum } from '@/sim';
-import { flyAhead, type PathPoint, spotIn } from '@/sim/map';
+import { densityAt, flyAhead, type PathPoint, slowedBy, spotIn } from '@/sim/map';
 
 type Flight = Readonly<momentum.Flight>;
 
@@ -16,10 +16,15 @@ const TUNING = {
   late: 0.15,
   /** How long before the gate comes ahead a pilot may begin to lift, s: one of these has to clear the rim. */
   lifts: [0.7, 0.5, 0.35, 0.2],
-  /** After it so long is flown on with the engine, to be over the rim, s. */
-  out: 0.9,
+  /** After it the ship is flown on with the engine for so long at most, s, or until it is so many widths of the rim away. */
+  out: 1.6,
+  far: 1.6,
+  /** Over the rim the thin gas may take so much speed on the way out, cu/s. A ship that skims the top loses hundreds. */
+  skims: 60,
   /** Whoever leaves within so long is not taught to steady the ship first, s. */
   leaves: 1.3,
+  /** The arrow that lifts the ship out shows from so long before the gate comes ahead, s: a hand's delay and a lift. */
+  lift: 0.6,
   /** The way points at the gate within this angle, as a cosine. */
   ahead: 0.985,
 };
@@ -54,6 +59,27 @@ export function lapOf(s: Flight, places: readonly PathPoint[], climb: Climb): La
 export const isToSteady = ({ swing, gateIn, clears }: Readonly<Lap>): boolean =>
   swing > TUNING.swings && (gateIn === null || gateIn > TUNING.leaves || clears === false);
 
+/** Whether it is too early to lift out: whoever does so with the gate still far makes a new swing of it. */
+export const isEarly = ({ gateIn }: Readonly<Lap>): boolean =>
+  gateIn === null || gateIn > TUNING.lift;
+
+/** Whether the ship swings so little that there is nothing left to steady. */
+export const isSteady = ({ swing }: Readonly<Lap>): boolean => swing <= TUNING.swings;
+
+/** Whether a way out over the rim comes so low over the whirlpool that the gas there brakes the ship. */
+export function isSkimming(s: Flight, places: readonly PathPoint[]): boolean {
+  const w = s.leg.whirlpool!;
+  let lost = 0;
+  for (let i = 1; i < places.length; i++) {
+    const [p, q] = [places[i - 1]!, places[i]!];
+    const seconds = q.seconds - p.seconds;
+    if (seconds <= 0) continue;
+    const speed = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) / seconds;
+    lost += slowedBy(densityAt(w, spotIn(w, q)), speed) * seconds;
+  }
+  return lost > TUNING.skims;
+}
+
 /** When the way points at the gate, seen from over the plane. */
 function gateAhead(s: Flight, places: readonly PathPoint[]): number | null {
   const { destination: gate, whirlpool } = s.leg;
@@ -85,11 +111,16 @@ function canClear(s: Flight, gateIn: number, climb: Climb): boolean {
       ...{ thrust: true, sling: t < gateIn },
       ...(t >= gateIn - lift && t < gateIn ? climb : {}),
     });
+    const way: PathPoint[] = [];
+    let isOut = false;
     for (const p of flyAhead(s, gateIn + TUNING.out, hands)) {
       if (p.isGas || p.isHit) return false;
       const { high, wide } = spotIn(w, p);
-      if (wide > w.rim) return side * high > 0;
+      if (!isOut && wide > w.rim && side * high <= 0) return false;
+      isOut ||= wide > w.rim;
+      way.push(p);
+      if (wide > TUNING.far * w.rim) break;
     }
-    return false;
+    return isOut && !isSkimming(s, way);
   });
 }
