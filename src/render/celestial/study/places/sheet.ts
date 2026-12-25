@@ -7,6 +7,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   NoBlending,
+  type Object3D,
   OneFactor,
   OneMinusSrcAlphaFactor,
   PlaneGeometry,
@@ -16,6 +17,7 @@ import {
   Vector4,
 } from 'three';
 import noise from '../noise.glsl?raw';
+import starShared from '../star-shared.glsl?raw';
 import volume from '../volume.glsl?raw';
 
 export const value = <T>(v: T): IUniform<T> => ({ value: v });
@@ -24,7 +26,10 @@ export const v3 = (a: readonly [number, number, number]) => new Vector3(...a);
 
 /** Puts the shared noise into a shader. */
 export const withNoise = (frag: string): string =>
-  frag.replace('#include <study_noise>', noise).replace('#include <study_volume>', volume);
+  frag
+    .replace('#include <study_noise>', noise)
+    .replace('#include <study_volume>', volume)
+    .replace('#include <star_shared>', starShared);
 
 /**
  * A sheet over the whole picture that draws something far away for each pixel. The page fills in `uUnproject` and `uPixel`,
@@ -73,3 +78,16 @@ export function setDefines(material: ShaderMaterial, to: Record<string, number |
   material.defines = { ...to };
   material.needsUpdate = true;
 }
+
+/** For `Shown.without`: leaves an object out, or a part of a shader. */
+export const hiding = (o: Object3D) => () => {
+  o.visible = false;
+  return () => {
+    o.visible = true;
+  };
+};
+export const defining = (material: ShaderMaterial, name: string) => () => {
+  const before = { ...material.defines } as Record<string, number | string>;
+  setDefines(material, { ...before, [name]: 1 });
+  return () => setDefines(material, before);
+};

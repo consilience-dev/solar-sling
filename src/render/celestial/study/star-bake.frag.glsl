@@ -8,16 +8,10 @@ in vec2 vAt;
 out vec4 outColor;
 #include <study_noise>
 #include <study_volume>
-vec3 wayOf(vec2 a) {
-  if (uSide == 0) return vec3(1.0, -a.y, -a.x);
-  if (uSide == 1) return vec3(-1.0, -a.y, a.x);
-  if (uSide == 2) return vec3(a.x, 1.0, a.y);
-  if (uSide == 3) return vec3(a.x, -1.0, -a.y);
-  if (uSide == 4) return vec3(a.x, -a.y, 1.0);
-  return vec3(-a.x, -a.y, -1.0);
-}
+#define NO_GRAIN
+#include <star_shared>
 void main() {
-  vec3 p = normalize(wayOf(vAt));
+  vec3 p = normalize(wayOf(vAt, uSide));
   if (uWhat == 0) {
     // The magnetic field: its slope, across which the threads run, and its strength.
     vec4 a = grad(p * 4.3 + 3.0 + uClock * 0.012), b = grad(p * 13.0 + 9.0 + uClock * 0.03);

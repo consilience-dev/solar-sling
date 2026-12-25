@@ -344,7 +344,7 @@ class StarPart implements Part {
     this.own.uStruck.value.set(way.x, way.y, way.z, 1);
   }
 
-  update({ camera, time }: Parameters<Part['update']>[0]): void {
+  update({ camera, time, dt }: Parameters<Part['update']>[0]): void {
     const { view, own, star, other, style, farthest } = this;
     view.look(camera, star.position, star.radius, this.ctx.shared.uResolution.value.y);
     own.across.value = view.across(farthest);
@@ -370,7 +370,7 @@ class StarPart implements Part {
         .multiply(this.spin.makeRotationZ((star.turn * time) % (2 * Math.PI)));
     }
     own.uToGround.value.setFromMatrix4(this.turn).transpose();
-    this.fire?.update(camera, time, this.ctx.shared.uResolution.value.y);
+    this.fire?.update(camera, time, dt, this.ctx.shared.uResolution.value.y);
   }
 
   lightOn(ship: Vector3): LightInfo[] {
