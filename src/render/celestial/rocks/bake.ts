@@ -110,6 +110,7 @@ export function* bakeRocks(
     uDeep: value(new Array<number>(holes).fill(0)),
     uHoleCount: value(0),
     uBroken: value(broken),
+    uRough: value(1),
     uFace: value(0),
     uInner: value(inner),
     uRim: value(rim),
@@ -169,6 +170,7 @@ export function* bakeRocks(
 
   for (const [s, one] of shapes.entries()) {
     shape.uSeed.value = one.seed;
+    shape.uRough.value = one.rough;
     one.cuts.forEach(({ way, at }, i) => void shape.uCuts.value[i]!.set(...way, at));
     read.uStretch.value.set(...one.stretch);
     read.uFirst.value = s * 6;

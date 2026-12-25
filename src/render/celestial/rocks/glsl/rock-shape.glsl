@@ -7,6 +7,7 @@ uniform vec4 uHoles[HOLES]; // the way, and how wide, radians
 uniform float uDeep[HOLES];
 uniform int uHoleCount;
 uniform float uBroken;
+uniform float uRough;
 
 float cornerOf(ivec3 p) {
   uvec3 q = uvec3(p) * uvec3(374761393u, 668265263u, 1274126177u);
@@ -51,7 +52,7 @@ Rock rockAt(vec3 p, float grain) {
     r += (bowl + 0.32 * exp(-t * t)) * uDeep[i] * wide;
     hollow = max(hollow, -bowl * min(1.0, wide * 9.0));
   }
-  float f = 7.0, a = 0.03, ridge = 0.0;
+  float f = 7.0, a = 0.03 * uRough, ridge = 0.0;
   vec3 q = p;
   for (int k = 0; k < 6; k++) {
     ridge += a * (0.55 - abs(lumps(q * f + vec3(float(k) * 9.0, 0, 0))));
@@ -65,7 +66,7 @@ Rock rockAt(vec3 p, float grain) {
       s += a * (0.5 * abs(lumps(q * f)) + 0.25 * lumps(q * f * 1.37 + 5.0));
       q = TURN * q; f *= 2.17; a *= 0.7;
     }
-    r += grain * s;
+    r += grain * uRough * s;
   }
   return Rock(r, ridge, hollow, edge);
 }
