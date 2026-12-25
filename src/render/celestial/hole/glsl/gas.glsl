@@ -28,20 +28,20 @@ vec4 rings(int i, float lr, float turn) {
 vec2 pattern(float r, float turn, float blur) {
   float lr = log(r);
   vec4 broad = rings(0, lr, turn);
-  float clumps = 0.75 * broad.r + 0.45 * broad.g;
+  float clumps = 0.40 * broad.r + 0.24 * broad.g;
   // The clumps push the threads in and out a little, or they would be true circles.
   lr += 0.035 * broad.b / (1.0 + 0.1 * r);
   float fine = 0.0, all = 0.0, w = 1.0;
   for (int i = 1; i < OCTAVES; i++) {
-    float seen = 1.0 - smoothstep(0.35, 0.9, blur * PITCH[i] / r);
+    float seen = 1.0 - smoothstep(0.45, 1.3, blur * PITCH[i] / r);
     if (seen > 0.0) {
       vec4 t = rings(i, lr, turn);
       fine += w * seen * (i == 1 ? t.g : i == 2 ? t.b : t.a);
     }
     all += w;
-    w *= 0.86;
+    w *= 0.95;
   }
-  return vec2(1.15 * fine / all, clumps);
+  return vec2(1.35 * fine / all, clumps);
 }
 
 // Normal curve summed up from the middle.
@@ -66,7 +66,7 @@ vec4 gasBetween(vec3 a, vec3 b, float turnSense, float foot) {
   // Only as much of the piece as lies in the gas blurs it.
   float span = abs(length(b.xy) - length(a.xy)) * min(1.0, 1.6 / max(abs(h.y - h.x), 1e-3));
   float turn = turnSense * atan(p.y, p.x) / 6.2831853;
-  vec2 c = pattern(r, turn, foot + 0.7 * span);
+  vec2 c = pattern(r, turn, foot + 0.4 * span);
   vec3 dir = way / max(len, 1e-6);
   vec3 runs = turnSense * vec3(-p.y, p.x, 0.0) / r;
   float side = 1.0 - 0.34 * dot(runs, dir);

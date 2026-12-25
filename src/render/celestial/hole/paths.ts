@@ -78,9 +78,7 @@ export function makePaths(): Paths {
   for (let j = 0; j < 2 * H; j++) {
     const passes = j < H;
     const b = impactOfRow(j % H, passes);
-    const line = passes
-      ? follow(nearestU(b), 0, (u) => u < 0)
-      : follow(0, 1 / b, (u) => u > 1);
+    const line = passes ? follow(nearestU(b), 0, (u) => u < 0) : follow(0, 1 / b, (u) => u > 1);
     const n = line.length - 1;
     const [last, end] = [line[n - 1]!, line[n]!];
     const goal = passes ? 0 : 1;

@@ -64,7 +64,7 @@ void main() {
   if (first <= 0.0) first += PI;
   // Seen edge on, gas is only as sharp as the pixel is there. The second picture of it is squeezed besides.
   float r1 = 1.0 / max(along(path, first), 0.03), r2 = 1.0 / max(along(path, first + PI), 0.03);
-  float foot1 = min(0.7 * fwidth(r1), 3.0), foot2 = min(0.7 * fwidth(r2), 3.0);
+  float foot1 = min(0.5 * fwidth(r1), 3.0), foot2 = min(0.5 * fwidth(r2), 3.0);
   vec3 light = vec3(0.0);
   float through = 1.0;
   meetJet(path, first - 0.5 * PI, end, light, through);

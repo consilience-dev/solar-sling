@@ -5,7 +5,7 @@ uniform samplerCube uVeilSky;
 
 vec3 starsAt(vec3 d, float freq, float share, float size, float pixel) {
   // A star is never smaller than a pixel, and then as much dimmer.
-  float least = 0.55 * pixel * freq;
+  float least = 0.42 * pixel * freq;
   float s = max(size, least);
   return stars(d, freq, share, s) * (size * size) / (s * s);
 }
