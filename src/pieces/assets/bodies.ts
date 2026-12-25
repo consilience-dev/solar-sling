@@ -83,7 +83,11 @@ const FILES: Readonly<Record<bodies.BodyKind, readonly string[]>> = {
   brownDwarf: [`${LOOKS}/star/`],
   whiteDwarf: [`${LOOKS}/star/`],
   neutronStar: [`${LOOKS}/neutron-star/`, 'render/bodies/neutronstar/'],
-  blackHole: [`${LOOKS}/black-hole/`, 'render/celestial/shared/drawn-hole.ts'],
+  blackHole: [
+    `${LOOKS}/black-hole/`,
+    'render/celestial/hole/',
+    'render/celestial/shared/drawn-hole.ts',
+  ],
   planet: [`${LOOKS}/planet/`, 'render/worlds/looks/', 'render/worlds/world.ts'],
   moon: [`${LOOKS}/planet/`, 'render/worlds/looks/', 'render/worlds/world.ts'],
 };
