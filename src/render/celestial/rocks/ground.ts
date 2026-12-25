@@ -1,7 +1,6 @@
 import {
   type BufferGeometry,
   DynamicDrawUsage,
-  type Frustum,
   InstancedBufferAttribute,
   type InstancedBufferGeometry,
   Mesh,
@@ -34,6 +33,9 @@ const TUNING = {
   /** Relief inside a square, as a share of its width, for the ball that is looked at instead of it. */
   relief: 0.35,
 } as const;
+
+/** Whether a ball in the world can be in the picture. */
+type Sees = (ball: Sphere) => boolean;
 
 interface Square {
   /** Its middle, for a rock of size 1, and the radius of a ball round it. */
@@ -87,7 +89,7 @@ export class Ground {
     eye: Vector3,
     perRadian: number,
     px: number,
-    cone: Frustum | null,
+    sees: Sees | null,
   ): void {
     const { local, back } = this;
     const side = (place.size * Math.PI) / 2 / this.fine;
@@ -97,7 +99,7 @@ export class Ground {
     this.material.uniforms.uReach!.value = reach;
     const near = reach / place.size;
     const whole = this.fine / PATCH;
-    for (let face = 0; face < 6; face++) this.look(row, place, face, 0, 0, whole, near, cone);
+    for (let face = 0; face < 6; face++) this.look(row, place, face, 0, 0, whole, near, sees);
   }
 
   /** One square, `step` corners of the finest net for each one of its own; or, if the eye is near, its four quarters. */
@@ -109,14 +111,14 @@ export class Ground {
     y: number,
     step: number,
     near: number,
-    cone: Frustum | null,
+    sees: Sees | null,
   ): void {
     const { middle, radius } = this.square(face, x, y, step);
-    if (cone) {
+    if (sees) {
       const { center } = this.ball;
       center.copy(middle).applyQuaternion(place.turn).multiplyScalar(place.size).add(place.at);
       this.ball.radius = radius * place.size;
-      if (!cone.intersectsSphere(this.ball)) return;
+      if (!sees(this.ball)) return;
     }
     const off = this.local.distanceTo(middle) - radius;
     if (step > 1 && off < near * step * 0.5) {
@@ -128,7 +130,7 @@ export class Ground {
         [0, 1],
         [1, 1],
       ] as const)
-        this.look(row, place, face, x + i * by, y + j * by, half, near, cone);
+        this.look(row, place, face, x + i * by, y + j * by, half, near, sees);
       return;
     }
     if (this.count >= TUNING.most) return;
