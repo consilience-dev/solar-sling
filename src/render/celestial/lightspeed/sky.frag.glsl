@@ -1,0 +1,98 @@
+precision highp float;
+precision highp int;
+// The sky near light speed: all that is ahead crowds into a blue bubble, with a rainbow round it, red gas outside and
+// then black. Clouds and dust are painted once, by bake-*.frag.glsl, and only looked up and moved here.
+uniform mat4 uUnproject;
+uniform vec3 uAhead, uSide, uOver;  // the way of the ship, and two directions square to it
+uniform float uStretch, uRing;
+uniform float uCover, uRainbow, uBubble, uCloud;
+uniform float uPush;                // -1 braking hard .. 1 speeding up hard
+uniform vec4 uFlow;                 // two copies of the clouds that drift past: how far each is, and its weight
+uniform vec2 uRise;                 // how far the two layers of the ring's dust have moved outward
+uniform samplerCube uSky;
+uniform sampler2D uDust;
+in vec2 vAt;
+out vec4 outColor;
+
+const float TAU = 6.2831853;
+
+vec3 rainbow(float t) {
+  vec4 a = (vec4(t) - vec4(0.08, 0.25, 0.43, 0.60)) / vec4(0.13, 0.12, 0.10, 0.10);
+  vec2 b = (vec2(t) - vec2(0.78, 0.98)) / vec2(0.12, 0.16);
+  a = exp(-a * a); b = exp(-b * b);
+  return a.x * vec3(0.35, 0.10, 1.10) + a.y * vec3(0.05, 0.45, 1.20) + a.z * vec3(0.05, 0.95, 0.55)
+    + a.w * vec3(1.15, 0.90, 0.15) + b.x * vec3(1.30, 0.42, 0.06) + b.y * vec3(0.95, 0.05, 0.05);
+}
+
+// A direction from the tangent of half its angle to the way ahead, and the way round.
+vec3 place(float slow, vec2 turn) {
+  float s = slow * slow;
+  return (uAhead * (1.0 - s) + (uSide * turn.x + uOver * turn.y) * 2.0 * slow) / (1.0 + s);
+}
+
+vec3 clouds(vec3 a, vec3 ax, vec3 ay, vec3 b, vec3 bx, vec3 by) {
+  // Two copies, each of which fades before it has moved so far that it looks drawn out.
+  vec3 one = textureGrad(uSky, a, ax, ay).rgb, two = textureGrad(uSky, b, bx, by).rgb;
+  return one * one * uFlow.z + two * two * uFlow.w;
+}
+
+void main() {
+  vec4 far = uUnproject * vec4(vAt, 1.0, 1.0);
+  vec3 d = normalize(far.xyz / far.w);
+  float along = dot(d, uAhead);
+  vec2 off = vec2(dot(d, uSide), dot(d, uOver));
+  float wide = max(length(off), 1e-5);
+  vec2 turn = off / wide;
+  float a = atan(wide, along), x = a / uRing;
+  float slow = wide / max(1.0 + along, 1e-4);
+  // Where each point of the sky would be seen at rest. Lookups need the slopes, and those exist only outside of branches.
+  float rest = slow * uStretch;
+  vec3 home1 = place(rest * uFlow.x, turn), home2 = place(rest * uFlow.y, turn);
+  vec3 h1x = dFdx(home1), h1y = dFdy(home1), h2x = dFdx(home2), h2y = dFdy(home2);
+  vec2 tx = dFdx(turn), ty = dFdy(turn);
+  // The clouds outside are nearer, and follow at half the pace.
+  float near = slow * sqrt(uStretch / 3.41);
+  vec3 gas1 = place(near * uFlow.x, turn), gas2 = place(near * uFlow.y, turn);
+  vec3 g1x = dFdx(gas1), g1y = dFdy(gas1), g2x = dFdx(gas2), g2y = dFdy(gas2);
+  float ax = dFdx(a), ay = dFdy(a);
+
+  vec3 c = vec3(0.0012, 0.0016, 0.004);
+  vec3 blue = vec3(0.30, 0.58, 1.35);
+  float push = max(uPush, 0.0), fast = 1.0 + 0.5 * push;
+  float inside = 1.0 - smoothstep(0.80, 1.02, x);
+  if (inside > 0.0) {
+    // Ahead: a white heart, a glow that thins out, and the clouds of the far sky shone into blue.
+    c += vec3(1.0, 1.15, 1.35) * 2.6 * fast * exp(-pow(x / (0.085 * (1.0 + 0.25 * uPush)), 1.3));
+    c += blue * fast * (0.75 * exp(-x * 5.2) + 0.10 * exp(-x * 1.9)) * inside;
+    float veil = clouds(home1, h1x, h1y, home2, h2x, h2y).b * 1.5;
+    c += blue * vec3(0.55, 0.8, 1.0) * veil * 0.42 * inside * (0.35 + 1.2 * exp(-x * 2.0));
+  }
+  if (x > 0.62 && x < 1.5) {
+    float round = atan(turn.y, turn.x) / TAU;
+    vec2 ux = vec2((turn.x * tx.y - turn.y * tx.x) / TAU, ax * 11.0 / 8.0);
+    vec2 uy = vec2((turn.x * ty.y - turn.y * ty.x) / TAU, ay * 11.0 / 8.0);
+    vec2 uv = vec2(round, a * 11.0 / 8.0);
+    // A slow layer bends the quick one, so the dust boils and does not slide past as one piece.
+    vec4 slowly = textureGrad(uDust, uv - vec2(0.31, uRise.x), ux, uy);
+    vec2 bend = vec2(0.010, 0.05) * (slowly.gw - 0.5);
+    vec4 dusty = textureGrad(uDust, uv + bend - vec2(0.0, uRise.y), ux, uy);
+    float heaps = (dusty.g - 0.5) / 0.8, edge = (slowly.a - 0.5) / 0.8, dust = dusty.r * 1.1;
+    float uneven = 0.55 + 0.75 * slowly.b;
+    // Pushing lifts the ring's edge like a flame that is blown on.
+    float t = (x - 0.86 + 0.022 * heaps + 0.035 * edge) / (0.21 * (1.0 + 0.25 * push));
+    float body = (t - 0.55) / 0.52;
+    body = exp(-body * body);
+    vec3 gold = mix(vec3(0.9, 0.85, 0.95), mix(vec3(1.25, 0.80, 0.42), vec3(0.95, 0.22, 0.08), smoothstep(0.45, 1.0, t)), smoothstep(0.0, 0.5, t));
+    c += mix(rainbow(t), gold, 0.42) * body * uneven * (0.22 + 1.5 * dust * dust + 0.9 * max(heaps, 0.0)) * 0.80 * uRainbow * (1.0 + 0.6 * push);
+    // The skin of the bubble: a thin line of light, and a glow that gathers inside it.
+    float skin = x - 0.80 - 0.010 * edge, line = skin / 0.008;
+    c += vec3(0.45, 0.85, 1.6) * uBubble * (0.55 * exp(-line * line) + (skin < 0.0 ? 0.20 * exp(skin * 14.0) : 0.0)) * (0.35 + 0.65 * uneven);
+  }
+  float gone = uCloud * smoothstep(0.98, 1.35, x) * exp(-max(x - 1.15, 0.0) * 1.35);
+  if (gone > 0.001) {
+    // Outside: fine red gas that thins into black.
+    vec3 gas = clouds(gas1, g1x, g1y, gas2, g2x, g2y) * 3.0;
+    c += 0.62 * gone * (vec3(0.80, 0.07, 0.07) * gas.r + vec3(1.2, 0.36, 0.16) * gas.g);
+  }
+  outColor = vec4(c * uCover, uCover);
+}
