@@ -181,6 +181,40 @@ describe('the hold in the bowl', () => {
     expect(lowest({ yaw: 1 })).toBeLessThan(lowest({}) - 20);
   });
 
+  it('does not turn the ship at once with a stick that is still held when it lets go', () => {
+    const turned = (after: Hands) => {
+      const { s } = fly(
+        (one) => (one.seconds < 0.3 ? holds({ pitch: 1 })(one) : { thrust: true, ...after }),
+        0.8,
+        {},
+        beside(60, 600),
+      );
+      return dot(s.nose, w.normal);
+    };
+    const lean = turned({});
+    expect(lean).toBeGreaterThan(0.7);
+    // Half a second too long: the nose has moved on, and does not go over the top.
+    const s = fly(
+      (one) => (one.seconds < 0.3 ? holds({ pitch: 1 })(one) : { pitch: 1, thrust: true }),
+      0.65,
+      {},
+      beside(60, 600),
+    ).s;
+    const ahead = dot(s.nose, [s.vx, s.vy, s.vz]) / speedOf(s);
+    expect(ahead).toBeGreaterThan(0);
+    // A stick that has been to its middle turns it as ever.
+    const free = fly(
+      (one) =>
+        one.seconds < 0.3
+          ? holds({ pitch: 1 })(one)
+          : { pitch: one.seconds < 0.32 ? 0 : 1, thrust: true },
+      0.65,
+      {},
+      beside(60, 600),
+    ).s;
+    expect(dot(free.nose, s.nose)).toBeLessThan(0.9);
+  });
+
   it('is a groove: the field pulls the ship back to the plane, and too far off it lets go', () => {
     const { log } = fly(holds(), 2, {}, beside(60, 600, 10));
     const highs = log.map(({ high }) => high);
@@ -260,11 +294,26 @@ describe('the whirlpool', () => {
 });
 
 describe('a flight through the bowl', () => {
-  it('passes about 60 cu over the face with hands off, unhurt, and the gate stays shut', () => {
+  it('has to be levelled: the button alone does not keep the star', () => {
+    const { of, s } = fly(({ seconds }) => ({ sling: seconds > 2.4, thrust: true }), 4.4);
+    expect(s.hold).toBeNull();
+    expect(of('slingEnd').every(({ cause }) => cause === 'parted')).toBe(true);
+    // A short pull of the nose does it, anywhere in most of a second.
+    for (const at of [1.6, 1.9, 2.2]) {
+      const pull = (one: Flight): Hands => ({
+        ...(one.seconds < at || one.hold ? {} : lean(one, one.seconds < at + 0.2 ? 1 : 0)),
+        ...{ sling: one.seconds > 2.4, thrust: one.seconds > at },
+      });
+      expect(fly(pull, 4.4).s.hold).not.toBeNull();
+    }
+  });
+
+  it('passes close over the face with hands off, below the groove, and the gate stays shut', () => {
     const { log, of, s } = fly(() => ({}), 7);
     const lowest = log.reduce((a, b) => (b.over < a.over ? b : a));
-    expect(Math.abs(lowest.over - 60)).toBeLessThan(8);
-    expect(Math.abs(lowest.high)).toBeLessThan(8);
+    expect(lowest.over).toBeGreaterThan(30);
+    expect(lowest.over).toBeLessThan(70);
+    expect(lowest.high).toBeLessThan(-10);
     expect(of('hit')).toHaveLength(0);
     expect(s.charge).toBeLessThan(0.95);
   });

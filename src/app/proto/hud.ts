@@ -256,8 +256,9 @@ const SYSTEM_LEADS: Readonly<
     `At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
   'The Bowl': (sling, _, side) =>
-    `Drop into the clear bowl and level out on the blue ring beside the star. Hold ${sling} there: the star swings you round. ` +
-    `Lift the nose, let go, and climb out over the rim to the gate on the ${side}. The glowing middle of the whirlpool wrecks a ship.`,
+    'You come in too steep: lift the nose and burn until the scale beside the ship says ON THE RING. ' +
+    `Hold ${sling} and the star swings you round. To leave, steer toward the arrow until the rim is clear, ` +
+    `and let go when the white mark is on the gate, on the ${side}. The glowing middle of the whirlpool wrecks a ship.`,
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */

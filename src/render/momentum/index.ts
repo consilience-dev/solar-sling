@@ -35,6 +35,7 @@ import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
 import { Giants } from './giants';
+import type { GrooveSign } from './groove-sign';
 import { GuideLine } from './guide';
 import { Haze } from './haze';
 import type { HeldWay } from './held-way';
@@ -122,6 +123,8 @@ export interface FlightView extends SceneSource {
   setAim(aim: Aim | null): void;
   /** The way with the sling held on, drawn in place of the next quarter of its circle until the next call. */
   setHeld(way: HeldWay | null): void;
+  /** How the ship lies to the plane where a star can hold it, beside the ship until the next call. */
+  setGroove(sign: GrooveSign | null): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -206,6 +209,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let sawAt: number | null | undefined;
   let landing: Landing | null = null;
   let aim: Aim | null = null;
+  let groove: GrooveSign | null = null;
   let held: HeldWay | null = null;
   let told: Approach = null;
   let edgeRush = true;
@@ -526,6 +530,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.landing = landing;
       hud.ringAim = aim;
       hud.held = held;
+      hud.groove = groove;
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
@@ -557,7 +562,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.shell.settle();
       parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = landing = aim = held = told = null;
+      lock = skyW = landing = aim = held = groove = told = null;
     },
 
     bodies() {
@@ -579,6 +584,9 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setHeld(next) {
       held = next;
+    },
+    setGroove(next) {
+      groove = next;
     },
     setShips(ships) {
       others = ships;

@@ -1,6 +1,7 @@
 import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
+import type { GrooveSign } from '@/render/momentum/groove-sign';
 import type { HeldWay } from '@/render/momentum/held-way';
 import type { momentum } from '@/sim';
 import type { RingAim } from '@/sim/map';
@@ -64,9 +65,11 @@ export interface FlightView {
   /** How the ship comes to the ring that is marked: on the way through, still able to, or too fast. */
   setApproach(state: Approach | null): void;
   /** Where the ship crosses the plane of a ring with hands off: it is drawn there. `ring` is as for `setLock`. */
-  setAim(aim: (RingAim & { ring: number }) | null): void;
+  setAim(aim: (RingAim & { ring: number; isBlocked?: boolean }) | null): void;
   /** The way with the sling held on, for a page whose sling holds at full speed: drawn in place of the quarter turn. */
   setHeld(way: HeldWay | null): void;
+  /** How the ship lies to the plane where a star can hold it. */
+  setGroove(sign: GrooveSign | null): void;
   /** What the ship will do at the surface that it is about to meet, or null. */
   setLanding(landing: momentum.Landing | null): void;
   /** The marker of the ship's drift warns, or not. */

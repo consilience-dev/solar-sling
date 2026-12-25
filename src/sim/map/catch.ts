@@ -59,6 +59,11 @@ const TUNING = {
   lean: 70,
   /** How fast the ship comes round to its way, level with the plane, 1/s. */
   turns: 12,
+  /**
+   * In the hold the stick leans the nose, and after it the same stick turns the ship. One that is still held then does
+   * nothing for so long, and all of it so long after that, s, unless it goes back to its middle first: within this share.
+   */
+  eases: { wait: 0.2, grows: 0.4, middle: 0.1 },
 };
 
 /** A push that leans farther off the star than 60 degrees is reckoned as one that leans so far. */
@@ -176,7 +181,7 @@ export function gripGroove(
   if (!sling) {
     if (s.hold) letGo(s, 'release', tell);
     s.holdSpent = s.holdWaits = false;
-    return input;
+    return eased(s, input);
   }
   const now = seen(s, w);
   if (isPressed && !s.sling && isAtBowl(w, now)) s.holdWaits = s.holdSpent = true;
@@ -196,9 +201,38 @@ export function gripGroove(
   if (s.hold && input.dodge && !s.dodgeWasDown) letGo(s, 'dodge', tell);
   if (s.hold) foldKeel(s, 2 * STEP_SECONDS);
   // One press is one throw: after the hold has ended the line stays in until the button is up.
-  if (!s.holdSpent) return input;
-  return s.hold ? { ...input, sling: false, pitch: 0, yaw: 0 } : { ...input, sling: false };
+  if (!s.holdSpent) return eased(s, input);
+  if (s.hold) return { ...input, sling: false, pitch: 0, yaw: 0 };
+  return { ...eased(s, input), sling: false };
 }
+
+/** The hands just after a hold: a stick that is still where it led the ship turns it little by little. */
+function eased(s: Visitor, input: ShipInput): ShipInput {
+  const left = s.stickEases ?? 0;
+  if (left <= 0) return input;
+  const { wait, grows, middle } = TUNING.eases;
+  const { pitch, yaw, dodge } = input;
+  const isMiddle = Math.abs(pitch) < middle && Math.abs(yaw) < middle;
+  s.stickEases = isMiddle || dodge ? 0 : left - STEP_SECONDS;
+  if (s.stickEases <= 0) return input;
+  const share = clamp(1 - left / grows, 0, 1);
+  return left > wait + grows ? input : { ...input, pitch: pitch * share, yaw: yaw * share };
+}
+
+/** What a groove does with a ship that is let into it so far off the plane, cu, and moves off it so fast, cu/s: how far off it bobs, cu. */
+export function bobOf(s: Visitor, high: number, lifts: number): number {
+  const { whirlpool: w } = s.leg;
+  if (!w) return Math.abs(high);
+  const now = seen(s, w);
+  const { pass, speed } = now;
+  const needed = (speed * speed) / pass - w.mass / (pass * pass);
+  const push = Math.min(needed, mostAt(w, pass, s.tuning.slingPull));
+  const back = (TUNING.back * push) / pass;
+  return back > 0 ? Math.sqrt(high * high + (lifts * lifts) / back) : Number.POSITIVE_INFINITY;
+}
+
+/** So far off the plane the star holds a ship, cu. */
+export const GROOVE_HIGH = TUNING.high;
 
 /**
  * How far from the axis the lowest circle is that the line can carry at this speed, cu, or null when there is none. The
@@ -289,6 +323,7 @@ export function roundBowl(
   hold.amps = force / (TUNING.perAmp * fieldAt(w, wide) * Math.max(hold.bow, TUNING.shallow));
   hold.slows = slowsAt(w, wide, speed, force);
   s.slingSeconds += dt;
+  s.stickEases = TUNING.eases.wait + TUNING.eases.grows;
   const level = (back * force * high) / wide;
   const left = Math.max(0, speed - hold.slows * dt);
   pushShip(s, (v) => {

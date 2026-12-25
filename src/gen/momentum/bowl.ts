@@ -18,10 +18,11 @@ const TUNING = {
   /** Where the star's gas runs down the field to its face: the middle of a bright band, degrees from the plane. */
   caps: 52,
   /**
-   * The ship comes in at this speed, cu/s, down onto the plane at this angle, degrees, and would reach it after so many cu,
-   * so far beside the middle of the star. Hands off, the star's pull then takes it 60 cu over the face.
+   * The ship comes in at this speed, cu/s, down onto the plane at this angle, degrees, with the middle of the star so far
+   * ahead and aside, cu. Hands off, the pull of the star takes it close over the face, but its way crosses the plane so many cu
+   * before the star and it falls out of the groove: it has to be levelled. A short pull anywhere within a second does it.
    */
-  start: { speed: 600, down: 6, far: 1800, aside: 319 },
+  start: { speed: 600, down: 7, far: 1800, aside: 322, before: 100 },
   /** From the middle of the star: across the way in, along it, and over the plane. The way out faces across. */
   gate: { across: 1250, along: 400, high: 290, radius: 210 },
   /** s */
@@ -46,7 +47,8 @@ export function makeBowl(): BowlMap {
   // The ship starts at 0 along +z, so it is the plane that is tilted. It never leans to the side.
   const normal: Vec = [0, cos(down), -sin(down)];
   const ahead: Vec = [0, sin(down), cos(down)];
-  const middle: Vec = [start.aside, 0, start.far];
+  const on = start.before;
+  const middle: Vec = [start.aside, ahead[1] * on, start.far - on + ahead[2] * on];
   const at = (across: number, along: number, high: number): Vec => [
     middle[0] + across,
     middle[1] + ahead[1] * along + normal[1] * high,
@@ -62,7 +64,7 @@ export function makeBowl(): BowlMap {
   const { radius } = star;
   return {
     id: 'bowl',
-    version: 1,
+    version: 2,
     seed: 0,
     length: start.far,
     par: TUNING.par,

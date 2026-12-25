@@ -10,13 +10,13 @@ describe('the bowl', () => {
     expect(makeBowl()).toEqual(leg);
   });
 
-  it('starts over the thin gas, 6 degrees over the plane, with the star ahead', () => {
+  it('starts over the thin gas, 7 degrees over the plane, with the star ahead', () => {
     const start = { x: 0, y: 0, z: 0 };
     const { high, wide } = map.spotIn(w, start);
-    expect(Math.abs(Math.atan2(high, w.z) - (6 * Math.PI) / 180)).toBeLessThan(0.01);
+    expect(Math.abs(Math.atan2(high, w.z) - (7 * Math.PI) / 180)).toBeLessThan(0.01);
     expect(wide).toBeGreaterThan(2 * w.rim);
     // So thin that it does as good as nothing to the ship.
-    expect(map.layerAt(w, start)?.density ?? 0).toBeLessThan(1e-6);
+    expect(map.layerAt(w, start)?.density ?? 0).toBeLessThan(2e-6);
   });
 
   it('has a clear bowl round the star, and a middle that no hull survives beyond its rim', () => {

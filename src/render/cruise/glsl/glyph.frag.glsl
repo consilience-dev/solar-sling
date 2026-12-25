@@ -142,6 +142,8 @@ void draw() {
     float head = max(beside - 0.72 * along, along - 0.2) * 0.8;
     d = min(shaft, head);
   }
+  // A level stroke. k = its line, px.
+  if (id == 19) d = box(p, vec2(0.9, 0.5 * k / vPx));
   float px = d * vPx;
   float a = max(1.0 - smoothstep(-0.6, 0.6, px), fill);
   // A thin dark edge keeps icons readable on bright clouds.

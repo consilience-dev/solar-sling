@@ -6,6 +6,7 @@ import type { AheadRims, TakenKind } from './ahead';
 import { AIM_DIM, type Aim, drawAim } from './aim';
 import type { ApproachRim } from './approach';
 import { ChargeDial, flowWords } from './charge-dial';
+import { drawGroove, type GrooveSign } from './groove-sign';
 import { drawHeld, type HeldWay } from './held-way';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
@@ -87,6 +88,8 @@ const TUNING = {
    * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
    */
   held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
+  /** So near its top speed, cu/s, a burning ship keeps its speed. */
+  top: { near: 3 },
   /** A shut gate says how far the charge is, in the same whole hundredths as the gauge, so many radii or px over its middle. */
   shut: { above: 1.5, px: 62, line: 30 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
@@ -476,6 +479,8 @@ export class FlightHud {
   /** Where the ship crosses the plane of the next ring. */
   ringAim: Aim | null = null;
   held: HeldWay | null = null;
+  /** How the ship lies to the plane where a star can hold it. */
+  groove: GrooveSign | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -559,6 +564,11 @@ export class FlightHud {
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
+    if (this.groove) drawGroove(this.groove, pose, camera, this.own, this.labels);
+    // Over the engine's own ceiling, or at it, nothing is lost that the engine would have kept.
+    const speed = Math.hypot(s.vx, s.vy, s.vz);
+    const isFull = s.thrusting && speed > momentum.FLIGHT_TUNING.topSpeed - TUNING.top.near;
+    this.dial.losing = isFull ? 0 : -this.rate;
     this.dial.draw(leg, s, pose.position, camera, dt, this.own, this.labels);
     this.labels.end();
     this.marks.end();

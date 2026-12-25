@@ -221,6 +221,8 @@ export interface Visitor extends Ship {
   holdSpent: boolean;
   /** The button is down a little before the star is in reach, and takes it there. */
   holdWaits: boolean;
+  /** A stick that led the ship in a bowl's hold does not turn it at once when that ends: until then, s. */
+  stickEases?: number;
   /** Where it ran into things, the latest last. No rule of the flight reads them. */
   scars: readonly Scar[];
 }

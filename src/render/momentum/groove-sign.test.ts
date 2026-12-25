@@ -1,0 +1,55 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { expect, it } from 'vitest';
+import { Glyph, type Marks } from '../cruise/marks';
+import { drawGroove, type GrooveSign, grooveWords, onScale } from './groove-sign';
+import type { Labels } from './labels';
+
+const base: GrooveSign = {
+  ...{ high: 30, next: 5, reach: 20, verdict: 'steep', crosses: [0, 0, 100], normal: [0, 1, 0] },
+  ...{ isClear: null, stick: null },
+};
+
+function drawn(sign: Partial<GrooveSign>) {
+  const glyphs: { id: number; x: number; y: number; turn: number }[] = [];
+  const words: string[] = [];
+  const hoops: number[] = [];
+  const marks = {
+    glyph: (...a: number[]) => glyphs.push({ id: a[0]!, x: a[1]!, y: a[2]!, turn: a[11] ?? 0 }),
+    hoop: (...a: number[]) => hoops.push(a[2]!),
+  } as unknown as Marks;
+  const labels = { add: (text: string) => words.push(text) } as unknown as Labels;
+  const camera = new PerspectiveCamera();
+  drawGroove({ ...base, ...sign }, { position: new Vector3(0, 0, -30) }, camera, marks, labels);
+  return { glyphs, words, hoops };
+}
+
+it('has the groove in the middle of its scale, and keeps a ship far off it on the scale', () => {
+  expect(onScale(0, 20)).toBe(0);
+  expect(onScale(-20, 20)).toBeCloseTo(-onScale(20, 20), 9);
+  expect(onScale(40, 20)).toBeGreaterThan(onScale(20, 20));
+  expect(onScale(900, 20)).toBe(onScale(9000, 20));
+});
+
+it('says in words how the ship comes to the ring, and once it is held only whether the rim is clear', () => {
+  expect(grooveWords(base)).toEqual({ text: 'TOO STEEP', isGood: false });
+  expect(grooveWords({ verdict: 'in', isClear: null }).isGood).toBe(true);
+  expect(grooveWords({ verdict: 'high', isClear: true })).toEqual({
+    text: 'RIM CLEAR',
+    isGood: true,
+  });
+  expect(grooveWords({ verdict: 'in', isClear: false }).isGood).toBe(false);
+});
+
+it('marks where the way goes through the plane, and points the stick', () => {
+  // Leg axes: z runs the other way in the picture.
+  expect(drawn({}).hoops).toEqual([-100]);
+  const arrow = (stick: GrooveSign['stick']) =>
+    drawn({ stick, isClear: false }).glyphs.find(({ id }) => id === Glyph.Arrow);
+  expect(arrow(null)).toBeUndefined();
+  const down = arrow({ right: 0, up: -1 })!;
+  expect(down.y).toBeLessThan(-5);
+  expect(Math.abs(down.turn)).toBeCloseTo(Math.PI, 6);
+  const right = arrow({ right: 1, up: 0 })!;
+  expect(right.x).toBeGreaterThan(5);
+  expect(right.turn).toBeCloseTo(-Math.PI / 2, 6);
+});

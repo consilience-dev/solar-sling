@@ -20,10 +20,10 @@ const TUNING = {
    */
   flow: { seconds: 0.6, round: 5, gain: 2.6, widthPx: 13, down: 0.52, apart: 0.4, scale: 1.7 },
   /**
-   * The speed that the hold takes: outside the ring, back from its top against the clock, a turn for so many cu/s². An
-   * engine full on makes up for a quarter of a turn.
+   * The speed that a ship truly loses in a hold that costs speed: a bite back from the end of the charge, a turn for so
+   * many cu/s². Less than `least` is no news: the engine makes up for what the hold takes.
    */
-  speed: { turn: 480, out: 1.13, widthPx: 8, round: 5, aside: 0.3 },
+  speed: { turn: 480, least: 20, round: 5, aside: 0.3 },
   /** The words stand to the right of the ring, so far out and up in shares of its radius, and so large. */
   words: { out: 1.4, up: 0.62, scale: 2.4 },
   /** As the gate opens a second ring runs outward to so many times the size, and the words stand, s. */
@@ -68,7 +68,10 @@ export function flowOf({
 }
 
 /** The same in words: hundredths of a charge a second, rounded, so that they can be read. */
-export function flowWords({ light, hold }: Readonly<Pick<Flying, 'light' | 'hold'>>): {
+export function flowWords(
+  { light, hold }: Readonly<Pick<Flying, 'light' | 'hold'>>,
+  losing = 0,
+): {
   gives: string;
   takes: string | null;
   slows: string | null;
@@ -79,7 +82,7 @@ export function flowWords({ light, hold }: Readonly<Pick<Flying, 'light' | 'hold
   const { round } = TUNING.flow;
   const near = (rate: number) => round * Math.round((100 * rate) / round);
   const { round: step } = TUNING.speed;
-  const slows = step * Math.round((hold.slows ?? 0) / step);
+  const slows = step * Math.round(lossOf(hold, losing) / step);
   const net = near(light - hold.cost);
   const sign = net > 0 ? '+' : net < 0 ? '-' : '';
   return {
@@ -91,9 +94,19 @@ export function flowWords({ light, hold }: Readonly<Pick<Flying, 'light' | 'hold
   };
 }
 
-/** How much of a turn the speed takes that the hold costs. */
-export const slowed = ({ hold }: Readonly<Pick<Flying, 'hold'>>): number =>
-  clamp01((hold?.slows ?? 0) / TUNING.speed.turn);
+/** What a ship loses of its speed in a hold that costs speed, cu/s², when the engine does not make up for that. */
+const lossOf = (hold: Flying['hold'], losing: number): number =>
+  hold?.slows !== undefined && losing >= TUNING.speed.least ? losing : 0;
+
+/** The same as a bite back from the end of the charge, which is as long as there is charge. */
+export function slowed(
+  { charge, hold }: Readonly<Pick<Flying, 'charge' | 'hold'>>,
+  losing: number,
+): Piece {
+  const head = charge >= 1 ? charge % 1 : charge;
+  const fill = Math.min(head, lossOf(hold, losing) / TUNING.speed.turn);
+  return { from: head - fill, fill };
+}
 
 /** How plainly the ring stands round the ship, 0 to 1. */
 export function dialShown({ charge, light }: Readonly<Charging>): number {
@@ -117,6 +130,8 @@ export function dialWords(
 
 /** The charge of the ship where the pilot looks: round the ship itself. */
 export class ChargeDial {
+  /** How fast the ship loses speed, cu/s². */
+  losing = 0;
   private openFor = Number.POSITIVE_INFINITY;
   private was = Number.POSITIVE_INFINITY;
   private readonly at = new Vector3();
@@ -168,12 +183,7 @@ export class ChargeDial {
         marks.hoop(x, y, z, radius, color, gain, 1, style);
       };
       piece(flow.piece, flow.pays ? GIVES : TAKES);
-      const fill = slowed(s);
-      if (fill > 0)
-        marks.hoop(x, y, z, radius * TUNING.speed.out, TAKES, gain, 1, {
-          ...{ widthPx: TUNING.speed.widthPx, dashes: 1, fill, billboard: true },
-          turn: turnOf(fill, -fill),
-        });
+      piece(slowed(s, this.losing), TAKES);
     }
     for (let i = 0; i < open.rings; i++) {
       const k = (this.openFor - i * open.apart) / open.seconds;
@@ -183,7 +193,7 @@ export class ChargeDial {
       marks.hoop(x, y, z, size, GAME_COLORS.gain, 5 * (1 - k) + 1, 1 - k, style);
     }
     const says = dialWords(s, this.openFor);
-    const rates = flowWords(s);
+    const rates = flowWords(s, this.losing);
     if (!says && !rates) return;
     const { at, aside, up } = this;
     aside.setFromMatrixColumn(camera.matrixWorld, 0);

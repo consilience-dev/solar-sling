@@ -1,5 +1,6 @@
 import '@/ui/fonts';
 import './proto.css';
+import type { GrooveSign } from '@/render/momentum/groove-sign';
 import { ghosts, momentum } from '@/sim';
 import { isStarAhead, type RingAim } from '@/sim/map';
 import type { ResultData } from '@/ui/race';
@@ -66,11 +67,12 @@ import {
 import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
+import { grooveLine, grooveOf } from './groove';
 import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
-import { bowlLine, HeldAhead, holdOf, loopOf } from './loop';
+import { HeldAhead, holdOf, loopOf } from './loop';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
@@ -341,6 +343,8 @@ class Page {
   /** This course is flown with the sling of the test page. */
   private isTest = false;
   private readonly heldAhead = new HeldAhead();
+  /** How the ship lies to the ring of a fed star. */
+  private groove: GrooveSign | null = null;
   /** The other ships, and the best on each course since the page was opened. */
   private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
   /** The course of this flight. */
@@ -772,6 +776,7 @@ class Page {
       this.view.setApproach(null);
       this.view.setAim(null);
       this.view.setHeld(null);
+      this.view.setGroove(null);
       // It is the teacher of the glide, and so belongs to the showing.
       this.view.setLanding(this.lessons.current ? momentum.landingAhead(flight) : null);
       this.view.setAhead(this.ahead.taken);
@@ -875,7 +880,15 @@ class Page {
     const next = hasRing ? index : GATE;
     const hasAim = isFlying && !this.loading && !isFreeFlight(leg) && !this.lessons.hasPushMark;
     this.aim = hasAim ? ahead.aimAt(this.flight, hasRing ? ring : leg.destination) : null;
-    this.view.setAim(this.aim && { ...this.aim, ring: next });
+    const rim = leg.whirlpool && isFlying ? ahead.whirlpoolIn(this.flight) : null;
+    this.view.setAim(this.aim && { ...this.aim, ring: next, isBlocked: rim !== null });
+    this.groove =
+      leg.whirlpool && isFlying && !this.loading
+        ? grooveOf(this.flight, ahead.wayOf(this.flight), rim !== null, {
+            invertPitch: this.settings.invertPitch,
+          })
+        : null;
+    this.view.setGroove(this.groove);
     this.heldAhead.update(this.isTest && isFlying && !this.loading ? this.flight : null, dt);
     this.view.setHeld(this.heldAhead.way);
   }
@@ -886,7 +899,7 @@ class Page {
     const { hold, sling, outcome, t, mist, leg } = this.flight;
     if (!this.flying || outcome !== null) return null;
     const calm = (words: string) => ({ words, isAlarm: false });
-    const inBowl = leg.whirlpool ? bowlLine(this.flight) : null;
+    const inBowl = leg.whirlpool ? grooveLine(this.flight, this.groove) : null;
     if (inBowl) return calm(inBowl.replace('SLING', this.hud.slingName()));
     const rim = leg.whirlpool && !sling ? this.ahead.whirlpoolIn(this.flight) : null;
     if (!hold && rim !== null && rim < TUNING.gripTold)
@@ -909,10 +922,17 @@ class Page {
         isAlarm: true,
       };
     }
-    if (hold?.isSliding) return calm('Too fast to hold this low');
     const ends = way?.endsIn ?? null;
+    const isClear = hold ? this.groove?.isClear : null;
+    // Whoever is on the way out lets the star go, and need not be told that it will.
+    if (isClear && (ends === null || why === 'high') && !this.isShutOut())
+      return calm('The rim is clear. Let go when the white mark is on the gate');
     if (ends === null || ends > TUNING.gripTold) {
-      if (hold && rim !== null) return calm('Let go now and you hit the rim. Lift the nose first');
+      if (hold?.isSliding) return calm('Too fast to hold this low');
+      if (isClear === false)
+        return calm(
+          `To leave: ${this.controls.device === 'pad' ? 'stick' : 'steer'} toward the arrow until the rim is clear`,
+        );
       return hold && this.isShutOut() ? calm('Let go now and the gate is still shut') : null;
     }
     if (isStar) return calm(`The star lets go in ${ends.toFixed(1)} s. ${LETS_GO[why ?? 'far']}`);

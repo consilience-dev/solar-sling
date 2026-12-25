@@ -134,11 +134,22 @@ it('writes it beside the charge, and goes on for a second one', () => {
   expect(flowWords({ light: 0.2, hold: taking(0.4) })!.net).toBe('-20 A SECOND');
 });
 
-it('says what a hold takes of the speed, on an arc of its own', () => {
-  const held = drawn(new ChargeDial(), 0.4, 0.5, 1 / 60, system, null, taking(0, 49));
-  const free = drawn(new ChargeDial(), 0.4, 0.5, 1 / 60, system, null, taking(0));
-  expect(held.words).toEqual(['40%', '+50', '-50 SPEED']);
-  expect(held.hoops.length).toBe(free.hoops.length + 1);
-  // As much as the engine gives is a quarter of a turn.
-  expect(slowed({ hold: taking(0, momentum.FLIGHT_TUNING.thrust) })).toBeCloseTo(0.25, 9);
+it('bites into the charge while the ship truly loses speed in a hold, and is silent while the engine makes up for it', () => {
+  const at = (losing: number) => {
+    const dial = new ChargeDial();
+    dial.losing = losing;
+    return drawn(dial, 0.4, 0.5, 1 / 60, system, null, taking(0, 49));
+  };
+  expect(at(0).words).toEqual(['40%', '+50']);
+  // Getting faster, or a little slower, is no news either.
+  expect(at(-60)).toEqual(at(0));
+  expect(at(6)).toEqual(at(0));
+  expect(at(49).words).toEqual(['40%', '+50', '-50 SPEED']);
+  expect(at(49).hoops.length).toBe(at(0).hoops.length + 1);
+  const bite = slowed({ charge: 0.4, hold: taking(0, 49) }, 48);
+  expect(bite.fill).toBeCloseTo(0.1, 9);
+  expect(bite.from + bite.fill).toBeCloseTo(0.4, 9);
+  // It cannot take more than there is, and a hold that costs charge has no such bite.
+  expect(slowed({ charge: 0.02, hold: taking(0, 49) }, 48)).toEqual({ from: 0, fill: 0.02 });
+  expect(slowed({ charge: 0.4, hold: taking(0.1) }, 48).fill).toBe(0);
 });

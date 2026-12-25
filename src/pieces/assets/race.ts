@@ -520,7 +520,7 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     ...{ id: 'gas/fed-star', kind: 'gas', name: 'Whirlpool of a fed star', places: ['race'] },
     about:
       'A thick whirlpool with a clear bowl round the star, where its strong field leads a ship round.',
-    files: [`${IN}/whirlpool.ts`],
+    files: [`${IN}/whirlpool.ts`, `${IN}/groove-sign.ts`],
     still: 'momentum-bowl-start',
     variety: 'part: Any width, rim and tilt, in one colour.',
     checks: {

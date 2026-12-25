@@ -8,7 +8,11 @@ import { NOSE } from './hud';
  * Where the ship crosses the plane of a ring with hands off. `ring` is its index in the gates of the course, or
  * `DESTINATION`.
  */
-export type Aim = map.RingAim & { ring: number };
+export type Aim = map.RingAim & {
+  ring: number;
+  /** Something solid is in the way there: the mark is a broken one with a warning in it. */
+  isBlocked?: boolean;
+};
 
 const TUNING = {
   /**
@@ -23,6 +27,7 @@ const TUNING = {
   /** The side of the rim where the ship passes: the share of the turn that is lit, and how far outside the rim. */
   side: { share: 0.2, over: 1.1, widthPx: 7, gain: 2 },
   dim: 0.5,
+  blocked: { dashes: 5, fill: 0.55, widthPx: 6, warnPx: 15 },
 };
 /** How bright the aim is on a gate that is still shut. */
 export const AIM_DIM = TUNING.dim;
@@ -44,7 +49,14 @@ export function drawAim(
   { isLate, isDim }: { isLate: boolean; isDim: boolean },
 ): Color {
   const { mark, far, line, side } = TUNING;
-  const color = aim.isThrough ? GAME_COLORS.gain : isLate ? GAME_COLORS.loss : NOSE;
+  const { isBlocked } = aim;
+  const color = isBlocked
+    ? GAME_COLORS.loss
+    : aim.isThrough
+      ? GAME_COLORS.gain
+      : isLate
+        ? GAME_COLORS.loss
+        : NOSE;
   const bright = isDim ? TUNING.dim : 1;
   out.set(aim.x, aim.y, -aim.z).sub(middle);
   const aside = out.length();
@@ -57,6 +69,12 @@ export function drawAim(
   const sized = Math.min(mark.most, Math.max(mark.least, mark.cu * perCu));
   const wide = Math.min(sized / perCu, mark.share * radius);
   const { x, y, z } = point;
+  if (isBlocked) {
+    const { warnPx, ...broken } = TUNING.blocked;
+    marks.hoop(x, y, z, wide, color, mark.gain, 1, { ...broken, normal });
+    marks.glyph(Glyph.Warning, x, y, z, 0, warnPx, warnPx, color, mark.gain, 1);
+    return color;
+  }
   const style = { widthPx: mark.widthPx, normal };
   marks.hoop(x, y, z, wide, color, mark.gain, bright, style);
   marks.glyph(Glyph.Dot, x, y, z, 0, mark.dotPx, mark.dotPx, color, mark.gain, bright);

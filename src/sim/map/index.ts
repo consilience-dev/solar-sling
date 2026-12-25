@@ -9,7 +9,7 @@ export {
   spotIn,
   thicknessOf,
 } from './bowl';
-export { isInReach, slowsAt, waitsFor } from './catch';
+export { bobOf, GROOVE_HIGH, isInReach, slowsAt, waitsFor } from './catch';
 export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';
 export { type Landing, landingAhead } from './landing';
 export {
