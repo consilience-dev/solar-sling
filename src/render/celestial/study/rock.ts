@@ -2,12 +2,14 @@ import {
   BufferAttribute,
   type BufferGeometry,
   Color,
+  type Data3DTexture,
   Mesh,
   MeshStandardMaterial,
   SphereGeometry,
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
+import volume from './volume.glsl?raw';
 
 /** A study of an asteroid: broken faces, craters down to a metre, and grain down to the pixel. */
 
@@ -164,4 +166,55 @@ export function rock(seed: string, fine: number, look: RockLook): Mesh {
   const mesh = new Mesh(rockGeometry(seed, fine, look), rockMaterial(look));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
+}
+
+/** The two noises of the shader above, read from a block made beforehand: one read has the grain and its slope too. */
+const QUICK = `uniform vec3 uLow, uHigh, uDust; varying vec3 vRock; varying vec3 vOwn; uniform mat3 normalMatrix;
+  ${volume.slice(0, volume.indexOf('float n1T'))}
+  // Its slope in x to z, and its height.
+  vec4 grit(vec3 p, float foot) {
+    vec4 s = vec4(0.0); float a = 0.5, f = 34.0;
+    for (int i = 0; i < 6; i++) {
+      vec4 v = gradT(p * f, f * foot);
+      s += a * vec4(v.xyz * f, 1.0) * (sign(v.w) * 0.85 + 0.45) * vec4(vec3(1.0), v.w);
+      f *= 2.17; a *= 0.7;
+    }
+    return s - vec4(0.0, 0.0, 0.0, 0.35);
+  }`;
+
+/** The stone of the picture for a rock that moves: the same look for a tenth of the sums. It has no lit cracks. */
+export function quickRockMaterial(look: RockLook, noise: Data3DTexture): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ roughness: look.rough, metalness: look.metal });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, {
+      ...{ uLow: { value: look.low }, uHigh: { value: look.high }, uDust: { value: look.dust } },
+      uNoise: { value: noise },
+    });
+    s.vertexShader = s.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute vec3 aRock; varying vec3 vRock; varying vec3 vOwn;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvRock = aRock; vOwn = position;',
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\n${QUICK}`)
+      .replace(
+        '#include <color_fragment>',
+        `vec4 gGrit = grit(vOwn, 0.6 * length(fwidth(vOwn)));
+        float gStain = 0.5 + 0.55 * gradT(vOwn * 2.3, 0.0).w + 0.4 * gradT(vOwn * 7.0, 0.0).w;
+        vec3 rock = mix(uLow, uHigh, clamp(0.55 * vRock.x + 0.7 * gStain - 0.15 + 0.9 * gGrit.w, 0.0, 1.0));
+        rock = mix(rock, uDust, clamp(vRock.y * 0.75 + 0.2 * gStain * vRock.y, 0.0, 0.8));
+        rock *= 1.0 + 0.7 * vRock.z * smoothstep(-0.1, 0.2, gGrit.w);
+        diffuseColor.rgb = rock;`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `{ vec3 slope = normalMatrix * gGrit.xyz * 0.0085 / max(length(normalMatrix[0]), 1e-6);
+          normal = normalize(normal - (slope - normal * dot(slope, normal))); }`,
+      );
+  };
+  return m;
 }

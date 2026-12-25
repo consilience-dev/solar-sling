@@ -1,0 +1,117 @@
+import {
+  AdditiveBlending,
+  type BufferGeometry,
+  CatmullRomCurve3,
+  type Color,
+  Float32BufferAttribute,
+  type IUniform,
+  Mesh,
+  ShaderMaterial,
+  TubeGeometry,
+  Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { derive, makeRng } from '@/core/prng';
+
+const TUNING = {
+  places: 16,
+  threads: 44,
+  /** Half the way from foot to foot, in radii of the star. */
+  size: [0.035, 0.12],
+  high: [0.7, 2.1],
+  /** One flare builds up, stands, and breaks loose in so long, s. */
+  life: [16, 34],
+  along: 44,
+};
+
+/**
+ * Solar flares: bundles of fine threads that stand on the star from foot to foot. Each builds up out of the surface, with
+ * gas running along it, and at last tears off and fades. All are one draw.
+ */
+export function flares(
+  radius: number,
+  bright: number,
+  tint: readonly [Color, Color],
+  clock: IUniform<number>,
+): Mesh {
+  const rng = makeRng(derive(0, 'flares'));
+  const all: BufferGeometry[] = [];
+  for (let place = 0; place < TUNING.places; place++) {
+    const out = new Vector3(rng.normal(), rng.normal() * 0.8, rng.normal()).normalize();
+    const run = new Vector3(rng.normal(), rng.normal(), rng.normal());
+    run.addScaledVector(out, -run.dot(out)).normalize();
+    const side = new Vector3().crossVectors(out, run);
+    const size = rng.range(TUNING.size[0]!, TUNING.size[1]!);
+    const life = rng.range(TUNING.life[0]!, TUNING.life[1]!);
+    const start = rng.float();
+    for (let i = 0; i < TUNING.threads; i++) {
+      const wide = size * (0.35 + 0.65 * rng.float());
+      const high = wide * rng.range(TUNING.high[0]!, TUNING.high[1]!);
+      const lean = rng.range(-0.35, 0.35);
+      const off = rng.range(-0.16, 0.16) * size;
+      const shift = rng.range(-0.1, 0.1) * size;
+      const points = Array.from({ length: 25 }, (_, j) => {
+        const t = (j / 24) * Math.PI;
+        const lift = Math.sin(t) ** 0.8 * high;
+        return (
+          out
+            .clone()
+            .addScaledVector(run, shift + Math.cos(t) * wide * (1 + 0.25 * Math.sin(t)))
+            .addScaledVector(side, off * (1 + 1.4 * Math.sin(t)) + lean * lift * 0.5)
+            // The feet stay in the surface, which curves away under a wide one.
+            .setLength(0.992 + lift)
+        );
+      });
+      const g = new TubeGeometry(
+        new CatmullRomCurve3(points),
+        TUNING.along,
+        size * rng.range(0.007, 0.018),
+        4,
+      );
+      const { count } = g.getAttribute('position');
+      const own = [life, start, rng.range(0.25, 1.1), rng.range(0, 90)];
+      const values = Array.from({ length: count }, () => own).flat();
+      g.setAttribute('aOwn', new Float32BufferAttribute(values, 4));
+      all.push(g);
+    }
+  }
+  const mesh = new Mesh(
+    mergeGeometries(all),
+    new ShaderMaterial({
+      ...{ transparent: true, depthWrite: false, blending: AdditiveBlending },
+      uniforms: {
+        uClock: clock,
+        ...{ uK: { value: bright }, uA: { value: tint[0] }, uB: { value: tint[1] } },
+      },
+      vertexShader: `attribute vec4 aOwn; uniform float uClock; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+        void main() {
+          vUv = uv; vOwn = aOwn;
+          float age = fract(uClock / aOwn.x + aOwn.y); vAge = age;
+          float r = length(position);
+          float high = max(r - 0.992, 0.0);
+          // It climbs, sways for a while, and in the last fifth lets go of the star.
+          float up = smoothstep(0.0, 0.45, age) * (1.0 + 0.10 * sin(uClock * 0.7 + aOwn.w)) + 2.6 * pow(max(age - 0.8, 0.0) * 5.0, 2.0);
+          vec3 p = position / r * (0.992 + high * up);
+          vec4 q = modelViewMatrix * vec4(p, 1.0);
+          vF = abs(dot(normalize(normalMatrix * normal), normalize(q.xyz)));
+          gl_Position = projectionMatrix * q;
+        }`,
+      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+        float h(float x) { return fract(sin(x * 127.1) * 43758.5); }
+        float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+        void main() {
+          float t = vUv.x;
+          float foot = 0.35 + 0.9 * pow(abs(2.0 * t - 1.0), 2.0);
+          // Knots of gas run from one foot to the other.
+          float knots = 0.04 + 1.5 * pow(n(t * 5.0 + vOwn.w - uClock * 0.55), 3.0) + 0.35 * pow(n(t * 13.0 + vOwn.w * 2.0 - uClock * 1.3), 4.0);
+          float shines = smoothstep(0.0, 0.12, vAge) * (1.0 - smoothstep(0.82, 1.0, vAge));
+          float a = vF * vF * foot * knots * uK * vOwn.z * shines;
+          gl_FragColor = vec4(mix(uA, uB, clamp(a, 0.0, 1.0)) * a, 1.0);
+        }`,
+    }),
+  );
+  mesh.scale.setScalar(radius);
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  return mesh;
+}

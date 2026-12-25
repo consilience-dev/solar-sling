@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-proto/
+dist-ships/
+dist-looks/
 dist-worlds/
 dist-light/
 dist-pass/

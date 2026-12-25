@@ -126,6 +126,8 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/cruise/mastery.ts': 'state of the dodge for the drawing',
   'render/cruise/pose.ts': 'where the ship is between two steps',
   'render/cruise/view.ts': 'puts the older flight view together',
+  'app/looks/looks.css': 'the page that times the studies of a new look',
+  'render/momentum/dressed.ts': 'puts a hull of the look studies on the ship, on a test page only',
   'render/momentum/index.ts': 'puts the flight view together',
   'render/momentum/stand-in.ts': 'hands the shared sky the state that it reads',
   'render/run/': 'keeps the views of a run and changes between them',
