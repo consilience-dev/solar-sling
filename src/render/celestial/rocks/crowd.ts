@@ -32,9 +32,13 @@ export class Crowd {
       list.setUsage(DynamicDrawUsage);
       geometry.setAttribute('aRock', list);
       geometry.instanceCount = 0;
+      // The clone shares every value but the one that says which net it is. Three.js can't copy painted pictures and
+      // warns about each, so it gets none to copy.
+      const { uniforms } = material;
+      material.uniforms = {};
       const own = material.clone();
-      // The clone shares every value but the one that says which net it is.
-      own.uniforms = { ...material.uniforms, uStep: { value: 1 << level } as IUniform<number> };
+      material.uniforms = uniforms;
+      own.uniforms = { ...uniforms, uStep: { value: 1 << level } as IUniform<number> };
       const mesh = new Mesh(geometry, own);
       mesh.frustumCulled = false;
       // Fine nets are near ones: drawn first, they hide what is behind them.
