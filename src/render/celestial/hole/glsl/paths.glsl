@@ -4,6 +4,18 @@ uniform sampler2D uEyeRow;
 const float SHADOW = 2.5980762;
 const float PI = 3.14159265;
 
+#ifdef PAIR
+// The eye stands somewhere else for each ray, so there is a line of numbers for every distance.
+float gLine;
+void standAt(float distance) { gLine = min(LEAST_DISTANCE / distance, 0.99999) * float(LINES - 1); }
+vec4 eyeNumbers(int at) {
+  int line = int(gLine);
+  return mix(texelFetch(uEyeRow, ivec2(at, line), 0), texelFetch(uEyeRow, ivec2(at, line + 1), 0), gLine - float(line));
+}
+#else
+vec4 eyeNumbers(int at) { return texelFetch(uEyeRow, ivec2(at, 0), 0); }
+#endif
+
 struct Path {
   float b;
   float passes;   // 1 for light that comes by, 0 for light that falls in or comes out of a fall
@@ -24,7 +36,7 @@ Path pathOf(float b, float inward) {
   // The numbers of a row change too fast for the graphics card's own coarse blending.
   float below = min(floor(p.row), float(ROWS) - 2.0);
   int at = int(below) + (p.passes > 0.5 ? 0 : ROWS);
-  vec4 eye = mix(texelFetch(uEyeRow, ivec2(at, 0), 0), texelFetch(uEyeRow, ivec2(at + 1, 0), 0), p.row - below);
+  vec4 eye = mix(eyeNumbers(at), eyeNumbers(at + 1), p.row - below);
   p.whole = eye.x;
   p.near = eye.z;
   if (p.passes > 0.5) {
