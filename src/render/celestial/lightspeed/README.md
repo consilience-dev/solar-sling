@@ -18,12 +18,12 @@ sky.update({ level, push, ahead, camera, time, dt }); // every frame
 
 ## How it is drawn
 
-| Thing | How |
-| --- | --- |
-| Clouds in the bubble and red gas outside | painted once into a cube (`bake-sky`), looked up twice each |
-| Dust of the rainbow ring | painted once into a strip that closes both ways (`bake-ring`), looked up twice |
-| Heart, glow, rainbow colours, skin of the bubble | a few sums per pixel in `sky.frag` |
-| Stars that are passed, embers of the ring | 42,000 points, placed by the graphics card. `setSimple` draws 40% |
+| Thing                                            | How                                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Clouds in the bubble and red gas outside         | painted once into a cube (`bake-sky`), looked up twice each                    |
+| Dust of the rainbow ring                         | painted once into a strip that closes both ways (`bake-ring`), looked up twice |
+| Heart, glow, rainbow colours, skin of the bubble | a few sums per pixel in `sky.frag`                                             |
+| Stars that are passed, embers of the ring        | 42,000 points, placed by the graphics card. `setSimple` draws 40%              |
 
 - **Movement outward.** Two copies of the clouds grow away from the point ahead. Each fades before it is drawn out, and comes back turned to another part. Pushing makes them faster.
 - **Movement with speed.** The ring lies at a fixed place of the sky at rest, and stars and clouds follow the true rule for how directions crowd ahead. Where the ring lies on the sky at rest, and its width, are painted.

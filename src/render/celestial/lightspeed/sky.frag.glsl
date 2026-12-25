@@ -70,7 +70,7 @@ void main() {
   float inside = 1.0 - smoothstep(0.80, 1.02, x);
   if (inside > 0.0) {
     // Ahead: a white heart, a glow that thins out, and the clouds of the far sky shone into blue.
-    c += vec3(1.0, 1.15, 1.35) * 2.6 * fast * exp(-pow(x / (0.085 * (1.0 + 0.25 * uPush)), 1.3));
+    c += vec3(1.0, 1.15, 1.35) * 2.6 * fast * exp(-pow(x / (0.085 * (1.0 + 0.25 * uPush) * min(1.0, sqrt(0.52 / uRing))), 1.3));
     c += blue * fast * (0.75 * exp(-x * 5.2) + 0.10 * exp(-x * 1.9)) * inside;
     float veil = clouds(home1, h1x, h1y, home2, h2x, h2y).b * 1.5;
     c += blue * vec3(0.55, 0.8, 1.0) * veil * 0.42 * inside * (0.35 + 1.2 * exp(-x * 2.0));

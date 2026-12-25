@@ -23,7 +23,9 @@ void main() {
     light = aLight.x * (1.0 - smoothstep(0.75 * DEEP, DEEP, abs(z))) * clamp(9.0 / (away * away), 0.12, 2.5);
   } else {
     float life = fract(aPlace.x + uAge);
-    angle = uRing * (0.86 + 0.33 * life + aPlace.z * (0.04 + 0.10 * life));
+    // Some of them are blown far out into the dark.
+    float blown = aLight.y > 0.5 ? 1.5 * life * life * (0.3 + abs(aPlace.z)) : 0.0;
+    angle = min(uRing * (0.86 + 0.33 * life + aPlace.z * (0.04 + 0.10 * life) + blown), 3.0);
     turn += 0.05 * sin(life * 5.0 + aPlace.z * 40.0);
     light = aLight.x * uRainbow * smoothstep(0.0, 0.25, life) * (1.0 - smoothstep(0.55, 1.0, life)) * 0.42 * min(1.0, uRing / 0.52) * (1.0 + uPush);
   }
