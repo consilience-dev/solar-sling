@@ -3,7 +3,7 @@
 // move out from there, so that nothing jumps.
 #include <rock-face>
 uniform highp sampler2DArray uCorners;
-uniform highp sampler2D uRocks; // three texels for each: place and size; turn; which shape, and a number of its own
+uniform highp sampler2D uRocks; // three texels for each: place and size; turn; which shape, a number of its own, how bright, and whether marks are on it
 uniform vec3 uStretch[SHAPES];
 uniform int uFirst;             // number of the first of these shapes
 uniform int uStep;              // corners of the finest net for each one of this net
@@ -14,7 +14,7 @@ uniform float uReach;           // how far the finest net goes, m
 uniform vec3 uEye;
 #endif
 in vec2 aRock;                  // which rock, and how far on the way to the next coarser net it is
-struct Corner { vec3 own; vec3 world; vec2 at; int layer; int shape; vec4 place; vec4 turn; vec2 more; };
+struct Corner { vec3 own; vec3 world; vec2 at; int layer; int shape; vec4 place; vec4 turn; vec2 more; float isMarked; };
 
 vec3 turned(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 cornerAt(ivec2 c, int layer, int face, vec3 stretch) {
@@ -29,6 +29,7 @@ Corner corner() {
   vec4 more = texelFetch(uRocks, t + ivec2(2, 0), 0);
   o.shape = int(more.x) - uFirst;
   o.more = more.yz;
+  o.isMarked = more.w;
   vec3 stretch = uStretch[o.shape];
 #ifdef GROUND
   int face = int(aSquare.x), by = int(aSquare.w);

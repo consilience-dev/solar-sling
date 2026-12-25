@@ -33,6 +33,7 @@ flat in ivec2 vLayer;
 flat in vec3 vSun;
 flat in vec4 vMore;
 out vec4 outColor;
+#include <rock-marks>
 
 vec3 turned(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 vec3 turnedBack(vec3 v, vec4 q) { return turned(v, vec4(-q.xyz, q.w)); }
@@ -97,6 +98,16 @@ void main() {
   // Some are greyer than others.
   rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.55, 0.15))), GREY * vMore.y) * vMore.z;
 
+  vec3 glow = vec3(0.0);
+#ifdef MARKS
+  // Marks of hits lie in the world's axes. Only a rock that stands still can carry them.
+  if (vMore.w > 0.5) {
+    vec3 out_ = turned(n, vTurn);
+    scarAt(vWorld, turned(up, vTurn), rock, out_, glow);
+    n = turnedBack(out_, vTurn);
+  }
+#endif
+
   vec3 sun = turnedBack(vSun, vTurn), back = turnedBack(uBackWay, vTurn);
   vec3 eye = normalize(cameraPosition - vWorld), see = turnedBack(eye, vTurn);
   float shade = open8(highA, highB, sun, up, u, v, SOFT);
@@ -130,5 +141,5 @@ void main() {
   }
 #endif
   float D = relDoppler(-eye);
-  outColor = vec4(relSurface(rock * light, uSunK, D), 1.0);
+  outColor = vec4(relSurface(rock * light + glow, uSunK, D), 1.0);
 }

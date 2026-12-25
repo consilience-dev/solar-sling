@@ -52,7 +52,7 @@ export interface FieldSpec {
   company?: Company;
 }
 
-/** Numbers for each rock as the shader reads them: place and size; turn; shape, a number of its own, brightness. */
+/** Numbers for each rock as the shader reads them: place and size; turn; shape, a number of its own, brightness, and 1 if marks can be on it. */
 export const PER_ROCK = 12;
 
 /** Rocks that somebody puts in their places. */

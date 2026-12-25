@@ -121,6 +121,11 @@ export interface RocksSpec {
   field: FieldSpec | Rows;
   /** Other rocks than the usual ones. The field counts their shapes through. */
   sets?: readonly SetSpec[];
+  /**
+   * Marks that hits leave: a chunk with `scarAt`, as in `shaders/scars.glsl`, and what it needs. They show on the rocks
+   * whose last number in `Rows` is 1.
+   */
+  marks?: { chunk: string; uniforms: Record<string, IUniform>; defines: Record<string, unknown> };
   /** Coarser nets, for a game that has much else to draw. */
   isPlain?: boolean;
   /** Other shadow boxes than the usual ones. */
@@ -195,6 +200,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   ctx.registerChunk('rock-shape', rockShapeGlsl);
   ctx.registerChunk('rock-place', rockPlace);
   ctx.registerChunk('rock-shadow', rockShadow);
+  const { marks } = spec;
   const stock = await RockStock.of(
     ctx,
     [...(spec.sets ?? TUNING.sets), ...(spec.hasGround ? [groundSet] : [])],
@@ -246,6 +252,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     const square = isGround ? net(PATCH, 1) : null;
     const defines = {
       ...{ ROW: row, SHAPES: shapes, SHADES: boxes.boxes.length, ...stone },
+      ...(marks && { MARKS: '', ...marks.defines }),
       ...(spec.ringReach && { RINGS, RING_REACH: spec.ringReach.toFixed(1) }),
       ...(isGround && { GROUND: '', SHRINK: stone.SHRINK_GROUND, COARSE: stone.COARSE_GROUND }),
     };
@@ -258,10 +265,12 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     const stoneMaterial = new ShaderMaterial({
       ...{ glslVersion: GLSL3, defines },
       vertexShader: ctx.glsl(rockVert),
-      fragmentShader: ctx.glsl(rockFrag),
+      fragmentShader: ctx.glsl(
+        rockFrag.replace('#include <rock-marks>', marks ? `#include <${marks.chunk}>` : ''),
+      ),
       uniforms: {
         ...{ ...ctx.shared, ...place, ...shadeUniforms },
-        ...{ ...uniforms, ...rings, uFinest, uSunAt },
+        ...{ ...uniforms, ...rings, ...marks?.uniforms, uFinest, uSunAt },
         ...{ uLow: value(colors.low), uHigh: value(colors.high), uDust: value(colors.dust) },
         ...{ uSunWay: value(boxes.toSun), uSun: value(light.sun), uSunK: value(light.sunK) },
         ...{ uBackWay: value(toBack), uBack: value(light.back) },

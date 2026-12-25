@@ -11,8 +11,10 @@ import {
   type ShadeSpec,
 } from '../celestial/rocks';
 import type { LightInfo, RenderContext } from '../core/types';
+import { giantsOf, largeStones, type RingStone, type RubbleRing, ringsOf, stoneAt } from './giants';
 import { bodyContext } from './leaving';
 import type { FlightPose } from './pose';
+import type { Scars } from './scars';
 import { drawnRocks } from './stand-in';
 
 type FlightLeg = momentum.FlightLeg;
@@ -23,8 +25,8 @@ export const STONES = {
 } as const satisfies SetSpec;
 
 /**
- * The rocks of a course that have no picture of their own: stone that tumbles in the light of the strongest star, with
- * shadows on each other. Each is drawn as large as the ball that a ship hits, and where that ball is.
+ * The rocks of a course that have no other picture, the big ones to find the way by among them: stone that tumbles in the light of the strongest star, with
+ * shadows on each other. The big ones stand still. Each is drawn as large as the ball that a ship hits, and where that ball is.
  */
 const TUNING = {
   /** The nearer shadows of a course are as wide as its gaps. */
@@ -55,6 +57,16 @@ const TUNING = {
 
 const WHITE = new Color(1, 1, 1);
 
+interface Own {
+  /** Which rock of the course, or a stone of a ring, which nothing hits. */
+  index: number;
+  stone?: readonly [RubbleRing, RingStone];
+  isGiant: boolean;
+  axis: Vector3;
+  rate: number;
+  turn: number;
+}
+
 /** Where the rocks of a course are at a time, in world axes. */
 export class CourseRows implements Rows {
   readonly count: number;
@@ -64,8 +76,9 @@ export class CourseRows implements Rows {
   hasShip = false;
   /** 1 for each rock of the course that is gone. */
   gone: ArrayLike<number> = [];
-  private readonly own: { index: number; axis: Vector3; rate: number; turn: number }[];
+  private readonly own: Own[];
   private readonly at: momentum.Dir = [0, 0, 0];
+  private readonly place = new Vector3();
 
   constructor(
     private readonly leg: FlightLeg,
@@ -74,45 +87,54 @@ export class CourseRows implements Rows {
     const drawn = drawnRocks(leg);
     const rng = makeRng(leg.seed).fork('course-rocks');
     const { spin, bright } = TUNING;
+    const giants = new Set(giantsOf(leg).flatMap(({ rocks }) => rocks));
+    const own = (index: number, isGiant = false): Own => ({
+      ...{ index, isGiant },
+      axis: new Vector3(rng.normal(), rng.normal(), rng.normal() + 0.01).normalize(),
+      rate: isGiant ? 0 : rng.range(...spin) * (rng.chance(0.5) ? 1 : -1),
+      turn: rng.range(0, 2 * Math.PI),
+    });
     this.own = leg.rocks.flatMap((_, index) =>
-      drawn.has(index)
-        ? []
-        : {
-            index,
-            axis: new Vector3(rng.normal(), rng.normal(), rng.normal() + 0.01).normalize(),
-            rate: rng.range(...spin) * (rng.chance(0.5) ? 1 : -1),
-            turn: rng.range(0, 2 * Math.PI),
-          },
+      giants.has(index) ? own(index, true) : drawn.has(index) ? [] : own(index),
     );
+    for (const ring of ringsOf(leg))
+      for (const stone of largeStones(rng, ring.radius))
+        this.own.push({ ...own(-1), stone: [ring, stone] });
     this.count = this.own.length;
     this.data = new Float32Array(this.count * PER_ROCK);
-    for (let o = 0; o < this.data.length; o += PER_ROCK)
-      this.data.set([rng.int(0, shapes - 1), rng.float(), rng.range(...bright)], o + 8);
+    this.own.forEach(({ isGiant }, i) => {
+      const look = [rng.int(0, shapes - 1), rng.float(), rng.range(...bright), isGiant ? 1 : 0];
+      this.data.set(look, i * PER_ROCK + 8);
+    });
   }
 
   update(ex: number, ey: number, ez: number, time: number): void {
     const { data, own, leg, gone, at } = this;
-    own.forEach(({ index, axis, rate, turn }, i) => {
-      const rock = leg.rocks[index]!;
-      const [x, y, away] = momentum.rockAt(rock, time, at);
-      const z = -away;
-      const size = gone[index] ? 0 : rock.radius * this.room(x, y, z, rock.radius, ex, ey, ez);
+    own.forEach(({ index, isGiant, stone, axis, rate, turn }, i) => {
+      const { place } = this;
+      let size: number;
+      if (stone) {
+        stoneAt(...stone, time, place);
+        size = stone[1].size;
+      } else {
+        const rock = leg.rocks[index]!;
+        const [x, y, away] = momentum.rockAt(rock, time, at);
+        place.set(x, y, -away);
+        size = rock.radius;
+        // A big one stays where it is, whatever hits it.
+        if (!isGiant) size *= gone[index] ? 0 : this.room(place, rock.radius, ex, ey, ez);
+      }
       const half = 0.5 * (turn + rate * time);
       const s = Math.sin(half);
-      data.set([x, y, z, size, axis.x * s, axis.y * s, axis.z * s, Math.cos(half)], i * PER_ROCK);
+      data.set(
+        [place.x, place.y, place.z, size, axis.x * s, axis.y * s, axis.z * s, Math.cos(half)],
+        i * PER_ROCK,
+      );
     });
   }
 
   /** What is left of a rock that is between the camera and the ship. */
-  private room(
-    x: number,
-    y: number,
-    z: number,
-    radius: number,
-    ex: number,
-    ey: number,
-    ez: number,
-  ): number {
+  private room({ x, y, z }: Vector3, radius: number, ex: number, ey: number, ez: number): number {
     if (!this.hasShip) return 1;
     const { ship } = this;
     const { radii, over } = TUNING.passed;
@@ -143,7 +165,11 @@ export class CourseRocks {
   }
 
   /** Null for a course with no such rocks. */
-  static async load(ctx: RenderContext, leg: FlightLeg): Promise<CourseRocks | null> {
+  static async load(
+    ctx: RenderContext,
+    leg: FlightLeg,
+    { uniforms, defines }: Scars,
+  ): Promise<CourseRocks | null> {
     const { shade, small, back, sky, ring, colors, sun } = TUNING;
     const rows = new CourseRows(leg, STONES.shapes);
     if (rows.count === 0) return null;
@@ -156,6 +182,7 @@ export class CourseRocks {
     // They stand where they are hit, in their own colours, however fast the stream is.
     const rocks = await createRocks(bodyContext(ctx).ctx, {
       ...{ field: rows, sets: [STONES], light, ringReach: ring.reach, isPlain: true },
+      marks: { chunk: 'scars', uniforms, defines },
       shade: ctx.quality.tier === 'low' ? small : shade,
       colors: {
         low: new Color(colors.low),

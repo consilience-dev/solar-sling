@@ -220,15 +220,16 @@ export const FLIGHT_THINGS: readonly Thing[] = [
   {
     ...{ id: 'prop/giant-rock', kind: 'prop', name: 'Giant rocks', places: ['race'] },
     about: 'Three to find the way by: a long one, one split in two, one in a ring of rubble.',
-    files: [`${IN}/giants.ts`],
+    files: [`${IN}/giants.ts`, `${IN}/course-rocks.ts`],
     still: 'momentum-giant-long',
     variety: 'part: Three shapes at any size.',
     checks: {
       afar: 'yes: Its outline tells the three apart.',
-      near: 'part: Rough stone, a little blurred, with nothing small on it.',
+      near: 'yes: Craters, ridges and broken stone down to its grain, and the shadow of the ship.',
       card: 'part: The word ROCK stands below it, as on any other.',
       physics: 'yes: It stands still and gives no speed (rulebook, "The one rule").',
-      flight: 'part: All three are accepted from pictures (flight notes 46, point 1).',
+      flight:
+        'part: Their shapes are accepted from pictures (flight notes 46, point 1). Their stone is new.',
     },
     far: 'momentum-giants',
     near: 'momentum-scar-rock',
@@ -236,10 +237,10 @@ export const FLIGHT_THINGS: readonly Thing[] = [
       ...SOLID,
       touched: SCARRED,
       heated: HIT_HEAT,
-      broken: 'no: One is split already and glows inside, but nothing splits the others.',
+      broken: 'no: One is split already, but nothing splits the others.',
       lit: {
         rule: 'no: Light does nothing to it.',
-        look: 'part: From the side of its star, but always in the same colour.',
+        look: 'yes: By the strongest star, in its colour. Rocks shade each other.',
         sound: NO_SOUND,
       },
     },

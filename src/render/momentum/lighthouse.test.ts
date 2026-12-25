@@ -7,9 +7,11 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
+import { PER_ROCK } from '../celestial/rocks';
 import type { RenderContext } from '../core/types';
 import { LightCollector } from './collector';
-import { type Giant, type GiantKind, Giants, giantSkin } from './giants';
+import { CourseRows } from './course-rocks';
+import { type Giant, type GiantKind, Giants } from './giants';
 import { LandmarkStar } from './landmark';
 import { MistThreads, mistSeen } from './mist';
 import { DESTINATION, firstRing, isLight, isShut } from './rings';
@@ -39,22 +41,30 @@ describe('the big rocks', () => {
     giants: [{ kind, rocks: BODIES[kind].map((_, i) => i + 1) }] satisfies Giant[],
   });
 
-  it.each(kinds)('draws the %s one where a ship hits it', (kind) => {
-    const { position, middle } = giantSkin(kind, BODIES[kind]);
-    expect(position.length).toBeGreaterThan(9000);
-    const p = new Vector3();
-    let [most, least] = [-Infinity, Infinity];
-    for (let i = 0; i < position.length; i += 3) {
-      p.fromArray(position, i).add(middle);
-      const off = Math.min(
-        ...BODIES[kind].map((b) => p.distanceTo(new Vector3(b.x, b.y, -b.z)) - b.radius),
-      );
-      most = Math.max(most, off);
-      least = Math.min(least, off);
+  // How near stone comes to its ball is held in course-rocks.test.ts.
+  it.each(kinds)('draws the %s one where a ship hits it, whatever has hit it before', (kind) => {
+    const rows = new CourseRows(legWith(kind), 5);
+    rows.gone = new Uint8Array(9).fill(1);
+    rows.update(0, 0, 0, 30);
+    BODIES[kind].forEach((b, i) => {
+      const [x, y, z, size] = rows.data.slice((i + 1) * PER_ROCK);
+      expect([x, y, z, size]).toEqual([b.x, b.y, -b.z, b.radius]);
+    });
+    // The small one beside it is gone.
+    expect(rows.data[3]).toBe(0);
+  });
+
+  it('has the large stones of a ring among the rocks, where the course keeps free', () => {
+    expect(new CourseRows(legWith('long'), 5).count).toBe(5);
+    const rows = new CourseRows(legWith('rubble'), 5);
+    expect(rows.count).toBeGreaterThan(100);
+    rows.update(0, 0, 0, 12);
+    for (let i = 2; i < rows.count; i++) {
+      const [x, y, z, size] = rows.data.slice(i * PER_ROCK) as unknown as number[];
+      const far = Math.hypot(x!, y!, z! + 900);
+      expect(far + size! * 1.1).toBeLessThan(1.95 * 200);
+      expect(far - size! * 1.1).toBeGreaterThan(1.2 * 200);
     }
-    // In the necks it stands out a little, and the dents go inward.
-    expect(most).toBeLessThan(5);
-    expect(least).toBeGreaterThan(kind === 'rubble' ? -26 : -13);
   });
 
   it('has a ring of stones only round the one, and out to where the course keeps free', () => {

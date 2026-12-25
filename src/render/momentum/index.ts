@@ -237,12 +237,12 @@ export function createFlightView(host: ViewHost): FlightView {
     maxHull: number,
     system: LandmarkSystem | null,
     rocks: CourseRocks | null,
+    scars: Scars,
   ) {
     if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
       installRelativityLUTs(ctx.shared);
     const spec = legFor(leg);
     const sparks = new Sparks(ctx);
-    const scars = new Scars();
     const marks = new Marks(ctx);
     const own = new Marks(ctx);
     const landmark = landmarkOf(leg);
@@ -268,7 +268,7 @@ export function createFlightView(host: ViewHost): FlightView {
       world,
       hulls: new Hulls(ctx, leg, scars),
       shutter: new Shutter(ctx, leg),
-      giants: new Giants(ctx, leg, star?.object.position ?? system?.middle, scars),
+      giants: new Giants(ctx, leg, star?.object.position ?? system?.middle),
       guide: new GuideLine(ctx, leg),
       field: new BellyField(ctx),
       dish: new StallDish(ctx),
@@ -367,9 +367,10 @@ export function createFlightView(host: ViewHost): FlightView {
     async load(leg, maxHull = 4) {
       const own = systemOf(leg);
       const turn = ++loads;
+      const scars = new Scars();
       const [system, rocks] = await Promise.all([
         own && LandmarkSystem.load(ctx, own),
-        CourseRocks.load(ctx, leg),
+        CourseRocks.load(ctx, leg, scars),
       ]);
       // Another course was asked for while this one was fetched.
       if (turn !== loads) {
@@ -382,7 +383,7 @@ export function createFlightView(host: ViewHost): FlightView {
       haze.reset();
       ahead.clear();
       approach.clear();
-      parts = build(leg, maxHull, system, rocks);
+      parts = build(leg, maxHull, system, rocks, scars);
       parts.ship.setWheels(hasWheels);
       putOn();
       chase.reset();
