@@ -216,6 +216,50 @@ describe('deep gas', () => {
   });
 });
 
+describe('a whole planet', () => {
+  /** A pilot who keeps the engine on and holds a height over the ground with the stick. */
+  function hold(s: Voyage, height: number): ShipInput {
+    const up = [0, 1, 2].map((i) => s.at[i]! - s.near.at[i]!);
+    const far = Math.hypot(...up);
+    const along = (v: readonly number[]) => up.reduce((sum, x, i) => sum + (x / far) * v[i]!, 0);
+    const climb = along(s.v) / Math.max(1, lengthOf(s.v));
+    const want = Math.max(-0.35, Math.min(0.35, (0.6 * (height - s.height)) / height - climb));
+    return hands({ thrust: true, pitch: Math.max(-1, Math.min(1, 6 * (want - along(s.nose)))) });
+  }
+
+  it('can be flown round by hand, with a landing on the far side on the way', () => {
+    const s = createVoyage('mars', grounds);
+    const from = [0, 1, 2].map((i) => s.at[i]! - s.near.at[i]!);
+    /** Degrees round the planet from the start, and whether the ship is on its way back. */
+    const turned = () => {
+      const at = [0, 1, 2].map((i) => s.at[i]! - s.near.at[i]!);
+      const cos = at.reduce((sum, x, i) => sum + x * from[i]!, 0);
+      return (Math.acos(cos / Math.hypot(...at) / Math.hypot(...from)) * 180) / Math.PI;
+    };
+    const flyTo = (isThere: () => boolean) => {
+      while (!isThere()) {
+        fly(s, dt, hold(s, 300_000));
+        if (s.seconds > 900) throw new Error(`Only ${turned()} degrees round`);
+      }
+    };
+    const land = () => {
+      s.order = { kind: 'land', body: 'mars', isHere: true };
+      until(s, () => s.landed, s.seconds + 90);
+    };
+    flyTo(() => turned() > 175);
+    land();
+    expect(turned()).toBeGreaterThan(170);
+    expect(s.near.id).toBe('mars');
+    // Up again, and on the same way: home comes from the other side.
+    const side = [...s.nose];
+    flyTo(() => turned() < 5);
+    expect(side.reduce((sum, x, i) => sum + x * s.nose[i]!, 0)).toBeLessThan(0);
+    land();
+    expect(turned()).toBeLessThan(15);
+    expect(s.seconds).toBeLessThan(600);
+  });
+});
+
 describe('made worlds of gas', () => {
   const STARS = 24;
   const worlds = [

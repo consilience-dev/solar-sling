@@ -3,6 +3,7 @@ import {
   type Material,
   type Mesh,
   PerspectiveCamera,
+  type ShaderMaterial,
   Vector3,
   Vector4,
 } from 'three';
@@ -10,9 +11,10 @@ import { describe, expect, it } from 'vitest';
 import { ground, voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import { airUniforms } from './air';
+import type { Clouds } from './clouds';
 import { GROUND_LOOKS } from './looks';
 import { METRES } from './scale';
-import { TREES, Trees, treeShape } from './trees';
+import { lieOf, TREES, Trees, treeShape } from './trees';
 
 describe('the shapes of a tree', () => {
   const shapes = TREES.make.map((numbers) => treeShape(...numbers));
@@ -48,11 +50,64 @@ describe('the shapes of a tree', () => {
   });
 });
 
+describe('the light on a wood', () => {
+  const { body } = voyage.findBody('proxima-b');
+  const ctx = { shared: {}, glsl: (s: string) => s } as unknown as RenderContext;
+  const air = airUniforms(GROUND_LOOKS['proxima-b']!.air, body.radius, new Vector3(0, 0, 1));
+  const materialOf = (roof: [number, number, number], shade: Clouds['shade'] | null) => {
+    const trees = new Trees(ctx, body, air, 3000, { value: new Vector4() }, roof, shade);
+    return (trees.object.children[0] as Mesh<InstancedBufferGeometry, ShaderMaterial>).material;
+  };
+
+  it('takes the colour of the trees from the roof that is painted beyond them, on every world', () => {
+    for (const roof of [
+      [0.03, 0.04, 0.02],
+      [0.05, 0.02, 0.06],
+    ] as [number, number, number][]) {
+      const { uRoof, uLeaf } = materialOf(roof, null).uniforms;
+      expect(uRoof!.value.toArray()).toEqual(roof);
+      const share = uLeaf!.value.toArray().map((v: number, i: number) => v / roof[i]!);
+      for (const s of share) expect(s).toBeCloseTo(share[0], 6);
+    }
+  });
+
+  it('lets the shadows of the clouds fall on the trees as on the ground', () => {
+    const uniform = { value: null };
+    const shade = {
+      ...{ uWeather: uniform, uCloudNoise: uniform, uCloudAt: uniform },
+      ...{ uTile: uniform, uCloudHigh: uniform },
+    };
+    const material = materialOf([0.03, 0.04, 0.02], shade);
+    expect(material.defines).toHaveProperty('SHADE');
+    expect(material.uniforms.uWeather).toBe(uniform);
+    expect(materialOf([0.03, 0.04, 0.02], null).defines).not.toHaveProperty('SHADE');
+  });
+
+  it('knows how the ground lies from the feet of the trees', () => {
+    const up = new Vector3(0.36, 0.48, 0.8);
+    const lie = up
+      .clone()
+      .add(new Vector3(0.2, -0.1, 0.05))
+      .normalize();
+    const place: number[] = [];
+    for (let i = 0; i < 60; i++) {
+      const p = new Vector3(Math.cos(i * 2.4), Math.sin(i * 2.4), Math.cos(i * 1.3));
+      p.multiplyScalar(20 + 2 * i).addScaledVector(up, -p.dot(up));
+      // Down or up along the vertical until it lies in the plane.
+      p.addScaledVector(up, -p.dot(lie) / up.dot(lie));
+      place.push(...p.toArray(), 12);
+    }
+    expect(lieOf(place, up, new Vector3()).distanceTo(lie)).toBeLessThan(1e-6);
+    // Too few trees tell nothing.
+    expect(lieOf(place.slice(0, 12), up, new Vector3()).distanceTo(up)).toBeLessThan(1e-9);
+  });
+});
+
 describe('the trees round the eye', () => {
   const { body } = voyage.findBody('proxima-b');
   const ctx = { shared: {}, glsl: (s: string) => s } as unknown as RenderContext;
   const air = airUniforms(GROUND_LOOKS['proxima-b']!.air, body.radius, new Vector3(0, 0, 1));
-  const trees = new Trees(ctx, body, air, 3000, { value: new Vector4() });
+  const trees = new Trees(ctx, body, air, 3000, { value: new Vector4() }, [0.03, 0.04, 0.02], null);
   const camera = new PerspectiveCamera();
   // Over the middle of a square, where one of its trees stands.
   const square = 2 / 2 ** ground.groveLevel(body.radius);

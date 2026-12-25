@@ -14,13 +14,15 @@ import {
   type PerspectiveCamera,
   ShaderMaterial,
   Sphere,
+  Vector2,
   Vector3,
   Vector4,
   ZeroFactor,
 } from 'three';
-import { ground, type voyage } from '@/sim';
+import { ground, planets, type voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
+import type { Clouds } from './clouds';
 import treesFrag from './glsl/trees.frag.glsl?raw';
 import treesVert from './glsl/trees.vert.glsl?raw';
 import { METRES } from './scale';
@@ -29,7 +31,13 @@ import type { Wish } from './source';
 export const TREES = {
   /** Single trees stand this far from the eye, m. From this share of it on they give way to a roof of leaves. */
   reach: 1500,
-  fade: 0.72,
+  fade: 0.62,
+  /** Behind them the ground is a roof of leaves from this share of that on, so that no dark floor shows where they thin out. */
+  roof: 0.75,
+  /** A tree has light and colour of its own as near as this, m, and those of the roof from the second on. */
+  blends: [120, 700] as const,
+  /** Light that a leaf gives back for each part of the roof's, which has the gaps between crowns in it. */
+  leaf: 1.15,
   /** Squares are grown before the eye needs them, m. */
   ahead: 260,
   /** Squares kept, so that one who turns back finds them there. */
@@ -50,7 +58,6 @@ export const TREES = {
   /** Trees in reach of a finer shape are picked again once the eye has gone so far, m. */
   stale: 6,
   period: 16_384,
-  leaf: [0.03, 0.044, 0.024] as const,
   bark: [0.05, 0.038, 0.03] as const,
 };
 
@@ -171,6 +178,42 @@ export function treeShape(
   return shape;
 }
 
+/** Straight out of the ground that these trees stand on: the plane that lies best through their feet. */
+export function lieOf(place: ArrayLike<number>, up: Readonly<Vector3>, out: Vector3): Vector3 {
+  const count = place.length / 4;
+  out.copy(up);
+  if (count < 8) return out;
+  const east = new Vector3(up.z, 0, -up.x).normalize();
+  const north = new Vector3().crossVectors(up, east);
+  const p = new Vector3();
+  // Sums of the two ways along the ground, of the height, and of their products.
+  let [x, y, h, xx, xy, yy, xh, yh] = [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < count; i++) {
+    p.set(place[4 * i]!, place[4 * i + 1]!, place[4 * i + 2]!);
+    const [a, b, c] = [p.dot(east), p.dot(north), p.dot(up)];
+    x += a;
+    y += b;
+    h += c;
+    xx += a * a;
+    xy += a * b;
+    yy += b * b;
+    xh += a * c;
+    yh += b * c;
+  }
+  xx -= (x * x) / count;
+  xy -= (x * y) / count;
+  yy -= (y * y) / count;
+  xh -= (x * h) / count;
+  yh -= (y * h) / count;
+  const whole = xx * yy - xy * xy;
+  // Trees in one row do not tell how the ground lies.
+  if (whole < 1e-3 * xx * yy) return out;
+  return out
+    .addScaledVector(east, -(xh * yy - yh * xy) / whole)
+    .addScaledVector(north, -(yh * xx - xh * xy) / whole)
+    .normalize();
+}
+
 interface Square {
   key: string;
   /** One mesh for each shape, or none where no tree grows. */
@@ -207,6 +250,9 @@ export class Trees {
     air: AirUniforms,
     starK: number,
     depth: { value: Vector4 },
+    /** What the roof of leaves gives back, and the shadows of the clouds over it. */
+    roof: ground.Tone,
+    shade: Clouds['shade'] | null,
   ) {
     this.level = ground.groveLevel(body.radius);
     this.wide = ground.tileCell(body.radius, this.level) * ground.TILE.steps;
@@ -233,12 +279,17 @@ export class Trees {
             uMetres: { value: METRES },
             uDepth: depth,
             uRange: { value: new Vector4(...range) },
-            uLeaf: { value: new Vector3(...TREES.leaf) },
+            ...shade,
+            uLie: { value: new Vector3(0, 1, 0) },
+            uBlends: { value: new Vector2(...TREES.blends) },
+            uRoof: { value: new Vector3(...roof) },
+            uLeaf: { value: new Vector3(...roof).multiplyScalar(TREES.leaf) },
             uBark: { value: new Vector3(...TREES.bark) },
             uPixel: { value: 0.001 },
             uStarK: { value: starK },
             uCore: { value: TREES.core[i] },
           },
+          ...(shade && { defines: { SHADE: '', LIFT: planets.MOST_LIFT.toFixed(1) } }),
           // Drawn among the pieces of the ground, which the renderer takes for see-through.
           transparent: true,
           side: DoubleSide,
@@ -260,9 +311,10 @@ export class Trees {
     const { place, nature, middle } = grove;
     const meshes = place.length > 0 ? this.makeMeshes(place, nature) : [];
     for (const mesh of meshes) {
-      const own = mesh.userData as { at: Vector3; up: Vector3; anchor: Vector3 };
+      const own = mesh.userData as { at: Vector3; up: Vector3; anchor: Vector3; lie: Vector3 };
       own.at.set(...middle).multiplyScalar(0.001);
       own.up.set(...middle).normalize();
+      lieOf(place, own.up, own.lie);
       own.anchor.set(...(middle.map((v) => v % TREES.period) as [number, number, number]));
       this.object.add(mesh);
     }
@@ -440,11 +492,15 @@ export class Trees {
       const material = this.materials[i]!;
       const mesh = new Mesh(geometry, material);
       mesh.matrixAutoUpdate = false;
-      const spots = { at: new Vector3(0, 1, 0), up: new Vector3(0, 1, 0), anchor: new Vector3() };
+      const spots = {
+        ...{ at: new Vector3(0, 1, 0), up: new Vector3(0, 1, 0) },
+        ...{ anchor: new Vector3(), lie: new Vector3(0, 1, 0) },
+      };
       mesh.userData = spots;
       mesh.onBeforeRender = () => {
         material.uniforms.uTileAt!.value.copy(spots.at);
         material.uniforms.uUp!.value.copy(spots.up);
+        material.uniforms.uLie!.value.copy(spots.lie);
         material.uniforms.uAnchor!.value.copy(spots.anchor);
         material.uniformsNeedUpdate = true;
       };

@@ -21,18 +21,14 @@ centroid in vec3 vUp;
 centroid in float vFar;
 #ifdef FOREST
 centroid in float vCover;
-uniform vec2 uTreesEnd;   // m from the eye: where single trees begin to give way to a roof of leaves, and the last one
+uniform vec2 uTreesEnd;   // m from the eye: where the ground under single trees begins to be a roof of leaves, and is one
 uniform vec3 uLitter;     // the floor of the woods
 #endif
 #ifdef SEA
 centroid in float vWater;
 #endif
 #ifdef SHADE
-uniform sampler2D uWeather;   // see voyage/clouds.ts
-uniform mediump sampler3D uCloudNoise;
-uniform vec3 uCloudAt;
-uniform float uTile;
-uniform float uCloudHigh;
+#include <voyage-shade>
 #endif
 centroid in float vCell;
 centroid in float vHeight;
@@ -145,24 +141,6 @@ vec4 crowns(vec3 p, int period, float cover) {
 }
 #endif
 
-#ifdef SHADE
-// The share of the star's light that no cloud takes on its way to this place. The same clouds as in clouds.frag.glsl.
-float open() {
-  vec3 up = normalize(vUp);
-  float rise = max(dot(up, uAirSun), 0.07);
-  float high = uCloudHigh + LIFT * textureLod(uWeather, vec2(0.5 + atan(up.x, up.z) / 6.28318531, 0.5 + asin(clamp(up.y, -1.0, 1.0)) / 3.14159265), 2.0).z;
-  float way = max(high - vHeight * 0.001, 0.0) / rise;
-  vec3 above = normalize(up * uAirSize.x + uAirSun * way);
-  vec2 at = vec2(0.5 + atan(above.x, above.z) / 6.28318531, 0.5 + asin(clamp(above.y, -1.0, 1.0)) / 3.14159265);
-  float cover = textureLod(uWeather, at, max(0.0, log2(vFar * uPixel * 0.0001))).x;
-  vec3 place = uCloudAt - vToEye * vFar * 0.001 + uAirSun * way;
-  float known = smoothstep(0.5, 0.12, vFar * uPixel * 0.001 / uTile);
-  float field = texture(uCloudNoise, place / (uTile * 8.0)).z;
-  float n = 0.5 + (texture(uCloudNoise, place / uTile).x - 0.5) * mix(0.35, 1.25, smoothstep(0.36, 0.62, field)) + 0.55 * (field - 0.5);
-  float d = clamp((n - mix(1.0, 0.16, cover)) / 0.3, 0.0, 1.0);
-  return 1.0 - 0.82 * smoothstep(0.1, 0.75, mix(cover, d, known));
-}
-#endif
 
 void main() {
   vec3 n = normalize(vNormal);
@@ -216,6 +194,7 @@ void main() {
   }
   slope *= uGrain.x;
   float gap = 0.0;
+  float shown = 0.0;
 #ifdef FOREST
   // Far away the wood is a roof of leaves. Near by it is trees, and this is the floor between them.
   float roof = vCover * smoothstep(uTreesEnd.x, uTreesEnd.y, vFar);
@@ -231,6 +210,7 @@ void main() {
       vec4 g = crowns(p, PATTERN / (k == 0 ? 8 : 32), min(1.0, vCover * 1.2));
       slope += g.yzw * show * 0.5 / max(uGrain.x, 0.1);
       // Seen from the side, one crown hides the gap behind it.
+      if (k == 0) shown = show;
       float seen = 0.25 + 0.75 * smoothstep(0.1, 0.8, dot(n, vToEye));
       gap = max(gap, show * seen * (g.x < 0.0 ? 1.0 : 0.45 * (1.0 - g.x)));
     }
@@ -257,7 +237,8 @@ void main() {
 #ifdef FOREST
   ground = mix(ground, uLitter, under);
   // The colour of the roof has its gaps in it, so what is lit is a little brighter.
-  ground *= 1.0 + 0.5 * roof - 1.25 * gap;
+  // As much as the gaps take once they can be seen is given back to the crowns, so that the wood is as bright near as far.
+  ground *= 1.0 + 0.5 * roof + 0.7 * shown - 1.25 * gap;
   dark *= 1.0 - 0.72 * under;
 #endif
   vec3 tone = ground * clamp(1.0 + shade * uGrain.y, 0.35, 1.8);
@@ -304,7 +285,7 @@ void main() {
 
   vec3 sun = vSun;
 #ifdef SHADE
-  sun *= open();
+  sun *= cloudOpen(normalize(vUp), vHeight * 0.001, vToEye, vFar, uPixel);
 #endif
   vec3 color = tone * (sun * lit * dark * (1.0 - hidden) + vSky * (0.55 + 0.45 * dot(bent, vUp)) * (1.0 - 0.7 * near));
 #ifdef SEA
