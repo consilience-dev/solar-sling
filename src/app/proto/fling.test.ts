@@ -42,7 +42,7 @@ describe('the test page where the sling flings', () => {
     expect(PAGE).toMatchObject({ slingPull: 2100, slingLong: true, slingFling: true });
     expect(loopOf(['loop', 'pair', 'fling'])).not.toHaveProperty('slingFling');
     expect(PAIR.options).toEqual({});
-    expect(withTrueGas(PAIR).options).toEqual({ hasTrueBridge: true });
+    expect(withTrueGas(PAIR).options).toEqual({ hasTrueGas: true });
   });
 
   it('shows before the throw that the gas comes at the ship, and grips it where it said', () => {
@@ -57,6 +57,18 @@ describe('the test page where the sling flings', () => {
     // Nothing to tell while a line is out, or without the switch.
     expect(throwAhead(s, momentum.idle())).toBeNull();
     expect(throwAhead(overTheStar({ slingLong: true }), momentum.idle())).toBeNull();
+  });
+
+  it('takes the flight lead’s throw at 588 cu/s to about 640, off gas that truly comes at 113', () => {
+    const s = overTheStar();
+    fly(s, 0.075, false);
+    fly(s, DT, true);
+    expect(Math.hypot(...s.sling!.gas)).toBeGreaterThan(100);
+    expect(Math.hypot(...s.sling!.gas)).toBeLessThan(126);
+    const top = Math.max(...fly(s, 1, true));
+    expect(top).toBeGreaterThan(620);
+    // The most that gas could give is twice its speed, and that only head on.
+    expect(top).toBeLessThan(660);
   });
 
   it('says how much the gas has given, while it does and after', () => {

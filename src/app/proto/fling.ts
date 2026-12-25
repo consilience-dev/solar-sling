@@ -25,7 +25,7 @@ export function withTrueGas<Choice extends { kind: string; options: object }>(
   choice: Choice,
 ): Choice {
   if (choice.kind !== 'pair') return choice;
-  return { ...choice, options: { ...choice.options, hasTrueBridge: true } };
+  return { ...choice, options: { ...choice.options, hasTrueGas: true } };
 }
 
 /** Where a sling thrown now would grip gas that moves, or null: no throw, still gas, or a star in the way. */
