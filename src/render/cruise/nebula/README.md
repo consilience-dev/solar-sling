@@ -12,6 +12,7 @@ Clouds you can fly past and through: scenery nebulae, and the dust and dark haza
 | `lines.ts`        | palette colours as mixes of real emission lines, and their colour at every Doppler factor  |
 | `cone.ts`         | where a sphere appears on screen at speed                                                  |
 | `noise-volume.ts` | the 64³ noise all clouds share: about 1.2 MB with mipmaps, made on first use               |
+| `still.ts`        | far clouds are painted once and laid where they belong until the ship has moved enough     |
 | `glsl/`           | `nebula-medium` is the shape and light of each kind, `nebula-march` the ray march          |
 
 ## Use

@@ -14,6 +14,25 @@ uniform float uGain;
 in vec3 vRay;
 out vec4 outColor;
 
+#ifdef RING
+// Threads in coordinates that follow the ring: round it and away from its middle. By the logarithm of the distance they
+// keep their shape at any size, so they stay fine however near the ship comes. `many` have to be whole, or a seam shows.
+float threads(vec2 at, float r, float many, float along, float shift) {
+  float texels = float(textureSize(uGrain, 0).x) * many / (6.2832 * r);
+  float lod = log2(max(texels * length(fwidth(at)) * 0.7, 1e-4));
+  vec2 uv = vec2(atan(at.y, at.x), log(r) * along) * many / 6.2832;
+  return textureLod(uGrain, uv + shift, max(lod, 0.0)).z;
+}
+// How much brighter or darker than painted it is here: veins on the shell, combed outward beyond it.
+float combed(vec2 at, float spin) {
+  float r = max(length(at), 1e-3);
+  float outside = smoothstep(RIM.x, RIM.y, r);
+  float veins = 0.6 * threads(at, r, 3.0, 1.0, spin) + 0.4 * threads(at, r, 8.0, 1.0, 0.3 - spin);
+  float comb = 0.55 * threads(at, r, 7.0, 0.16, spin) + 0.45 * threads(at, r, 19.0, 0.12, 0.6 - spin);
+  return mix(VEINS.x + VEINS.y * veins * veins, COMB.x + COMB.y * comb * comb, outside);
+}
+#endif
+
 struct Slab { vec3 light; float through; };
 Slab slabAt(sampler2D map, vec2 q, float depth, float spin) {
   // The slab stands at its own distance: near ones slide and grow more than far ones.
@@ -27,6 +46,9 @@ Slab slabAt(sampler2D map, vec2 q, float depth, float spin) {
   vec4 t = texture(map, uv);
   if (any(greaterThan(abs(uv - 0.5), vec2(0.5)))) return Slab(vec3(0.0), 1.0);
   vec3 light = t.rgb * t.rgb * LIGHT_MOST;
+#ifdef RING
+  light *= combed(at + BENT * drift, spin);
+#endif
   // Threads finer than the picture holds, for when the ship is close.
   float fine = texture(uGrain, g + drift).z * 0.65 + texture(uGrain, g * 2.7 - drift).z * 0.35;
   light *= 1.0 + GRAIN * (fine - 0.5);
