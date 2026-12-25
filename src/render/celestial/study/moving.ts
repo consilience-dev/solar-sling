@@ -173,6 +173,9 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     const { ahead, warm, fewest, most } = TUNING.test;
     const waiting: WebGLSync[] = [];
     let [drawn, done, from, page] = [0, 0, 0, 0];
+    // What is painted once must not count as a part of each frame.
+    draw(1 / 60);
+    stage.ctx.bakes.finishAll();
     const begin = performance.now();
     for (;;) {
       if (waiting.length < ahead) {

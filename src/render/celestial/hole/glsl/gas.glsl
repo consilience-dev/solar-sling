@@ -3,9 +3,13 @@
 uniform sampler2D uThreads;       // one row for each thread: brightness round the ring, in four finenesses
 uniform float uDrift[OCTAVES];    // how far the rows of each fineness have come in, wrapped
 uniform float uLaps;              // angle of a thread = uLaps * r^-1.5
+#ifdef PAIR
+vec3 uIn, uMid, uOut;             // those of the hole at hand
+#else
 uniform vec3 uIn;
 uniform vec3 uMid;
 uniform vec3 uOut;
+#endif
 uniform vec4 uGas;                // inner edge, outer edge, height over radius, how far the thin veil reaches
 uniform float uVeil;
 uniform float uClock;

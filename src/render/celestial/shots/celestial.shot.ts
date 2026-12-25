@@ -56,6 +56,7 @@ export default [
   shot('feeding-black-hole', 'feeding-black-hole', [-0.6, 0.45, 1.6]),
   shot('black-hole-pair', 'black-hole-pair', [0, 0.65, 1.6]),
   shot('black-hole-pair-side', 'black-hole-pair', [0.5, 0.2, 1.1]),
+  shot('black-hole-pair-above', 'black-hole-pair', [0.9, 1.5, 0.9]),
   shot('white-dwarf-pair', 'white-dwarf-pair', [0.1, 0.4, 1.2], [0.1, 0, 0]),
   shot('touching-stars', 'touching-stars', [0.2, 0.75, 1.5], [0.2, 0, 0]),
   shot('red-giant-and-dwarf', 'red-giant-and-dwarf', [0.4, 0.5, 1.4], [0.2, 0, 0]),
