@@ -1,11 +1,13 @@
 import {
   Color,
+  CubeCamera,
   type Group,
   HalfFloatType,
   type Object3D,
   PerspectiveCamera,
   Scene,
   Vector3,
+  WebGLCubeRenderTarget,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
@@ -16,7 +18,7 @@ import { createMirrored } from '../celestial/lightspeed/mirror';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
-import { seeingAll, toFront } from '../core/sharp';
+import { STAR_LAYER, seeingAll, toFront } from '../core/sharp';
 import type { LightInfo } from '../core/types';
 import {
   type CruiseSceneView,
@@ -387,6 +389,9 @@ export function createCrossingView(host: ViewHost): CrossingView {
       type: HalfFloatType,
       samples,
     });
+    const all = new WebGLCubeRenderTarget(TUNING.warm, { type: HalfFloatType });
+    const eye = new CubeCamera(1, TUNING.far, all);
+    eye.layers.enable(STAR_LAYER);
     const before = renderer.getRenderTarget();
     const total = 8;
     const still = { total, burn: 3, coast: 2, level: 0, leftLy: 0 };
@@ -407,6 +412,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
         stream,
         starGlare,
         bubble,
+        { object: mirrored.dome },
         parts!.body,
       ])
         root?.object.traverse((o) => {
@@ -416,9 +422,17 @@ export function createCrossingView(host: ViewHost): CrossingView {
         });
       renderer.setRenderTarget(target);
       seeingAll(camera, () => renderer.render(scene, camera));
+      // The metal of a new ship sees the sky all round, with shaders of its own.
+      if (dressed) {
+        eye.position.copy(pose.position);
+        dressed.object.visible = false;
+        eye.update(renderer, scene);
+        dressed.object.visible = true;
+      }
       for (const o of hidden) o.visible = false;
     }
     renderer.setRenderTarget(before);
+    all.dispose();
     target.dispose();
     view.jump();
   }
@@ -660,9 +674,18 @@ export async function openCrossing(
   quality: QualitySettings,
   renderer?: WebGLRenderer,
 ) {
-  registerCruiseView((host) => createCrossingView(host) as unknown as CruiseSceneView);
+  let bakes: ViewHost['ctx']['bakes'] | undefined;
+  registerCruiseView((host) => {
+    bakes = host.ctx.bakes;
+    return createCrossingView(host) as unknown as CruiseSceneView;
+  });
   const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
   await game.init(canvas, quality);
   game.setMode('cruise');
-  return { game, view: game.cruise as unknown as CrossingView };
+  return {
+    game,
+    view: game.cruise as unknown as CrossingView,
+    /** Paints at once all that a player's first frames paint little by little. */
+    paintAll: () => bakes?.finishAll(),
+  };
 }

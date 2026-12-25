@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { FrameInfo } from '@/contracts';
+import type { FrameInfo, QualityTier } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
@@ -11,6 +11,8 @@ const STEP = 1 / 60;
 const LEAD = 70;
 /** The budget of the flight view. */
 const MAX_DRAW_CALLS = 60;
+/** A ship of the look studies is made of more materials than the saucer, and draws its surroundings for its metal. */
+const HULL_DRAW_CALLS = 30;
 
 interface Take extends Partial<SampleCrossing> {
   /** Seconds aboard at the picture. */
@@ -24,6 +26,8 @@ interface Take extends Partial<SampleCrossing> {
   view?: CrossingLook;
   /** A ship of the look studies in place of today's. */
   hull?: string;
+  /** `high` without it. */
+  tier?: QualityTier;
 }
 const K = 1 / 3;
 /** The flight before the picture is drawn this many times smaller. */
@@ -36,8 +40,7 @@ type Opened = Awaited<ReturnType<typeof openCrossing>>;
 
 /** The frames a pilot would notice are those in which a shader is compiled or stars are sent to the graphics card. */
 function fly(
-  game: Opened['game'],
-  view: Opened['view'],
+  { game, view, paintAll }: Opened,
   crossing: ReturnType<typeof sampleCrossing>,
   { renderer }: ShotContext,
 ): void {
@@ -51,6 +54,8 @@ function fly(
     const frame: FrameInfo = { alpha: 1, dt: STEP, time: 10 + seconds };
     view.update(crossing.at(seconds), frame);
     game.render(frame);
+    // The sky's painters bring shaders of their own, which are compiled beside the first frames.
+    if (i === 0) paintAll();
     if (i === 1) known = made();
     else if (i > 1 && made() !== known)
       throw new Error(`At ${seconds} s something new was made: ${known} became ${made()}`);
@@ -60,7 +65,12 @@ function fly(
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { ly = 4.2, short = 4 } = take;
-  const { game, view } = await openCrossing(shot.canvas, defaultQuality('high'), shot.renderer);
+  const opened = await openCrossing(
+    shot.canvas,
+    defaultQuality(take.tier ?? 'high'),
+    shot.renderer,
+  );
+  const { game, view } = opened;
   game.resize(shot.width, shot.height, 1);
   const crossing = sampleCrossing({ ly, short });
   view.setLook(take.view ?? 'sky');
@@ -71,7 +81,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   if (take.whole) {
     // What has to be made does not depend on the size, and small pictures are drawn sooner.
     game.resize(shot.width / FLOWN, shot.height / FLOWN, 1);
-    fly(game, view, crossing, shot);
+    fly(opened, crossing, shot);
     game.resize(shot.width, shot.height, 1);
   }
   const end = take.when(crossing);
@@ -83,7 +93,8 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   }
   game.render(frame);
   const { drawCalls } = game.stats();
-  if (drawCalls > MAX_DRAW_CALLS) throw new Error(`${drawCalls} draw calls`);
+  if (drawCalls > MAX_DRAW_CALLS + (take.hull ? HULL_DRAW_CALLS : 0))
+    throw new Error(`${drawCalls} draw calls`);
 }
 
 const crossing = (id: string, take: Take): ShotDef => ({
@@ -116,7 +127,12 @@ export default [
   ),
   // The burst at the gate and the one before the arrival, with the first of the new ships.
   crossing('bubble-burst', { when: () => 0.3, view: 'bubble', hull: 'saucer' }),
-  crossing('bubble-home', { when: (c) => c.total - 0.35, view: 'bubble', hull: 'saucer' }),
+  crossing('bubble-home', {
+    when: (c) => c.total - 0.35,
+    whole: true,
+    view: 'bubble',
+    hull: 'saucer',
+  }),
   crossing('bubble-ship', { when: (c) => 0.7 * c.burn, view: 'bubble', hull: 'saucer' }),
   crossing('bubble-coast', { when: (c) => c.total / 2, view: 'bubble' }),
   // The axes of the two systems change between these two, and nothing may show it.

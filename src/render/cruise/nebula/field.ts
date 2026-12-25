@@ -183,6 +183,8 @@ class Field implements NebulaField {
   private readonly veil = new Color();
   private readonly clearColor = new Color();
   private qualityScale = 1;
+  /** The shaders that lay a still are first used some frames after the start, and would hold up that frame. */
+  private isCompiled = false;
 
   constructor(
     private readonly ctx: RenderContext,
@@ -344,6 +346,8 @@ class Field implements NebulaField {
     this.stills.paint(renderer, camera, this.far);
     renderer.setRenderTarget(target);
     renderer.clear(true, false, false);
+    if (!this.isCompiled) renderer.compile(this.offscreen, camera);
+    this.isCompiled = true;
     if (this.slots.some((s) => s.mesh.visible || s.laid.visible))
       renderer.render(this.offscreen, camera);
     renderer.setRenderTarget(before);
@@ -352,6 +356,7 @@ class Field implements NebulaField {
   }
 
   contextRestored(): void {
+    this.isCompiled = false;
     this.stills.forget(this.slots);
   }
 
