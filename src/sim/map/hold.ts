@@ -21,6 +21,8 @@ import { addPull } from './world';
 const TUNING = {
   /** What the largest current gives, cu/s² for each tesla that stands square to the line. */
   perTesla: 1450,
+  /** And the most that the line stands, cu/s². It is its own: the sling of a test page may pull harder than that. */
+  most: 1000,
   /** The magnetic latitude beyond which it lets go, degrees: over the poles nothing points at the star. */
   tilt: 27,
   /** Farther from the face than this there is no gas for the current to return through, cu. */
@@ -122,7 +124,7 @@ function seen(s: Visitor, star: Star) {
     /** Toward the star, cu/s²: what a circle takes here beyond the star's own pull, and that pull, below 0. */
     needed: (speed * speed - rises * rises) / far + dot(falls, out),
     falls: dot(falls, out),
-    most: Math.min(s.tuning.slingPull, TUNING.perTesla * square),
+    most: Math.min(TUNING.most, TUNING.perTesla * square),
     tilt: dot(star.axis, out),
   };
 }
@@ -208,7 +210,7 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
     const { x, y, z } = s.leg.destination;
     // The gate is on the side to which the line then turns the way. Not where the line cannot bend it clear any more.
     const goal: Dir = [x - star.x, y - star.y, z - star.z];
-    const isFree = wide < TUNING.open && bendClear(s, star, far, speed, -wide) < s.tuning.slingPull;
+    const isFree = wide < TUNING.open && bendClear(s, star, far, speed, -wide) < TUNING.most;
     const turn = isFree && dot(push, goal) < 0 ? -1 : 1;
     s.hold = {
       ...star,

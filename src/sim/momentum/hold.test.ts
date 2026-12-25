@@ -190,13 +190,24 @@ describe('the hold on a star', () => {
     }
   });
 
+  it('is no stronger where the sling of the page is', () => {
+    const slid = (slingPull: number): number => {
+      const s = beside({ speed: 600, aside: 270 });
+      s.tuning.slingPull = slingPull;
+      const holds = held(s, 0.7);
+      expect(Math.max(...holds.map(({ pull }) => Math.abs(pull)))).toBe(1000);
+      return farOf(s);
+    };
+    expect(slid(2100)).toBe(slid(1000));
+  });
+
   it('saves no ship that the line cannot bend clear of the face, and never pushes harder than it can', () => {
     const dead = (short: number, speed = 583) => {
       const s = beside({ speed, aside: 0.1, short: star.radius + short });
       const holds = held(s, 1.4);
       for (const { pull, most } of holds) {
         expect(Math.abs(pull)).toBeLessThanOrEqual(most + 1e-9);
-        expect(most).toBeLessThanOrEqual(s.tuning.slingPull);
+        expect(most).toBeLessThanOrEqual(1000);
       }
       return s;
     };
