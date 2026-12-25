@@ -23,15 +23,19 @@ const TUNING = {
   /** Pixels along a side: on a strong machine, and on a weak one. */
   size: { fine: 1536, plain: 768 },
   /** Cells of the grain in a radius on the finest level of the first size, and never fewer than the second. */
-  grains: [260, 34],
+  grains: [330, 34],
   /** Steps to each side along a thread, and how long each is, in cells of the grain. */
-  reach: 16,
-  stride: 0.23,
-  /** The finest level is painted in so many strips a side, since it is most of the work. */
-  strips: 8,
+  reach: 40,
+  stride: 0.24,
+  /** Threads that a pixel is the mean of. */
+  samples: 4,
+  /** What is painted, for each unit of the sum. A long smear is faint. */
+  gain: '1.8',
+  /** The finest level is painted in so many strips a side, since it is most of the work, and each other in a quarter. */
+  strips: 48,
   /** A side no larger than this is there from the start. */
   first: 192,
-  cost: 2.5,
+  cost: 5,
   /** Finer levels come in over so long, s each. */
   blend: 0.5,
 };
@@ -42,13 +46,14 @@ interface Slice {
   strip: number;
 }
 
+const stripsOf = (level: number) => Math.max(1, Math.floor(TUNING.strips / 4 ** level));
+
 /** Everything there is to paint, from coarse to fine, so that a star can be shown early. */
 export function slices(levels: number): Slice[] {
   const all: Slice[] = [];
   for (let level = levels - 1; level >= 0; level--)
     for (let side = 0; side < 6; side++)
-      for (let strip = 0; strip < (level === 0 ? TUNING.strips : 1); strip++)
-        all.push({ level, side, strip });
+      for (let strip = 0; strip < stripsOf(level); strip++) all.push({ level, side, strip });
   return all;
 }
 
@@ -77,12 +82,17 @@ export class StarThreads {
     });
     // Tells three.js that every level is painted here.
     this.target.texture.mipmaps = Array.from({ length: levels }, () => ({}) as never);
-    const own = { uSide: { value: 0 }, uGrains: { value: 1 }, uStride: { value: 0.001 } };
+    const own = {
+      uSide: { value: 0 },
+      uGrains: { value: 1 },
+      uStride: { value: 0.001 },
+      uTexel: { value: 0 },
+    };
     this.quad = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, depthTest: false, depthWrite: false },
-        defines: { REACH: TUNING.reach },
+        defines: { REACH: TUNING.reach, GAIN: TUNING.gain, SAMPLES: TUNING.samples },
         uniforms: {
           ...own,
           ...{ uWays0: { value: ways }, uGrain: { value: grain }, uNoise: { value: null } },
@@ -105,13 +115,13 @@ export class StarThreads {
         const { target } = this;
         const wide = Math.max(1, this.size >> level);
         const [most, least] = TUNING.grains as [number, number];
-        const isWhole = level > 0;
-        const high = isWhole ? wide : wide / TUNING.strips;
+        const high = wide / stripsOf(level);
         own.uSide.value = side;
+        own.uTexel.value = 2 / wide;
         own.uGrains.value = Math.max(least, ((most / TUNING.size.fine) * this.size) / 2 ** level);
         own.uStride.value = TUNING.stride / own.uGrains.value;
         target.viewport.set(0, 0, wide, wide);
-        target.scissor.set(0, isWhole ? 0 : strip * high, wide, high);
+        target.scissor.set(0, strip * high, wide, high);
         target.scissorTest = true;
         renderer.setRenderTarget(target, side, level);
         renderer.render(this.quad, eye);

@@ -27,6 +27,7 @@ import { createPose, interpolatePose } from '../cruise/pose';
 import { CruiseSolids } from '../cruise/solids';
 import { Sparks } from '../cruise/sparks';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
+import { FIRST_STYLE, type StyleId } from '../ship/engines/styles';
 import { AheadRims, type Taken } from './ahead';
 import { type Approach, ApproachRim } from './approach';
 import { StreamBanks } from './banks';
@@ -134,6 +135,8 @@ export interface FlightView extends SceneSource {
   setWheels(on: boolean): void;
   /** A hull of the look studies in place of the saucer, or null for the saucer. It stays on from flight to flight. */
   setHull(build: (() => Group) | null): void;
+  /** How the engines of such a hull look, and the trail they leave. */
+  setEngines(style: StyleId): void;
   /** Whether the line of the ship's computer is drawn, on a course that has one. It is, until this says no. */
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
@@ -220,12 +223,15 @@ export function createFlightView(host: ViewHost): FlightView {
   let skyW: number | null = null;
   let parts: Awaited<ReturnType<typeof build>> | null = null;
   let dressed: DressedHull | null = null;
+  let engineStyle: StyleId = FIRST_STYLE;
   /** What the metal of a dressed hull mirrors. */
   const sky = new Set<Object3D>();
 
   function putOn(): void {
     if (!parts) return;
     parts.ship.wear(dressed);
+    // A dressed hull leaves a trail of its own.
+    parts.trail.object.visible = parts.fx.hasFire = dressed === null;
     if (dressed) scene.add(dressed.object);
     sky.clear();
     const { layers, star, system, body, world } = parts;
@@ -428,6 +434,7 @@ export function createFlightView(host: ViewHost): FlightView {
         else if (e.type === 'flipReset') ship.restored();
         else if (e.type === 'boost') {
           trail.boost();
+          if (!pose.gravity) dressed?.boost();
           chase.punch(TUNING.punch.boost);
         }
       }
@@ -513,7 +520,7 @@ export function createFlightView(host: ViewHost): FlightView {
       fx.handle(events, pose);
       fx.draw(leg, curr, pose, time, dt, edgeRush);
       sparks.end();
-      trail.update(dressed ? dressed.tail(pose) : pose, curr.thrusting, camera.position, dt);
+      trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
       const one = (star ?? parts.world)?.lightOn(pose.position);
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
@@ -541,6 +548,7 @@ export function createFlightView(host: ViewHost): FlightView {
       sight.reset();
       sawAt = undefined;
       parts?.trail.clear();
+      dressed?.wake.clear();
       parts?.hud.dial.reset();
       parts?.fx.clear();
       ghosts.reset();
@@ -597,7 +605,12 @@ export function createFlightView(host: ViewHost): FlightView {
     setHull(build) {
       dressed?.dispose();
       dressed = build && new DressedHull(build, ctx.renderer);
+      dressed?.setStyle(engineStyle);
       putOn();
+    },
+    setEngines(style) {
+      engineStyle = style;
+      dressed?.setStyle(style);
     },
     setGuide(on) {
       hasGuide = on;

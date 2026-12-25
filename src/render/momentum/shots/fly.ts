@@ -2,6 +2,7 @@ import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
 import { DT, type FrameInfo } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
+import type { StyleId } from '../../ship/engines/styles';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { type Approach, type CameraMode, type Landing, openFlight, type Taken } from '..';
@@ -16,8 +17,11 @@ const LEAD = 60;
 /** Frames kept so that a picture can be taken before an event. */
 const BEFORE = 120;
 const SEED = 3;
-/** The prototype's budget for a MacBook. */
-const MAX_DRAW_CALLS = 60;
+/**
+ * The prototype's budget for a MacBook was 60. What flies near the ship is drawn once more over the hull, which is up to 20
+ * small ones more. The whole game may take 300.
+ */
+const MAX_DRAW_CALLS = 80;
 const MAX_TRIANGLES = 400_000;
 
 export interface Take {
@@ -48,8 +52,9 @@ export interface Take {
   fuel?: number;
   /** As on a MacBook: two pixels of the screen for each of the page, and one and a half of the world. */
   isFine?: boolean;
-  /** With a hull of the look studies. */
+  /** With a hull of the look studies, and how its engines look. */
   isDressed?: boolean;
+  engines?: StyleId;
   /** A round stone half way from the camera to the ship, so far to its right, cu. */
   blockedBy?: number;
   /** Fly it a second time, and fail if that compiles the shader of the signs again. */
@@ -117,6 +122,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const dpr = take.isFine ? 2 : 1;
   game.resize(shot.width / dpr, shot.height / dpr, dpr);
   if (take.isDressed) view.setHull(SHAPES.saucer!);
+  if (take.engines) view.setEngines(take.engines);
   const { leg, frames } = fly(take);
   // `renderer.info` has the type of a program, but not its own types.
   const signs = () => {

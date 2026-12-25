@@ -18,6 +18,17 @@ and `look: null` is a hole that nothing falls into), and `../../momentum/landmar
 - `sky: 'study'` draws the sky of the pictures. `sky: 'game'` bends the sky of the flight: call `prepare` after its layers. It then
   also writes depth, so that things behind the hole are hidden. That sky is bright, so the gas is darker and richer there.
 
+## Two holes
+
+`pair.ts` draws two that go round each other (`looks/black-hole-pair`). A ray goes past the hole it comes to first, from there
+along a straight line past the other, and out: two bends from the same table, where the old picture took 130 steps. Because each
+ray meets the second hole from another place, the row for the eye is a table of rows, one for each distance (`eyeTable`).
+
+- **No seam.** Where a ray comes to both at once, each bend is cut in a part before and a part after the other (`tilt`).
+- **Gas.** Each hole has a small disc, as wide as the other leaves it. A wide ring lies round both, and two arms fall from it.
+- Right as long as the two do not nearly touch. Light that goes from one to the other and back again is left out, which shows only
+  in the hair-thin pictures next to the dark discs.
+
 Not in it: spin of the hole (the shadow would lean to one side), and light for an eye nearer than 1.7 horizon radii.
 Rocks behind the hole are moved by a plain formula, and their second picture is left out.
 
