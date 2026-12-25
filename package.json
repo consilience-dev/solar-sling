@@ -35,6 +35,7 @@
     "run:frames": "npm run -s run:build && node tools/run-frames.mjs",
     "looks": "vite --config vite.looks.config.ts",
     "looks:build": "vite build --config vite.looks.config.ts && node tools/check-dist.mjs dist-looks",
+    "looks:frames": "npm run -s looks:build && node tools/looks-frames.mjs",
     "bodies": "vite --config vite.bodies.config.ts",
     "bodies:build": "vite build --config vite.bodies.config.ts && node tools/check-dist.mjs dist-bodies",
     "balance": "tsx tools/balance.ts",

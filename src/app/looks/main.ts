@@ -1,19 +1,13 @@
 import '@/ui/fonts';
 import './looks.css';
-import { openMoving, type Place } from '@/render/celestial/study/moving';
+import { openMoving } from '@/render/celestial/study/moving';
 import { gpuName } from '@/render/core/gpuInfo';
 import { el } from '../proto/dom';
+import { PLACES } from './places';
 import { type Found, lineOf, median, verdict } from './timing';
 
 /** The page of the new look in motion: a few places to look round in, and a test of how fast each is drawn. */
 
-const PLACES: readonly (readonly [Place, string])[] = [
-  ['rocks', 'Asteroids'],
-  ['star', 'Star'],
-  ['blue', 'Blue star'],
-  ['hole', 'Black hole'],
-  ['gold', 'Gold black hole'],
-];
 const TUNING = {
   /** Frames that are drawn before those that count, and those that count. */
   test: { warm: 6, frames: 24 },
@@ -31,7 +25,7 @@ async function start(): Promise<void> {
   const speed = el('p', 'speed', 'Building the rocks…');
   panel.append(speed);
   await new Promise((go) => setTimeout(go, 30));
-  const view = await openMoving(canvas);
+  const view = await openMoving(canvas, PLACES);
   const fit = () =>
     view.resize(
       Math.max(1, host.clientWidth),
@@ -49,12 +43,12 @@ async function start(): Promise<void> {
     node.onclick = does;
     return node;
   };
-  const show = async (place: Place) => {
-    for (const [i, [id]] of PLACES.entries())
+  const show = async (place: string) => {
+    for (const [i, { id }] of PLACES.entries())
       choices[i]!.setAttribute('aria-pressed', String(id === place));
     await view.go(place);
   };
-  const choices = PLACES.map(([place, name]) => button(name, () => void show(place)));
+  const choices = PLACES.map(({ id, name }) => button(name, () => void show(id)));
   const simple = button('Simplified', () => setLight(!isLight));
   const setLight = (on: boolean) => {
     isLight = on;
@@ -85,10 +79,10 @@ async function start(): Promise<void> {
     said.hidden = true;
     for (const node of bar.querySelectorAll('button')) node.disabled = true;
     const found: Found[] = [];
-    for (const [i, [place, name]] of PLACES.entries()) {
+    for (const [i, { id, name }] of PLACES.entries()) {
       speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}…`;
       setLight(false);
-      await show(place);
+      await show(id);
       const drawn = await time();
       setLight(true);
       const light = await time();
@@ -173,9 +167,11 @@ async function start(): Promise<void> {
       held = null;
     });
 
-  await show('rocks');
+  await show(PLACES[0]!.id);
   // For checks without a graphics card the page draws only when told to.
-  Object.assign(window, { looks: { view, show, setLight, measure } });
+  Object.assign(window, {
+    looks: { view, show, setLight, measure, places: PLACES.map(({ id }) => id) },
+  });
   if (location.hash === '#step') return;
   let last: number | null = null;
   let [frames, passed] = [0, 0];
