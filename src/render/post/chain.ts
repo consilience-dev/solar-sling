@@ -5,6 +5,7 @@ import {
   HalfFloatType,
   type Scene,
   type Texture,
+  type TextureDataType,
   UnsignedIntType,
   Vector2,
   WebGLRenderTarget,
@@ -66,14 +67,25 @@ const texture = (): { value: Texture | null } => ({ value: null });
 const hdrTarget = (samples = 0, depthBuffer = false) =>
   new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples, depthBuffer });
 
+/**
+ * What a display shows needs no floats: ten bits a colour hold it finer than the display does, in half the memory. three.js
+ * has no constant for this type and hands an unknown one on by its name in WebGL.
+ */
+const displayTarget = () =>
+  new WebGLRenderTarget(2, 2, {
+    type: 'UNSIGNED_INT_2_10_10_10_REV' as unknown as TextureDataType,
+    internalFormat: 'RGB10_A2',
+    depthBuffer: false,
+  });
+
 /** Scene to canvas: HDR, ship and stars, bloom, exposure, tonemap, grade, filters, FXAA, overlay, dither. */
 export class PostChain {
   readonly filters: readonly PostFilter[];
   private readonly tier: TierSpec;
   private readonly hdr: WebGLRenderTarget;
-  private readonly graded = hdrTarget();
+  private readonly graded = displayTarget();
   /** Second display-referred target. Stays tiny until a filter or FXAA needs it. */
-  private readonly spare = hdrTarget();
+  private readonly spare = displayTarget();
   /** Where the filters of the stage `bend` move the picture. Tiny until one is on. */
   private readonly bend = hdrTarget();
   private readonly sharp: SharpPass;
