@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { FrameInfo, QualityTier } from '@/contracts';
+import type { FrameInfo } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
@@ -26,8 +26,6 @@ interface Take extends Partial<SampleCrossing> {
   view?: CrossingLook;
   /** A ship of the look studies in place of today's. */
   hull?: string;
-  /** `high` without it. */
-  tier?: QualityTier;
 }
 const K = 1 / 3;
 /** The flight before the picture is drawn this many times smaller. */
@@ -65,11 +63,7 @@ function fly(
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { ly = 4.2, short = 4 } = take;
-  const opened = await openCrossing(
-    shot.canvas,
-    defaultQuality(take.tier ?? 'high'),
-    shot.renderer,
-  );
+  const opened = await openCrossing(shot.canvas, defaultQuality('high'), shot.renderer);
   const { game, view } = opened;
   game.resize(shot.width, shot.height, 1);
   const crossing = sampleCrossing({ ly, short });
@@ -127,12 +121,7 @@ export default [
   ),
   // The burst at the gate and the one before the arrival, with the first of the new ships.
   crossing('bubble-burst', { when: () => 0.3, view: 'bubble', hull: 'saucer' }),
-  crossing('bubble-home', {
-    when: (c) => c.total - 0.35,
-    whole: true,
-    view: 'bubble',
-    hull: 'saucer',
-  }),
+  crossing('bubble-home', { when: (c) => c.total - 0.35, view: 'bubble', hull: 'saucer' }),
   crossing('bubble-ship', { when: (c) => 0.7 * c.burn, view: 'bubble', hull: 'saucer' }),
   crossing('bubble-coast', { when: (c) => c.total / 2, view: 'bubble' }),
   // The axes of the two systems change between these two, and nothing may show it.
