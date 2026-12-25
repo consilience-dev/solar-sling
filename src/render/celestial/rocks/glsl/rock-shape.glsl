@@ -25,6 +25,8 @@ float lumps(vec3 p) {
   vec2 y = mix(z.xy, z.zw, f.y);
   return mix(y.x, y.y, f.x);
 }
+// Each finer layer is turned against the one before it, or the squares that the noise is made of line up and show.
+const mat3 TURN = mat3(0.36, 0.48, -0.8, -0.8, 0.6, 0.0, 0.48, 0.64, 0.6);
 struct Rock { float r; float ridge; float hollow; float edge; };
 
 Rock rockAt(vec3 p, float grain) {
@@ -50,17 +52,18 @@ Rock rockAt(vec3 p, float grain) {
     hollow = max(hollow, -bowl * min(1.0, wide * 9.0));
   }
   float f = 7.0, a = 0.03, ridge = 0.0;
+  vec3 q = p;
   for (int k = 0; k < 6; k++) {
-    ridge += a * (0.55 - abs(lumps(p * f + vec3(float(k) * 9.0, 0, 0))));
-    f *= 2.1; a *= 0.54;
+    ridge += a * (0.55 - abs(lumps(q * f + vec3(float(k) * 9.0, 0, 0))));
+    q = TURN * q; f *= 2.1; a *= 0.54;
   }
   r += ridge;
   if (grain > 0.0) {
     float s = 0.0;
     f = 34.0; a = 0.5;
     for (int k = 0; k < 3; k++) {
-      s += a * (0.5 * abs(lumps(p * f)) + 0.25 * lumps(p * f * 1.37 + 5.0));
-      f *= 2.17; a *= 0.7;
+      s += a * (0.5 * abs(lumps(q * f)) + 0.25 * lumps(q * f * 1.37 + 5.0));
+      q = TURN * q; f *= 2.17; a *= 0.7;
     }
     r += grain * s;
   }

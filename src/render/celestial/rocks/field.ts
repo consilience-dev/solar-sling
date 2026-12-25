@@ -29,15 +29,8 @@ export interface FieldSpec {
   kinds: readonly Kind[];
   /** The belt lies level at this height, m. */
   level?: number;
-  /**
-   * A straight way through, which every rock keeps clear of by its own size and `wide` metres more: a point on it, and
-   * the way it goes, a unit vector.
-   */
-  way?: {
-    from: readonly [number, number, number];
-    along: readonly [number, number, number];
-    wide: number;
-  };
+  /** A round way through the belt, level with it, which every rock keeps clear of by its own size and `wide` metres more. */
+  way?: { middle: readonly [x: number, z: number]; radius: number; wide: number };
   /** Rocks that stand in a place of their own. */
   placed?: readonly { at: readonly [number, number, number]; size: number; shape: number }[];
   /** What keeps the placed ones company. */
@@ -53,8 +46,10 @@ const TUNING = {
   /** Turning, rad/s, for a rock of 1 m, and how it falls off with size. */
   spin: { base: 0.42, power: 0.55, most: 1.1, spread: [0.35, 1.3] },
   /** Company: how far out it is, in sizes of its rock, and how fast it goes round, rad/s. */
-  company: { from: 1.35, to: 4.2, flat: 0.5, round: 0.02, sees: 1100 },
+  company: { from: 1.75, to: 4.2, flat: 0.5, round: 0.02, sees: 1100 },
   bright: [0.78, 1.12],
+  /** Rocks of at least this size are not put inside each other, if that is found in so many tries. */
+  apart: { size: 3, tries: 40 },
   /** A stretched rock reaches this many sizes from its middle. */
   girth: 1.6,
 } as const;
@@ -124,12 +119,13 @@ export class Field {
     for (const kind of spec.kinds) {
       for (let i = 0; i < kind.many; i++) {
         const { reach, high } = kind;
-        const [x, y, z] = [
-          rng.range(-reach, reach),
-          level + rng.range(-high, high),
-          rng.range(-reach, reach),
-        ];
         const size = sizeIn(kind.size);
+        let [x, y, z, tries] = [0, 0, 0, 0];
+        do {
+          x = rng.range(-reach, reach);
+          y = level + rng.range(-high, high);
+          z = rng.range(-reach, reach);
+        } while (this.isTaken(x, y, z, size, reach) && ++tries < TUNING.apart.tries);
         add({ x, y, z, size, reach, high, of: -1 }, pick(kind.shapes));
         if (kind.company) withCompany(kind.company, size);
       }
@@ -138,6 +134,18 @@ export class Field {
     this.data = new Float32Array(this.count * PER_ROCK);
     for (let i = 0; i < this.count; i++)
       this.data.set(more.slice(i * 3, i * 3 + 3), i * PER_ROCK + 8);
+  }
+
+  /** Boxes should be whole times as wide as each other: then what is apart here stays so wherever the eye goes. */
+  private isTaken(x: number, y: number, z: number, size: number, reach: number): boolean {
+    const { apart, girth } = TUNING;
+    if (size < apart.size) return false;
+    return this.rocks.some((r) => {
+      if (r.size < apart.size || r.of >= 0) return false;
+      const box = r.reach > 0 ? Math.min(r.reach, reach) : reach;
+      const near = Math.hypot(wrap(x - r.x, box), y - r.y, wrap(z - r.z, box));
+      return near < (size + r.size) * girth;
+    });
   }
 
   /** Puts every rock where it is at a time, as seen from a place. */
@@ -167,10 +175,10 @@ export class Field {
         size *= grown(1 - k, edge) * grown(1 - Math.abs(y - level) / high, 0.1);
       }
       if (way) {
-        const [ox, oy, oz] = [x - way.from[0], y - way.from[1], z - way.from[2]];
-        const [ax, ay, az] = way.along;
-        const on = ox * ax + oy * ay + oz * az;
-        const [sx, sy, sz] = [ox - on * ax, oy - on * ay, oz - on * az];
+        const [ox, oz] = [x - way.middle[0], z - way.middle[1]];
+        const out = Math.max(1, Math.hypot(ox, oz));
+        const k = (out - way.radius) / out;
+        const [sx, sy, sz] = [ox * k, y - level, oz * k];
         const off = Math.max(1e-6, Math.hypot(sx, sy, sz));
         const more = Math.hypot(off, r.size * girth + way.wide) / off - 1;
         x += sx * more;

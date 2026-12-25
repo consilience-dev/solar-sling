@@ -16,9 +16,13 @@ const TUNING = {
   half: [42, 230, 1500],
   /** How far ahead of the eye the middle is, in halves. */
   ahead: 0.62,
+  /** Each is drawn anew after so many frames: far shadows go so slowly that a few frames late cannot be seen. */
+  every: [1, 2, 4],
 } as const;
 
 export interface ShadeBox {
+  /** Whether it is drawn anew in this frame. */
+  isDue: boolean;
   half: number;
   /** World size of a texel, m. */
   texel: number;
@@ -32,30 +36,45 @@ export class ShadeBoxes {
   readonly right = new Vector3();
   readonly over = new Vector3();
   private readonly at = new Vector3();
+  private frame = 0;
+
+  readonly toSun = new Vector3();
 
   constructor(
     readonly size: number,
-    readonly toSun: Vector3,
+    toSun: Vector3,
   ) {
-    this.right.set(0, 1, 0).cross(toSun);
-    if (this.right.lengthSq() < 1e-3) this.right.set(1, 0, 0);
-    this.right.normalize();
-    this.over.crossVectors(toSun, this.right);
+    this.turn(toSun);
     this.boxes = TUNING.half.map((half) => {
       const depth = new DepthTexture(size, size, UnsignedIntType);
       depth.compareFunction = LessEqualCompare;
       depth.minFilter = depth.magFilter = LinearFilter;
       return {
+        isDue: true,
         ...{ half, texel: (2 * half) / size, middle: new Vector3(), view: new Matrix4() },
         target: new WebGLRenderTarget(size, size, { format: RedFormat, depthTexture: depth }),
       };
     });
   }
 
+  /** Turns the sunlight. `toSun` is the way to it, of any length. */
+  turn(toSun: Vector3): void {
+    this.toSun.copy(toSun).normalize();
+    this.right.set(0, 1, 0).cross(this.toSun);
+    if (this.right.lengthSq() < 1e-3) this.right.set(1, 0, 0);
+    this.right.normalize();
+    this.over.crossVectors(this.toSun, this.right);
+  }
+
   /** The boxes go along in steps of whole texels, so that the edges of shadows do not crawl. */
   follow(eye: Vector3, nose: Vector3): void {
     const { right, over, toSun, at } = this;
-    for (const { half, texel, middle, view } of this.boxes) {
+    const frame = this.frame++;
+    for (const [i, box] of this.boxes.entries()) {
+      // One at a time, and all of them in the first frame.
+      box.isDue = frame === 0 || (frame + i) % TUNING.every[i]! === 0;
+      if (!box.isDue) continue;
+      const { half, texel, middle, view } = box;
       at.copy(eye).addScaledVector(nose, half * TUNING.ahead);
       const x = Math.round(at.dot(right) / texel) * texel;
       const y = Math.round(at.dot(over) / texel) * texel;

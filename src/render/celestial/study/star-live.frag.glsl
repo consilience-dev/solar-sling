@@ -28,7 +28,10 @@ vec2 silk(vec3 p, vec3 slope, float foot) {
   vec2 sum = vec2(0.0);
   float all = 0.0;
   float half1 = float(REACH);
-  bool isNear = foot * 260.0 < 0.22;
+  // From afar the fine grain is gone, and grain twice as coarse, and twice again, takes its place.
+  float level = clamp(log2(max(foot * 260.0 / 0.22, 1.0)), 0.0, 3.0);
+  float coarse = floor(level), into = level - coarse;
+  float K = 260.0 * exp2(-coarse), stride = 0.0017 * exp2(level);
   vec3 boil = vec3(0.0, uClock * 0.35, 0.0);
   float phase = uClock * 2.6 + 6.0 * n1T(p * 9.0, 0.0);
   for (int side = -1; side <= 1; side += 2) {
@@ -39,12 +42,13 @@ vec2 silk(vec3 p, vec3 slope, float foot) {
         vec3 g = slope + 0.4 * gradT(q * 37.0 + 1.0, 37.0 * foot).xyz;
         t = normalize(cross(q, g) + 0.16 * (g - q * dot(g, q)));
       }
-      q = normalize(q + float(side) * t * 0.0017);
+      q = normalize(q + float(side) * t * stride);
       float along = float(side) * (float(i) + 1.0) / half1;
       float w = (1.0 - abs(along) * 0.92) * (1.0 + 0.75 * cos(along * 5.0 - phase));
-      // From afar the fine grain is gone, and a coarser one takes its place.
-      sum.x += w * (isNear ? 1.15 * n1T(q * 260.0 + boil, 260.0 * foot) : n1T(q * 260.0 + boil, 260.0 * foot) + 0.4 * n1T(q * 110.0 + boil * 0.5, 110.0 * foot));
-      sum.y += w * n1T(q * 560.0 + 5.0 + boil, 560.0 * foot);
+      float grain = n1T(q * K + boil, K * foot);
+      if (into > 0.0) grain = mix(grain, n1T(q * K * 0.5 + boil, 0.5 * K * foot), into);
+      sum.x += w * 1.15 * grain;
+      sum.y += w * n1T(q * 2.15 * K + 5.0 + boil, 2.15 * K * foot);
       all += w;
     }
   }
@@ -59,6 +63,7 @@ vec3 surface(vec3 p, float mu, float foot) {
   float big = 0.5 * n1(p * 3.1 + 20.0 + uClock * 0.02) + 0.52 * fbmT(p * 6.3 + 52.3 + uClock * 0.05, 6.3 * foot, 4);
   float spot = smoothstep(0.28, 0.5, abs(f.w) + 0.25 * big + 0.5 * s.x) * uSpots;
   float plage = smoothstep(0.16, 0.4, abs(f.w) + 0.35 * big + 0.12 * n1T(p * 24.0, 24.0 * foot)) * (1.0 - spot);
+  float far = smoothstep(0.0015, 0.006, foot);
   // Cells of boiling gas, small enough to say how large it all is.
   float grains = 0.0;
   for (int i = 0; i < 2; i++) {
@@ -66,7 +71,9 @@ vec3 surface(vec3 p, float mu, float foot) {
     grains += (0.5 - abs(n1T(p * k + uClock * 0.5, k * foot) + 0.5 * n1T(p * k * 2.0 - uClock * 0.4, k * 2.0 * foot))) * (1.0 - smoothstep(0.16, 0.5, k * 2.0 * foot)) * (i == 0 ? 0.5 : 0.4);
   }
   float net = 1.0 - smoothstep(0.0, 0.16, abs(fbmT(p * 9.0 + 4.0 + uClock * 0.04, 9.0 * foot, 3)));
-  float heat = 0.42 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + 0.8 * plage + 0.13 * net;
+  float heat = 0.42 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + mix(0.8, 0.42, far) * plage + 0.13 * net;
+  // From afar it is one glowing ball: its dark parts are lit up by what is too fine to see.
+  heat += 0.26 * far * (1.0 - plage);
   heat = mix(heat, 0.10 + 0.9 * max(s.x + s.y, 0.0), 0.85 * spot);
   // Dark ribbons of cooler gas that hang over it.
   float ribbon = 1.0 - smoothstep(0.0, 0.07, abs(0.5 * n1(p * 2.9 + 40.0) + 0.52 * fbmT(p * 5.9 + 92.9 + uClock * 0.02, 5.9 * foot, 4) + 0.22 * s.x + 0.1 * s.y));
