@@ -851,7 +851,9 @@ class Page {
     // Where the mark says where to push, a gate in the same amber would say it twice, and in another place.
     const isTold = this.settings.approach && !this.lessons.hasPushMark;
     this.view.setApproach(isTold ? ahead.approach : null);
-    this.view.setDriftWarning(ahead.approach === 'fast' && !this.lessons.hasPushMark);
+    this.view.setDriftWarning(
+      ahead.approach === 'fast' && !this.flight.hold && !this.lessons.hasPushMark,
+    );
     // At a star the next ring is the gate behind it.
     const next = hasRing ? index : GATE;
     const hasAim = isFlying && !this.loading && !isFreeFlight(leg) && !this.lessons.hasPushMark;
@@ -940,7 +942,7 @@ class Page {
       // On the sling the ship does not go straight on, so no rock ahead is one to dodge.
       {
         isRocked: danger !== null && !s.sling && !s.hold && !s.holdWaits,
-        isTooLate: isTooFast(s, this.ahead.approach, isGate),
+        isTooLate: !s.hold && !s.holdWaits && isTooFast(s, this.ahead.approach, isGate),
       },
       { hasDodge: s.dodgeReady >= 1 && s.dodgeSafe <= 0, line: slingOffer(s) },
       dt,

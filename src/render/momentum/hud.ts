@@ -5,7 +5,7 @@ import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
 import { AIM_DIM, type Aim, drawAim } from './aim';
 import type { ApproachRim } from './approach';
-import { ChargeDial } from './charge-dial';
+import { ChargeDial, flowWords } from './charge-dial';
 import { drawHeld, type HeldWay } from './held-way';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
@@ -88,7 +88,7 @@ const TUNING = {
    */
   held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
   /** A shut gate says how far the charge is, in the same whole hundredths as the gauge, so many radii or px over its middle. */
-  shut: { above: 1.5, px: 62 },
+  shut: { above: 1.5, px: 62, line: 30 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -675,7 +675,12 @@ export class FlightHud {
     const up = Math.max(radius * above, px / pxPerCu(at, this.camera));
     // The seconds of the aim stand there already.
     const hasNumber = this.ringAim?.ring === DESTINATION;
-    this.signOver(text, SIGN.shut, at, hasNumber ? this.overNumber(at, radius) : up);
+    const over = hasNumber ? this.overNumber(at, radius) : up;
+    this.signOver(text, SIGN.shut, at, over);
+    const rates = rings > 0 ? null : flowWords(s);
+    // Over the charge, one line up.
+    if (rates)
+      this.signOver(rates.net, rates.color, at, over + TUNING.shut.line / pxPerCu(at, this.camera));
   }
 
   /** How far over a ring's middle a sign clears the number that stands over the ring, cu. */

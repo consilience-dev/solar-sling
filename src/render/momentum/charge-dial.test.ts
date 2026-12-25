@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import type { HoopStyle, Marks } from '../cruise/marks';
 import { AheadRims } from './ahead';
-import { ChargeDial, dialShown, dialWords } from './charge-dial';
+import { ChargeDial, dialShown, dialWords, flowOf, flowWords } from './charge-dial';
 import { FlightHud } from './hud';
 import type { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
@@ -21,6 +21,7 @@ function drawn(
   dt = 1 / 60,
   leg = system,
   outcome: Outcome = null,
+  hold: momentum.FlightState['hold'] = null,
 ) {
   const hoops: { radius: number; fill: number }[] = [];
   const words: string[] = [];
@@ -31,7 +32,7 @@ function drawn(
   const labels = { add: (text: string) => words.push(text) } as unknown as Labels;
   dial.draw(
     leg,
-    { charge, light, outcome },
+    { charge, light, outcome, hold },
     new Vector3(),
     new PerspectiveCamera(),
     dt,
@@ -95,4 +96,41 @@ it('leaves out the light speed that a hit takes in a system, where the next cros
   };
   expect(said({ gates: [] })).toEqual(['−6%']);
   expect(said(system)).toEqual([]);
+});
+
+/** A star that takes so much a second. */
+const taking = (cost: number) => ({ cost }) as NonNullable<momentum.FlightState['hold']>;
+
+it('shows what a hold gives and takes at the end of the charge, and nothing without a hold', () => {
+  expect(flowOf({ charge: 0.5, light: 0.3, hold: null })).toBeNull();
+  expect(flowWords({ light: 0.3, hold: null })).toBeNull();
+  const flow = (charge: number, light: number, cost: number) => {
+    const { gives, takes } = flowOf({ charge, light, hold: taking(cost) })!;
+    const end = (p: { from: number; fill: number }) => p.from + p.fill;
+    return { gives, takes, ends: [end(gives), end(takes)] };
+  };
+  // It pays: some of the light is left.
+  const pays = flow(0.4, 0.3, 0.1);
+  expect(pays.gives.from).toBe(0.4);
+  expect(pays.takes.from).toBeGreaterThan(0.4);
+  expect(pays.ends[1]).toBeCloseTo(pays.ends[0]!, 9);
+  // In balance the price covers just the light, and beyond that it eats the charge.
+  expect(flow(0.4, 0.3, 0.3).takes.from).toBeCloseTo(0.4, 9);
+  expect(flow(0.4, 0.2, 0.4).takes.from).toBeLessThan(0.4);
+  // Close to a full charge what runs over is not drawn, and a hold that pays does not look as if it costs.
+  const full = flow(0.9, 0.5, 0.2);
+  expect(full.ends[0]).toBeCloseTo(1, 9);
+  expect(full.takes.from).toBeGreaterThan(0.9);
+  expect(full.ends[1]).toBeLessThanOrEqual(1 + 1e-9);
+});
+
+it('writes it beside the charge, and goes on for a second one', () => {
+  const at = (charge: number, light: number, cost: number) =>
+    drawn(new ChargeDial(), charge, light, 1 / 60, system, null, taking(cost));
+  expect(at(0.4, 0.31, 0.14).words).toEqual(['40%', '+30', '-15']);
+  // A price too small to round to anything is no news.
+  expect(at(0.4, 0.31, 0.01).words).toEqual(['40%', '+30']);
+  expect(at(1.4, 0.31, 0.14).words).toEqual(['+30', '-15']);
+  expect(at(1.4, 0.31, 0.14).hoops[1]!.fill).toBeCloseTo(0.4, 9);
+  expect(flowWords({ light: 0.2, hold: taking(0.4) })!.net).toBe('-20 A SECOND');
 });

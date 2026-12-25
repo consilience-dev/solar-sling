@@ -14,22 +14,76 @@ const TUNING = {
   light: [0.03, 0.08],
   /** From this charge on it stays, also in the dark: who leaves with the gate shut has to see it. */
   stays: 0.5,
+  /**
+   * While a star holds the ship, what comes in and what goes out: as much of the ring as so many seconds bring. The words
+   * for it are rounded to so many hundredths a second, and stand so far down from the charge.
+   */
+  flow: { seconds: 0.6, round: 5, gain: 2.6, widthPx: 13, down: 0.52, apart: 0.4, scale: 1.7 },
   /** The words stand to the right of the ring, so far out and up in shares of its radius, and so large. */
   words: { out: 1.4, up: 0.62, scale: 2.4 },
   /** As the gate opens a second ring runs outward to so many times the size, and the words stand, s. */
   open: { seconds: 0.9, grows: 7, widthPx: 14, rings: 3, apart: 0.16, words: 1.8, scale: 2.4 },
 } as const;
 
-const COLORS = { shut: '#ff8a5c', open: '#a6ffca' };
+const COLORS = { shut: '#ff8a5c', open: '#a6ffca', gives: '#fff0a0', takes: '#ff5d7a' };
 const FILLS = new Color('#ff7a1f');
+const GIVES = new Color('#fff0a0');
+const TAKES = new Color('#ff1f4b');
 
 type Charging = Pick<momentum.FlightState, 'charge' | 'light'>;
-type Flying = Charging & Pick<momentum.FlightState, 'outcome'>;
+type Flying = Charging & Pick<momentum.FlightState, 'outcome' | 'hold'>;
 
 /** The full part of the ring begins at the top and grows as a clock's hand goes. A dash is drawn round its middle. */
-const turnOf = (fill: number): number => -Math.PI * (0.5 + fill);
+const turnOf = (fill: number, from = 0): number => -Math.PI * (0.5 + 2 * from + fill);
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
+
+/** A piece of the ring, in turns from the top. */
+export interface Piece {
+  from: number;
+  fill: number;
+}
+
+/**
+ * What a hold gives and takes, on the ring: the light runs on ahead of the charge, and from the end of that the price eats
+ * back. Where nothing of the light is left the charge stands still, and where the price is larger it eats the charge.
+ */
+export function flowOf({
+  charge,
+  light,
+  hold,
+}: Readonly<Omit<Flying, 'outcome'>>): { gives: Piece; takes: Piece } | null {
+  if (!hold) return null;
+  const { seconds } = TUNING.flow;
+  const head = charge >= 1 ? charge % 1 : charge;
+  // The ring ends at a full charge. What runs over is not drawn, and the price eats of that first.
+  const end = head + light * seconds;
+  const from = Math.max(0, end - hold.cost * seconds);
+  return {
+    gives: { from: head, fill: Math.min(1, end) - head },
+    takes: { from: Math.min(1, from), fill: Math.max(0, Math.min(1, end) - from) },
+  };
+}
+
+/** The same in words: hundredths of a charge a second, rounded, so that they can be read. */
+export function flowWords({ light, hold }: Readonly<Pick<Flying, 'light' | 'hold'>>): {
+  gives: string;
+  takes: string | null;
+  net: string;
+  color: string;
+} | null {
+  if (!hold) return null;
+  const { round } = TUNING.flow;
+  const near = (rate: number) => round * Math.round((100 * rate) / round);
+  const net = near(light - hold.cost);
+  const sign = net > 0 ? '+' : net < 0 ? '-' : '';
+  return {
+    gives: `+${near(light)}`,
+    takes: near(hold.cost) > 0 ? `-${near(hold.cost)}` : null,
+    net: `${sign}${Math.abs(net)} A SECOND`,
+    color: net < 0 ? COLORS.takes : COLORS.gives,
+  };
+}
 
 /** How plainly the ring stands round the ship, 0 to 1. */
 export function dialShown({ charge, light }: Readonly<Charging>): number {
@@ -57,6 +111,7 @@ export class ChargeDial {
   private was = Number.POSITIVE_INFINITY;
   private readonly at = new Vector3();
   private readonly aside = new Vector3();
+  private readonly up = new Vector3();
 
   reset(): void {
     this.openFor = this.was = Number.POSITIVE_INFINITY;
@@ -77,20 +132,33 @@ export class ChargeDial {
     this.was = s.charge;
     const { radius, widthPx, track, words, open } = TUNING;
     const { x, y, z } = ship;
-    const shown = dialShown(s);
+    const flow = flowOf(s);
+    // While it is held it stands there also for a second charge and more.
+    const shown = flow ? 1 : dialShown(s);
     if (shown > 0) {
       marks.hoop(x, y, z, radius, FILLS, 1, track * shown, {
         widthPx: widthPx / 3,
         billboard: true,
       });
-      const { charge: fill } = s;
-      marks.hoop(x, y, z, radius, FILLS, 2.2, shown, {
+      const isOpen = s.charge >= 1;
+      const fill = isOpen ? s.charge % 1 : s.charge;
+      marks.hoop(x, y, z, radius, isOpen ? GAME_COLORS.gain : FILLS, 2.2, shown, {
         widthPx,
         dashes: 1,
         fill,
         turn: turnOf(fill),
         billboard: true,
       });
+    }
+    if (flow) {
+      const { gain, widthPx: wide } = TUNING.flow;
+      const piece = ({ from, fill }: Piece, color: Color): void => {
+        if (fill < 0.002) return;
+        const style = { widthPx: wide, dashes: 1, fill, turn: turnOf(fill, from), billboard: true };
+        marks.hoop(x, y, z, radius, color, gain, 1, style);
+      };
+      piece(flow.gives, GIVES);
+      piece(flow.takes, TAKES);
     }
     for (let i = 0; i < open.rings; i++) {
       const k = (this.openFor - i * open.apart) / open.seconds;
@@ -100,15 +168,24 @@ export class ChargeDial {
       marks.hoop(x, y, z, size, GAME_COLORS.gain, 5 * (1 - k) + 1, 1 - k, style);
     }
     const says = dialWords(s, this.openFor);
-    if (!says) return;
-    const { at, aside } = this;
-    at.copy(ship).addScaledVector(
-      aside.setFromMatrixColumn(camera.matrixWorld, 0),
-      radius * words.out,
-    );
-    at.addScaledVector(aside.setFromMatrixColumn(camera.matrixWorld, 1), radius * words.up);
+    const rates = flowWords(s);
+    if (!says && !rates) return;
+    const { at, aside, up } = this;
+    aside.setFromMatrixColumn(camera.matrixWorld, 0);
+    up.setFromMatrixColumn(camera.matrixWorld, 1);
+    at.copy(ship)
+      .addScaledVector(aside, radius * words.out)
+      .addScaledVector(up, radius * words.up);
     const spread = Math.tan((camera.fov * Math.PI) / 360);
     const scale = s.charge >= 1 && this.openFor < open.words ? open.scale : words.scale;
-    labels.add(says.text, says.color, at.x, at.y, at.z, spread, s.charge < 1 ? shown : 1, scale);
+    if (says)
+      labels.add(says.text, says.color, at.x, at.y, at.z, spread, s.charge < 1 ? shown : 1, scale);
+    if (!rates) return;
+    const { down, apart, scale: small } = TUNING.flow;
+    at.addScaledVector(up, -radius * down);
+    labels.add(rates.gives, COLORS.gives, at.x, at.y, at.z, spread, 1, small);
+    if (!rates.takes) return;
+    at.addScaledVector(up, -radius * apart);
+    labels.add(rates.takes, COLORS.takes, at.x, at.y, at.z, spread, 1, small);
   }
 }
