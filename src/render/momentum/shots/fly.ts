@@ -1,6 +1,8 @@
+import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
 import { DT, type FrameInfo } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
+import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { type Approach, type CameraMode, type Landing, openFlight, type Taken } from '..';
 
@@ -44,6 +46,12 @@ export interface Take {
   /** Changes the state just before the picture, for flights that the model cannot do yet. */
   pose?: (s: FlightState) => void;
   fuel?: number;
+  /** As on a MacBook: two pixels of the screen for each of the page, and one and a half of the world. */
+  isFine?: boolean;
+  /** With a hull of the look studies. */
+  isDressed?: boolean;
+  /** A round stone half way from the camera to the ship, so far to its right, cu. */
+  blockedBy?: number;
   /** Fly it a second time, and fail if that compiles the shader of the signs again. */
   again?: boolean;
   /** Stop this long after the first event of this kind instead, or the `nth`, or before it if negative. */
@@ -106,7 +114,9 @@ function fly(take: Take) {
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { game, view } = await openFlight(shot.canvas, defaultQuality('high'), shot.renderer);
-  game.resize(shot.width, shot.height, 1);
+  const dpr = take.isFine ? 2 : 1;
+  game.resize(shot.width / dpr, shot.height / dpr, dpr);
+  if (take.isDressed) view.setHull(SHAPES.saucer!);
   const { leg, frames } = fly(take);
   // `renderer.info` has the type of a program, but not its own types.
   const signs = () => {
@@ -133,11 +143,24 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
       frame = { alpha: 1, dt: i === 0 ? 0 : TICKS_PER_FRAME * DT, time: 10 + curr.seconds };
       view.update(prev, curr, frame, events);
     });
+    if (take.blockedBy !== undefined) {
+      const axis = new Vector3();
+      const stone = new Mesh(new SphereGeometry(1, 48, 32), new MeshNormalMaterial());
+      const last = frames.at(-1)!.curr;
+      stone.position.set(last.x, last.y, -last.z).add(view.camera.position).multiplyScalar(0.5);
+      stone.position.addScaledVector(
+        axis.setFromMatrixColumn(view.camera.matrixWorld, 0),
+        take.blockedBy,
+      );
+      stone.position.addScaledVector(axis.setFromMatrixColumn(view.camera.matrixWorld, 1), 0.3);
+      view.scene.add(stone);
+    }
     game.render(frame);
     return signs();
   }
   const { drawCalls, triangles } = game.stats();
-  if (drawCalls > MAX_DRAW_CALLS) throw new Error(`${drawCalls} draw calls`);
+  // A dressed hull mirrors all six sides at once in its first frame, and one of them in every eighth after that.
+  if (drawCalls > MAX_DRAW_CALLS && !take.isDressed) throw new Error(`${drawCalls} draw calls`);
   if (triangles > MAX_TRIANGLES) throw new Error(`${triangles} triangles`);
 }
 

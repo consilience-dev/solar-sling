@@ -10,7 +10,8 @@ void main() {
   outColor = vec4(shadeSky(seen, 1.0), 1.0);
 #else
   // Each pixel is a direction the crew sees, so undo the aberration to find what is really there.
-  outColor = vec4(shadeSky(relUnaberrate(seen), relDopplerApparent(seen)), 1.0);
+  // Alpha says how much of the far stars is hidden: nothing yet.
+  outColor = vec4(shadeSky(relUnaberrate(seen), relDopplerApparent(seen)), 0.0);
   // The eye opens for light, not for the darkest value of the display.
   vec3 least = uDeep * (FLOOR_FAST + FLOOR_PAINT * uPaint);
   outColor.rgb = least + (outColor.rgb - least) * uRelEye;

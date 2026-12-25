@@ -1,5 +1,6 @@
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { flares } from '../flares';
+import { borrowCubes } from '../star-cubes';
 import starFrag from '../star-live.frag.glsl?raw';
 import { blockOf, color, setDefines, sheet, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
@@ -15,7 +16,7 @@ const TUNING = {
   round: 0.022,
   breath: 0.07,
   ship: [-5.2, -3.4, -26],
-  levels: { drawn: { REACH: 8, SHELL: 20 }, light: { REACH: 4, SHELL: 10 } },
+  levels: { drawn: { REACH: 8, SHELL: 14 }, light: { REACH: 5, SHELL: 7 } },
 } as const;
 
 const STARS = {
@@ -31,15 +32,17 @@ const STARS = {
   },
 } as const;
 
-export function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Shown {
+export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit): Shown {
   const { radius, eye, to, fov, round, breath } = TUNING;
   const way = STARS[kind];
   const from = v3(eye);
   const uEye = value(from.clone());
+  const cubes = borrowCubes(ctx);
   const { mesh, material } = sheet(
     starFrag,
     {
       ...{ uEye, uClock: clock, uNoise: value(volume), uLight: value(1.3), uFlames: value(1) },
+      ...cubes.uniforms,
       ...{ uDeep: value(way.deep), uBase: value(way.base), uHot: value(way.hot) },
       ...{ uRim: value(way.rim), uHolo: value(way.holo), uSpots: value(way.spots) },
     },
@@ -75,6 +78,7 @@ export function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Show
       at.copy(from).applyAxisAngle(axis, a).multiplyScalar(near);
       look.set(...to).applyAxisAngle(axis, a);
       uEye.value.copy(at);
+      cubes.update(time);
       camera.position.copy(at).multiplyScalar(radius);
       camera.up.copy(axis);
       camera.lookAt(look.multiplyScalar(radius));

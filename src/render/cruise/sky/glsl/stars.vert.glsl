@@ -1,6 +1,6 @@
 #include <noise>
 #include <relativity>
-uniform float uPixelScale; // pixels per pixel of a 1080-line screen
+uniform vec2 uResolution;
 uniform float uDensity;
 uniform float uRelEye;
 uniform float uProgress;   // 0 at the start of the leg, 1 at its end
@@ -50,7 +50,11 @@ void main() {
   peak /= 1.0 + peak / PEAK_CAP;
   vSize = clamp(SIZE_MIN + SIZE_GAIN * sqrt(peak), SIZE_MIN, SIZE_MAX);
   gl_Position = projectionMatrix * viewMatrix * vec4(seen, 1.0);
-  gl_PointSize = max(vSize * uPixelScale, SIZE_FLOOR);
+  // On a screen with more lines a star is a finer point, not a larger disc. It sends the same light from less of the picture.
+  float lines = uResolution.y / REFERENCE_HEIGHT;
+  float finer = pow(max(lines, 1.0), FINER);
+  gl_PointSize = max(vSize * lines / finer, SIZE_FLOOR);
+  vColor *= finer * finer;
   // Too faint to see: skip the pixels.
   if (peak < CUTOFF) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 #endif

@@ -16,6 +16,7 @@ import {
   Mesh,
   type Object3D,
   OneFactor,
+  OneMinusSrcAlphaFactor,
   type PerspectiveCamera,
   PlaneGeometry,
   Points,
@@ -473,9 +474,7 @@ class Field implements NebulaField {
       blending: CustomBlending,
       blendEquation: AddEquation,
       blendSrc: OneFactor,
-      blendDst: SrcAlphaFactor,
-      blendSrcAlpha: ZeroFactor,
-      blendDstAlpha: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
     });
     const mesh = new Mesh(this.triangle, material);
     mesh.name = 'nebula-composite';

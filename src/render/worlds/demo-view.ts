@@ -2,6 +2,7 @@ import { Color, PerspectiveCamera, Quaternion, Scene, Vector3, type WebGLRendere
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { momentum } from '@/sim';
 import { createRenderer } from '../core/renderer';
+import { toFront } from '../core/sharp';
 import {
   type CruiseSceneView,
   registerCruiseView,
@@ -124,7 +125,7 @@ export function createDemoView({ ctx, post, aspect }: ViewHost): DemoView {
   const motes = new CruiseMotes(ctx, TUNING.seed);
   const ship = new TumblingShip(ctx, state.hull);
   for (const layer of layers) scene.add(layer.object);
-  scene.add(motes.object, ship.object);
+  scene.add(toFront(motes.object), ship.object);
   post.bloom = TUNING.bloom;
 
   const pose = createFlightPose();

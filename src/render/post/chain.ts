@@ -1,15 +1,17 @@
 import {
   type Camera,
   Color,
+  DepthTexture,
   HalfFloatType,
-  type Object3D,
   type Scene,
   type Texture,
+  UnsignedIntType,
   Vector2,
   WebGLRenderTarget,
 } from 'three';
 import { OVERLAY_LAYER } from '../core/overlay';
 import { TIERS, type TierSpec } from '../core/quality';
+import { SHARP_LAYER, STAR_LAYER } from '../core/sharp';
 import type { RenderContext } from '../core/types';
 import agx from './agx.glsl?raw';
 import { BloomChain } from './bloom';
@@ -17,9 +19,11 @@ import composite from './composite.glsl?raw';
 import exposure from './exposure.glsl?raw';
 import { FullscreenPass } from './fullscreen';
 import fxaa from './fxaa.glsl?raw';
+import gradeChunk from './grade.glsl?raw';
 import output from './output.glsl?raw';
 import type { PostFilter, PostFilterFactory, PostParams } from './params';
 import safeSample from './safe-sample.glsl?raw';
+import { SharpPass, survey } from './sharp-pass';
 
 const TUNING = {
   bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82 },
@@ -62,7 +66,7 @@ const texture = (): { value: Texture | null } => ({ value: null });
 const hdrTarget = (samples = 0, depthBuffer = false) =>
   new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples, depthBuffer });
 
-/** Scene to canvas: HDR, bloom, exposure, tonemap, grade, filters, FXAA, overlay, dither. */
+/** Scene to canvas: HDR, ship and stars, bloom, exposure, tonemap, grade, filters, FXAA, overlay, dither. */
 export class PostChain {
   readonly filters: readonly PostFilter[];
   private readonly tier: TierSpec;
@@ -70,6 +74,9 @@ export class PostChain {
   private readonly graded = hdrTarget();
   /** Second display-referred target. Stays tiny until a filter or FXAA needs it. */
   private readonly spare = hdrTarget();
+  /** Where the filters of the stage `bend` move the picture. Tiny until one is on. */
+  private readonly bend = hdrTarget();
+  private readonly sharp: SharpPass;
   /** Stays tiny until something is drawn on it: at full size it is the largest target of all. */
   private readonly overlay = hdrTarget();
   private exposureNow = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
@@ -94,8 +101,10 @@ export class PostChain {
     const { glsl, shared, quality } = ctx;
     ctx.registerChunk('agx', agx);
     ctx.registerChunk('safe-sample', safeSample);
+    ctx.registerChunk('grade', gradeChunk);
     this.tier = TIERS[quality.tier];
     this.hdr = hdrTarget(this.tier.msaaSamples, true);
+    this.sharp = new SharpPass(ctx);
     this.bloom = new BloomChain(glsl, { ...TUNING.bloom, mips: this.tier.bloomMips });
     this.glow = new BloomChain(glsl, TUNING.overlayGlow);
     this.filters = factories.map((create) => create(ctx));
@@ -125,6 +134,11 @@ export class PostChain {
       uWorldTexel: { value: new Vector2() },
     });
     this.output = new FullscreenPass(glsl(output), {
+      ...this.composite.uniforms,
+      tSharp: texture(),
+      tBend: texture(),
+      uHasSharp: { value: false },
+      uHasBend: { value: false },
       tWorld: texture(),
       tOverlay: texture(),
       tOverlayGlow: texture(),
@@ -162,6 +176,8 @@ export class PostChain {
       height: Math.max(2, canvasHeight),
       dpr: canvasDpr,
     };
+    this.sharp.setSize(this.canvasSize.width, this.canvasSize.height);
+    if (this.bend.width > 2) this.growBend();
     if (this.overlay.width > 2) this.growOverlay();
     for (const f of this.filters) f.setSize(w, h);
     this.composite.uniforms.uAspect.value = w / h;
@@ -189,11 +205,11 @@ export class PostChain {
     const savedAlpha = renderer.getClearAlpha();
     renderer.setClearColor(0x000000, 0);
 
-    const marks = this.drawLayers(scene, camera);
-    this.bloom.render(renderer, this.hdr);
+    const final = this.finalFilter();
+    const { marks, sharp } = this.drawLayers(scene, camera, final === null);
+    this.bloom.render(renderer, this.hdr, sharp);
     if (params.autoExposure > 0) this.adapt(dt);
     this.grade(params, dt);
-    const final = this.finalFilter();
     const world = this.applyFilters(params, final === null);
     if (final) {
       final.render({
@@ -208,35 +224,49 @@ export class PostChain {
       });
     } else {
       if (marks) this.glow.render(renderer, this.overlay);
-      this.present(world, params, marks);
+      this.present(world, params, marks, sharp);
     }
 
     renderer.setClearColor(this.savedClear, savedAlpha);
     this.frame++;
   }
 
-  /** Draws the world and the overlay. Returns whether the overlay holds anything. */
-  private drawLayers(scene: Scene, camera: Camera): boolean {
+  /** Draws the world, the ship and the stars, and the overlay. `canBeSharp`: the last pass knows how to lay them over it. */
+  private drawLayers(
+    scene: Scene,
+    camera: Camera,
+    canBeSharp: boolean,
+  ): { marks: boolean; sharp: Texture | null } {
     const { renderer } = this.ctx;
-    const mask = camera.layers.mask;
+    const { mask } = camera.layers;
+    const found = survey(scene);
+    const isSharp = canBeSharp && (found.hasStars || found.sharp.length > 0);
+    if (isSharp && found.sharp.length > 0) this.keepDepth();
     camera.layers.disable(OVERLAY_LAYER);
+    for (const layer of [STAR_LAYER, SHARP_LAYER])
+      if (isSharp) camera.layers.disable(layer);
+      else camera.layers.enable(layer);
     renderer.setRenderTarget(this.hdr);
     renderer.clear();
-    renderer.render(scene, camera);
+    if (isSharp) {
+      this.sharp.world(scene, camera);
+      this.sharp.render(scene, camera, found, this.hdr);
+    } else renderer.render(scene, camera);
 
-    const marks = this.hasMarks(scene);
+    const marks = found.hasMarks;
     if (marks) this.drawOverlay(scene, camera);
     else if (this.overlay.width > 2 && ++this.idleFrames > TUNING.overlayIdleFrames)
       this.shrinkOverlay();
     camera.layers.mask = mask;
-    return marks;
+    return { marks, sharp: isSharp ? this.sharp.texture : null };
   }
 
-  /** The renderer skips the same objects, but only after clearing and resolving a full-size target. */
-  private hasMarks(object: Object3D): boolean {
-    if (!object.visible) return false;
-    if (object.layers.isEnabled(OVERLAY_LAYER) && 'material' in object) return true;
-    return object.children.some((child) => this.hasMarks(child));
+  /** From the first ship on, the world's depth can be read, to know what is in front of it. */
+  private keepDepth(): void {
+    const { hdr } = this;
+    if (hdr.depthTexture) return;
+    hdr.dispose(); // three allocates it again on next use
+    hdr.depthTexture = new DepthTexture(hdr.width, hdr.height, UnsignedIntType);
   }
 
   private drawOverlay(scene: Scene, camera: Camera): void {
@@ -321,7 +351,7 @@ export class PostChain {
     let source = this.graded;
     let target = this.spare;
     for (const filter of this.filters) {
-      if (filter.stage === 'final' || !filter.enabled(quality)) continue;
+      if ((filter.stage ?? 'world') !== 'world' || !filter.enabled(quality)) continue;
       this.growSpare();
       const { width, height } = this.graded;
       filter.render({
@@ -349,8 +379,36 @@ export class PostChain {
       this.spare.setSize(width, height);
   }
 
-  private present(world: WebGLRenderTarget, params: PostParams, marks: boolean): void {
+  /** Whether a filter bends the picture now. The last registered wins. */
+  private bends(params: PostParams): boolean {
+    const { quality, renderer } = this.ctx;
+    const filter = this.filters.findLast((f) => f.stage === 'bend' && f.enabled(quality));
+    if (!filter) return false;
+    this.growBend();
+    const { width, height } = this.bend;
+    const source = this.graded.texture;
+    filter.render({
+      ...{ renderer, source, target: this.bend, width, height, overlay: null, params, quality },
+    });
+    return true;
+  }
+
+  private growBend(): void {
+    const half = (x: number) => Math.max(3, Math.round(x / 2));
+    this.bend.setSize(half(this.graded.width), half(this.graded.height));
+  }
+
+  private present(
+    world: WebGLRenderTarget,
+    params: PostParams,
+    marks: boolean,
+    sharp: Texture | null,
+  ): void {
     const u = this.output.uniforms;
+    u.uHasBend.value = this.bends(params);
+    u.tBend.value = this.bend.texture;
+    u.tSharp.value = sharp;
+    u.uHasSharp.value = sharp !== null;
     u.tWorld.value = world.texture;
     const { scaled, whole } = TUNING.sharpen;
     u.uSharpen.value = world.width < this.canvasSize.width ? scaled : whole;
@@ -370,7 +428,9 @@ export class PostChain {
   }
 
   dispose(): void {
-    for (const t of [this.hdr, this.graded, this.spare, this.overlay]) t.dispose();
+    for (const t of [this.hdr, this.graded, this.spare, this.bend, this.overlay]) t.dispose();
+    this.hdr.depthTexture?.dispose();
+    this.sharp.dispose();
     this.exposureNow.dispose();
     this.exposureLast.dispose();
     this.bloom.dispose();

@@ -18,13 +18,18 @@ out vec4 outColor;
 
 #include <study_noise>
 #include <study_volume>
-// The magnetic field over the surface: x-z the slope, w the strength. Its broad shape is the same for all of a thread.
-vec4 broad(vec3 p) {
-  vec4 a = grad(p * 4.3 + 3.0 + uClock * 0.012), b = gradT(p * 13.0 + 9.0 + uClock * 0.03, 0.0);
-  return vec4(a.xyz + 0.8 * b.xyz, a.w + 0.35 * b.w);
+uniform samplerCube uWays0, uWays1, uMasks0, uMasks1;
+uniform float uShare;     // from the first set to the second
+uniform highp sampler3D uGrain;
+vec4 cubes(samplerCube a, samplerCube b, vec3 p) {
+  if (uShare <= 0.0) return texture(a, p);
+  if (uShare >= 1.0) return texture(b, p);
+  return mix(texture(a, p), texture(b, p), uShare);
 }
+// Two grains in one read, the second twice as fine.
+vec2 grainT(vec3 p, float wide) { return textureLod(uGrain, p / 32.0, log2(max(wide * 4.0, 0.001))).rg * 2.0 - 1.0; }
 // Threads: fine grain smeared along the field. The window of the smear runs along it, and so the gas seems to flow.
-vec2 silk(vec3 p, vec3 slope, float foot) {
+vec2 silk(vec3 p, vec3 way, float foot) {
   vec2 sum = vec2(0.0);
   float all = 0.0;
   float half1 = float(REACH);
@@ -35,34 +40,30 @@ vec2 silk(vec3 p, vec3 slope, float foot) {
   vec3 boil = vec3(0.0, uClock * 0.35, 0.0);
   float phase = uClock * 2.6 + 6.0 * n1T(p * 9.0, 0.0);
   for (int side = -1; side <= 1; side += 2) {
-    vec3 q = p, t = vec3(0.0);
+    vec3 q = p, t = way;
     for (int i = 0; i < REACH; i++) {
-      // A thread bends slowly: its way is looked up at every other step.
-      if (i % 2 == 0) {
-        vec3 g = slope + 0.4 * gradT(q * 37.0 + 1.0, 37.0 * foot).xyz;
-        t = normalize(cross(q, g) + 0.16 * (g - q * dot(g, q)));
-      }
+      // A thread bends slowly: its way is looked up again only half way.
+      if (i == REACH / 2) t = normalize(cubes(uWays0, uWays1, q).xyz * 2.0 - 1.0);
       q = normalize(q + float(side) * t * stride);
       float along = float(side) * (float(i) + 1.0) / half1;
       float w = (1.0 - abs(along) * 0.92) * (1.0 + 0.75 * cos(along * 5.0 - phase));
-      float grain = n1T(q * K + boil, K * foot);
-      if (into > 0.0) grain = mix(grain, n1T(q * K * 0.5 + boil, 0.5 * K * foot), into);
-      sum.x += w * 1.15 * grain;
-      sum.y += w * n1T(q * 2.15 * K + 5.0 + boil, 2.15 * K * foot);
+      vec2 grain = grainT(q * K + boil, K * foot);
+      if (into > 0.0) grain = mix(grain, grainT(q * K * 0.5 + boil, 0.5 * K * foot), into);
+      sum += w * grain;
       all += w;
     }
   }
-  return sum / all;
+  return 0.75 * vec2(1.15, 1.0) * sum / all;
 }
 vec3 spectrum(float t) { return 0.5 + 0.5 * cos(6.2831853 * (t + vec3(0.0, 0.33, 0.67))); }
 
 vec3 surface(vec3 p, float mu, float foot) {
-  vec4 f = broad(p);
-  vec2 s = silk(p, f.xyz, foot);
-  f.w += 0.1 * n1T(p * 37.0 + 1.0, 37.0 * foot);
-  float big = 0.5 * n1(p * 3.1 + 20.0 + uClock * 0.02) + 0.52 * fbmT(p * 6.3 + 52.3 + uClock * 0.05, 6.3 * foot, 4);
+  vec4 f = cubes(uWays0, uWays1, p), m = cubes(uMasks0, uMasks1, p);
+  f.w = (f.w - 0.5) * 2.5;
+  vec2 s = silk(p, normalize(f.xyz * 2.0 - 1.0), foot);
+  float big = (m.r - 0.5) / 0.7;
   float spot = smoothstep(0.28, 0.5, abs(f.w) + 0.25 * big + 0.5 * s.x) * uSpots;
-  float plage = smoothstep(0.16, 0.4, abs(f.w) + 0.35 * big + 0.12 * n1T(p * 24.0, 24.0 * foot)) * (1.0 - spot);
+  float plage = smoothstep(0.16, 0.4, abs(f.w) + 0.35 * big) * (1.0 - spot);
   float far = smoothstep(0.0015, 0.006, foot);
   // Cells of boiling gas, small enough to say how large it all is.
   float grains = 0.0;
@@ -70,14 +71,13 @@ vec3 surface(vec3 p, float mu, float foot) {
     float k = i == 0 ? 170.0 : 420.0;
     grains += (0.5 - abs(n1T(p * k + uClock * 0.5, k * foot) + 0.5 * n1T(p * k * 2.0 - uClock * 0.4, k * 2.0 * foot))) * (1.0 - smoothstep(0.16, 0.5, k * 2.0 * foot)) * (i == 0 ? 0.5 : 0.4);
   }
-  float net = 1.0 - smoothstep(0.0, 0.16, abs(fbmT(p * 9.0 + 4.0 + uClock * 0.04, 9.0 * foot, 3)));
-  float heat = 0.42 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + mix(0.8, 0.42, far) * plage + 0.13 * net;
+  float heat = 0.42 + 0.75 * big + 0.95 * s.x + 1.7 * s.y + 1.0 * (grains - 0.3) + mix(0.8, 0.42, far) * plage + 0.13 * m.a;
   // From afar it is one glowing ball: its dark parts are lit up by what is too fine to see.
   heat += 0.26 * far * (1.0 - plage);
   heat = mix(heat, 0.10 + 0.9 * max(s.x + s.y, 0.0), 0.85 * spot);
   // Dark ribbons of cooler gas that hang over it.
-  float ribbon = 1.0 - smoothstep(0.0, 0.07, abs(0.5 * n1(p * 2.9 + 40.0) + 0.52 * fbmT(p * 5.9 + 92.9 + uClock * 0.02, 5.9 * foot, 4) + 0.22 * s.x + 0.1 * s.y));
-  heat -= 0.3 * ribbon * smoothstep(-0.1, 0.2, n1(p * 1.7 + 8.0));
+  float ribbon = 1.0 - smoothstep(0.0, 0.07, abs((m.g - 0.5) * 0.8 + 0.22 * s.x + 0.1 * s.y));
+  heat -= 0.3 * ribbon * m.b;
   heat = clamp(heat, 0.02, 1.35);
   vec3 c = heat < 0.5 ? mix(uDeep, uBase, smoothstep(0.0, 0.5, heat)) : mix(uBase, uHot, smoothstep(0.5, 1.15, heat));
   c *= 0.06 + 1.6 * heat * heat * heat + 0.35 * heat;
@@ -116,14 +116,16 @@ void main() {
     float step1 = (stop - from) / float(SHELL);
     vec3 sum = vec3(0.0);
     float shake = 0.5 + 0.5 * hash3(vec3(gl_FragCoord.xy, 3.0 + floor(uClock * 60.0))).x;
+    vec3 edge = near / b;
+    vec3 lean1 = b > 0.93 ? gradT(edge * 5.0, 0.0).xyz * 0.9 : vec3(0.0);
+    float place = smoothstep(-0.05, 0.42, n1T(edge * 4.2 + 7.0 + uClock * 0.03, 0.0) + 0.4 * n1T(edge * 11.0, 0.0));
     if (b > 0.93 && out1 > 0.0)
       for (int i = 0; i < SHELL; i++) {
         vec3 q = uEye + ray * (from + (float(i) + shake) * step1);
         float r = length(q), high = r - 1.0;
         if (high < 0.0) continue;
         vec3 u = q / r;
-        vec3 lean = gradT(u * 5.0, 0.0).xyz * high * 0.9;
-        float place = smoothstep(-0.05, 0.42, n1T(u * 4.2 + 7.0 + uClock * 0.03, 0.0) + 0.4 * n1T(u * 11.0, 0.0));
+        vec3 lean = lean1 * high;
         float hair = pow(max(1.0 - 2.4 * abs(n1T((u + lean) * 95.0 + uClock * 0.4, 95.0 * foot)), 0.0), 3.0) + 0.7 * pow(max(1.0 - 2.4 * abs(n1T((u + lean * 1.4) * 230.0 - uClock * 0.7, 230.0 * foot)), 0.0), 3.0);
         float low = exp(-high * mix(75.0, 26.0, place));
         sum += smoothstep(0.93, 1.0, b) * (hair * low * 3.2) * step1 * mix(uHot, uRim, clamp(high * 14.0, 0.0, 1.0));
@@ -134,15 +136,15 @@ void main() {
       vec3 u = near / b;
       for (int i = 0; i < 3; i++) {
         float k = float(i);
-        float group = smoothstep(0.02, 0.4, n1(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.05) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
+        float group = smoothstep(0.02, 0.4, n1T(u * (5.0 + 3.0 * k) + 7.0 + 9.0 * k + uClock * 0.05, 0.0) + 0.3 * n1T(u * 23.0 + uClock * 0.2, 23.0 * foot));
         float tall = (0.012 + 0.16 * group * group) * uFlames * (1.0 - 0.25 * k);
         float up = high / tall;
         if (up > 1.6) continue;
         vec3 q = u * (26.0 + 21.0 * k) + 3.7 * k;
         q += 1.3 * gradT(vec3(u * 15.0) + up * 0.7 + k + uClock * 0.1, 0.0).xyz * up;
         q += u.zxy * (up * 1.5 - uClock * 0.6);
-        float body = fbmT(q, 30.0 * foot, 5) + 0.42 - 0.62 * up;
-        float line = pow(max(1.0 - 3.4 * abs(fbmT(q * 1.7 + 5.0, 50.0 * foot, 4)), 0.0), 3.0);
+        float body = fbmT(q, 30.0 * foot, 4) + 0.42 - 0.62 * up;
+        float line = pow(max(1.0 - 3.4 * abs(fbmT(q * 1.7 + 5.0, 50.0 * foot, 3)), 0.0), 3.0);
         float fire = smoothstep(0.0, 0.5, body) * (0.25 + 1.5 * line);
         vec3 tint = mix(uHot * 1.3, uRim, smoothstep(0.0, 0.55, up + 0.4 * (0.5 - body)));
         if (uHolo > 0.0) tint = mix(tint, spectrum(0.5 * up + 0.3 * k + 0.1) * 1.5, 0.8 * uHolo);
