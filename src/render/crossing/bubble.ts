@@ -1,6 +1,6 @@
 import type { Color, PerspectiveCamera, Vector3 } from 'three';
 import type { FrameInfo } from '@/contracts';
-import { createLightspeed, type Lightspeed } from '../celestial/lightspeed';
+import { createLightspeed, type Lightspeed, type Wave } from '../celestial/lightspeed';
 import { bowAt, LEVELS } from '../celestial/lightspeed/trip';
 import { BAKE_ORDER, type Bake } from '../core/bakeQueue';
 import type { RenderContext } from '../core/types';
@@ -21,6 +21,14 @@ const TUNING = {
   ],
   /** The last level for a ring that goes on closing until it is one point of light. */
   point: 6.6,
+  /**
+   * The threshold. At the gate a ring of the same light bursts out of the point ahead and past the ship, and the point
+   * stays until the bubble has grown round it. Before the arrival it is the same again, and the next star takes the
+   * place of the point. How long, s, how far out it goes, rad, how it gathers speed, and its light.
+   */
+  wave: { out: 0.8, home: 0.7, far: 2.7, quicker: 1.5, light: 1.3, homeLight: 0.9 },
+  /** The point comes up in this long at the gate, and goes in this long at the arrival, s. */
+  spark: { up: 0.14, down: 0.3 },
   /** One slice of its bake, ms. */
   slice: 3,
   /** The painted sky is left out once this much of it is covered. */
@@ -42,6 +50,22 @@ export function bubbleLevel({ seconds, total, burn }: CrossingMoment, end: Bubbl
   const b = i === last ? top : level;
   const s = (share - from) / (to - from);
   return a + (b - a) * s * s * (3 - 2 * s);
+}
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+const soft = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+
+/** The burst of light at the gate and the one before the arrival. Nothing of it is there at either end itself. */
+export function waveAt({ seconds, total }: CrossingMoment): Wave {
+  const { wave, spark } = TUNING;
+  if (seconds <= 0 || seconds >= total) return { angle: 0, light: 0, spark: 0 };
+  const isOut = seconds < total / 2;
+  const x = clamp(isOut ? seconds / wave.out : 1 - (total - seconds) / wave.home);
+  return {
+    angle: wave.far * x ** wave.quicker,
+    light: (isOut ? wave.light : wave.homeLight) * soft(x / 0.12) * (1 - x),
+    spark: isOut ? soft(seconds / spark.up) : soft((total - seconds) / spark.down),
+  };
 }
 
 export class Bubble {
@@ -80,13 +104,14 @@ export class Bubble {
   ): void {
     const { sky, ctx } = this;
     // Only if this view was chosen after the loading, or the graphics card has lost it.
-    if (level > 0) this.bake.finish();
+    if (level > 0 || moment.seconds > 0) this.bake.finish();
     const isBraking = moment.seconds > moment.total / 2;
     const push = driveAt(moment) * (isBraking ? -1 : 1);
     camera.updateMatrixWorld();
     const { y: height } = ctx.shared.uResolution.value;
     sky.pixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, height);
-    sky.update({ level, push, ahead: course, up: roof, camera, time, dt });
+    const wave = waveAt(moment);
+    sky.update({ level, push, wave, ahead: course, up: roof, camera, time, dt });
   }
 
   /** The light from ahead on the hull. */

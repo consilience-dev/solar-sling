@@ -19,6 +19,8 @@ import {
   planOf,
   racersOf,
   resultLine,
+  SHIPS,
+  type Ship,
   SLIDERS,
 } from './choices';
 import { heardOf } from './heard';
@@ -71,6 +73,7 @@ const choices: Choices = {
   mark: crossing.CROSSING_TUNING.mark,
   isCruise: true,
   look: 'bubble',
+  ship: 'saucer',
 };
 
 const page = document.getElementById('page')!;
@@ -94,7 +97,7 @@ let seconds = TUNING.wait;
 let isFlying = false;
 let racers = racersOf(crossing, plan);
 /** The distance that the picture was built for, and the building of it. */
-let built = { lightYears: 0, isDone: Promise.resolve() };
+let built = { lightYears: 0, ship: '' as Ship | '', isDone: Promise.resolve() };
 let isReady = false;
 let hasFlown = false;
 
@@ -209,6 +212,12 @@ const card = make(
     { className: 'keys views' },
     'Bubble: the new look, which grows through the whole burn and stays until you brake. Bubble to a point: the same, but the ring goes on closing. Colorful sky: the visor zooms in on the dot. The glow and its colors are real. The clumps in it are painted, and so are most of the stars streaming past. True dot: what your eyes would see. V or Y goes on to the next one at any moment.',
   ),
+  row(
+    'Ship',
+    'ship',
+    SHIPS.map(({ ship }) => ship),
+    (ship) => SHIPS.find((one) => one.ship === ship)!.name,
+  ),
   row('Light-years', 'lightYears', DISTANCES, count),
   row('Charge held at the gate', 'charge', CHARGES, (c) => (c === 'full' ? 'Full burn' : `${c}`)),
   row(
@@ -275,17 +284,22 @@ function show(what: 'choices' | 'crossing' | 'result'): void {
 
 /** The sky takes a moment to build, so it is begun when the distance is picked. */
 function build(): Promise<void> {
-  const { lightYears } = choices;
-  if (built.lightYears === lightYears) return built.isDone;
+  const { lightYears, ship } = choices;
+  if (built.lightYears === lightYears && built.ship === ship) return built.isDone;
+  const isAsked = () => choices.lightYears === lightYears && choices.ship === ship;
   isReady = false;
   const isDone = built.isDone
     // One that failed does not take the next one with it.
     .catch(() => {})
-    .then(() => (choices.lightYears === lightYears ? picture.load(lightYears) : undefined))
+    .then(async () => {
+      if (!isAsked()) return;
+      await picture.setShip(ship === 'today' ? null : ship);
+      await picture.load(lightYears);
+    })
     .then(() => {
-      if (choices.lightYears === lightYears) isReady = true;
+      if (isAsked()) isReady = true;
     });
-  built = { lightYears, isDone };
+  built = { lightYears, ship, isDone };
   isDone.catch((error: unknown) => {
     console.error('The crossing could not be drawn.', error);
     // The same distance may be tried again.

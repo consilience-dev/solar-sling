@@ -1,8 +1,9 @@
-import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer } from 'three';
+import { Vector3, type WebGLRenderer } from 'three';
 import { setRelativity } from '../../../relativity/uniforms';
 import { createLightspeed, type Lightspeed } from '../../lightspeed';
+import { createMirrored } from '../../lightspeed/mirror';
 import { bowAt, LEVELS } from '../../lightspeed/trip';
-import { color, v3, value } from './sheet';
+import { color, v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
 /** Pictures 16 and 17 in motion: two moments of one trip, from the sky at rest to near light speed and back. */
@@ -44,34 +45,6 @@ export function tripAt(time: number): { level: number; change: number } {
   };
 }
 
-/** What the metal of the ship mirrors: blue light ahead, the ring's gold, and red behind. */
-function mirrored() {
-  const uniforms = {
-    ...{ uAhead: value(new Vector3(0, 0, -1)), uRing: value(1) },
-    ...{ uCover: value(0), uCloud: value(0) },
-  };
-  const dome = new Mesh(
-    new SphereGeometry(5000, 48, 24),
-    new ShaderMaterial({
-      ...{ side: BackSide, depthWrite: false, transparent: true, uniforms },
-      vertexShader:
-        'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uAhead; uniform float uRing, uCover, uCloud; varying vec3 vD;
-        void main() {
-          float x = acos(clamp(dot(normalize(vD), uAhead), -1.0, 1.0)) / uRing;
-          float ring = exp(-pow((x - 1.0) / 0.13, 2.0));
-          vec3 c = vec3(0.30, 0.58, 1.35) * (2.4 * exp(-x * x * 9.0) + 0.3 * exp(-x * 1.5)) + vec3(1.0, 0.45, 0.15) * ring * 0.8
-            + vec3(0.30, 0.05, 0.03) * uCloud * smoothstep(1.0, 1.4, x) * exp(-max(x - 1.4, 0.0) * 0.6)
-            + vec3(0.9, 0.42, 0.18) * 0.35 * smoothstep(0.0, 1.0, -dot(normalize(vD), uAhead));
-          gl_FragColor = vec4(c, uCover);
-        }`,
-    }),
-  );
-  dome.frustumCulled = false;
-  dome.visible = false;
-  return { dome, uniforms };
-}
-
 /** The sky is painted once. */
 let shared: Lightspeed | null = null;
 function painted(renderer: WebGLRenderer): Lightspeed {
@@ -83,7 +56,7 @@ function painted(renderer: WebGLRenderer): Lightspeed {
 
 function makeBow({ renderer, ctx }: Kit): Shown {
   const element = painted(renderer);
-  const { dome, uniforms } = mirrored();
+  const mirrored = createMirrored();
   const [ahead, way] = [new Vector3(0, 0, -1), new Vector3()];
   const right = new Vector3(1, 0, 0);
   let started: number | null = null;
@@ -91,7 +64,7 @@ function makeBow({ renderer, ctx }: Kit): Shown {
   return {
     system: { name: 'white-star', isSeen: false },
     ...{ object: element.object, parts: element.object.children, fov: TUNING.fov },
-    ...{ ship: v3(TUNING.ship), isStraight: true, double: dome },
+    ...{ ship: v3(TUNING.ship), isStraight: true, double: mirrored.dome },
     light: {
       position: v3(TUNING.glow.from).multiplyScalar(1000),
       color: color(...TUNING.glow.color),
@@ -102,11 +75,7 @@ function makeBow({ renderer, ctx }: Kit): Shown {
     move(time, turn, camera) {
       started ??= time;
       now = tripAt(time - started);
-      const bow = bowAt(now.level);
-      uniforms.uAhead.value.copy(ahead);
-      uniforms.uRing.value = bow.ring;
-      uniforms.uCover.value = bow.cover;
-      uniforms.uCloud.value = bow.cloud;
+      mirrored.update(now.level, ahead);
       camera.position.set(0, 0, 0);
       camera.up.set(0, 1, 0);
       camera.lookAt(
@@ -125,8 +94,7 @@ function makeBow({ renderer, ctx }: Kit): Shown {
     dispose() {
       shared?.dispose();
       shared = null;
-      dome.geometry.dispose();
-      dome.material.dispose();
+      mirrored.dispose();
     },
   };
 }

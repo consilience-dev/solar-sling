@@ -13,6 +13,15 @@ export const LOOKS = [
   { look: 'dot', name: 'True dot' },
 ] as const;
 
+/** Today's ship and those of the look studies. */
+export type Ship = 'today' | 'saucer' | 'ring' | 'arrow';
+export const SHIPS = [
+  { ship: 'saucer', name: 'Ship 1' },
+  { ship: 'ring', name: 'Ship 2' },
+  { ship: 'arrow', name: 'Ship 3' },
+  { ship: 'today', name: "Today's ship" },
+] as const;
+
 /** What PG picks before a crossing, and what the page says about it. No page elements in here. */
 export interface Choices {
   lightYears: number;
@@ -23,6 +32,7 @@ export interface Choices {
   /** The coast in two seconds, or second for second. */
   isCruise: boolean;
   look: Look;
+  ship: Ship;
 }
 
 export const DISTANCES = [4, 30, 1_000, 9_000, 27_000] as const;

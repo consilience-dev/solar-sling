@@ -10,6 +10,7 @@ uniform float uPush;                // -1 braking hard .. 1 speeding up hard
 uniform vec4 uFlow;                 // two copies of the clouds that drift past: how far each is, and its weight
 uniform float uEven;                // how much flatter the two are together, to be made up for
 uniform vec4 uRound;                // how far round the way each copy is turned, as cosine and sine
+uniform vec3 uWave;                 // a ring of dust thrown out from the point ahead: where it is, its light, and the light of the point
 uniform vec2 uRise;                 // how far the two layers of the ring's dust have moved outward
 uniform samplerCube uSky;
 uniform sampler2D uDust;
@@ -117,5 +118,26 @@ void main() {
     vec3 n = sqrt(clouds(gas1, g1x, g1y, gas2, g2x, g2y));
     cover = smoothstep(0.0, 1.0, clamp(1.7 * uCover - 0.7 * (1.0 - min(1.0, 1.1 * (inside > 0.5 ? n.b : n.r))), 0.0, 1.0));
   }
-  outColor = vec4(c * cover, cover);
+  // What crosses the threshold lies over either sky, so it is light alone.
+  vec3 over = vec3(0.0);
+  float behind = uWave.x - a;
+  if (uWave.y > 0.0 && behind > -0.3 && behind < 1.4) {
+    float wide = 0.10 + 0.34 * uWave.x;
+    float round = atan(turn.y, turn.x) / TAU;
+    vec2 ux = vec2((turn.x * tx.y - turn.y * tx.x) / TAU, ax * 0.5 / wide);
+    vec2 uy = vec2((turn.x * ty.y - turn.y * ty.x) / TAU, ay * 0.5 / wide);
+    vec4 dusty = textureGrad(uDust, vec2(round, 0.5 * behind / wide + 0.3), ux, uy);
+    float heaps = (dusty.g - 0.5) / 0.8, dust = dusty.r * 1.1;
+    float t = behind / wide + 0.30 * heaps + 0.22 * (dusty.a - 0.5);
+    // Its front is sharp, and it thins out behind. Red goes first, as in the ring.
+    float body = smoothstep(-0.10, 0.12, t) * exp(-max(t, 0.0) * 2.1);
+    float edge = exp(-t * t * 160.0);
+    over += uWave.y * (rainbow(1.0 - 0.9 * clamp(t * 0.9, 0.0, 1.0)) * body * (0.16 + 1.7 * dust * dust + 0.7 * max(heaps, 0.0))
+      + vec3(1.0, 0.40, 0.12) * edge * (0.05 + 0.9 * dust));
+  }
+  if (uWave.z > 0.0) {
+    float small = heart * (0.22 + 0.78 * uCover);
+    over += uWave.z * (1.0 - cover) * (vec3(1.0, 1.15, 1.35) * 2.6 * exp(-pow(a / small, 1.3)) + blue * 0.5 * exp(-a / (4.0 * small)));
+  }
+  outColor = vec4(c * cover + over, cover);
 }

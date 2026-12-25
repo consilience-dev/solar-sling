@@ -12,6 +12,7 @@ await view.load({ distance: 4.2 }); // compiles and uploads everything the shot 
 view.update(moment, frame); // every frame, then game.render(frame)
 view.jump(); // before a restart
 view.setLook('dot'); // or 'bubble', 'point', 'sky', at any moment. Before `load` if it is not to paint the bubble for nothing
+view.setHull(build); // a ship of ../ship/study, or null for the saucer. Before `load`, which compiles it
 ```
 
 `moment` is `{ seconds, total, burn, coast, level, leftLy }` on the ship's clock. `seconds` below 0 waits at the gate, above `total` has arrived. `leftLy` must be exact near its end, because the new star's size comes from it. Any moment can be drawn by itself. The sky is painted one strip a frame, so call `update` for a second or two before the start.
@@ -60,6 +61,10 @@ Nothing else of the system is drawn from 0 s on: rocks, rings, dust streaks, the
 The source is "The sky through a crossing" in the physics rulebook. Places, shifts and the afterglow are worked out. Dust and radio glow are the rulebook's rows.
 
 **The bubble.** `bubble`, the default, is painted: a clear bubble with a rainbow round it, in red cloud and then in the black. A burn passes dozens of levels in seconds, so it is shown at a level of its own that takes the whole burn to reach 2.31, and the brake to fall again. Everything outside the ship is seen at that level, while places and times stay true. `point` is the same with a ring that closes to one point of light. In the sky at rest and in the join at the middle it leaves no trace.
+
+**The burst.** As the ship passes the gate a white point lights up ahead, a ring of rainbow dust shoots out of it and past the ship, and the point stays until the bubble has grown round it. Before the arrival a second ring passes, and the next star takes the place of the point (`waveAt`). All of it is painted. With it the gate's ring of light (`hold.ts`) is left out.
+
+**The fire.** All of the drive's plume would hide the ring, so with the bubble it flares up when it is lit and settles to a quarter. A ship of the look studies has its own engines, at a third of their thrust, and no trail.
 
 **Two older views.** `dot` is the bare eye: the sky folds up ahead, turns blue and goes out, and then it is black and still but for one point of light, with no rays, no shield and nothing magnified. `sky` is the same sky through the canopy as a telescope.
 

@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { FrameInfo } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
+import { SHAPES } from '../../ship/study/shapes';
 import type { ShotContext, ShotDef } from '../../shots/types';
 import { type CrossingLook, openCrossing } from '..';
 import { type SampleCrossing, sampleCrossing } from '../sample';
@@ -21,6 +22,8 @@ interface Take extends Partial<SampleCrossing> {
   isTurned?: boolean;
   /** Another view than the canopy's. */
   view?: CrossingLook;
+  /** A ship of the look studies in place of today's. */
+  hull?: string;
 }
 const K = 1 / 3;
 /** The flight before the picture is drawn this many times smaller. */
@@ -61,6 +64,7 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   game.resize(shot.width, shot.height, 1);
   const crossing = sampleCrossing({ ly, short });
   view.setLook(take.view ?? 'sky');
+  if (take.hull) view.setHull(SHAPES[take.hull]!);
   const arrival = { course: new Vector3(0.6, 0, 0.8), up: new Vector3(0, 1, 0) };
   await view.load({ distance: ly, ...(take.isTurned && { arrival }) });
   view.look(...(take.look ?? [0, 0]));
@@ -110,6 +114,10 @@ export default [
   ...[0.1, 0.25, 0.4, 0.6, 0.8, 1].map((share) =>
     crossing(`bubble-${share * 100}`, { when: (c) => share * c.burn, view: 'bubble' }),
   ),
+  // The burst at the gate and the one before the arrival, with the first of the new ships.
+  crossing('bubble-burst', { when: () => 0.3, view: 'bubble', hull: 'saucer' }),
+  crossing('bubble-home', { when: (c) => c.total - 0.35, view: 'bubble', hull: 'saucer' }),
+  crossing('bubble-ship', { when: (c) => 0.7 * c.burn, view: 'bubble', hull: 'saucer' }),
   crossing('bubble-coast', { when: (c) => c.total / 2, view: 'bubble' }),
   // The axes of the two systems change between these two, and nothing may show it.
   ...[-1, 1].map((side) =>

@@ -49,11 +49,21 @@ const TUNING = {
   order: { sky: -600, points: -599 },
 } as const;
 
+export interface Wave {
+  /** Of the ring from straight ahead, rad. */
+  angle: number;
+  /** Of the ring, and of the point ahead. 0 for none. */
+  light: number;
+  spark: number;
+}
+
 export interface LightspeedFrame {
   /** 0 at rest, 1.77 as in picture 16, 2.31 as in picture 17, higher closes the ring further. See trip.ts. */
   level: number;
   /** -1 braking hard .. 1 speeding up hard. */
   push: number;
+  /** The threshold: a ring of dust thrown out from the point ahead, and the point itself while the sky is at rest. */
+  wave?: Wave;
   /** Unit vector of the ship's way, world axes. */
   ahead: Vector3;
   /** What is up for it, where its axes can change from one frame to the next. Without it, it is carried along. */
@@ -118,6 +128,7 @@ export function createLightspeed(): Lightspeed {
   const own = {
     ...{ uUnproject: value(new Matrix4()), uBubble: value(0), uCloud: value(0) },
     ...{ uFlow: value(new Vector4(1, 1, 1, 0)), uRise: { value: [0, 0] } },
+    uWave: value(new Vector3()),
     ...{ uEven: value(1), uRound: value(new Vector4(1, 0, 1, 0)) },
     ...{ uPixel: value(0.0014), uSky: value(paint.sky), uDust: value(paint.dust) },
   };
@@ -156,9 +167,10 @@ export function createLightspeed(): Lightspeed {
     pixel: own.uPixel,
     bakeMeshes: paint.meshes,
     prepare: (renderer) => paint.next(renderer),
-    update({ level, push, ahead, up, camera, time, dt }) {
+    update({ level, push, ahead, up, wave, camera, time, dt }) {
       const bow = bowAt(level);
-      object.visible = bow.cover > 0;
+      own.uWave.value.set(wave?.angle ?? 0, wave?.light ?? 0, wave?.spark ?? 0);
+      object.visible = bow.cover > 0 || own.uWave.value.y + own.uWave.value.z > 0;
       const { uAhead, uSide, uOver } = shared;
       uAhead.value.copy(ahead).normalize();
       // The two others are carried along with the way, so that a turn never makes the ring spin.

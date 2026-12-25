@@ -1,5 +1,6 @@
 import {
   Color,
+  type Group,
   HalfFloatType,
   type Object3D,
   PerspectiveCamera,
@@ -11,6 +12,7 @@ import {
 import type { BodySpec, FrameInfo, LegSpec, QualitySettings, StarVisual } from '@/contracts';
 import { momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
+import { createMirrored } from '../celestial/lightspeed/mirror';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
@@ -27,6 +29,7 @@ import '../cruise';
 import { createPose, interpolatePose } from '../cruise/pose';
 import { StreamBanks } from '../momentum/banks';
 import { type CameraValues, FlightCamera } from '../momentum/camera';
+import { DressedHull } from '../momentum/dressed';
 import { pointOn } from '../momentum/points';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
 import { TumblingShip } from '../momentum/ship';
@@ -78,6 +81,12 @@ const TUNING = {
   onHull: 5,
   /** The same from the bubble. */
   bubbleOnHull: 2,
+  /** Share of a lens's rays round the next star. */
+  rays: 0.15,
+  /** How much of its light a ship of the look studies shows while it burns. All of it would hide the ring. */
+  cruise: 0.35,
+  /** The saucer's fire flares up as it is lit, and settles to this share of itself in so long, s, for the same reason. */
+  settled: { share: 0.24, in: 0.35 },
   /** The knot takes over from the single stars between these levels. */
   knot: [3, 5.5] as const,
   /** The dust's bar is as long as the patch that holds the front half of the sky. Below this tangent it is a point. */
@@ -164,6 +173,8 @@ export interface CrossingView extends SceneSource {
   setCameraValues(values: Partial<CameraValues>): void;
   /** At any moment, also in the middle of a crossing. It stays until it is set again. `bubble` at first. */
   setLook(look: CrossingLook): void;
+  /** A hull of the look studies in place of the saucer, or null for the saucer. Before `load`, which compiles it. */
+  setHull(build: (() => Group) | null): void;
   /** How many times larger than life the canopy shows the view ahead now. 1 is not at all. */
   readonly magnification: number;
   dispose(): void;
@@ -220,6 +231,11 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const banks = new StreamBanks(host.ctx, 0);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
   ship.hasJet = false;
+  /** A hull of the look studies in place of the saucer. Its engines are the drive then. */
+  let dressed: DressedHull | null = null;
+  const mirrored = createMirrored();
+  /** What of the scene that hull mirrors. */
+  const around = new Set<Object3D>();
   // What is round the ship can be in front of it too.
   for (const { object } of [drive, shield, hold, afterglow, stream]) toFront(object);
   scene.add(
@@ -233,6 +249,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
     stream.object,
     starGlare.object,
     bubble.object,
+    mirrored.dome,
   );
 
   const course = new Vector3(0, 0, -1);
@@ -303,6 +320,19 @@ export function createCrossingView(host: ViewHost): CrossingView {
     parts?.body.dispose();
     parts = null;
     ctx.shared.uRelEye.value = 1;
+  }
+
+  /** The hull sees the plain dome in place of the bubble, which is drawn for one camera only. */
+  function reflect(): void {
+    if (!dressed || !parts) return;
+    around.clear();
+    for (const one of [parts.from, parts.to, parts.body]) if (one) around.add(one.object);
+    around.add(mirrored.dome);
+    mirrored.dome.position.copy(pose.position);
+    mirrored.update(level, course);
+    mirrored.dome.visible = isBubble && level > 0;
+    dressed.reflect(scene, around);
+    mirrored.dome.visible = false;
   }
 
   function placeStar(moment: CrossingMoment, frame: FrameInfo, painted: number): number {
@@ -455,6 +485,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
       if (last !== null && last < 0 && seconds >= 0) {
         chase.punch(kick.ignite);
         chase.jolt(kick.jolt);
+        dressed?.boost();
       }
       if (last !== null && last < brakeAt && seconds >= brakeAt) chase.punch(kick.brake);
       last = seconds;
@@ -507,21 +538,32 @@ export function createCrossingView(host: ViewHost): CrossingView {
       if (isDot || isBubble) for (const part of [afterglow, stream]) part.object.visible = false;
       // The heart of the bubble is the point ahead.
       if (isBubble) ahead.object.visible = false;
-      const starShare = placeStar(moment, frame, painted);
+      // The bubble's own light needs no lens, and the star that comes out of it has only a trace of its rays.
+      const starShare = placeStar(moment, frame, isBubble ? TUNING.rays : painted);
       lightHull(glare, starShare, seen);
       const shine = left.lightOn(pose.position);
 
       const power = driveAt(moment);
       pointOn(pose, 'engine', engine);
       fire.copy(pose.nose).negate();
-      drive.update(engine, fire, course, power, time);
+      // Seconds since it was lit, at the gate or for the brake.
+      const lit = seconds - (seconds < half ? 0 : brakeAt);
+      const { settled } = TUNING;
+      const size = settled.share + (1 - settled.share) * Math.exp(-Math.max(0, lit) / settled.in);
+      drive.update(engine, fire, course, power, time, isBubble ? size : 1);
       shield.update(pose.position, course, level);
       // The shield's haze is an invention, and this view has none.
       if (isDot || isBubble) shield.object.visible = false;
-      hold.update(join && seconds, TURN, pose, course);
+      // The burst of the bubble's own light is reason enough for the ship to come round.
+      hold.update(isBubble ? null : join && seconds, TURN, pose, course);
       parts.state.thrusting = power > 0.5;
       const isShone = shine && shine.intensity > onHull.intensity;
-      ship.update(parts.state, pose, camera, time, dt, isShone ? shine : onHull);
+      const light = isShone ? shine : onHull;
+      ship.update(parts.state, pose, camera, time, dt, light);
+      if (!dressed) return;
+      drive.object.visible = false;
+      dressed.update(pose.position, pose.attitude, TUNING.cruise * power, time, dt, light);
+      reflect();
     },
 
     jump() {
@@ -586,6 +628,15 @@ export function createCrossingView(host: ViewHost): CrossingView {
     get magnification() {
       return isDot || isBubble ? 1 : magnification(level);
     },
+    setHull(build) {
+      dressed?.dispose();
+      dressed = build && new DressedHull(build, ctx.renderer);
+      ship.object.visible = !dressed;
+      if (!dressed) return;
+      // Near light speed there is nothing for a trail to lie along.
+      dressed.wake.object.visible = false;
+      scene.add(dressed.object);
+    },
     setLook(next) {
       look = next;
       isDot = look === 'dot';
@@ -594,6 +645,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
     dispose() {
       unload();
       bubble.dispose();
+      mirrored.dispose();
+      dressed?.dispose();
       for (const part of [banks, ship, drive, shield, hold, ahead, afterglow, stream, starGlare])
         part.dispose();
     },

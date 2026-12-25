@@ -86,6 +86,7 @@ export function openSketch(host: HTMLElement): CrossingPicture {
     // It draws the next star straight ahead whatever the mark.
     // The sketch has only the bare eye's view.
     setLook() {},
+    setShip: () => Promise.resolve(),
     arriveAt() {},
     resize,
     update(m, look) {

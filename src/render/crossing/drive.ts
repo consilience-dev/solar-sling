@@ -48,11 +48,12 @@ export class MainDrive {
   private readonly mouth = new Vector3();
   private readonly shared;
   private readonly wide = { value: 1 };
+  private readonly long = { value: TUNING.length };
   private readonly size = { value: 1 };
   private readonly meshes: Mesh<BufferGeometry, ShaderMaterial>[];
 
   constructor(private readonly ctx: RenderContext) {
-    const { length, steps, core, edge, near } = TUNING;
+    const { steps, core, edge, near } = TUNING;
     this.shared = {
       uFrom: { value: this.from },
       uPower: { value: 0 },
@@ -73,7 +74,7 @@ export class MainDrive {
       uniforms: {
         ...this.shared,
         uWay: { value: this.way },
-        uLength: { value: length },
+        uLength: this.long,
         uWide: this.wide,
       },
       defines: {
@@ -116,8 +117,18 @@ export class MainDrive {
     this.object.name = 'main-drive';
   }
 
-  /** The engine is at `from` and throws its fire along the unit vector `way`, while the ship flies along `course`. */
-  update(from: Vector3, way: Vector3, course: Vector3, power: number, time: number): void {
+  /**
+   * The engine is at `from` and throws its fire along the unit vector `way`, while the ship flies along `course`.
+   * `size` is the share of its length and its light that it shows.
+   */
+  update(
+    from: Vector3,
+    way: Vector3,
+    course: Vector3,
+    power: number,
+    time: number,
+    size = 1,
+  ): void {
     const { wide, flare, beat, ahead } = TUNING;
     const isAhead = Math.max(0, way.dot(course));
     const calm = this.ctx.quality.reducedFlashing ? 0 : 1;
@@ -126,10 +137,13 @@ export class MainDrive {
     this.from.copy(from);
     this.way.copy(way);
     this.mouth.copy(from).addScaledVector(way, TUNING.mouth);
-    this.shared.uPower.value = power * wave * (1 + (ahead.power - 1) * isAhead);
+    this.long.value = TUNING.length * size;
+    this.shared.uPower.value = power * Math.sqrt(size) * wave * (1 + (ahead.power - 1) * isAhead);
     this.shared.uClock.value = time;
-    this.wide.value = wide * (0.4 + 0.6 * power) * (1 + (ahead.wide - 1) * isAhead);
-    this.size.value = flare * (0.5 + 0.5 * power) * wave * (1 + (ahead.flare - 1) * isAhead);
+    this.wide.value =
+      wide * (0.5 + 0.5 * size) * (0.4 + 0.6 * power) * (1 + (ahead.wide - 1) * isAhead);
+    this.size.value =
+      flare * (0.5 + 0.5 * size) * (0.5 + 0.5 * power) * wave * (1 + (ahead.flare - 1) * isAhead);
   }
 
   dispose(): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../celestial/lightspeed/trip';
-import { bubbleLevel } from './bubble';
+import { bubbleLevel, waveAt } from './bubble';
 import { type SampleCrossing, sampleCrossing } from './sample';
 
 const CROSSINGS: SampleCrossing[] = [
@@ -35,5 +35,37 @@ describe('the bubble through a crossing', () => {
   it('goes on to a point only when asked', () => {
     const { at, total } = sampleCrossing({ ly: 4.2, short: 4 });
     expect(bubbleLevel(at(total / 2), 'point')).toBeGreaterThan(5);
+  });
+});
+
+describe('the burst of light at both ends', () => {
+  it('leaves nothing at the gate, at the arrival and in the middle, where other pictures join', () => {
+    for (const sample of CROSSINGS) {
+      const { at, total } = sampleCrossing(sample);
+      for (const seconds of [-1, 0, total, total + 1])
+        expect(waveAt(at(seconds))).toMatchObject({ light: 0, spark: 0 });
+      expect(waveAt(at(total / 2)).light).toBe(0);
+    }
+  });
+
+  it('runs outward and past the ship, once at each end', () => {
+    const { at, total } = sampleCrossing({ ly: 4.2, short: 4 });
+    const step = 1 / 60;
+    let last = 0;
+    for (let s = step; waveAt(at(s)).light > 0; s += step) {
+      const { angle } = waveAt(at(s));
+      expect(angle).toBeGreaterThan(last);
+      last = angle;
+    }
+    expect(last).toBeGreaterThan(Math.PI / 2);
+    expect(waveAt(at(total - 0.3)).light).toBeGreaterThan(0);
+  });
+
+  it('comes and goes softly', () => {
+    const { at, total } = sampleCrossing({ ly: 4.2, short: 4 });
+    const step = 1 / 60;
+    for (let s = -0.1; s < total; s += step)
+      for (const part of ['light', 'spark'] as const)
+        expect(Math.abs(waveAt(at(s + step))[part] - waveAt(at(s))[part])).toBeLessThan(0.35);
   });
 });
