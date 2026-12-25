@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   CatmullRomCurve3,
+  Color,
   Group,
   Mesh,
   PlaneGeometry,
@@ -16,6 +17,7 @@ export function arches(
   radius: number,
   places: readonly { way: Vector3; along: Vector3; size: number }[],
   k: number,
+  tint: [Color, Color] = [new Color(2.4, 0.4, 0.07), new Color(3, 1.2, 0.35)],
 ): Group {
   const all = new Group();
   const rng = makeRng(derive(0, 'arches'));
@@ -25,7 +27,7 @@ export function arches(
     const side = new Vector3().crossVectors(out, run);
     for (let i = 0; i < 70; i++) {
       const wide = size * (0.35 + 0.65 * rng.float()) * radius;
-      const high = wide * rng.range(0.9, 1.7);
+      const high = wide * rng.range(0.7, 2.1);
       const lean = rng.range(-0.35, 0.35);
       const off = rng.range(-0.16, 0.16) * size * radius;
       const shift = rng.range(-0.1, 0.1) * size * radius;
@@ -44,18 +46,22 @@ export function arches(
         transparent: true,
         depthWrite: false,
         blending: AdditiveBlending,
-        uniforms: { uK: { value: k * rng.range(0.25, 1.1) }, uSeed: { value: rng.range(0, 90) } },
+        uniforms: {
+          uK: { value: k * rng.range(0.25, 1.1) },
+          uSeed: { value: rng.range(0, 90) },
+          ...{ uA: { value: tint[0] }, uB: { value: tint[1] } },
+        },
         vertexShader:
           'varying vec2 vUv; varying float vF; void main() { vUv = uv; vec4 p = modelViewMatrix * vec4(position, 1.0); vF = abs(dot(normalize(normalMatrix * normal), normalize(p.xyz))); gl_Position = projectionMatrix * p; }',
-        fragmentShader: `uniform float uK; uniform float uSeed; varying vec2 vUv; varying float vF;
+        fragmentShader: `uniform float uK; uniform float uSeed; uniform vec3 uA; uniform vec3 uB; varying vec2 vUv; varying float vF;
           float h(float x) { return fract(sin(x * 127.1) * 43758.5); }
           float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.0), f * f * (3.0 - 2.0 * f)); }
           void main() {
             float t = vUv.x;
             float foot = 0.35 + 0.9 * pow(abs(2.0 * t - 1.0), 2.0);
-            float knots = 0.2 + 1.1 * pow(n(t * 7.0 + uSeed), 2.0);
+            float knots = 0.04 + 1.5 * pow(n(t * 5.0 + uSeed), 3.0);
             float a = vF * vF * foot * knots * uK;
-            gl_FragColor = vec4(mix(vec3(2.4, 0.4, 0.07), vec3(3.0, 1.2, 0.35), a) * a, 1.0);
+            gl_FragColor = vec4(mix(uA, uB, a) * a, 1.0);
           }`,
       });
       const tube = new Mesh(new TubeGeometry(new CatmullRomCurve3(points), 90, thick, 6), m);
