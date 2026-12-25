@@ -40,14 +40,14 @@ vec2 silk(vec3 p, vec3 way, float phase, float foot) {
 #ifdef NO_THREADS
   return vec2(0.0);
 #else
-  // The middle of a side has the largest pixels. A little sharper than one for one, since they are smooth along their run.
-  float level = max(log2(max(foot * uSides * 0.5, 1e-3)) - 0.25, uFinest);
+  // The middle of a side has the largest pixels. A little softer than one for one, or it glitters where streams part.
+  float level = max(log2(max(foot * uSides * 0.5, 1e-3)) + 0.15, uFinest);
   vec4 sum = textureLod(uThreads, p, level);
   sum -= 0.5;
   float broad = sum.x + 0.75 * (cos(phase) * sum.y + sin(phase) * sum.z);
   // Lines of equal height of what is smeared run along the threads as well, and are as sharp as the screen.
   vec2 at = vec2(sum.w + 0.35 * broad, sum.w - 0.5 * broad) * 5.5;
-  vec2 line = (1.0 - 4.0 * abs(fract(at) - 0.5)) * (1.0 - smoothstep(0.12, 0.45, fwidth(at)));
+  vec2 line = (1.0 - 4.0 * abs(fract(at) - 0.5)) * (1.0 - smoothstep(0.15, 0.9, fwidth(at)));
   float fine = 0.15 * (line.x + line.y);
   return 0.75 * vec2(1.15 * broad, fine);
 #endif
