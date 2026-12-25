@@ -39,7 +39,6 @@ export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit):
   const uEye = value(from.clone());
   const cubes = borrowCubes(ctx);
   cubes.update(0, 0);
-  cubes.finish();
   const { mesh, material } = sheet(
     starFrag,
     {
@@ -80,11 +79,11 @@ export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit):
       at.copy(from).applyAxisAngle(axis, a).multiplyScalar(near);
       look.set(...to).applyAxisAngle(axis, a);
       uEye.value.copy(at);
-      cubes.update(time, 0);
       camera.position.copy(at).multiplyScalar(radius);
       camera.up.copy(axis);
       camera.lookAt(look.multiplyScalar(radius));
     },
+    update: ({ time, dt }) => cubes.update(time, dt),
     setLevel: (level) => setDefines(material, TUNING.levels[level]),
     without: {
       flares: hiding(arcs),
