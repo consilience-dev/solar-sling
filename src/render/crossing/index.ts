@@ -14,6 +14,7 @@ import { createStarView } from '../bodies/star';
 import { PALETTES } from '../core/palettes';
 import { TIERS } from '../core/quality';
 import { createRenderer } from '../core/renderer';
+import { seeingAll, toFront } from '../core/sharp';
 import type { LightInfo } from '../core/types';
 import {
   type CruiseSceneView,
@@ -214,6 +215,8 @@ export function createCrossingView(host: ViewHost): CrossingView {
   const banks = new StreamBanks(host.ctx, 0);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
   ship.hasJet = false;
+  // What is round the ship can be in front of it too.
+  for (const { object } of [drive, shield, hold, afterglow, stream]) toFront(object);
   scene.add(
     banks.object,
     ship.object,
@@ -366,7 +369,7 @@ export function createCrossingView(host: ViewHost): CrossingView {
           hidden.push(o);
         });
       renderer.setRenderTarget(target);
-      renderer.render(scene, camera);
+      seeingAll(camera, () => renderer.render(scene, camera));
       for (const o of hidden) o.visible = false;
     }
     renderer.setRenderTarget(before);

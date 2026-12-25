@@ -13,6 +13,7 @@ import {
 } from 'three';
 import type { CruiseBackdrop, QualityTier, Rng, SkyPlace } from '@/contracts';
 import { makeRng } from '@/core/prng';
+import { toStars } from '../../core/sharp';
 import type { RenderContext } from '../../core/types';
 import { PIECE_KIND, type SkyPiece, skyPieces, starDensityAt } from './galaxy';
 import frag from './glsl/stars.frag.glsl?raw';
@@ -73,7 +74,6 @@ const TUNING = {
   giantK: [3200, 4700],
   warmShare: 0.28,
   brightHotShare: 0.5,
-  referenceHeight: 1080,
 } as const;
 
 const CELLS = 12;
@@ -101,6 +101,10 @@ const DEFINES = {
   /** Brightest a star can get, however fast the ship. */
   PEAK_CAP: '14.0',
   CUTOFF: '0.006',
+  /** Sizes are pixels of a screen with so many lines. */
+  REFERENCE_HEIGHT: '1080.0',
+  /** How much of the sharpness of a finer screen goes into smaller stars: 0 none, 1 all, so that they are as many pixels wide on each. */
+  FINER: '1.0',
 };
 
 export interface StarField {
@@ -222,7 +226,6 @@ export function placeHeroStars(
 /** Point stars: a far shell that follows the galaxy, and a near field that streams past. One draw call. */
 export class SkyStars {
   readonly object: Points<BufferGeometry, ShaderMaterial>;
-  private readonly pixelScale: IUniform<number> = { value: 1 };
   private readonly density: IUniform<number> = { value: 1 };
   private readonly progress: IUniform<number> = { value: 0 };
   private readonly field: StarField;
@@ -249,11 +252,10 @@ export class SkyStars {
     const material = new ShaderMaterial({
       glslVersion: GLSL3,
       vertexShader: ctx.glsl(vert),
-      fragmentShader: frag,
+      fragmentShader: ctx.glsl(frag),
       uniforms: {
         ...ctx.shared,
         ...maps,
-        uPixelScale: this.pixelScale,
         uDensity: this.density,
         uProgress: this.progress,
       },
@@ -266,6 +268,7 @@ export class SkyStars {
     this.object.name = 'sky-stars';
     this.object.frustumCulled = false;
     this.object.renderOrder = -900;
+    toStars(this.object);
   }
 
   /** Shows the stars of the system that the leg leads to. Call it once. */
@@ -282,7 +285,6 @@ export class SkyStars {
   update(progress: number): void {
     this.progress.value = progress;
     const crowd = this.crowd[0] + (this.crowd[1] - this.crowd[0]) * progress;
-    this.pixelScale.value = this.ctx.shared.uResolution.value.y / TUNING.referenceHeight;
     const local = starDensityAt(this.backdrop, progress);
     this.density.value =
       crowd * (TUNING.floor + (1 + Number.parseFloat(DEFINES.DENSITY_FADE) - TUNING.floor) * local);

@@ -2,6 +2,7 @@ import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { type bodies, momentum } from '@/sim';
 import { createRenderer } from '../core/renderer';
+import { toFront } from '../core/sharp';
 import type { RenderContext } from '../core/types';
 import {
   type CruiseSceneView,
@@ -68,7 +69,7 @@ export function createStage({ ctx, post, aspect }: ViewHost): Stage {
   const motes = new CruiseMotes(ctx, TUNING.seed);
   const ship = new TumblingShip(ctx, state.hull);
   for (const layer of layers) scene.add(layer.object);
-  scene.add(motes.object, ship.object);
+  scene.add(toFront(motes.object), ship.object);
   post.bloom = TUNING.bloom;
   const pose = createFlightPose();
   const old = createPose();

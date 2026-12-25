@@ -79,5 +79,6 @@ void main() {
   }
   sum /= total;
   float open = 1.0 - uVeilOpacity;
-  outColor = vec4(sum.rgb * open + uVeil * uVeilOpacity, sum.a * open);
+  // Alpha is what is hidden, for the stars behind that are drawn later.
+  outColor = vec4(sum.rgb * open + uVeil * uVeilOpacity, 1.0 - sum.a * open);
 }

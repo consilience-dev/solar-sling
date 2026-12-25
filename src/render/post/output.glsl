@@ -1,8 +1,12 @@
-// World (upscaled) + overlay + overlay glow -> dithered 8-bit sRGB.
+// World (upscaled) + ship and stars at canvas size + overlay + overlay glow -> dithered 8-bit sRGB.
 uniform sampler2D tWorld;
 uniform sampler2D tOverlay;
 uniform sampler2D tOverlayGlow;
 uniform sampler2D uBlueNoise;
+uniform sampler2D tSharp; // linear light of the ship and the stars, premultiplied
+uniform sampler2D tBend;  // where a filter that bends the picture looks instead, as a step from here
+uniform bool uHasSharp;
+uniform bool uHasBend;
 uniform float uSharpen;
 uniform float uOverlay;
 uniform float uOverlayGlow;
@@ -11,7 +15,7 @@ uniform ivec2 uDitherOffset;
 in vec2 vUv;
 out vec4 outColor;
 
-#include <common>
+#include <grade>
 
 vec4 cubic(float f) {
   // Catmull-Rom: it goes through every pixel of the world, so it does not soften as bilinear scaling does.
@@ -51,8 +55,23 @@ vec3 worldAt(vec2 uv) {
   return clamp(c, lo - 0.08 * range, hi + 0.08 * range);
 }
 
+/** The graded world at canvas size, with what is sharp laid over its light. */
+vec3 pictureAt(vec2 uv) {
+  vec3 world = max(worldAt(uv), 0.0);
+  if (!uHasSharp) return world;
+  vec4 sharp = splitLight(tSharp, uv);
+  float open = 1.0 - min(sharp.a, 1.0);
+  if (open == 1.0 && max(sharp.r, max(sharp.g, sharp.b)) < 1e-5) return world;
+  vec3 light = splitLight(tHdr, uv).rgb;
+  vec3 bloom = bloomLight(uv);
+  // Graded with it, and what filters and upscaling made of the world where that can still be seen.
+  return max(grade(light * open + sharp.rgb + bloom, uv) + open * (world - grade(light + bloom, uv)), 0.0);
+}
+
 void main() {
-  vec3 c = srgbToLinear(max(worldAt(vUv), 0.0));
+  vec2 uv = vUv;
+  if (uHasBend) uv = clamp(uv + textureLod(tBend, vUv, 0.0).xy, 0.0, 1.0);
+  vec3 c = srgbToLinear(pictureAt(uv));
   if (uOverlay > 0.0) {
     vec4 mark = uOverlay * textureLod(tOverlay, vUv, 0.0); // premultiplied
     vec4 halo = uOverlay * textureLod(tOverlayGlow, vUv, 0.0);

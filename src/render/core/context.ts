@@ -32,6 +32,7 @@ export function createSharedUniforms(): SharedUniforms {
     uBlackbodyLUT: { value: null },
     uSpectrumLUT: { value: null },
     uBlueNoise: { value: null },
+    uCover: { value: null },
   };
 }
 
