@@ -27,6 +27,7 @@ import { borrowNoise, returnNoise } from '../../shared/noise';
 import type { Look, Member, Part, Partners } from '../../types';
 import bodyChunk from './body.glsl?raw';
 import { borrowCells, CELLS_ACROSS, returnCells } from './cells';
+import { Fire, isFiery, paintOf } from './fire';
 import glowFrag from './glow.frag.glsl?raw';
 import { type Shape, surfaceTo } from './shape';
 import surfaceFrag from './surface.frag.glsl?raw';
@@ -114,6 +115,8 @@ const TUNING = {
   order: { surface: -700, glow: -660 },
   /** Its light on a ship at its skin. */
   onShip: 7,
+  /** What is left of its glow round the gas and the flames of a star by itself. */
+  alone: 0.5,
   spread: 7,
   clock: 900,
 };
@@ -134,6 +137,8 @@ function styleOf({ kind, kelvin = 0, radius, look }: bodies.Body): Style {
   return radius > giant * bodies.SUN_RADIUS ? styles.giant : styles.small;
 }
 
+/** As bright as it can be without a channel over 1. */
+const brightest = (c: Color) => c.clone().multiplyScalar(1 / Math.max(c.r, c.g, c.b));
 const deepen = (c: Color, by: number) => c.setRGB(c.r ** by, c.g ** by, c.b ** by);
 const ease = (from: number, to: number, x: number) => {
   const f = Math.min(1, Math.max(0, (x - from) / (to - from)));
@@ -175,6 +180,8 @@ class StarPart implements Part {
   readonly object = new Group();
   private readonly view = new CapView();
   private readonly surface: Mesh;
+  /** A star by itself has a face of threads in place of the plain one. */
+  private readonly fire: Fire | null = null;
   private readonly glow: Mesh;
   private readonly own;
   private readonly style: Style;
@@ -199,9 +206,11 @@ class StarPart implements Part {
   ) {
     const { body } = star;
     const style = styleOf(body);
+    const isAlone = !partners && isFiery(body);
     this.style = style;
     const rng = makeRng(body.seed ?? 1).fork('celestial-star');
     const colours = coloursOf(body);
+    if (isAlone) colours.halo = brightest(paintOf(body.kelvin ?? 0).rim);
     this.colour = colours.base;
     const { glare } = TUNING;
     const across = { value: 1 };
@@ -278,14 +287,22 @@ class StarPart implements Part {
       true,
     );
     this.surface.renderOrder = TUNING.order.surface;
+    if (isAlone) {
+      this.surface.visible = false;
+      this.fire = new Fire(star, ctx.quality);
+      this.object.add(this.fire.object);
+    }
     this.glow = make(
       'glow',
       glowFrag,
       {
         uAcross: wide,
         ...{ uReach: value(style.reach), uHalo: value(colours.halo), uFlame: value(colours.flame) },
-        ...{ uCorona: value(style.corona), uWind: value(style.wind) },
-        uFlames: value(style.flames * (0.3 + 0.7 * (body.activity ?? 0))),
+        ...{
+          uCorona: value(style.corona * (isAlone ? TUNING.alone : 1)),
+          uWind: value(style.wind),
+        },
+        uFlames: value(isAlone ? 0 : style.flames * (0.3 + 0.7 * (body.activity ?? 0))),
         uGlare: value(style.glare * glare.most * ease(glare.fromK, glare.toK, body.kelvin ?? 0)),
       },
       false,
@@ -353,6 +370,7 @@ class StarPart implements Part {
         .multiply(this.spin.makeRotationZ((star.turn * time) % (2 * Math.PI)));
     }
     own.uToGround.value.setFromMatrix4(this.turn).transpose();
+    this.fire?.update(camera, time, this.ctx.shared.uResolution.value.y);
   }
 
   lightOn(ship: Vector3): LightInfo[] {
@@ -365,6 +383,7 @@ class StarPart implements Part {
   dispose(): void {
     this.object.removeFromParent();
     for (const mesh of [this.surface, this.glow]) (mesh.material as ShaderMaterial).dispose();
+    this.fire?.dispose();
     returnCap();
     returnNoise();
     returnCells();

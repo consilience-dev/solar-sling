@@ -17,6 +17,7 @@ import {
   type Scene,
   ShaderMaterial,
   SphereGeometry,
+  type Texture,
   Vector3,
   WebGLCubeRenderTarget,
   type WebGLRenderer,
@@ -202,6 +203,11 @@ export class DressedHull {
     const { behind, position } = this;
     position.copy(pose.position).addScaledVector(pose.nose, -TUNING.tail * TUNING.scale);
     return Object.assign(behind, pose, { position });
+  }
+
+  /** What its metal mirrors, for other metal near by. */
+  get mirror(): Texture | null {
+    return this.seen?.texture ?? null;
   }
 
   /** Draws what is round the ship for its metal to mirror. `sky` is what of the scene is far away. */

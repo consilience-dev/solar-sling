@@ -90,3 +90,19 @@ export function noiseVolume(): Data3DTexture {
   });
   return texture;
 }
+
+/** One block for all that is drawn with it, given back when the last of them goes. */
+let shared: Data3DTexture | null = null;
+let users = 0;
+
+export function borrowVolume(): Data3DTexture {
+  shared ??= noiseVolume();
+  users++;
+  return shared;
+}
+
+export function returnVolume(): void {
+  if (--users > 0) return;
+  shared?.dispose();
+  shared = null;
+}
