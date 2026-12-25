@@ -102,6 +102,37 @@ describe('makePair', () => {
     });
   });
 
+  it('lets its gas fall no faster than from one star to the other, if asked, and changes nothing else', () => {
+    const real = makePair({ hasTrueBridge: true });
+    const changed = real.mist!.flatMap((gas, i) =>
+      JSON.stringify(gas) === JSON.stringify(leg.mist![i]) ? [] : [i],
+    );
+    expect(changed).toHaveLength(1);
+    expect({ ...real, mist: null }).toEqual({ ...leg, mist: null });
+    const bridge = real.mist![changed[0]!]!;
+    const { line } = bridge.tube!;
+    const star = where(small, 5);
+    const [{ pull, near }] = leg.pulls as [momentum.FlightPull];
+    const heavy = pull * near ** 2;
+    // As fast as from far away, and the 17 cu/s of the star itself.
+    const fall = (far: number): number => Math.sqrt((2 * heavy) / far) + 17;
+    const speeds: number[] = [];
+    line.slice(1).forEach((to, i) => {
+      for (let share = 0; share <= 1; share += 0.02) {
+        const from = line[i]!;
+        const mix = (a: number, b: number): number => a + (b - a) * share;
+        const spot = { x: mix(from.x, to.x), y: mix(from.y, to.y), z: mix(from.z, to.z) };
+        const far = apart(spot, star);
+        if (far < small.radius) break;
+        speeds.push(Math.hypot(...momentum.gasAt([bridge], spot)!.flow));
+        expect(speeds.at(-1)!).toBeLessThan(fall(far));
+      }
+    });
+    expect(speeds).toEqual(speeds.toSorted((a, b) => a - b));
+    expect(speeds.at(-1)!).toBeGreaterThan(140);
+    expect(speeds.at(-1)!).toBeLessThan(160);
+  });
+
   it('has a few big rocks to find the way by, off the road and clear of each other', () => {
     expect(new Set(giants.map((g) => g.kind)).size).toBe(3);
     expect(giants.flatMap((g) => g.rocks)).toEqual(

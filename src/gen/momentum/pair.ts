@@ -87,6 +87,11 @@ const TUNING = {
       [-620, 0, -330],
     ] as Vec[],
     flow: [120, 220, 330, 420],
+    /**
+     * As fast as gas truly falls there: from rest between the two, to 150 at the face of the small star, 20 of it the
+     * star's own motion. The last place lies inside the star. Only the test pages have it as yet.
+     */
+    trueFlow: [0, 60, 100, 155],
     radius: 150,
     gas: { drag: 0.3, pull: 220, fuel: 2, edge: 60 },
   },
@@ -234,7 +239,12 @@ const turned = ([x, y, z]: Vec): Vec => {
   return [x * aside + z * on, y, z * aside - x * on];
 };
 
-export function makePair(): PairMap {
+export interface PairOptions {
+  /** The gas that falls from the large star to the small one is as fast as it truly would be, and not three times that. */
+  hasTrueBridge?: boolean;
+}
+
+export function makePair({ hasTrueBridge = false }: PairOptions = {}): PairMap {
   const { start, aim, river, feeder, loop, bridge, gate, mouth, harbour, nets, net, room } = TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
@@ -350,7 +360,12 @@ export function makePair(): PairMap {
           mouth.gas,
         );
       }),
-      tube(bridge.line.map(turned), bridge.radius, bridge.flow, bridge.gas),
+      tube(
+        bridge.line.map(turned),
+        bridge.radius,
+        hasTrueBridge ? bridge.trueFlow : bridge.flow,
+        bridge.gas,
+      ),
       ...nets.flatMap(({ at: where, normal, outer, ways }) => [
         tube(
           ways,
