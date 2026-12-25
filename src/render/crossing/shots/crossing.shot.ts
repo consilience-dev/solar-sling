@@ -1,7 +1,8 @@
+import { Vector3 } from 'three';
 import type { FrameInfo } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import type { ShotContext, ShotDef } from '../../shots/types';
-import { openCrossing } from '..';
+import { type CrossingLook, openCrossing } from '..';
 import { type SampleCrossing, sampleCrossing } from '../sample';
 
 const STEP = 1 / 60;
@@ -16,10 +17,14 @@ interface Take extends Partial<SampleCrossing> {
   look?: [number, number];
   /** Fly all of it first, and fail if anything has to be made ready on the way. */
   whole?: boolean;
-  /** The bare eye's view. */
-  dot?: boolean;
+  /** The next system has other axes than this one. */
+  isTurned?: boolean;
+  /** Another view than the canopy's. */
+  view?: CrossingLook;
 }
 const K = 1 / 3;
+/** The flight before the picture is drawn this many times smaller. */
+const FLOWN = 4;
 /** On the way up, and on the way down. */
 const up = (level: number) => () => level * Math.LN2 * K;
 const down = (level: number) => (c: { total: number }) => c.total - level * Math.LN2 * K;
@@ -55,10 +60,16 @@ async function shoot(shot: ShotContext, take: Take): Promise<void> {
   const { game, view } = await openCrossing(shot.canvas, defaultQuality('high'), shot.renderer);
   game.resize(shot.width, shot.height, 1);
   const crossing = sampleCrossing({ ly, short });
-  await view.load({ distance: ly });
-  view.setLook(take.dot ? 'dot' : 'sky');
+  view.setLook(take.view ?? 'sky');
+  const arrival = { course: new Vector3(0.6, 0, 0.8), up: new Vector3(0, 1, 0) };
+  await view.load({ distance: ly, ...(take.isTurned && { arrival }) });
   view.look(...(take.look ?? [0, 0]));
-  if (take.whole) fly(game, view, crossing, shot);
+  if (take.whole) {
+    // What has to be made does not depend on the size, and small pictures are drawn sooner.
+    game.resize(shot.width / FLOWN, shot.height / FLOWN, 1);
+    fly(game, view, crossing, shot);
+    game.resize(shot.width, shot.height, 1);
+  }
   const end = take.when(crossing);
   let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
   for (let i = LEAD; i >= 0; i--) {
@@ -91,10 +102,25 @@ export default [
   crossing('arrival', { when: (c) => c.total + 0.4, whole: true }),
   crossing('arrival-1000', { ly: 1000, when: (c) => c.total + 0.4, whole: true }),
   ...[3, 5, 6, 8, 10, 14].map((l) =>
-    crossing(`dot-${String(l).padStart(2, '0')}`, { when: up(l), dot: true }),
+    crossing(`dot-${String(l).padStart(2, '0')}`, { when: up(l), view: 'dot' }),
   ),
-  crossing('dot-coast', { when: (c) => c.total / 2 - 2, dot: true }),
-  crossing('dot-down-05', { when: down(5), dot: true }),
-  crossing('dot-arrival', { when: (c) => c.total + 0.4, whole: true, dot: true }),
+  crossing('dot-coast', { when: (c) => c.total / 2 - 2, view: 'dot' }),
+  crossing('dot-down-05', { when: down(5), view: 'dot' }),
+  crossing('dot-arrival', { when: (c) => c.total + 0.4, whole: true, view: 'dot' }),
+  ...[0.1, 0.25, 0.4, 0.6, 0.8, 1].map((share) =>
+    crossing(`bubble-${share * 100}`, { when: (c) => share * c.burn, view: 'bubble' }),
+  ),
+  crossing('bubble-coast', { when: (c) => c.total / 2, view: 'bubble' }),
+  // The axes of the two systems change between these two, and nothing may show it.
+  ...[-1, 1].map((side) =>
+    crossing(`bubble-middle-${side < 0 ? 'before' : 'after'}`, {
+      ...{ when: (c) => c.total / 2 + side * 0.004, view: 'bubble', isTurned: true },
+    }),
+  ),
+  crossing('bubble-after', { when: (c) => c.total / 2 + 0.7, view: 'bubble' }),
+  crossing('bubble-down', { when: (c) => c.total - 0.6 * c.burn, view: 'bubble' }),
+  crossing('bubble-arrival', { when: (c) => c.total + 0.4, whole: true, view: 'bubble' }),
+  crossing('point-85', { when: (c) => 0.85 * c.burn, view: 'point' }),
+  crossing('point-100', { when: (c) => c.burn, view: 'point' }),
   crossing('behind-02', { when: up(2), look: [0, 1] }),
 ];

@@ -1,9 +1,14 @@
 import type { crossing } from '@/sim';
 import type { CrossingNow, CrossingPlan, Racer } from '@/ui/race/crossing';
 
-/** How near light speed looks: through the canopy that magnifies the dot ahead, or to the naked eye. */
-export type Look = 'sky' | 'dot';
+/**
+ * How near light speed looks: a bubble of light that stays, or one that closes to a point, or through the canopy that
+ * magnifies the dot ahead, or to the naked eye.
+ */
+export type Look = 'bubble' | 'point' | 'sky' | 'dot';
 export const LOOKS = [
+  { look: 'bubble', name: 'Bubble' },
+  { look: 'point', name: 'Bubble to a point' },
   { look: 'sky', name: 'Colorful sky' },
   { look: 'dot', name: 'True dot' },
 ] as const;
