@@ -15,5 +15,6 @@ void main() {
   float peak = max(vColor.r, max(vColor.g, vColor.b));
   vSize = clamp(5.0 + 9.0 * sqrt(peak), 5.0, 60.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(uRelCamPos + seen * 1000.0, 1.0);
+  gl_Position.z = gl_Position.w;
   gl_PointSize = vSize * uScale;
 }

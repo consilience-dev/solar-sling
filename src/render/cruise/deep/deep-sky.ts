@@ -13,6 +13,8 @@ const TUNING = {
   /** How far the ship comes towards a cloud over a leg, of the distance to it, and to a galaxy. */
   nears: { nebula: 0.3, galaxy: 0.35 },
   seedSpread: 40,
+  /** Share of the full size for a map that only small galaxies use. */
+  coarse: 0.5,
 } as const;
 
 /** What stands at one end of a leg. */
@@ -78,6 +80,8 @@ export class DeepSky {
     private readonly seed: number,
     place: SkyPlace | undefined,
     look: PlaceLook,
+    /** Share of the full size of the pictures of nebulas, and its root for the map of galaxies. */
+    private readonly detail = 1,
   ) {
     this.object.name = 'deep-sky';
     this.baker = new DeepBaker(ctx);
@@ -86,11 +90,17 @@ export class DeepSky {
 
   private end(place: SkyPlace | undefined, look: PlaceLook, isGoal: boolean): End {
     const subjects = subjectsOf(place, look);
+    if (subjects.nebula) subjects.nebula.detail = this.detail;
     const map = () => {
       const rng = makeRng(this.seed).fork('deep-galaxy');
       const s = TUNING.seedSpread;
       const at = new Vector3(rng.range(0, s), rng.range(0, s), rng.range(0, s));
-      this.map ??= new GalaxyMap(this.ctx, this.baker, at, subjects.hasWhole);
+      this.map ??= new GalaxyMap(
+        this.ctx,
+        this.baker,
+        at,
+        (subjects.hasWhole ? 1 : TUNING.coarse) * Math.sqrt(this.detail),
+      );
       return this.map;
     };
     return new End(this.ctx, this.baker, map, subjects, isGoal, this.object);

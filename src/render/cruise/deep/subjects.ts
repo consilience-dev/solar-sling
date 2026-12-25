@@ -14,13 +14,13 @@ const TUNING = {
   cloud: { side: [0.05, 0.4], up: [-0.05, 0.3] },
   tilt: 0.5,
   /** How much of the colours of the place a cloud takes. The rest is that of the pictures that PG picked. */
-  own: 0.45,
+  own: { cloud: 0.4, ring: 0.2 },
   /** Brightest channel of the colours of a place. */
   bright: 1.1,
   /** Least and most lean of a small galaxy: the part of its axis that points at us. */
-  lean: [0.35, 0.85],
+  lean: [0.2, 0.62],
   /** Light of a galaxy far away and of the one that a place is about. */
-  gain: { far: 0.75, whole: 1 },
+  gain: { far: 0.5, whole: 1 },
 } as const;
 
 /** What stands in the sky at one end of a leg, finer than the painted sky can hold. */
@@ -47,7 +47,7 @@ const mixed = (kind: NebulaKind, place: SkyPlace) => {
   const second = place.accent ? (PALETTES[place.accent][2] as Color) : accent;
   const blend = (base: Color, own: Color) => {
     const most = Math.max(own.r, own.g, own.b, 1e-3);
-    return base.clone().lerp(own.clone().multiplyScalar(TUNING.bright / most), TUNING.own);
+    return base.clone().lerp(own.clone().multiplyScalar(TUNING.bright / most), TUNING.own[kind]);
   };
   return {
     hot: blend(colors.hot, second),

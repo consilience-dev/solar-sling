@@ -7,12 +7,10 @@ import galaxyFrag from './glsl/galaxy.frag.glsl?raw';
 import bakeFrag from './glsl/galaxy-bake.frag.glsl?raw';
 import patchVert from './glsl/patch.vert.glsl?raw';
 import screenVert from './glsl/screen.vert.glsl?raw';
-import { skyMesh } from './parts';
+import { BEHIND_STARS, skyMesh } from './parts';
 
 const TUNING = {
   size: { low: 1024, medium: 2048, high: 3072, ultra: 4096 } satisfies Record<QualityTier, number>,
-  /** Share of that for a map that only small galaxies use. */
-  coarse: 0.5,
   tiles: [8, 8],
   /** Behind the stars of the sky, in front of its painted glow. */
   order: -950,
@@ -51,9 +49,8 @@ export const GALAXY_COLORS = {
 /** The painted map of one kind of spiral. Many galaxies can use it, each seen from its own side. */
 export class GalaxyMap {
   readonly baking: Baking;
-  /** `isFine` for one that fills much of the view. Small ones need less. */
-  constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3, isFine = true) {
-    const size = TUNING.size[ctx.quality.tier] * (isFine ? 1 : TUNING.coarse);
+  constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3, detail = 1) {
+    const size = Math.round(TUNING.size[ctx.quality.tier] * detail);
     this.baking = baker.bake({
       ...{ name: 'deep-galaxy', order: BAKE_ORDER.later, ms: TUNING.ms },
       ...{ frag: bakeFrag, width: size, height: size, count: 1, tiles: TUNING.tiles },
@@ -122,6 +119,7 @@ export class DeepGalaxy {
       this.uniforms,
       DEFINES,
       TUNING.order,
+      BEHIND_STARS,
     );
     this.patch = skyMesh(
       ctx,
@@ -129,6 +127,7 @@ export class DeepGalaxy {
       this.uniforms,
       DEFINES,
       TUNING.order,
+      BEHIND_STARS,
     );
     this.object.add(this.wide, this.patch);
   }
