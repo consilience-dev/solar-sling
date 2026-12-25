@@ -29,7 +29,7 @@ import {
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
 import type { Drills, Move } from './coach';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor } from './commands';
+import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor, HAS_SHIPS } from './commands';
 import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
@@ -158,6 +158,7 @@ const otherButtons = (names: PadNames, again: number): Array<readonly [string, s
   [padName(again, names), 'fly again, at any time'],
   [padName(15, names), 'next course'],
   [padName(9, names), 'sliders'],
+  ...(HAS_SHIPS ? [[padName(12, names), 'the next ship'] as const] : []),
 ];
 
 const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -166,6 +167,12 @@ const OTHER_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['N', 'next course'],
   ['T', 'sliders'],
   ['M', 'sound on or off'],
+  ...(HAS_SHIPS
+    ? ([
+        ['1, 2, 3', 'the new ships'],
+        ['0', "today's ship"],
+      ] as const)
+    : []),
 ];
 
 function keyRows(rows: ReadonlyArray<readonly [string, string]>): HTMLElement {
