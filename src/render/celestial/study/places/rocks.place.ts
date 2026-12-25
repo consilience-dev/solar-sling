@@ -45,6 +45,7 @@ const RUBBLE: FieldSpec['kinds'] = [
   { size: [0.08, 0.3], many: 1400, reach: 130, high: 70, shapes: rubble },
   { size: [0.3, 1.2], many: 1400, reach: 420, high: 130, shapes: rubble },
 ];
+const CROWD = { many: 110, size: [0.02, 0.2], shapes: rubble } as const;
 /** Round the rocks of the picture there is room, as in it. */
 const LOOSE: FieldSpec['kinds'] = [
   ...RUBBLE,
@@ -107,7 +108,7 @@ async function makeRocks({ ctx }: Kit): Promise<Shown> {
   const light = lightFor(facing);
   const rocks = await createRocks(ctx, {
     field: {
-      ...{ seed: 8, level: from.y, kinds: LOOSE, company: COMPANY },
+      ...{ seed: 8, level: from.y, kinds: LOOSE, company: CROWD },
       placed: [
         { at: at(15, -3.5, -52), size: 21, shape: 0 },
         { at: at(-52, 13, -125), size: 15, shape: 1 },

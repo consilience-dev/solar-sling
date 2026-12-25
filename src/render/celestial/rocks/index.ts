@@ -57,7 +57,7 @@ const TUNING = {
   row: 512,
   shade: 2048,
   stone: {
-    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.55', SHRINK: '0.025' },
+    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.25', SHRINK: '0.025' },
     /** The grain: how steep it is, and how many pieces of it there are along a metre, for each of three sizes. */
     ...{ COARSE: '0.55', MIDDLE: '0.5', FINE: '0.45' },
     PER_METRE: 'vec3(0.115, 0.53, 2.7)',
