@@ -1,5 +1,6 @@
 // The jets: two thin cones of threads that shoot out along the axis. A ray meets one at the point where it is nearest to
 // the axis, and what it gathers there is summed in closed form.
+const float JET_FOOT = 0.10, JET_OPEN = 0.045;   // half as wide as it is at its foot, and how fast it widens
 uniform float uJets;
 uniform vec3 uJetColor;
 uniform vec3 uJetCore;
@@ -8,7 +9,7 @@ uniform sampler2D uSmoke;   // the tiling gas of the usual black hole: streaks a
 // `p` is that point, `dir` the way of the light there, `foot` the size of a pixel.
 vec3 jetAt(vec3 p, vec3 dir, float foot) {
   float high = abs(p.z);
-  float wide = 0.10 + 0.045 * high;
+  float wide = JET_FOOT + JET_OPEN * high;
   float across = length(p.xy);
   float bright = smoothstep(1.0, 3.0, high) * exp(-high * 0.075) * smoothstep(64.0, 26.0, high);
   float near = across / wide;

@@ -24,6 +24,7 @@ out vec4 outColor;
 void meetJet(Path path, float phi, float end, inout vec3 light, float through) {
   if (uJets <= 0.0 || phi <= 0.0 || phi >= end) return;
   vec3 p = placeAt(path, phi);
+  if (length(p.xy) > 3.2 * (JET_FOOT + JET_OPEN * abs(p.z))) return;
   vec3 dir = placeAt(path, phi + 0.02) - placeAt(path, phi - 0.02);
   light += through * jetAt(p, normalize(dir), length(p - uEye) * uPixel);
 }
@@ -53,14 +54,16 @@ void main() {
   float r1 = 1.0 / max(along(path, first), 0.03), r2 = 1.0 / max(along(path, first + PI), 0.03);
   float foot1 = min(0.5 * fwidth(r1), 3.0), foot2 = min(0.5 * fwidth(r2), 3.0);
   meetJet(path, first - 0.5 * PI, end, light, through);
+  crossHalo(path, first, tilt, end, light, through);
   crossDisc(path, first, tilt, end, foot1, PIECES, light, through);
+  float band = ringBand(first);
   float thick = through < 0.5 ? length(placeAt(path, first) - uEye) : 0.0;
   meetJet(path, first + 0.5 * PI, end, light, through);
   crossDisc(path, first + PI, tilt, end, foot2, PIECES / 2, light, through);
   meetJet(path, first + 1.5 * PI, end, light, through);
 
 #else
-  const float thick = 0.0;
+  const float thick = 0.0, band = 1.0;
 #endif
 #ifdef HIDES
   // Thick gas and the dark disc hide what is farther away than they are. The bent sky lies behind everything.
@@ -74,7 +77,7 @@ void main() {
   float width = max(0.012, 0.8 * px);
   float ahead = step(0.0, facing);
   float off = (b - SHADOW - 0.4 * width) / width;
-  light += ahead * through * uRing * exp(-off * off) * min(1.0, 0.02 / width);
+  light += ahead * through * uRing * band * exp(-off * off) * min(1.0, 0.02 / width);
 
   float open = mix(1.0, smoothstep(-0.7, 0.7, (b - SHADOW) / px), ahead);
   if (through * open > 0.002) {
