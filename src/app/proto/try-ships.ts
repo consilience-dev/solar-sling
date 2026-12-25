@@ -1,3 +1,4 @@
+import { STYLE_IDS, STYLES } from '@/render/ship/engines/styles';
 import type { ShipCommand } from './commands';
 import type { FlightView } from './view';
 
@@ -14,6 +15,7 @@ const FIRST = 1;
 /** Puts another hull on the ship in the middle of a flight. */
 export class TryShips {
   private worn = 0;
+  private fire = 0;
 
   constructor(private readonly view: FlightView) {}
 
@@ -24,6 +26,14 @@ export class TryShips {
   /** The ship that a key asks for, or the next one. Says its name. */
   press(command: 'ship' | ShipCommand): Promise<string> {
     return this.wear(command === 'ship' ? (this.worn + 1) % SHIPS.length : Number(command.at(-1)));
+  }
+
+  /** Another look for the engines of ships 1 to 3. Says its name. */
+  nextFire(): string {
+    this.fire = (this.fire + 1) % STYLE_IDS.length;
+    const style = STYLE_IDS[this.fire]!;
+    this.view.setEngines?.(style);
+    return `Engines: ${STYLES[style].name}`;
   }
 
   private async wear(index: number): Promise<string> {

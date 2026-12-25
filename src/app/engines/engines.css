@@ -1,0 +1,18 @@
+@import "../looks/looks.css";
+
+.bar {
+  gap: 8px 22px;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
+.group span {
+  margin-right: 4px;
+  color: #b9bfe6;
+}
