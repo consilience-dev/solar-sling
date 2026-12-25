@@ -69,12 +69,12 @@ export const MAPS: readonly MapPiece[] = [
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf-pair'],
     seeds: [1],
-    // For the test pages: the falling gas at its true speed.
-    options: { hasTrueBridge: { only: true, isOptional: true } },
+    // For the test pages: all gas at speeds that it could truly have.
+    options: { hasTrueGas: { only: true, isOptional: true } },
     async load() {
       const { makePair, pairLines } = await import('../gen/momentum/pair');
       return {
-        build: (_, { hasTrueBridge }) => makePair({ hasTrueBridge: hasTrueBridge === true }),
+        build: (_, { hasTrueGas }) => makePair({ hasTrueGas: hasTrueGas === true }),
         lines: pairLines,
       };
     },

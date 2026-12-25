@@ -1,5 +1,5 @@
 import { cos, PI, sin } from '@/core/dmath';
-import { bodies, type momentum } from '@/sim';
+import { bodies, map, type momentum } from '@/sim';
 import { type Giant, type GiantKind, giantRocks } from './giants';
 import type { ArrivalDisc } from './lighthouse';
 
@@ -88,13 +88,15 @@ const TUNING = {
     ] as Vec[],
     flow: [120, 220, 330, 420],
     /**
-     * As fast as gas truly falls there: from rest between the two, to 150 at the face of the small star, 20 of it the
-     * star's own motion. The last place lies inside the star. Only the test pages have it as yet.
+     * As fast as gas truly falls there: from rest between the two, to 155 where it ends at the face of the small star, 17 of
+     * it the star's own motion. See `hasTrueGas`.
      */
     trueFlow: [0, 60, 100, 155],
     radius: 150,
     gas: { drag: 0.3, pull: 220, fuel: 2, edge: 60 },
   },
+  /** For `hasTrueGas`: the limits in orbits' speeds, and the seconds into a flight at which the stars are looked at. */
+  trueGas: { turning: 1, streaming: Math.SQRT2, times: [0, 5, 10, 15, 20, 25, 30, 40, 50] },
   gate: { at: [630, 837, 342] as Vec, along: [0.266, 0, -0.964] as Vec, radius: 190 },
   /**
    * Three streams run together before the gate, as a funnel. Where they overlap the gas moves straight on, and toward the
@@ -214,8 +216,9 @@ export interface PairMap extends momentum.FlightLeg {
   guide: momentum.FlightPickup[];
 }
 
+const length = ([x, y, z]: Vec): number => Math.sqrt(x * x + y * y + z * z);
 const unit = ([x, y, z]: Vec): Vec => {
-  const long = Math.sqrt(x * x + y * y + z * z);
+  const long = length([x, y, z]);
   return [x / long, y / long, z / long];
 };
 const place = ([x, y, z]: Vec): momentum.FlightPickup => ({
@@ -240,12 +243,83 @@ const turned = ([x, y, z]: Vec): Vec => {
 };
 
 export interface PairOptions {
-  /** The gas that falls from the large star to the small one is as fast as it truly would be, and not three times that. */
-  hasTrueBridge?: boolean;
+  /**
+   * No gas is faster than it could truly be there. What turns round the small star keeps to the speed of an orbit, and what
+   * falls or streams past keeps to 1.41 times that, each with the star's own speed added. For the test pages as yet: who
+   * drifts takes twice as long to the gate.
+   */
+  hasTrueGas?: boolean;
 }
 
-export function makePair({ hasTrueBridge = false }: PairOptions = {}): PairMap {
-  const { start, aim, river, feeder, loop, bridge, gate, mouth, harbour, nets, net, room } = TUNING;
+/** The most that gas can do at a place, at the worst moment of a flight: so many times the speed of an orbit there, cu/s. */
+function speedLimit(
+  pulls: readonly momentum.FlightPull[],
+  { x, y, z }: momentum.FlightPickup,
+  orbits: number,
+): number {
+  const limits = TUNING.trueGas.times.map((t) => {
+    const each = pulls.map((star) => {
+      const middle = map.placeAt(star, t, [0, 0, 0]);
+      const far = length([x - middle[0], y - middle[1], z - middle[2]]);
+      const { long = [0, 0, 0], seconds = 1 } = star.orbits?.[0] ?? {};
+      const own = (2 * PI * length([...long])) / seconds;
+      return (
+        orbits * Math.sqrt((star.pull * star.near * star.near) / Math.max(far, star.near)) + own
+      );
+    });
+    return Math.max(...each);
+  });
+  return Math.min(...limits);
+}
+
+/** The same gas, slowed to so many times the speed of an orbit wherever it is faster. */
+function slowed(
+  gas: momentum.FlightMist,
+  pulls: readonly momentum.FlightPull[],
+  orbits: number,
+): momentum.FlightMist {
+  const { tube, disc, flow } = gas;
+  if (tube && flow)
+    return {
+      ...gas,
+      flow: tube.line.map((p, i) => Math.min(flow[i]!, speedLimit(pulls, p, orbits))),
+    };
+  if (!disc) return gas;
+  // It moves straight in to its middle, so the limit at the rim is the lowest on each side of it.
+  const [nx, ny, nz] = disc.normal;
+  const flat = unit([nz, 0, -nx]);
+  const high: Vec = [ny * flat[2], nz * flat[0] - nx * flat[2], -ny * flat[0]];
+  const rounds = disc.rounds.map(({ at, round, inward }) => {
+    const limits = [flat, high].flatMap((way) =>
+      [at, -at].map((far) =>
+        speedLimit(
+          pulls,
+          { x: disc.x + way[0] * far, y: disc.y + way[1] * far, z: disc.z + way[2] * far },
+          orbits,
+        ),
+      ),
+    );
+    return { at, round, inward: Math.min(inward, ...limits) };
+  });
+  return { ...gas, disc: { ...disc, rounds } };
+}
+
+export function makePair({ hasTrueGas = false }: PairOptions = {}): PairMap {
+  const {
+    start,
+    aim,
+    river,
+    feeder,
+    loop,
+    bridge,
+    gate,
+    mouth,
+    harbour,
+    nets,
+    net,
+    room,
+    trueGas,
+  } = TUNING;
   const at = place([0, 0, 0]);
   const plain = bodies.whiteDwarfPair();
   const system: bodies.BodySystem = { ...plain, charge: TUNING.charge };
@@ -284,6 +358,64 @@ export function makePair({ hasTrueBridge = false }: PairOptions = {}): PairMap {
   const before = gate.at.map((v, i) => v - unit(gate.along)[i]! * loop.radius) as Vec;
   const last = [...loop.line, before];
   const ahead = (far: number) => gate.at.map((v, i) => v - unit(gate.along)[i]! * far) as Vec;
+  const turning = tube(
+    last,
+    loop.radius,
+    last.map(() => loop.flow),
+    loop.gas,
+  );
+  const falling = tube(
+    bridge.line.map(turned),
+    bridge.radius,
+    hasTrueGas ? bridge.trueFlow : bridge.flow,
+    bridge.gas,
+  );
+  const mist: momentum.FlightMist[] = [
+    tube(
+      river.line,
+      river.radius,
+      river.line.map(() => river.flow),
+      river.gas,
+    ),
+    tube(
+      feeder.line,
+      feeder.radius,
+      feeder.line.map(() => feeder.flow),
+      feeder.gas,
+    ),
+    turning,
+    ...[90, 210, 330].map((degrees) => {
+      const [x, y, z] = ahead(mouth.long);
+      const [ux, , uz] = unit(gate.along);
+      // Round the way in, which lies flat.
+      const aside = mouth.wide * cos((degrees * PI) / 180);
+      const up = mouth.wide * sin((degrees * PI) / 180);
+      return tube(
+        [[x + uz * aside, y + up, z - ux * aside], ahead(mouth.near)],
+        mouth.radius,
+        [mouth.flow, mouth.flow],
+        mouth.gas,
+      );
+    }),
+    falling,
+    ...nets.flatMap(({ at: where, normal, outer, ways }) => [
+      tube(
+        ways,
+        harbour.radius,
+        ways.map(() => harbour.flow),
+        harbour.gas,
+      ),
+      {
+        ...net.gas,
+        disc: {
+          ...place(where),
+          normal: unit(normal),
+          ...{ inner: 0, outer, half: net.half },
+          rounds: net.inward.map(([from, inward]) => ({ at: from, round: 0, inward })),
+        },
+      },
+    ]),
+  ];
   return {
     id: 'pair',
     version: 8,
@@ -328,62 +460,12 @@ export function makePair({ hasTrueBridge = false }: PairOptions = {}): PairMap {
     pulls,
     lamps,
     guide: roadOf([...TUNING.guide, gate.at].map(place)),
-    mist: [
-      tube(
-        river.line,
-        river.radius,
-        river.line.map(() => river.flow),
-        river.gas,
-      ),
-      tube(
-        feeder.line,
-        feeder.radius,
-        feeder.line.map(() => feeder.flow),
-        feeder.gas,
-      ),
-      tube(
-        last,
-        loop.radius,
-        last.map(() => loop.flow),
-        loop.gas,
-      ),
-      ...[90, 210, 330].map((degrees) => {
-        const [x, y, z] = ahead(mouth.long);
-        const [ux, , uz] = unit(gate.along);
-        // Round the way in, which lies flat.
-        const aside = mouth.wide * cos((degrees * PI) / 180);
-        const up = mouth.wide * sin((degrees * PI) / 180);
-        return tube(
-          [[x + uz * aside, y + up, z - ux * aside], ahead(mouth.near)],
-          mouth.radius,
-          [mouth.flow, mouth.flow],
-          mouth.gas,
-        );
-      }),
-      tube(
-        bridge.line.map(turned),
-        bridge.radius,
-        hasTrueBridge ? bridge.trueFlow : bridge.flow,
-        bridge.gas,
-      ),
-      ...nets.flatMap(({ at: where, normal, outer, ways }) => [
-        tube(
-          ways,
-          harbour.radius,
-          ways.map(() => harbour.flow),
-          harbour.gas,
-        ),
-        {
-          ...net.gas,
-          disc: {
-            ...place(where),
-            normal: unit(normal),
-            ...{ inner: 0, outer, half: net.half },
-            rounds: net.inward.map(([from, inward]) => ({ at: from, round: 0, inward })),
-          },
-        },
-      ]),
-    ],
+    mist: hasTrueGas
+      ? mist.map((gas) => {
+          if (gas === falling) return gas;
+          return slowed(gas, pulls, gas === turning ? trueGas.turning : trueGas.streaming);
+        })
+      : mist,
   } as PairMap;
 }
 
