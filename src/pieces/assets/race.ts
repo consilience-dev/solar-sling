@@ -229,7 +229,7 @@ export const FLIGHT_THINGS: readonly Thing[] = [
       card: 'part: The word ROCK stands below it, as on any other.',
       physics: 'yes: It stands still and gives no speed (rulebook, "The one rule").',
       flight:
-        'part: Their shapes are accepted from pictures (flight notes 46, point 1). Their stone is new.',
+        'part: Their shapes are accepted from pictures, their new stone is not yet (flight notes 46, point 1).',
     },
     far: 'momentum-giants',
     near: 'momentum-scar-rock',
