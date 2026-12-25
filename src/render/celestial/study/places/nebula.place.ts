@@ -15,6 +15,8 @@ const TUNING = {
   drift: 0.05,
   pole: [0.3, 0.55, 0.78],
   away: 2.2,
+  /** Slices painted between two rests of the page. */
+  slices: 2,
 } as const;
 
 /** 0 at the start, 1 at half the period, and back. */
@@ -34,12 +36,24 @@ const aim: Shown['move'] = (_time, turn, camera) => {
   camera.lookAt(Math.sin(turn.x) * Math.cos(h), -Math.sin(h), -Math.cos(turn.x) * Math.cos(h));
 };
 
+/** Paints in slices, with a rest between them, so that the page never stands still. */
+async function painted(isDone: () => boolean, want: () => void): Promise<void> {
+  for (let i = 1; !isDone(); i++) {
+    want();
+    if (i % TUNING.slices === 0) await new Promise((go) => setTimeout(go));
+  }
+}
+
 async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
   const baker = new DeepBaker(ctx);
   const cloud = new DeepNebula(ctx, baker, {
     ...{ kind, seed: 0, tilt: 0, way: v3(TUNING.way[kind]).normalize() },
     ...NEBULA_COLORS[kind],
   });
+  await painted(
+    () => cloud.isReady,
+    () => cloud.want(),
+  );
   cloud.finish();
   return {
     ...view(cloud.object),
@@ -63,7 +77,10 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
 async function galaxy({ ctx }: Kit): Promise<Shown> {
   const baker = new DeepBaker(ctx);
   const map = new GalaxyMap(ctx, baker, new Vector3(3, 1, 4));
-  map.baking.finish();
+  await painted(
+    () => map.baking.done,
+    () => map.baking.want(),
+  );
   const way = v3(TUNING.way.galaxy).normalize();
   const it = new DeepGalaxy(ctx, map, {
     ...{ way, away: TUNING.away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },

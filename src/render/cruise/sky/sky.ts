@@ -112,6 +112,8 @@ export function createCruiseSky(
   backdrop: CruiseBackdrop,
   ctx: RenderContext,
   from?: SkyPlace,
+  /** Share of the full size of the nebulas. Without a graphics card a full one takes minutes, so stills take less. */
+  detail = 1,
 ): CruiseSky {
   if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
     installRelativityLUTs(ctx.shared);
@@ -178,7 +180,7 @@ export function createCruiseSky(
   object.name = 'cruise-sky';
   // The far things that need finer detail than the cube maps hold.
   const pieces = skyPieces(backdrop.seed);
-  const deep = new DeepSky(ctx, backdrop.seed, from, placeLook(from, pieces));
+  const deep = new DeepSky(ctx, backdrop.seed, from, placeLook(from, pieces), detail);
   object.add(mesh, stars.object, deep.object);
 
   let picture: WebGLCubeRenderTarget | null = null;

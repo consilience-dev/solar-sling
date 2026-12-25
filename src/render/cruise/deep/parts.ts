@@ -10,18 +10,26 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   Vector3,
+  ZeroFactor,
 } from 'three';
 import type { RenderContext } from '../../core/types';
 
 /** What is laid over the sky: its light is added, and its alpha is how much of the sky behind is hidden. */
 export const OVER = {
   transparent: true,
-  depthTest: false,
+  // At the far end of all depth: whatever is solid stands in front.
+  depthTest: true,
   depthWrite: false,
   blending: CustomBlending,
   blendEquation: AddEquation,
   blendSrc: OneFactor,
   blendDst: OneMinusSrcAlphaFactor,
+} as const;
+/** The same behind the stars: it leaves the alpha of the picture alone, or it would hide the stars in front of it too. */
+export const BEHIND_STARS = {
+  ...OVER,
+  blendSrcAlpha: ZeroFactor,
+  blendDstAlpha: OneFactor,
 } as const;
 
 export function skyMesh(
@@ -30,6 +38,7 @@ export function skyMesh(
   uniforms: Record<string, IUniform>,
   defines: Record<string, string | number>,
   order: number,
+  blending: typeof OVER | typeof BEHIND_STARS = OVER,
 ): Mesh<PlaneGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     glslVersion: GLSL3,
@@ -37,7 +46,7 @@ export function skyMesh(
     fragmentShader: ctx.glsl(shaders.frag),
     uniforms: { ...ctx.shared, ...uniforms },
     defines,
-    ...OVER,
+    ...blending,
   });
   const mesh = new Mesh(new PlaneGeometry(2, 2), material);
   mesh.frustumCulled = false;
