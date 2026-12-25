@@ -520,13 +520,13 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     ...{ id: 'gas/fed-star', kind: 'gas', name: 'Whirlpool of a fed star', places: ['race'] },
     about:
       'A thick whirlpool with a clear bowl round the star, where its strong field leads a ship round.',
-    files: [`${IN}/whirlpool.ts`, `${IN}/groove-sign.ts`],
+    files: ['render/celestial/fed-star/', `${IN}/whirlpool.ts`, `${IN}/groove-sign.ts`],
     still: 'momentum-bowl-start',
     variety:
       'part: The star’s field, its rim and its spin shape the bowl, its light and its caps. The gas has one colour.',
     checks: {
       afar: 'yes: A glowing sheet with a dark hole round the star, under a dome of curtains.',
-      near: 'yes: The rim is bright, the plane of the hold is marked in the bowl, the haze glows where the caps shine on it, and the thick gas opens round a ship in it.',
+      near: 'yes: Bright threads go round, the faster the nearer, the rim is bright, the plane of the hold is marked in the bowl, the haze glows where the caps shine on it, and the thick gas opens round a ship in it.',
       card: 'yes: The start card says what to do, and what is left out.',
       physics:
         'no: Layers, hold, price, caps and haze follow the sheets Z24, which the rulebook does not have yet. It is drawn far redder than it is.',
