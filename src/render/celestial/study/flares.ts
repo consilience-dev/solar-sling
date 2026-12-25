@@ -25,7 +25,7 @@ const TUNING = {
   apart: 0.085,
   /** One flare builds up, stands, and breaks loose in so long, s. */
   life: [16, 34],
-  along: 44,
+  along: 34,
 };
 
 /**
@@ -37,7 +37,7 @@ export function flares(
   bright: number,
   tint: readonly [Color, Color],
   clock: IUniform<number>,
-): Mesh {
+): Mesh<BufferGeometry, ShaderMaterial> {
   const rng = makeRng(derive(0, 'flares'));
   const all: BufferGeometry[] = [];
   for (let place = 0; place < TUNING.places; place++) {
@@ -70,16 +70,13 @@ export function flares(
             .setLength(0.992 + lift)
         );
       });
-      const g = new TubeGeometry(
-        new CatmullRomCurve3(points),
-        TUNING.along,
-        size * (isVeil ? rng.range(0.05, 0.1) : rng.range(0.004, 0.011)),
-        4,
-      );
+      const thick = size * (isVeil ? rng.range(0.05, 0.1) : rng.range(0.004, 0.011));
+      const g = new TubeGeometry(new CatmullRomCurve3(points), TUNING.along, thick, 4);
       const { count } = g.getAttribute('position');
       const own = [life, start, isVeil ? 0.11 : rng.range(0.3, 1.3), rng.range(0, 90)];
       const values = Array.from({ length: count }, () => own).flat();
       g.setAttribute('aOwn', new Float32BufferAttribute(values, 4));
+      g.setAttribute('aThick', new Float32BufferAttribute(new Float32Array(count).fill(thick), 1));
       all.push(g);
     }
   }
@@ -88,10 +85,10 @@ export function flares(
     new ShaderMaterial({
       ...{ transparent: true, depthWrite: false, blending: AdditiveBlending },
       uniforms: {
-        uClock: clock,
+        ...{ uClock: clock, uPixel: { value: 0.001 } },
         ...{ uK: { value: bright }, uA: { value: tint[0] }, uB: { value: tint[1] } },
       },
-      vertexShader: `attribute vec4 aOwn; uniform float uClock; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+      vertexShader: `attribute vec4 aOwn; attribute float aThick; uniform float uClock, uPixel; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
         void main() {
           vUv = uv; vOwn = aOwn;
           float age = fract(uClock / aOwn.x + aOwn.y); vAge = age;
@@ -100,11 +97,15 @@ export function flares(
           // It climbs, sways for a while, and in the last fifth lets go of the star.
           float up = smoothstep(0.0, 0.45, age) * (1.0 + 0.10 * sin(uClock * 0.7 + aOwn.w)) + 2.6 * pow(max(age - 0.8, 0.0) * 5.0, 2.0);
           vec3 p = position / r * (0.992 + high * up);
+          // None is thinner than a pixel: it gets fainter instead, and does not break up into dots.
+          float least = 0.6 * uPixel * length((modelViewMatrix * vec4(p, 1.0)).xyz) / length(modelMatrix[0].xyz);
+          vThin = min(1.0, aThick / least);
+          p += normal * max(least - aThick, 0.0);
           vec4 q = modelViewMatrix * vec4(p, 1.0);
           vF = abs(dot(normalize(normalMatrix * normal), normalize(q.xyz)));
           gl_Position = projectionMatrix * q;
         }`,
-      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
+      fragmentShader: `uniform float uClock, uK; uniform vec3 uA, uB; varying float vThin; varying vec2 vUv; varying float vF; varying float vAge; varying vec4 vOwn;
         float h(float x) { return fract(sin(x * 127.1) * 43758.5); }
         float n(float x) { float i = floor(x), f = fract(x); return mix(h(i), h(i + 1.0), f * f * (3.0 - 2.0 * f)); }
         void main() {
@@ -113,7 +114,7 @@ export function flares(
           // Knots of gas run from one foot to the other.
           float knots = 0.04 + 1.5 * pow(n(t * 5.0 + vOwn.w - uClock * 0.55), 3.0) + 0.35 * pow(n(t * 13.0 + vOwn.w * 2.0 - uClock * 1.3), 4.0);
           float shines = smoothstep(0.0, 0.12, vAge) * (1.0 - smoothstep(0.82, 1.0, vAge));
-          float a = vF * vF * foot * knots * uK * vOwn.z * shines;
+          float a = vF * vF * foot * knots * uK * vOwn.z * shines * vThin;
           gl_FragColor = vec4(mix(uA, uB, clamp(a, 0.0, 1.0)) * a, 1.0);
         }`,
     }),

@@ -16,7 +16,7 @@ import { exhibit } from '../exhibits';
 import { openStage } from '../stage';
 import { value } from './places/sheet';
 import type { Kit, Level, PlaceDef, Shown } from './places/types';
-import { noiseVolume } from './volume';
+import { borrowVolume } from './volume';
 
 /** The pictures of the look that PG liked, in motion. Each is a place of its own (`places/*.place.ts`), to be timed. */
 
@@ -43,7 +43,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
   const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
   const clock = value(0);
-  const kit: Kit = { renderer, ctx: stage.ctx, volume: noiseVolume(), clock };
+  const kit: Kit = { renderer, ctx: stage.ctx, volume: borrowVolume(), clock };
   const own = new Map<string, Shown>();
   const sky = scene.children.slice();
   let behind = '';
@@ -86,9 +86,9 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     at.copy(shown.ship);
     at.y += 0.18 * Math.sin(time * 0.8);
     at.applyQuaternion(facing).add(home);
-    lean.setFromAxisAngle(up, -0.55 + 0.12 * sway);
+    lean.setFromAxisAngle(up, shown.isStraight ? 0.05 * sway : -0.55 + 0.12 * sway);
     tilt.copy(facing).multiply(lean);
-    lean.setFromAxisAngle(back, -0.25 + 0.2 * sway);
+    lean.setFromAxisAngle(back, shown.isStraight ? 0.12 * sway : -0.25 + 0.2 * sway);
     tilt.multiply(lean);
     const light = shown.light && { ...shown.light, intensity: 1, radius: 1 };
     hull.update(at, tilt, false, time, dt, light);
@@ -97,16 +97,18 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     hull.reflect(scene, mirrored);
     if (double) double.visible = false;
     if (!shown.hasSky) for (const o of sky) o.visible = false;
+    const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
     for (const part of shown.parts) {
       const m = (part as Mesh).material;
-      if (!(m instanceof ShaderMaterial) || !m.uniforms.uUnproject) continue;
+      if (!(m instanceof ShaderMaterial)) continue;
+      if (m.uniforms.uPixel) m.uniforms.uPixel.value = pixel;
+      if (!m.uniforms.uUnproject) continue;
       m.uniforms.uUnproject.value
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)
         .multiply(camera.projectionMatrixInverse);
-      m.uniforms.uPixel!.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
     }
-    shown.update?.({ camera, time, dt });
+    shown.update?.({ camera, time, dt, mirror: hull.mirror, ship: at, pixel });
     shown.prepare?.(stage.layers, camera);
     game.render(frame);
   }

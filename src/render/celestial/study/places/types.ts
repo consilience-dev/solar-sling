@@ -6,6 +6,7 @@ import type {
   IUniform,
   Object3D,
   PerspectiveCamera,
+  Texture,
   Vector3,
   WebGLRenderer,
 } from 'three';
@@ -34,6 +35,8 @@ export interface Shown {
   fov: number;
   /** Where the ship hangs, in the axes of the camera. */
   ship: Vector3;
+  /** The ship flies straight ahead, its tail to us, instead of showing its side. */
+  isStraight?: boolean;
   /** The painted sky of the game stands behind it. Without, the place draws all of the sky itself. */
   hasSky: boolean;
   /** The system of the game that is behind it, from `exhibits.ts`, and whether its bodies are seen. */
@@ -47,7 +50,17 @@ export interface Shown {
   /** Puts the camera where it is at a time. `turn` is how far the hand has turned it. */
   move(time: number, turn: { x: number; y: number }, camera: PerspectiveCamera): void;
   /** Called when the camera stands, before the frame is drawn. */
-  update?(frame: { camera: PerspectiveCamera; time: number; dt: number }): void;
+  update?(frame: {
+    camera: PerspectiveCamera;
+    time: number;
+    dt: number;
+    /** What the metal of the ship mirrors, for other metal here. */
+    mirror: Texture | null;
+    /** Where the ship is. */
+    ship: Vector3;
+    /** The width of a pixel, as an angle. */
+    pixel: number;
+  }): void;
   /** Passes of its own just before the frame, as `CruiseLayer.prepare` has them. */
   prepare?(layers: readonly CruiseLayer[], camera: Camera): void;
   setLevel(level: Level): void;

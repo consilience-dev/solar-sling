@@ -41,8 +41,11 @@ const TUNING = {
   centreFrom: 0.15,
   /** Brightness: N(> F) falls as F to this power. */
   /** Share of all stars that belong to each globular cluster in the sky, and their brightness limit. */
-  clusterShare: 0.006,
+  clusterShare: 0.012,
   clusterBrightest: 0.7,
+  /** Its core in shares of its radius, and the share of its stars that are not too far out to belong. */
+  clusterCore: 0.17,
+  clusterMost: 0.97,
   /** The same for a cluster that is the subject of a place. Its stars crowd into this share of its radius. */
   heroShare: { cluster: 0.022, wall: 0.17, band: 0.24 },
   heroBrightest: 3.5,
@@ -165,7 +168,9 @@ export function makeStarField(
   clusters.forEach((cluster, c) => {
     for (let k = 0; k < members; k++) {
       const i = c * members + k;
-      const spread = cluster.size * 0.9 * rng.float() ** 1.4;
+      // A Plummer sphere: crowded at its heart, and it thins out without an edge.
+      const u = rng.float() * t.clusterMost;
+      const spread = cluster.size * t.clusterCore * Math.sqrt(u / (1 - u));
       at.set(rng.normal(), rng.normal(), rng.normal())
         .projectOnPlane(cluster.direction)
         .normalize();
