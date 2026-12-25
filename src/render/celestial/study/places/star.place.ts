@@ -31,7 +31,7 @@ const STARS = {
   },
 } as const;
 
-function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Shown {
+export function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Shown {
   const { radius, eye, to, fov, round, breath } = TUNING;
   const way = STARS[kind];
   const from = v3(eye);
