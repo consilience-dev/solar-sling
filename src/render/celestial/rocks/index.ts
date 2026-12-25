@@ -16,6 +16,7 @@ import {
   ShaderMaterial,
   Sphere,
   Vector3,
+  Vector4,
   type WebGLRenderTarget,
 } from 'three';
 import type { RenderContext } from '../../core/types';
@@ -45,13 +46,18 @@ const TUNING = {
     { shapes: 4, size: 256, fine: 32, craters: 30 },
   ],
   /** A side of a square of a net, in pixels: in the picture and in the shadows. */
-  side: { picture: 5, shade: 3 },
+  /**
+   * The finest net in the shadows. A rock shades itself by its pictures, so only its outline counts there. It is drawn
+   * a little smaller there (SHRINK), or the coarse net would stand out of the fine one here and there and spot it.
+   */
+  shadeFine: 64,
+  side: { drawn: { picture: 5, shade: 5 }, light: { picture: 9, shade: 8 } },
   /** Rocks with less than this from middle to edge are left out, px. */
   least: { picture: 0.3, shade: 0.8 },
   row: 512,
-  shade: { drawn: 2048, light: 1024 },
+  shade: 2048,
   stone: {
-    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05' },
+    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.55', SHRINK: '0.025' },
     /** The grain: how steep it is, and how many pieces of it there are along a metre, for each of three sizes. */
     ...{ COARSE: '0.55', MIDDLE: '0.5', FINE: '0.45' },
     PER_METRE: 'vec3(0.115, 0.53, 2.7)',
@@ -86,7 +92,6 @@ export interface RocksSpec {
   field: FieldSpec;
   light: RockLight;
   colors: RockColors;
-  isLight?: boolean;
   /** Called between parts of the work of making it, so that frames can be drawn. */
   rest?: () => Promise<unknown>;
 }
@@ -105,6 +110,12 @@ export interface Rocks {
   readonly object: Group;
   /** Puts the rocks in place for a time and an eye. `height` is that of the picture, px. */
   update(camera: PerspectiveCamera, time: number, height: number): void;
+  /** Turns the light, for a flight round the sun. The ways may have any length. */
+  setSun(toSun: Vector3, toBack: Vector3): void;
+  /** Coarser nets and no finest grain, for a machine that needs help. */
+  setLight(isLight: boolean): void;
+  /** The ship, as a flat round thing that throws a shadow: its middle, its own up, its radius, and its height for that. */
+  setShip(at: Vector3, up: Vector3, radius: number, flat: number): void;
   /** Draws the shadows. Call it after `update` and before the frame. */
   prepare(): void;
   /** What a material needs to have the shadows of the field on it, with `#include <rock-shadow>`. */
@@ -125,7 +136,9 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   ctx.registerChunk('rock-shape', rockShapeGlsl);
   ctx.registerChunk('rock-place', rockPlace);
   ctx.registerChunk('rock-shadow', rockShadow);
-  const { sets, row, stone, side, least } = TUNING;
+  const { sets, row, stone, least } = TUNING;
+  let side: { picture: number; shade: number } = TUNING.side.drawn;
+  const uFinest = value(1);
   const object = new Group();
   const field = new Field(spec.field);
   const high = Math.ceil(field.count / row);
@@ -134,16 +147,18 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   places.minFilter = places.magFilter = NearestFilter;
   const grain = bakeStone(renderer);
   const { light, colors } = spec;
-  const size = spec.isLight ? TUNING.shade.light : TUNING.shade.drawn;
-  const boxes = new ShadeBoxes(size, light.toSun.clone().normalize());
+  const boxes = new ShadeBoxes(TUNING.shade, light.toSun);
   const shadeUniforms: Record<string, IUniform> = {
     uShade0: value(boxes.boxes[0]!.target.depthTexture),
     uShade1: value(boxes.boxes[1]!.target.depthTexture),
     uShade2: value(boxes.boxes[2]!.target.depthTexture),
     uShadeView: value(boxes.boxes.map((b) => b.view)),
     uShadeTexel: value(new Vector3(...boxes.boxes.map((b) => b.texel))),
-    uShadeSize: value(size),
+    uShadeSize: value(TUNING.shade),
+    uShip: value(new Vector4(0, 0, 0, 0)),
+    uShipUp: value(new Vector4(0, 1, 0, 1)),
   };
+  const toBack = light.toBack.clone().normalize();
   const mostOf = (first: number, many: number) => {
     let n = 0;
     for (let i = 0; i < field.count; i++) {
@@ -184,10 +199,10 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           ...{ ...ctx.shared, ...place, ...shadeUniforms },
           ...{ uNormals: value(pictures.normals), uTints: value(pictures.tints) },
           ...{ uHighA: value(pictures.highA), uHighB: value(pictures.highB) },
-          ...{ uGrain: value(grain.texture), uShare: value(pictures.share) },
+          ...{ uGrain: value(grain.texture), uShare: value(pictures.share), uFinest },
           ...{ uLow: value(colors.low), uHigh: value(colors.high), uDust: value(colors.dust) },
           ...{ uSunWay: value(boxes.toSun), uSun: value(light.sun), uSunK: value(light.sunK) },
-          ...{ uBackWay: value(light.toBack.clone().normalize()), uBack: value(light.back) },
+          ...{ uBackWay: value(toBack), uBack: value(light.back) },
           ...{ uSkyUp: value(light.skyUp), uSkyDown: value(light.skyDown) },
         },
       }),
@@ -212,6 +227,13 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   const [cone, clip] = [new Frustum(), new Matrix4()];
   const need: Fineness = { level: 0, on: 0 };
 
+  const shadeNeed = (texels: number, fine: number): Fineness => {
+    finenessOf(texels, side.shade, fine, need);
+    const finest = Math.max(0, Math.log2(fine / TUNING.shadeFine));
+    if (need.level < finest) Object.assign(need, { level: finest, on: 0 });
+    return need;
+  };
+
   return {
     ...{ object, field, shadeUniforms },
     update(camera, time, height) {
@@ -230,7 +252,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
       const perRadian = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
       for (const set of made) {
         set.seen.clear();
-        for (const { crowd } of set.shade) crowd.clear();
+        for (const [b, { crowd }] of set.shade.entries()) if (boxes.boxes[b]!.isDue) crowd.clear();
       }
       for (let i = 0, o = 0; i < field.count; i++, o += PER_ROCK) {
         const r = data[o + 3]!;
@@ -245,21 +267,35 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
         if (across >= least.picture && (!isSlow || cone.intersectsSphere(ball)))
           set.seen.add(i, finenessOf(across, side.picture, set.fine, need));
         for (const [b, box] of boxes.boxes.entries()) {
+          if (!box.isDue) continue;
           const texels = r / box.texel;
           if (texels < least.shade || !boxes.touches(box, x, y, z, ball.radius)) continue;
-          set.shade[b]!.crowd.add(i, finenessOf(texels, side.shade, set.fine, need));
+          set.shade[b]!.crowd.add(i, shadeNeed(texels, set.fine));
         }
       }
       for (const set of made) {
         set.seen.finish();
-        for (const { crowd } of set.shade) crowd.finish();
+        for (const [b, { crowd }] of set.shade.entries()) if (boxes.boxes[b]!.isDue) crowd.finish();
       }
+    },
+    setSun(toSun, away) {
+      boxes.turn(toSun);
+      toBack.copy(away).normalize();
+    },
+    setLight(isLight) {
+      side = isLight ? TUNING.side.light : TUNING.side.drawn;
+      uFinest.value = isLight ? 0 : 1;
+    },
+    setShip(at, up, radius, flat) {
+      (shadeUniforms.uShip!.value as Vector4).set(at.x, at.y, at.z, radius);
+      (shadeUniforms.uShipUp!.value as Vector4).set(up.x, up.y, up.z, flat);
     },
     prepare() {
       const before: WebGLRenderTarget | null = renderer.getRenderTarget();
       const { autoClear } = renderer;
       renderer.autoClear = false;
-      for (const [b, { target }] of boxes.boxes.entries()) {
+      for (const [b, { target, isDue }] of boxes.boxes.entries()) {
+        if (!isDue) continue;
         renderer.setRenderTarget(target);
         renderer.clear();
         for (const { shade } of made) renderer.render(shade[b]!.scene, STILL);

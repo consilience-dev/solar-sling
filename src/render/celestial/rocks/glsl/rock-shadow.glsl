@@ -5,6 +5,20 @@ uniform highp sampler2DShadow uShade2;
 uniform mat4 uShadeView[3];
 uniform vec3 uShadeTexel; // world size of a texel of each
 uniform float uShadeSize;
+uniform vec4 uShip;       // the ship's middle, and its radius: 0 for none
+uniform vec4 uShipUp;     // its own up, and its height for its width
+// The ship's own shadow, worked out as that of a flat round thing: softer the farther it falls.
+float shipShade(vec3 world, vec3 toSun) {
+  if (uShip.w <= 0.0) return 1.0;
+  float k = 1.0 / uShipUp.w - 1.0;
+  vec3 off = world - uShip.xyz;
+  off += uShipUp.xyz * dot(off, uShipUp.xyz) * k;
+  vec3 way = toSun + uShipUp.xyz * dot(toSun, uShipUp.xyz) * k;
+  float t = -dot(off, way) / dot(way, way);
+  if (t <= 0.0) return 1.0;
+  float soft = min(0.06 + 0.004 * t, 0.8);
+  return smoothstep(1.0 - soft, 1.0 + soft, length(off + way * t) / uShip.w);
+}
 float shadeIn(highp sampler2DShadow map, vec3 at, float wide) {
   // Nine reads, each a soft one, a little apart.
   float e = wide / uShadeSize, sum = 0.0;

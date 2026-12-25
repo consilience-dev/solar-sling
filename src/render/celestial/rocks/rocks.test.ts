@@ -11,7 +11,7 @@ const spec: FieldSpec = {
       ...{ size: [2, 9], many: 60, reach: 900, high: 120, shapes: [0, 3] },
       company: { many: 5, size: [0.02, 0.1], shapes: [3, 4] },
     },
-    { size: [0.2, 1], many: 200, reach: 200, high: 60, shapes: [3, 4] },
+    { size: [0.3, 1.2], many: 200, reach: 420, high: 130, shapes: [3, 4] },
   ],
 };
 
@@ -43,14 +43,16 @@ describe('a field of rocks', () => {
 
   it('keeps the way through clear', () => {
     const wide = 12;
-    const field = new Field({ ...spec, way: { from: [0, 40, 0], along: [0, 0, -1], wide } });
+    const radius = 2000;
+    const field = new Field({ ...spec, way: { middle: [0, 0], radius, wide } });
     for (let t = 0; t < 40; t++) {
-      field.update(0, 40, -90 * t, t);
+      const a = (90 * t) / radius;
+      field.update(radius * Math.cos(a), 40, radius * Math.sin(a), t);
       const { data } = field;
-      for (let o = 0; o < data.length; o += PER_ROCK)
-        expect(Math.hypot(data[o]!, data[o + 1]! - 40)).toBeGreaterThan(
-          data[o + 3]! * 1.6 + wide - 0.01,
-        );
+      for (let o = 0; o < data.length; o += PER_ROCK) {
+        const off = Math.hypot(Math.hypot(data[o]!, data[o + 2]!) - radius, data[o + 1]! - 40);
+        expect(off).toBeGreaterThan(data[o + 3]! * 1.6 + wide - 0.01);
+      }
     }
   });
 
