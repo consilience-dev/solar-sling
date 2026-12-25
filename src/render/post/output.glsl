@@ -27,7 +27,8 @@ const float GRAIN = 0.004; // up to this range a patch of the world is flat: abo
 /**
  * The world at canvas size. Edges stay as steep as they were, and are drawn out a little, but never past their sides.
  * Scaling up and drawing out are one filter of 4 x 4 pixels. Its middle four come first. Most of space is flat, and there
- * they are all it takes: the rest could move the result by no more than their own range.
+ * they are all it takes: the rest could move the result by no more than their own range. Elsewhere four filtered reads bring
+ * the pairs on the four sides, whose weights have one sign.
  */
 vec3 worldAt(vec2 uv) {
   ivec2 size = textureSize(tWorld, 0);
@@ -45,28 +46,27 @@ vec3 worldAt(vec2 uv) {
   float widest = max(range.r, max(range.g, range.b));
   if (widest < GRAIN) return mix(mix(c11, c21, f.x), mix(c12, c22, f.x), f.y);
 
-  // Flat parts have no edge to draw out, only their grain, and hard edges have enough.
   float amount = uSharpen * smoothstep(GRAIN, 0.03, widest);
   vec4 wx = (1.0 + amount) * cubic(f.x);
   vec4 wy = cubic(f.y);
-  // What is taken away again for the drawing out: a tent four pixels wide.
   vec4 tx = amount / 16.0 * vec4(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
   vec4 ty = vec4(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
-#define WEIGHT(x, y) (wx[x] * wy[y] - tx[x] * ty[y])
-  vec3 c = WEIGHT(1, 1) * c11 + WEIGHT(2, 1) * c21 + WEIGHT(1, 2) * c12 + WEIGHT(2, 2) * c22;
-  // Both pixels of a side have weights of one sign, so one filtered read between them gives the pair.
+  vec4 r0 = wx * wy.x - tx * ty.x;
+  vec4 r1 = wx * wy.y - tx * ty.y;
+  vec4 r2 = wx * wy.z - tx * ty.z;
+  vec4 r3 = wx * wy.w - tx * ty.w;
+  // Above, below, left, right: the sums of the pairs, and how far between its two pixels each is read.
+  vec4 sum = vec4(r0.y + r0.z, r3.y + r3.z, r1.x + r2.x, r1.w + r2.w);
+  vec4 far = clamp(vec4(r0.z, r3.z, r2.x, r2.w) / min(sum, -1e-6), 0.0, 1.0);
   vec2 texel = 1.0 / vec2(size);
   vec2 base = vec2(cell) + 0.5;
-#define PAIR(a, b, from, step) if (abs(a + b) > 1e-5) c += (a + b) * textureLod(tWorld, (base + from + step * (b / (a + b))) * texel, 0.0).rgb
-  float a, b;
-  a = WEIGHT(1, 0); b = WEIGHT(2, 0); PAIR(a, b, vec2(0.0, -1.0), vec2(1.0, 0.0));
-  a = WEIGHT(1, 3); b = WEIGHT(2, 3); PAIR(a, b, vec2(0.0, 2.0), vec2(1.0, 0.0));
-  a = WEIGHT(0, 1); b = WEIGHT(0, 2); PAIR(a, b, vec2(-1.0, 0.0), vec2(0.0, 1.0));
-  a = WEIGHT(3, 1); b = WEIGHT(3, 2); PAIR(a, b, vec2(2.0, 0.0), vec2(0.0, 1.0));
-  c += WEIGHT(0, 0) * texelFetch(tWorld, clamp(cell - 1, ivec2(0), most), 0).rgb;
-  c += WEIGHT(3, 0) * texelFetch(tWorld, clamp(cell + ivec2(2, -1), ivec2(0), most), 0).rgb;
-  c += WEIGHT(0, 3) * texelFetch(tWorld, clamp(cell + ivec2(-1, 2), ivec2(0), most), 0).rgb;
-  c += WEIGHT(3, 3) * texelFetch(tWorld, clamp(cell + 2, ivec2(0), most), 0).rgb;
+  vec3 c = r1.y * c11 + r1.z * c21 + r2.y * c12 + r2.z * c22;
+  c += sum.x * textureLod(tWorld, (base + vec2(far.x, -1.0)) * texel, 0.0).rgb;
+  c += sum.y * textureLod(tWorld, (base + vec2(far.y, 2.0)) * texel, 0.0).rgb;
+  c += sum.z * textureLod(tWorld, (base + vec2(-1.0, far.z)) * texel, 0.0).rgb;
+  c += sum.w * textureLod(tWorld, (base + vec2(2.0, far.w)) * texel, 0.0).rgb;
+  // The corners weigh next to nothing. Their share goes to the rest.
+  c /= r1.y + r1.z + r2.y + r2.z + sum.x + sum.y + sum.z + sum.w;
   return clamp(c, lo - 0.08 * range, hi + 0.08 * range);
 }
 
