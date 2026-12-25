@@ -8,6 +8,7 @@ import {
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { momentum } from '@/sim';
 import { createRenderer } from '../core/renderer';
+import { seeingAll } from '../core/sharp';
 import {
   type CruiseSceneView,
   registerCruiseView,
@@ -146,7 +147,7 @@ function createRunView(host: ViewHost, { stages: count, hasOpening }: RunSize): 
     const before = renderer.getRenderTarget();
     flight.prepare?.(frame);
     renderer.setRenderTarget(target);
-    renderer.render(flight.scene, flight.camera);
+    seeingAll(flight.camera, () => renderer.render(flight.scene, flight.camera));
     renderer.setRenderTarget(before);
     target.dispose();
     flight.jump();

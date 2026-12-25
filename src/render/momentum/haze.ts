@@ -1,4 +1,4 @@
-import { type PerspectiveCamera, type Texture, Vector2, Vector3 } from 'three';
+import { type PerspectiveCamera, Vector2, Vector3 } from 'three';
 import { registerPostFilter } from '../post/chain';
 import { FullscreenPass } from '../post/fullscreen';
 import type { PostFilterFactory } from '../post/params';
@@ -19,7 +19,6 @@ const TUNING = {
 };
 
 const uniforms = {
-  tWorld: { value: null as Texture | null },
   uAspect: { value: 1 },
   uTime: { value: 0 },
   uCenter: { value: new Vector2(0.5, 0.5) },
@@ -44,10 +43,10 @@ const createHaze: PostFilterFactory = (ctx) => {
   });
   return {
     id: 'haze',
+    stage: 'bend',
     enabled: hazeIsOn,
     setSize() {},
-    render({ renderer, source, target, width, height }) {
-      uniforms.tWorld.value = source;
+    render({ renderer, target, width, height }) {
       uniforms.uAspect.value = width / height;
       pass.render(renderer, target);
       warm = false;

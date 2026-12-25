@@ -24,6 +24,8 @@ export interface SharedUniforms {
   uBlackbodyLUT: THREE.IUniform<THREE.Texture | null>;
   uSpectrumLUT: THREE.IUniform<THREE.Texture | null>;
   uBlueNoise: THREE.IUniform<THREE.Texture | null>;
+  /** The world's picture while the stars are drawn over it: its alpha hides them. See `star-cover.glsl`. */
+  uCover: THREE.IUniform<THREE.Texture | null>;
 }
 
 export interface RenderContext {

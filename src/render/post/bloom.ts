@@ -70,7 +70,12 @@ export class BloomChain {
     });
     this.prefilter = new FullscreenPass(
       glsl(down),
-      { ...input(), uCurve: { value: new Vector3(threshold, knee, maximum) } },
+      {
+        ...input(),
+        uCurve: { value: new Vector3(threshold, knee, maximum) },
+        tSharp: { value: null as Texture | null },
+        uHasSharp: { value: false },
+      },
       { defines: { PREFILTER: '', ...(options.keepAlpha ? { KEEP_ALPHA: '' } : {}) } },
     );
     this.downsample = new FullscreenPass(glsl(down), input());
@@ -100,7 +105,10 @@ export class BloomChain {
     });
   }
 
-  render(renderer: WebGLRenderer, input: WebGLRenderTarget): void {
+  /** `sharp` lies over the input, premultiplied, at any size. */
+  render(renderer: WebGLRenderer, input: WebGLRenderTarget, sharp: Texture | null = null): void {
+    this.prefilter.uniforms.tSharp.value = sharp;
+    this.prefilter.uniforms.uHasSharp.value = sharp !== null;
     let source = input;
     for (let i = 0; i < this.targets.length; i++) {
       const pass = i === 0 ? this.prefilter : this.downsample;
