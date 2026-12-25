@@ -2,13 +2,11 @@ import {
   AdditiveBlending,
   type BufferGeometry,
   CatmullRomCurve3,
-  Color,
+  type Color,
   CylinderGeometry,
   DoubleSide,
-  Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
-  type IUniform,
   LatheGeometry,
   type Material,
   Mesh,
@@ -22,8 +20,7 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { derive, makeRng } from '@/core/prng';
+import { Engines, type Leap, type Mount } from '../engines';
 import { crew, Grid, glow, type P3, plate, steps } from './model';
 
 /** The parts that the ship shapes of round 2 are made of. Axes: +y up, -z forward, +x right. */
@@ -96,25 +93,22 @@ export interface Paint {
   belly: Material;
   trim: Material;
   dark: Material;
-  /** The light of the engines, and of the seams if they shine. */
+  /** The light round the cabin, and of the seams if they shine. */
   power: string;
   seam?: Color;
 }
 
-/** What moves in the engines: the time in seconds, and the push from 0, adrift, to 1. The ship has it in `userData.drive`. */
-export interface Drive {
-  uTime: IUniform<number>;
-  uPush: IUniform<number>;
-}
-
-/** Chance that repeats, for shaders that crackle. */
-const CHANCE = 'float h1(float x) { return fract(sin(x * 91.345) * 47453.5453); }';
-
 export class Yard {
   readonly ship = new Group();
-  readonly drive: Drive = { uTime: { value: 0 }, uPush: { value: 1 } };
-  constructor() {
-    this.ship.userData.drive = this.drive;
+  private readonly mounts: Mount[] = [];
+  private readonly leaps: Leap[] = [];
+
+  /** The ship with the light of its engines, which it has in `userData.engines`. Nothing can be added after this. */
+  done(): Group {
+    const engines = new Engines(this.mounts, this.leaps);
+    this.ship.userData.engines = engines;
+    this.ship.add(engines.object);
+    return this.ship;
   }
   add(g: BufferGeometry, m: Material, shadow = true, to: Group = this.ship) {
     const mesh = new Mesh(g, m);
@@ -244,8 +238,8 @@ export class Yard {
     g.add(frame, lamp, floor, people, warm, shell);
   }
 
-  /** A small round engine: a ring of metal round a disc of blue fire with sparks that run over it. */
-  engine(x: number, y: number, z: number, r: number, c: Paint, seed: string, long = 0.3) {
+  /** A small round engine: a ring of metal. What shines in it and behind it is in `../engines`. */
+  engine(x: number, y: number, z: number, r: number, c: Paint, long = 0.3) {
     const e = new Group();
     e.position.set(x, y, z);
     this.ship.add(e);
@@ -280,69 +274,12 @@ export class Yard {
       ],
       c.trim,
     );
-    const fire = new ShaderMaterial({
-      uniforms: {
-        ...this.drive,
-        uC: { value: new Color(c.power) },
-        uSeed: { value: x > 0 ? 3.1 : 8.7 },
-      },
-      vertexShader:
-        'varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uC; uniform float uSeed; uniform float uTime; uniform float uPush; varying vec2 vP;
-        ${CHANCE}
-        float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-        float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * n(p); p = p * 2.1 + 5.3; a *= 0.5; } return s; }
-        void main() {
-          float d = length(vP);
-          // The sparks jump to a new place many times a second, and creep in between.
-          float beat = uTime * 17.0 + uSeed;
-          float jump = floor(beat);
-          vec2 q = vP * 2.4 + uSeed + 7.0 * vec2(h1(jump), h1(jump + 0.5)) * step(0.5, uTime) + 0.6 * uTime;
-          float flash = 0.55 + 0.75 * h1(jump + 0.25) * (1.0 - 0.5 * fract(beat));
-          vec2 bend = vec2(fbm(q * 1.7), fbm(q * 1.7 + 9.0)) - 0.5;
-          float a = abs(fbm(q + bend * 2.2) - 0.5);
-          float b = abs(fbm(q * 1.3 + 17.0 - bend * 2.0) - 0.48);
-          float spark = 0.010 / (a + 0.006) + 0.007 / (b + 0.006);
-          float core = exp(-d * d * 7.0);
-          float rings = 0.5 + 0.5 * cos(d * 26.0);
-          vec3 c = uC * (0.35 + 0.5 * rings * d + 1.6 * core);
-          c += (0.35 * uC + 0.65) * (core * (0.9 + 1.5 * uPush) + spark * 1.1 * flash);
-          gl_FragColor = vec4(c * smoothstep(1.0, 0.9, d) + uC * 2.5 * smoothstep(0.86, 0.95, d) * smoothstep(1.0, 0.97, d), 1.0);
-        }`,
-    });
-    const disc = this.add(new CylinderGeometry(1, 1, 0.002, 96), fire, false, e);
-    disc.scale.set(r * 0.98, 1, r * 0.98);
-    disc.rotation.x = Math.PI / 2;
-    disc.position.z = -0.012;
-    const rng = makeRng(derive(0, seed));
-    const bolts = Array.from({ length: CRACKLE.bolts }, (_, i) => {
-      const a = rng.range(0, TAU);
-      const b = a + rng.range(1.2, 3);
-      const on = (t: number, far: number, d: number): P3 => [
-        r * far * Math.cos(t),
-        r * far * Math.sin(t),
-        d,
-      ];
-      // Every third one leaps across the fire. The rest run along the ring, some of them out into the trail.
-      const [from, to] =
-        i % 3 === 0
-          ? [on(a, 0.9, 0.01), on(a + Math.PI, 0.9, 0.02)]
-          : [on(a, 1.14, 0.02), on(b, 1.16, 0.03 + r * rng.range(0, 1.6))];
-      return bolt(from, to, `${seed}${i}`, 0.22, CRACKLE.thick);
-    });
-    const light = crackle(bolts, c.power, this.drive, CRACKLE.share, true);
-    e.add(light);
-    e.add(trail(r, c.power, seed, this.drive));
+    this.mounts.push({ at: [x, y, z], r });
   }
 
   /** Lightning that leaps now and then from one place to another, as between the two engines. */
-  arc(from: P3, to: P3, color: string, seed: string, share = CRACKLE.leap) {
-    const bolts = Array.from({ length: CRACKLE.bolts }, (_, i) =>
-      bolt(from, to, `${seed}-arc${i}`, 0.2, CRACKLE.thick),
-    );
-    this.ship.add(crackle(bolts, color, this.drive, share, false));
+  arc(from: P3, to: P3, share = 1) {
+    this.leaps.push({ from, to, share });
   }
 
   /** The Dyson sphere, made small: a captive star in a cage of gold, with a swarm of mirrors that drink its light. */
@@ -422,159 +359,3 @@ const NOSE = {
     { ahead: -0.02, k: 1.3 },
   ],
 };
-
-const CRACKLE = {
-  /** So many threads are made for each place, and this share of them shines at a time. */
-  bolts: 9,
-  share: 0.32,
-  leap: 0.16,
-  thick: 0.0034,
-  /** New lightning so many times a second. */
-  rate: 13,
-};
-
-/** One thread of lightning that wanders from one place to another. */
-function bolt(from: P3, to: P3, seed: string, wild: number, thick: number): BufferGeometry {
-  const rng = makeRng(derive(0, seed));
-  let line = [new Vector3(...from), new Vector3(...to)];
-  let size = line[0]!.distanceTo(line[1]!) * wild;
-  for (let k = 0; k < 5; k++) {
-    line = line.flatMap((p, i) => {
-      const q = line[i + 1];
-      if (!q) return [p];
-      const off = new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
-      return [p, p.clone().lerp(q, 0.5).addScaledVector(off, size)];
-    });
-    size *= 0.52;
-  }
-  return new TubeGeometry(new CatmullRomCurve3(line, false, 'catmullrom', 0.05), 72, thick, 5);
-}
-
-/** The same numbers for every corner of a shape. */
-function mark(g: BufferGeometry, name: string, ...values: number[]): BufferGeometry {
-  const { count } = g.getAttribute('position');
-  const all = Array.from({ length: count }, () => values).flat();
-  return g.setAttribute(name, new Float32BufferAttribute(all, values.length));
-}
-
-/** Threads of lightning, of which some shine for a moment, then others. With `turns` each comes back at another angle. */
-function crackle(
-  bolts: BufferGeometry[],
-  color: string,
-  drive: Drive,
-  share: number,
-  turns: boolean,
-): Mesh {
-  const tint = new Color(color).lerp(new Color('#ffffff'), 0.55).multiplyScalar(7);
-  const material = new ShaderMaterial({
-    ...{ transparent: true, depthWrite: false, blending: AdditiveBlending },
-    uniforms: {
-      ...drive,
-      ...{ uC: { value: tint }, uShare: { value: share }, uTurns: { value: turns ? TAU : 0 } },
-    },
-    vertexShader: `attribute float aBolt; uniform float uTime; uniform float uPush; uniform float uShare; uniform float uTurns;
-      varying float vK; ${CHANCE}
-      void main() {
-        float beat = uTime * ${CRACKLE.rate.toFixed(1)} * (0.8 + 0.4 * h1(aBolt)) + aBolt * 0.37;
-        float now = floor(beat) + aBolt * 31.0;
-        float a = uTurns * h1(now + 0.3);
-        vec3 p = position;
-        p.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * p.xy;
-        vK = step(h1(now), uShare * (1.0 + 0.5 * uPush)) * (1.0 - 0.75 * fract(beat)) * (0.5 + h1(now + 0.7));
-        gl_Position = vK > 0.0 ? projectionMatrix * modelViewMatrix * vec4(p, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
-      }`,
-    fragmentShader:
-      'uniform vec3 uC; varying float vK; void main() { gl_FragColor = vec4(uC * vK, 1.0); }',
-  });
-  const all = bolts.map((g, i) => mark(g, 'aBolt', i + 1));
-  const mesh = new Mesh(mergeGeometries(all), material);
-  return ownDraw(mesh);
-}
-
-/** A thing whose shader needs the axes it was made in, so that it is not joined to others. */
-function ownDraw(mesh: Mesh): Mesh {
-  mesh.userData.isApart = true;
-  mesh.renderOrder = 6;
-  return mesh;
-}
-
-/** What pushes the ship: a thin core of light, threads that wind round it, and ripples of space. */
-function trail(r: number, color: string, seed: string, drive: Drive): Group {
-  const all = new Group();
-  /** `aKind` is how bright a part is, how fine its beads are, and where in the row it stands. Adrift it is short and faint. */
-  const add = (parts: BufferGeometry[], move: string, frag: string) =>
-    all.add(
-      ownDraw(
-        new Mesh(
-          mergeGeometries(parts),
-          new ShaderMaterial({
-            ...{
-              transparent: true,
-              depthWrite: false,
-              side: DoubleSide,
-              blending: AdditiveBlending,
-            },
-            uniforms: { ...drive, uC: { value: new Color(color) } },
-            vertexShader: `attribute vec3 aKind; uniform float uTime; uniform float uPush; varying vec2 vUv; varying float vF; varying vec3 vKind;
-              void main() { vUv = uv; vKind = aKind; vec3 q = position; ${move}
-                vec4 p = modelViewMatrix * vec4(q, 1.0); vF = abs(dot(normalize(normalMatrix * normal), normalize(p.xyz))); gl_Position = projectionMatrix * p; }`,
-            fragmentShader: `uniform vec3 uC; uniform float uTime; uniform float uPush; varying vec2 vUv; varying float vF; varying vec3 vKind;
-              ${CHANCE}
-              void main() { float idle = mix(0.4, 1.0, uPush); float f = clamp(vF, 0.0, 1.0); vec2 at = clamp(vUv, 0.0, 1.0); ${frag} }`,
-          }),
-        ),
-      ),
-    );
-  const shorter = 'q.z *= mix(0.32, 1.0, uPush);';
-  const cones = [
-    [0.9, 0.7, 0.1],
-    [0.3, 2.4, 0.62],
-  ].map(([wide, long, k]) =>
-    // The wide end of the cone is at the engine, where v is 1.
-    mark(
-      new CylinderGeometry(r * wide!, r * 0.1, long, 48, 1, true)
-        .rotateX(-Math.PI / 2)
-        .translate(0, 0, long! / 2),
-      'aKind',
-      k!,
-      0,
-      0,
-    ),
-  );
-  add(
-    cones,
-    shorter,
-    `float t = at.y; float beat = 0.8 + 0.4 * h1(floor(uTime * 23.0)) * step(0.01, uTime);
-     float a = pow(f, 2.5) * pow(t, 2.2) * vKind.x * idle * beat;
-     gl_FragColor = vec4(mix(uC * uC, vec3(1.0), 0.75 * t * t * f) * 2.6 * a, 1.0);`,
-  );
-  const rng = makeRng(derive(0, `${seed}-trail`));
-  const threads = Array.from({ length: 16 }, () => {
-    const [at, turns, wide] = [rng.range(0, TAU), rng.range(0.5, 1.5), rng.range(0.5, 1.05)];
-    const long = rng.range(1.2, 3.2);
-    const points = Array.from({ length: 60 }, (_, j) => {
-      const t = j / 59;
-      const w = r * wide * (1 - 0.75 * t) * (1 + 0.12 * Math.sin(t * 21 + at));
-      const a = at + t * turns * TAU;
-      return new Vector3(w * Math.cos(a), w * Math.sin(a), 0.01 + t * long);
-    });
-    const tube = new TubeGeometry(new CatmullRomCurve3(points), 64, rng.range(0.0026, 0.0052), 5);
-    return mark(tube, 'aKind', rng.range(0.25, 0.9), rng.range(20, 60), 0);
-  });
-  add(
-    threads,
-    `${shorter} float s = uTime * 5.0; q.xy = mat2(cos(s), sin(s), -sin(s), cos(s)) * q.xy;`,
-    `float t = at.x; float a = f * pow(1.0 - t, 1.6) * (0.55 + 0.45 * sin(t * vKind.y - uTime * 40.0)) * vKind.x * idle;
-     gl_FragColor = vec4(mix(uC, vec3(0.6, 0.2, 1.0), t) * 4.5 * a, 1.0);`,
-  );
-  const ripples = Array.from({ length: 5 }, (_, i) =>
-    mark(new TorusGeometry(r, 0.006, 10, 96), 'aKind', 0.5, 0, i / 5),
-  );
-  add(
-    ripples,
-    // They run out from the engine, one behind the other.
-    'float t = fract(aKind.z + uTime * 0.9); vKind.z = t; q.xy *= 1.0 + 1.1 * t; q.z += 0.16 + mix(0.5, 1.35, uPush) * t;',
-    'gl_FragColor = vec4(uC * pow(1.0 - f, 1.5) * vKind.x * pow(clamp(1.0 - vKind.z, 0.0, 1.0), 2.2) * idle, 1.0);',
-  );
-  return all;
-}

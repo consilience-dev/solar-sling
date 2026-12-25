@@ -15,6 +15,7 @@ export type Command =
   | 'mute'
   | 'show'
   | 'ship'
+  | 'fire'
   | ShipCommand;
 /** On the page of the new ships: the ship of a picture by its number, or today's. */
 export type ShipCommand = 'ship0' | 'ship1' | 'ship2' | 'ship3';
@@ -25,6 +26,8 @@ export type ShipCommand = 'ship0' | 'ship1' | 'ship2' | 'ship3';
 export const HAS_SHIPS = import.meta.env.MODE === 'ships';
 const SHIP_KEYS = {
   KeyH: 'ship',
+  /** The next look of the engines. */
+  KeyB: 'fire',
   Digit0: 'ship0',
   Digit1: 'ship1',
   Digit2: 'ship2',
