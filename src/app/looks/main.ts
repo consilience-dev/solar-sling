@@ -43,9 +43,12 @@ async function start(): Promise<void> {
     node.onclick = does;
     return node;
   };
+  const names = new Map(PLACES.map(({ id, name }) => [id, name]));
   const show = async (place: string) => {
     for (const [i, { id }] of PLACES.entries())
       choices[i]!.setAttribute('aria-pressed', String(id === place));
+    // Some are painted the first time they are seen, which takes a moment.
+    if (!isTesting) speed.textContent = `Painting ${names.get(place)!.toLowerCase()}…`;
     await view.go(place);
   };
   const choices = PLACES.map(({ id, name }) => button(name, () => void show(id)));
