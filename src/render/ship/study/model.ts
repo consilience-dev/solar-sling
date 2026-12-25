@@ -30,7 +30,7 @@ import { derive, makeRng } from '@/core/prng';
 /** A study of the ship's finish. Axes: +y up, -z forward, +x right. The rim has radius 1. */
 
 type P2 = readonly [number, number];
-type P3 = [number, number, number];
+export type P3 = [number, number, number];
 
 export interface Finish {
   hull: MeshPhysicalMaterial;
@@ -45,7 +45,7 @@ export interface Finish {
   seam?: Color;
 }
 
-const smooth = (a: number, b: number, x: number) => {
+export const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
@@ -93,7 +93,7 @@ function place(r: number, a: number, y: number): P3 {
 const top = (r: number, a: number, h = 0): P3 => place(r, a, along(TOP, r) + h);
 const bottom = (r: number, a: number, h = 0): P3 => place(r, a, along(BOTTOM, r) - h);
 
-class Grid {
+export class Grid {
   p: number[] = [];
   uv: number[] = [];
   i: number[] = [];
@@ -131,11 +131,11 @@ class Grid {
     return g;
   }
 }
-const steps = (a: number, b: number, n: number) =>
+export const steps = (a: number, b: number, n: number) =>
   Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
 
 /** A plate that lies on the hull, with a rounded edge that catches the light. */
-function plate(
+export function plate(
   g: Grid,
   on: typeof top,
   r0: number,
@@ -169,7 +169,7 @@ function plate(
   );
 }
 
-function canvas(
+export function canvas(
   w: number,
   h: number,
   draw: (c: CanvasRenderingContext2D) => void,
@@ -220,10 +220,10 @@ export function wear(seed: string, base: number, spread: number, scratches: numb
   return t;
 }
 
-const glow = (c: Color | string, k: number) =>
+export const glow = (c: Color | string, k: number) =>
   new MeshBasicMaterial({ color: new Color(c).multiplyScalar(k), toneMapped: false });
 
-function crew(parent: Group) {
+export function crew(parent: Group) {
   const skins = ['#5fd13a', '#ff7a45', '#a06cf0'];
   const ink = new MeshPhysicalMaterial({ color: '#0a0714', roughness: 0.08, clearcoat: 1 });
   const white = new MeshPhysicalMaterial({
