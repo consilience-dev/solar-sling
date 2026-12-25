@@ -16,7 +16,7 @@ import { exhibit } from '../exhibits';
 import { openStage } from '../stage';
 import { value } from './places/sheet';
 import type { Kit, Level, PlaceDef, Shown } from './places/types';
-import { noiseVolume } from './volume';
+import { borrowVolume } from './volume';
 
 /** The pictures of the look that PG liked, in motion. Each is a place of its own (`places/*.place.ts`), to be timed. */
 
@@ -43,7 +43,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
   const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
   const clock = value(0);
-  const kit: Kit = { renderer, ctx: stage.ctx, volume: noiseVolume(), clock };
+  const kit: Kit = { renderer, ctx: stage.ctx, volume: borrowVolume(), clock };
   const own = new Map<string, Shown>();
   const sky = scene.children.slice();
   let behind = '';
@@ -100,12 +100,13 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
     for (const part of shown.parts) {
       const m = (part as Mesh).material;
-      if (!(m instanceof ShaderMaterial) || !m.uniforms.uUnproject) continue;
+      if (!(m instanceof ShaderMaterial)) continue;
+      if (m.uniforms.uPixel) m.uniforms.uPixel.value = pixel;
+      if (!m.uniforms.uUnproject) continue;
       m.uniforms.uUnproject.value
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)
         .multiply(camera.projectionMatrixInverse);
-      m.uniforms.uPixel!.value = pixel;
     }
     shown.update?.({ camera, time, dt, mirror: hull.mirror, ship: at, pixel });
     shown.prepare?.(stage.layers, camera);
