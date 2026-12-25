@@ -19,6 +19,7 @@ import skyFrag from './glsl/sky.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import airChunk from './glsl/voyage-air.glsl?raw';
 import depthChunk from './glsl/voyage-depth.glsl?raw';
+import shadeChunk from './glsl/voyage-shade.glsl?raw';
 import { type AirLook, NO_AIR } from './looks';
 
 const TUNING = {
@@ -48,6 +49,7 @@ export function airUniforms(look: AirLook | null, radius: number, sun: Vector3):
 export function registerAir(ctx: RenderContext): void {
   ctx.registerChunk('voyage-air', airChunk);
   ctx.registerChunk('voyage-depth', depthChunk);
+  ctx.registerChunk('voyage-shade', shadeChunk);
   ctx.registerChunk('voyage-rings', ringsChunk);
 }
 

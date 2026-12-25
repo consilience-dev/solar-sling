@@ -139,7 +139,9 @@ export class Terrain {
         uTileAt: { value: new Vector3() },
         uAnchor: { value: new Vector3() },
         uCell: { value: 1 },
-        uTreesEnd: { value: new Vector2(TREES.fade * TREES.reach, TREES.reach) },
+        uTreesEnd: {
+          value: new Vector2(TREES.roof * TREES.fade * TREES.reach, TREES.fade * TREES.reach),
+        },
         uLitter: { value: new Vector3(...(look.litter ?? [0, 0, 0])) },
         uHeight: { value: 0 },
         uWall: { value: new Vector3(...look.wall) },
