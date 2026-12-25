@@ -7,6 +7,7 @@ uniform sampler2DArray uTints;
 uniform sampler2DArray uHighA;
 uniform sampler2DArray uHighB;
 uniform sampler2D uGrain;
+uniform float uFinest; // 0 leaves the finest grain out
 uniform float uShare;  // of the pictures that the face itself fills
 uniform vec3 uLow;
 uniform vec3 uHigh;
@@ -74,21 +75,22 @@ void main() {
   vec3 own = vOwn * size + vMore.y * 37.0;
   vec3 dx = dFdx(vOwn) * size, dy = dFdy(vOwn) * size;
   vec4 grain = COARSE * grainAt(own * PER_METRE.x, dx * PER_METRE.x, dy * PER_METRE.x, plain)
-             + MIDDLE * grainAt(own.yzx * PER_METRE.y, dx.yzx * PER_METRE.y, dy.yzx * PER_METRE.y, plain.yzx).zxyw
-             + FINE * grainAt(own.zxy * PER_METRE.z, dx.zxy * PER_METRE.z, dy.zxy * PER_METRE.z, plain.zxy).yzxw;
+             + MIDDLE * grainAt(own.yzx * PER_METRE.y, dx.yzx * PER_METRE.y, dy.yzx * PER_METRE.y, plain.yzx).zxyw;
+  if (uFinest > 0.0) grain += FINE * grainAt(own.zxy * PER_METRE.z, dx.zxy * PER_METRE.z, dy.zxy * PER_METRE.z, plain.zxy).yzxw;
   vec3 slope = grain.xyz;
   vec3 n = normalize(plain - (slope - plain * dot(slope, plain)));
 
   vec3 rock = mix(uLow, uHigh, clamp(0.55 * tint.x + 0.7 * tint.w - 0.12 + 0.55 * grain.w, 0.0, 1.0));
   rock = mix(rock, uDust, clamp(tint.y * (0.75 + 0.2 * tint.w), 0.0, 0.8));
   rock *= 1.0 + 0.6 * tint.z * smoothstep(-0.15, 0.25, grain.w);
-  rock *= vMore.z;
+  // Some are greyer than others.
+  rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.55, 0.15))), GREY * vMore.y) * vMore.z;
 
   vec3 sun = turnedBack(uSunWay, vTurn), back = turnedBack(uBackWay, vTurn);
   vec3 eye = normalize(cameraPosition - vWorld), see = turnedBack(eye, vTurn);
   float shade = open8(highA, highB, sun, up, u, v, SOFT);
   float facing = dot(n, sun);
-  if (shade * facing > 0.0) shade *= rockShade(vWorld, turned(plain, vTurn) * LIFT + uSunWay * LIFT);
+  if (shade * facing > 0.0) shade *= rockShade(vWorld, turned(plain, vTurn) * LIFT + uSunWay * LIFT) * shipShade(vWorld, uSunWay);
   // Bare dust throws light back the way it came, so a rock does not darken to its edge as a ball of chalk would.
   float mu0 = max(facing, 0.0), mu = max(dot(n, see), 0.0);
   float lit = mix(mu0, 2.0 * mu0 / (mu0 + mu + 0.15), DUSTY);

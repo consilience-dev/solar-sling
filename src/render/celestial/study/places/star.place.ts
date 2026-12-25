@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { flares } from '../flares';
 import starFrag from '../star-live.frag.glsl?raw';
-import { color, setDefines, sheet, v3, value } from './sheet';
+import { blockOf, color, setDefines, sheet, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
 /** Pictures 5 and 6 in motion: a star of fire and a blue one, close by. */
@@ -47,11 +47,7 @@ export function makeStar(kind: keyof typeof STARS, { volume, clock }: Kit): Show
     TUNING.levels.drawn,
   );
   // What is behind the star stays hidden.
-  const block = new Mesh(
-    new SphereGeometry(radius * 0.998, 160, 80),
-    new MeshBasicMaterial({ colorWrite: false, transparent: true }),
-  );
-  block.renderOrder = -680;
+  const block = blockOf(radius * 0.998);
   const double = new Mesh(
     new SphereGeometry(radius, 48, 24),
     new MeshBasicMaterial({ color: way.base, toneMapped: false }),

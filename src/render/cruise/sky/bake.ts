@@ -22,6 +22,7 @@ import type { RenderContext } from '../../core/types';
 import {
   galacticPosition,
   MAX_PIECES,
+  PIECE_KIND,
   pieceUniforms,
   type SkyPiece,
   skyGain,
@@ -144,7 +145,6 @@ const MODEL = {
   THREAD_GAIN: '3.0',
   THREADS: '0.85',
   CLUSTER_K: '0.52',
-  SPIRAL_TILT: '0.5',
   COMPANION: '0.4',
   COMPANION_A: 'vec4(0.72, -0.545, -0.43, 0.075)',
   COMPANION_B: 'vec4(0.45, -0.70, -0.555, 0.045)',
@@ -166,12 +166,19 @@ export interface SkyMaps {
   gas: WebGLCubeRenderTarget;
 }
 
+/** The two shaders, for one number of steps and octaves. Changing those of one material would compile it again. */
+interface Passes {
+  march: ShaderMaterial;
+  bake: ShaderMaterial;
+}
+
 interface Job {
   maps: SkyMaps;
   spec: BakeSpec;
   radiusLy: number;
   lateral: number;
   look: PlaceLook;
+  passes: Passes;
   step: number;
   done: boolean;
 }
@@ -211,11 +218,12 @@ export class SkyBaker {
   private readonly pieces: SkyPiece[];
   private readonly scratch: WebGLRenderTarget;
   private readonly sums: WebGLRenderTarget;
-  private readonly march: ShaderMaterial;
-  private readonly bake: ShaderMaterial;
+  private readonly passes: Passes[] = [];
   private readonly copy: ShaderMaterial;
   private readonly quad: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly camera = new OrthographicCamera();
+  /** One with each shader of the sharp maps, for compiling them ahead. */
+  readonly meshes: readonly Mesh[];
 
   constructor(
     private readonly ctx: RenderContext,
@@ -241,11 +249,6 @@ export class SkyBaker {
       lateral: backdrop.lateralTo,
       look: placeLook(undefined, this.pieces),
     };
-    this.jobs = [
-      { maps: this.preview, spec: PREVIEW, ...start, step: 0, done: false },
-      { maps: this.start, spec, ...start, step: 0, done: false },
-      { maps: this.end, spec, ...end, step: 0, done: false },
-    ];
     this.scratch = makePair(spec.size);
     this.sums = makePair(spec.light + 2 * TUNING.border);
 
@@ -269,39 +272,55 @@ export class SkyBaker {
         depthWrite: false,
         blending: NoBlending,
       });
-    const model = { ...MODEL, PIECES: MAX_PIECES, HALF_STEPS: 1, CLOUD_OCTAVES: 1 };
-    this.march = pass(
-      ctx.glsl(marchFrag),
-      {
-        uSeed,
-        uShip: { value: new Vector3() },
-        // The arms belong to the galaxy, not to the leg.
-        uArmTurn: { value: 0.55 },
-        uCentre: { value: new Vector2(1, 1) },
-      },
-      { ...model },
-    );
-    this.bake = pass(
-      ctx.glsl(bakeFrag),
-      {
-        uSeed,
-        uStars: { value: this.sums.textures[0] },
-        uDust: { value: this.sums.textures[1] },
-        uSummed: { value: new Vector2() },
-        uGain: { value: new Vector2() },
-        uClouds: { value: new Vector2() },
-        uPieceAt: { value: slots.at },
-        uPieceLook: { value: slots.look },
-        uMood: { value: new Vector3() },
-        uHeroAt: { value: new Vector4() },
-        uHeroLook: { value: new Vector4() },
-        uHeroStars: { value: new Vector2() },
-      },
-      { ...model },
-    );
+    const model = { ...MODEL, PIECES: MAX_PIECES };
+    const passesFor = ({ steps, octaves }: BakeSpec): Passes => {
+      const defines = { ...model, HALF_STEPS: steps / 2, CLOUD_OCTAVES: octaves };
+      const made = {
+        march: pass(
+          ctx.glsl(marchFrag),
+          {
+            uSeed,
+            uShip: { value: new Vector3() },
+            // The arms belong to the galaxy, not to the leg.
+            uArmTurn: { value: 0.55 },
+            uCentre: { value: new Vector2(1, 1) },
+          },
+          defines,
+        ),
+        bake: pass(
+          ctx.glsl(bakeFrag),
+          {
+            uSeed,
+            uStars: { value: this.sums.textures[0] },
+            uDust: { value: this.sums.textures[1] },
+            uSummed: { value: new Vector2() },
+            uGain: { value: new Vector2() },
+            uClouds: { value: new Vector2() },
+            uPieceAt: { value: slots.at },
+            uPieceLook: { value: slots.look },
+            uMood: { value: new Vector3() },
+            uHeroAt: { value: new Vector4() },
+            uHeroLook: { value: new Vector4() },
+            uHeroStars: { value: new Vector2() },
+          },
+          defines,
+        ),
+      };
+      this.passes.push(made);
+      return made;
+    };
+    const full = passesFor(spec);
+    const isAlike = PREVIEW.steps === spec.steps && PREVIEW.octaves === spec.octaves;
+    const quick = isAlike ? full : passesFor(PREVIEW);
+    this.jobs = [
+      { maps: this.preview, spec: PREVIEW, ...start, passes: quick, step: 0, done: false },
+      { maps: this.start, spec, ...start, passes: full, step: 0, done: false },
+      { maps: this.end, spec, ...end, passes: full, step: 0, done: false },
+    ];
     this.copy = pass(copyFrag, { uSource: { value: null }, uShare: { value: new Vector2() } });
-    this.quad = new Mesh(new PlaneGeometry(2, 2), this.bake);
+    this.quad = new Mesh(new PlaneGeometry(2, 2), full.bake);
     this.quad.frustumCulled = false;
+    this.meshes = [full.march, full.bake, this.copy].map((m) => new Mesh(this.quad.geometry, m));
   }
 
   get startReady(): boolean {
@@ -311,10 +330,10 @@ export class SkyBaker {
     return this.jobs[2]!.done;
   }
 
-  /** Bakes the next strip. Returns false when there is nothing left to do. */
-  advance(): boolean {
-    const job = this.jobs.find((j) => !j.done);
-    if (!job) return false;
+  /** Bakes the next strip, of one end of the leg or of whatever comes next. Returns false when there was none left. */
+  advance(part?: 'start' | 'end'): boolean {
+    const job = part ? this.jobs[part === 'start' ? 1 : 2]! : this.jobs.find((j) => !j.done);
+    if (!job || job.done) return false;
     const { sumBands, bands } = job.spec;
     const strips = sumBands + bands;
     const face = Math.floor(job.step / strips);
@@ -357,15 +376,8 @@ export class SkyBaker {
   private strip(
     material: ShaderMaterial,
     target: WebGLRenderTarget,
-    { steps, octaves }: BakeSpec,
     [size, band, bands]: readonly [number, number, number],
   ): void {
-    const defines = material.defines!;
-    if (defines.HALF_STEPS !== steps / 2 || defines.CLOUD_OCTAVES !== octaves) {
-      defines.HALF_STEPS = steps / 2;
-      defines.CLOUD_OCTAVES = octaves;
-      material.needsUpdate = true;
-    }
     const height = size / bands;
     target.viewport.set(0, 0, size, size);
     target.scissor.set(0, band * height, size, height);
@@ -378,32 +390,37 @@ export class SkyBaker {
   /** The light of the galaxy's stars and the dust in front of it: most of the work. */
   private sum(job: Job, face: number, band: number): void {
     const { light, sumBands } = job.spec;
-    const u = this.march.uniforms;
+    const { march } = job.passes;
+    const u = march.uniforms;
     const wide = light + 2 * TUNING.border;
     (u.uFace!.value as Matrix3).fromArray([...FACES[face]!]);
     u.uWide!.value = wide / light;
     galacticPosition(job.radiusLy, job.lateral, u.uShip!.value as Vector3);
     u.uCentre!.value = job.look.centre;
-    this.strip(this.march, this.sums, job.spec, [wide, band, sumBands]);
+    this.strip(march, this.sums, [wide, band, sumBands]);
   }
 
   /** Everything that is painted over that: clouds, clusters, other galaxies, the subject of the place. */
   private paint(job: Job, face: number, band: number): void {
     const { size, light, bands } = job.spec;
-    const u = this.bake.uniforms;
+    const { bake } = job.passes;
+    const u = bake.uniforms;
     (u.uFace!.value as Matrix3).fromArray([...FACES[face]!]);
     const across = this.sums.width;
     (u.uSummed!.value as Vector2).set(light / size / across, TUNING.border / across);
     skyGain(job.radiusLy, u.uGain!.value as Vector2);
     cloudStrength(job.radiusLy, u.uClouds!.value as Vector2);
-    const slots = pieceUniforms(job.look.pieces);
+    const slots = pieceUniforms(
+      // Other galaxies are drawn apart, finer than these maps are: ../deep.
+      job.look.pieces.filter((p) => p.kind !== PIECE_KIND.spiral),
+    );
     u.uPieceAt!.value = slots.at;
     u.uPieceLook!.value = slots.look;
     u.uMood!.value = job.look.mood;
     u.uHeroAt!.value = job.look.heroAt;
     u.uHeroLook!.value = job.look.heroLook;
     u.uHeroStars!.value = job.look.heroStars;
-    this.strip(this.bake, this.scratch, job.spec, [size, band, bands]);
+    this.strip(bake, this.scratch, [size, band, bands]);
   }
 
   /** Copies a finished face into the cubes. */
@@ -430,8 +447,10 @@ export class SkyBaker {
     }
     this.scratch.dispose();
     this.sums.dispose();
-    this.march.dispose();
-    this.bake.dispose();
+    for (const { march, bake } of this.passes) {
+      march.dispose();
+      bake.dispose();
+    }
     this.copy.dispose();
     this.quad.geometry.dispose();
   }
