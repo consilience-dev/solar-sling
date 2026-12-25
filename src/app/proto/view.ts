@@ -2,6 +2,7 @@ import type { Group } from 'three';
 import type { FrameInfo } from '@/contracts';
 import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momentum/camera';
 import type { GhostShip } from '@/render/momentum/ghosts';
+import type { StyleId } from '@/render/ship/engines/styles';
 import type { momentum } from '@/sim';
 import type { Approach, Taken } from './approach';
 import type { Picture } from './tune';
@@ -52,6 +53,8 @@ export interface FlightView {
   setWheels(on: boolean): void;
   /** Another hull for the ship, or null for its own. The sketch has none. */
   setHull?(build: (() => Group) | null): void;
+  /** How the engines of such a hull look. */
+  setEngines?(style: StyleId): void;
   setPicture(picture: Picture): void;
   /** The camera's right and up in leg axes, so that the held direction can follow what is seen. */
   cameraRight(): Readonly<momentum.Dir>;

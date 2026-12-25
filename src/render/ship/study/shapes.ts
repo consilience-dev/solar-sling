@@ -51,9 +51,9 @@ function saucer(): Group {
   y.nose(f, s, c.accent);
   y.cabin(f, c, 0.86);
   y.star([0, 0.17, 0.55], 0.17, c.accent, c.trim, upper);
-  for (const k of [-1, 1]) y.engine(k * 0.36, 0.03, 0.96, 0.095, c, `saucer${k}`);
-  y.arc([-0.26, 0.03, 0.99], [0.26, 0.03, 0.99], c.power, 'saucer');
-  return y.ship;
+  for (const k of [-1, 1]) y.engine(k * 0.36, 0.03, 0.96, 0.095, c);
+  y.arc([-0.26, 0.03, 0.99], [0.26, 0.03, 0.99]);
+  return y.done();
 }
 
 /** 2: a slim drop of dark metal that floats inside two rings of gold. */
@@ -118,11 +118,11 @@ function ring(): Group {
     y.ship.add(cuff);
   }
   for (const k of [-1, 1]) {
-    y.arc([k * 0.46, 0.02, 0.15], [k * 0.95, 0.1, 0.18], c.power, `ring${k}`, 0.3);
-    y.engine(k * 0.2, 0.02, 1.0, 0.09, c, `ring-e${k}`);
+    y.arc([k * 0.46, 0.02, 0.15], [k * 0.95, 0.1, 0.18], 1.5);
+    y.engine(k * 0.2, 0.02, 1.0, 0.09, c);
   }
-  y.arc([-0.11, 0.02, 1.03], [0.11, 0.02, 1.03], c.power, 'ring');
-  return y.ship;
+  y.arc([-0.11, 0.02, 1.03], [0.11, 0.02, 1.03]);
+  return y.done();
 }
 
 /** 3: a broad arrowhead whose skin turns from teal to violet, lit from between its plates. */
@@ -167,9 +167,9 @@ function arrow(): Group {
   y.nose(f, s, c.accent);
   y.cabin(f, c, 0.72);
   y.star([0, 0.15, 0.44], 0.15, c.accent, c.second, upper);
-  for (const k of [-1, 1]) y.engine(k * 0.32, 0.03, 0.86, 0.095, c, `arrow${k}`);
-  y.arc([-0.22, 0.03, 0.89], [0.22, 0.03, 0.89], c.power, 'arrow');
-  return y.ship;
+  for (const k of [-1, 1]) y.engine(k * 0.32, 0.03, 0.86, 0.095, c);
+  y.arc([-0.22, 0.03, 0.89], [0.22, 0.03, 0.89]);
+  return y.done();
 }
 
 /** 4: a comet of mirror and copper. Its whole tail is the caged star, and the engines sit on either side. */
@@ -207,8 +207,8 @@ function comet(): Group {
   y.nose(f, s, c.accent);
   y.cabin(f, c, 0.84);
   y.star([0, 0.04, 0.78], 0.33, c.accent, c.hull, (n) => n.z < 0.15 || n.y < -0.45);
-  for (const k of [-1, 1]) y.engine(k * 0.5, 0, 0.62, 0.1, c, `comet${k}`, 0.55);
-  return y.ship;
+  for (const k of [-1, 1]) y.engine(k * 0.5, 0, 0.62, 0.1, c, 0.55);
+  return y.done();
 }
 
 export const SHAPES: Record<string, () => Group> = { saucer, ring, arrow, comet };
