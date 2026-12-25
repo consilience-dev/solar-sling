@@ -77,7 +77,7 @@ export const MAPS: readonly MapPiece[] = [
   },
   {
     id: 'bowl',
-    version: 3,
+    version: 4,
     name: 'The Bowl',
     line: 'Drop into the clear bowl round a white dwarf and let its field swing you round.',
     kmPerCu,
@@ -88,6 +88,21 @@ export const MAPS: readonly MapPiece[] = [
     async load() {
       const { makeBowl } = await import('../gen/momentum/bowl');
       return { build: () => makeBowl() };
+    },
+  },
+  {
+    id: 'furnace',
+    version: 1,
+    name: 'The Furnace',
+    line: 'A star fed harder: gather high, where its glowing rings show, and turn low.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf'],
+    seeds: [1],
+    options: {},
+    async load() {
+      const { makeBowl } = await import('../gen/momentum/bowl');
+      return { build: () => makeBowl('furnace') };
     },
   },
   {

@@ -51,6 +51,7 @@ import {
   FIRST_RINGS,
   FLANK_AT,
   FREE_FLIGHT,
+  FURNACE_AT,
   fetchCourse,
   GLIDE_AT,
   HAIRPIN_AT,
@@ -158,6 +159,7 @@ const TUNING = {
     pair: PAIR_AT,
     /** The true catch, in the bowl of a fed star. */
     bowl: BOWL_AT,
+    furnace: FURNACE_AT,
   } as Readonly<Record<string, number>>,
 };
 
@@ -217,7 +219,7 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
 const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
-const IS_BOWL = ENDINGS.includes('bowl');
+const IS_BOWL = ENDINGS.includes('bowl') || ENDINGS.includes('furnace');
 // The bowl has the strong line, unless its address asks for another.
 const LOOP = loopOf(ENDINGS) ?? (IS_BOWL ? loopOf([...ENDINGS, 'loop']) : null);
 const HOLD = holdOf(ENDINGS);
@@ -230,7 +232,9 @@ const LETS_GO = {
 };
 /** On the start card of the bowl: what is true there and left out so far. */
 const BOWL_LINE =
-  'Test page: a star that can truly hold a ship. The hold takes speed, not charge. Left out so far: the light of the two bright caps, the tongues of thick gas that reach in from the rim, the gas on one circle wearing thin after two or three laps, and a field that is stronger close to the star. No medals or crew times here.';
+  'Test page: a star that can truly hold a ship. The hold takes speed, not charge. Two rings of X-rays shine on the star, the collector takes that light too, and the gate asks for more of it than at the Lighthouse. Left out so far: the gas on one circle wearing thin after two or three laps, and a field that is stronger close to the star. No medals or crew times here.';
+/** Its light comes from the caps, and they hide behind the limb of the star. */
+const CAPS_LINE = 'The gate will still be shut. Go round again, high enough to see a glowing ring';
 /** On that of any other test page. SLING is the button. */
 const TEST_LINE = [
   'Test page:',
@@ -916,7 +920,13 @@ class Page {
     if (!sling && !hold) {
       if (isStarAhead(this.flight))
         return calm(`The star is in reach. Hold ${this.hud.slingName()}`);
-      return this.isShutOut() ? calm('The gate will still be shut. Go round again, lower') : null;
+      return this.isShutOut()
+        ? calm(
+            this.flight.leg.whirlpool
+              ? CAPS_LINE
+              : 'The gate will still be shut. Go round again, lower',
+          )
+        : null;
     }
     if (met && met.t - t < TUNING.gripTold) {
       const left = Math.max(0, met.t - t).toFixed(1);

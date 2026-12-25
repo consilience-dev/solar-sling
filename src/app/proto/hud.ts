@@ -259,6 +259,11 @@ const SYSTEM_LEADS: Readonly<
     'You come in too steep: lift the nose and burn until the scale beside the ship says ON THE RING. ' +
     `Hold ${sling} and the star swings you round. To leave, steer toward the arrow until the rim is clear, ` +
     `and let go when the white mark is on the gate, on the ${side}. The glowing middle of the whirlpool stops a ship.`,
+  'The Furnace': (sling, _, side) =>
+    'Most of the light here comes from two glowing rings on the star. Close to its face they hide behind it: ' +
+    'ride high to gather, dive to turn fast. ' +
+    `Lift the nose until the scale says ON THE RING, and hold ${sling}. To leave, steer toward the arrow until the rim ` +
+    `is clear, and let go when the white mark is on the gate, on the ${side}.`,
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */

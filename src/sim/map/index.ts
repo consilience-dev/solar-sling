@@ -10,6 +10,16 @@ export {
   thickUpTo,
 } from './bowl';
 export { bobOf, GROOVE_HIGH, isInReach, slowsAt, waitsFor } from './catch';
+export {
+  capLightAt,
+  capsRiseAt,
+  type FedStar,
+  fedStar,
+  hazeAt,
+  isClean,
+  rimTurn,
+  speedInHaze,
+} from './fed-star';
 export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';
 export { type Landing, landingAhead } from './landing';
 export {

@@ -3,11 +3,12 @@ import { makeBowl } from '@/gen/momentum';
 import { flight } from '@/render/momentum/shots/fly';
 import type { momentum } from '@/sim';
 
-const leg = makeBowl();
+const bowl = makeBowl();
+const furnace = makeBowl('furnace');
 type Vec = [x: number, y: number, z: number];
 
 /** At a place as the bowl counts them, from the middle of its star: across the way in, along it, and over the plane. */
-const at = (from: Vec, to: Vec, speed: number, charge: number) => ({
+const at = (from: Vec, to: Vec, speed: number, charge: number, leg = bowl) => ({
   ...{ leg, seconds: 1, camera: 'free' as const, lock: charge < 1 ? 0 : -1 },
   pose: (s: momentum.FlightState) => {
     const { normal: n, x, y, z } = leg.whirlpool;
@@ -36,9 +37,13 @@ const at = (from: Vec, to: Vec, speed: number, charge: number) => ({
 });
 
 export default [
-  flight('bowl-start', { leg, seconds: 0.6, lock: 0 }),
+  flight('bowl-start', { leg: bowl, seconds: 0.6, lock: 0 }),
   flight('bowl-over', at([-310, -900, 98], [-300, 0, 0], 600, 0.1)),
   flight('bowl-drop', at([-305, -480, 48], [-300, 0, 0], 600, 0.2)),
   flight('bowl-plane', at([-300, -60, 0], [-300, 200, 0], 600, 0.4)),
+  // Where the caps hide behind the limb, and where they show.
+  flight('furnace-low', at([-275, 0, 0], [-275, 200, 0], 600, 0.4, furnace)),
+  flight('furnace-high', at([-370, 0, 0], [-340, 200, 0], 600, 0.4, furnace)),
+  flight('furnace-start', { leg: furnace, seconds: 0.6, lock: 0 }),
   flight('bowl-out', at([200, 330, 25], [1250, 400, 200], 600, 1)),
 ];

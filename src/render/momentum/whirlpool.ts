@@ -1,6 +1,7 @@
 import {
   AddEquation,
   BufferGeometry,
+  Color,
   CustomBlending,
   DoubleSide,
   Float32BufferAttribute,
@@ -14,7 +15,7 @@ import {
   Vector4,
 } from 'three';
 import { map, type momentum } from '@/sim';
-import type { RenderContext } from '../core/types';
+import type { LightInfo, RenderContext } from '../core/types';
 import frag from './glsl/whirlpool.frag.glsl?raw';
 import vert from './glsl/whirlpool.vert.glsl?raw';
 
@@ -33,8 +34,13 @@ const TUNING = {
   /** Sheets of thin gas on each side, in thicknesses from the middle. */
   tops: [3.1, 3.8],
   dome: { steps: 28 },
-  /** Half as wide as this, degrees, and so far over the face, cu. */
-  caps: { half: 2.4, above: 1.5 },
+  /**
+   * Half as wide as this, degrees, and so far over the face, cu. Over each stands a thin column of struck gas, so high, that is
+   * the first to rise over the limb. It is drawn somewhat taller than it shines. A cap is as bright as this for its light.
+   */
+  caps: { half: 2.4, above: 1.5, column: 22, bright: 1.3 },
+  /** Their light on the ship: up to so many times as strong as before, from so much light on, in units of the star's at its face. */
+  shine: { color: new Color(0.8, 0.45, 1), most: 1.8, full: 2.5 },
   /** How far the hold reaches to either side of the plane, and how far inside the rim it ends, cu. */
   groove: { high: 20, inside: 38 },
   /** How fast the gas at the rim goes round, rad/s, and after how long the picture of it starts anew, s. */
@@ -91,17 +97,27 @@ function bodyOf(w: map.Whirlpool): Step[] {
   return [...side(1).toReversed(), ...nose, ...side(-1)];
 }
 
+/** Where the caps of a fed star shine on the ship, the light on it is stronger and turns to their colour. */
+export function shineOfCaps(light: LightInfo, caps: number): void {
+  const { color, most, full } = TUNING.shine;
+  const share = Math.min(1, caps / full);
+  light.color = light.color.clone().lerp(color, 0.8 * share);
+  light.intensity *= 1 + (most - 1) * share;
+}
+
 export class WhirlpoolView {
   readonly object = new Group();
   private readonly parts: Part[] = [];
   private readonly open = { value: 0 };
 
-  constructor(ctx: RenderContext, { whirlpool: w, caps }: momentum.FlightLeg & { caps?: number }) {
+  constructor(ctx: RenderContext, { whirlpool: w }: momentum.FlightLeg) {
     this.object.name = 'whirlpool';
     if (!w) return;
     const { groove, segments, dome, tops, rate, wind } = TUNING;
     const end = w.rim - groove.inside;
     const edges = { value: new Vector4(w.radius, end, w.rim, w.outer) };
+    const rise = { value: w.radius + map.capsRiseAt(w) };
+    const caps = { value: TUNING.caps.bright * Math.sqrt(w.caps.light) };
     const make = (
       kind: 'BODY' | 'TOP' | 'DOME' | 'CAPS' | 'GROOVE',
       order: number,
@@ -117,7 +133,13 @@ export class WhirlpoolView {
           RATE: rate.toFixed(4),
           WIND: wind.toFixed(1),
         },
-        uniforms: { uTime: ctx.shared.uTime, uEdges: edges, uOpen: this.open },
+        uniforms: {
+          uTime: ctx.shared.uTime,
+          uEdges: edges,
+          uOpen: this.open,
+          uCaps: caps,
+          uRise: rise,
+        },
         ...(!isBody && {
           ...{ transparent: true, depthWrite: false },
           ...{ blending: CustomBlending, blendEquation: AddEquation },
@@ -149,15 +171,20 @@ export class WhirlpoolView {
         return [far * Math.cos(angle), far * Math.sin(angle), share, 0];
       });
     make('DOME', 46, [curtain(1), curtain(-1)]);
-    const { half, above } = TUNING.caps;
-    const middle = caps === undefined ? top : (caps * Math.PI) / 180;
+    const { half, above, column } = TUNING.caps;
+    const middle = w.caps.latitude;
     const band = (sign: number): Step[] =>
       [-1, -0.5, 0, 0.5, 1].map((share): Step => {
         const angle = sign * (middle + (share * half * Math.PI) / 180);
         const far = w.radius + above;
         return [far * Math.cos(angle), far * Math.sin(angle), 0, share];
       });
-    make('CAPS', 49, [band(1), band(-1)]);
+    const stream = (sign: number): Step[] =>
+      [0, 0.25, 0.5, 1].map((share): Step => {
+        const far = w.radius + above + column * share;
+        return [far * Math.cos(middle), sign * far * Math.sin(middle), 1, share];
+      });
+    make('CAPS', 49, [band(1), band(-1), stream(1), stream(-1)]);
     const plane = Array.from({ length: 13 }, (_, i): Step => {
       return [w.radius + ((end - w.radius) * i) / 12, 0, 0, 0];
     });

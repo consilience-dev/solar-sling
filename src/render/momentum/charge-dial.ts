@@ -1,5 +1,5 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import type { Marks } from '../cruise/marks';
 import type { Labels } from './labels';
@@ -30,13 +30,20 @@ const TUNING = {
   open: { seconds: 0.9, grows: 7, widthPx: 14, rings: 3, apart: 0.16, words: 1.8, scale: 2.4 },
 } as const;
 
-const COLORS = { shut: '#ff8a5c', open: '#a6ffca', gives: '#fff0a0', takes: '#ff5d7a' };
+const COLORS = {
+  caps: '#dfa8ff',
+  shut: '#ff8a5c',
+  open: '#a6ffca',
+  gives: '#fff0a0',
+  takes: '#ff5d7a',
+};
 const FILLS = new Color('#ff7a1f');
 const GIVES = new Color('#fff0a0');
 const TAKES = new Color('#ff1f4b');
 
 type Charging = Pick<momentum.FlightState, 'charge' | 'light'>;
 type Flying = Charging & Pick<momentum.FlightState, 'outcome' | 'hold'>;
+type Placed = Pick<momentum.FlightState, 'x' | 'y' | 'z'>;
 
 /** The full part of the ring begins at the top and grows as a clock's hand goes. A dash is drawn round its middle. */
 const turnOf = (fill: number, from = 0): number => -Math.PI * (0.5 + 2 * from + fill);
@@ -94,6 +101,20 @@ export function flowWords(
   };
 }
 
+/** The same with what gives it, beside a star that is fed: its glowing rings, or behind its limb the star alone. */
+export function givenBy(
+  gives: string,
+  star: map.Whirlpool | undefined,
+  ship: Readonly<Placed>,
+): { gives: string; color: string } {
+  if (!star) return { gives, color: COLORS.gives };
+  const isLit = map.capLightAt(star, ship) > 0;
+  return {
+    gives: `${gives} ${isLit ? 'RINGS' : 'STAR'}`,
+    color: isLit ? COLORS.caps : COLORS.gives,
+  };
+}
+
 /** What a ship loses of its speed in a hold that costs speed, cu/s², when the engine does not make up for that. */
 const lossOf = (hold: Flying['hold'], losing: number): number =>
   hold?.slows !== undefined && losing >= TUNING.speed.least ? losing : 0;
@@ -143,8 +164,8 @@ export class ChargeDial {
   }
 
   draw(
-    leg: Pick<momentum.FlightLeg, 'gates'>,
-    s: Readonly<Flying>,
+    leg: Pick<momentum.FlightLeg, 'gates' | 'whirlpool'>,
+    s: Readonly<Flying & Placed>,
     ship: Vector3,
     camera: PerspectiveCamera,
     dt: number,
@@ -208,11 +229,15 @@ export class ChargeDial {
     if (!rates) return;
     const { down, apart, scale: small } = TUNING.flow;
     at.addScaledVector(up, -radius * down);
-    labels.add(rates.gives, COLORS.gives, at.x, at.y, at.z, spread, 1, small);
+    const { gives, color } = givenBy(rates.gives, leg.whirlpool, s);
+    // Words are drawn round their middle, and the longer ones would lie on the ring.
+    const isLong = leg.whirlpool !== undefined;
+    if (isLong) at.addScaledVector(aside, radius * TUNING.speed.aside);
+    labels.add(gives, color, at.x, at.y, at.z, spread, 1, small);
+    if (isLong) at.addScaledVector(aside, -radius * TUNING.speed.aside);
     for (const words of [rates.takes, rates.slows]) {
       if (!words) continue;
       at.addScaledVector(up, -radius * apart);
-      // Words are drawn round their middle, and the longer ones would lie on the ring.
       if (words === rates.slows) at.addScaledVector(aside, radius * TUNING.speed.aside);
       labels.add(words, COLORS.takes, at.x, at.y, at.z, spread, 1, small);
     }

@@ -1,9 +1,17 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, it } from 'vitest';
-import { momentum } from '@/sim';
+import { map, momentum } from '@/sim';
 import type { HoopStyle, Marks } from '../cruise/marks';
 import { AheadRims } from './ahead';
-import { ChargeDial, dialShown, dialWords, flowOf, flowWords, slowed } from './charge-dial';
+import {
+  ChargeDial,
+  dialShown,
+  dialWords,
+  flowOf,
+  flowWords,
+  givenBy,
+  slowed,
+} from './charge-dial';
 import { FlightHud } from './hud';
 import type { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
@@ -32,7 +40,7 @@ function drawn(
   const labels = { add: (text: string) => words.push(text) } as unknown as Labels;
   dial.draw(
     leg,
-    { charge, light, outcome, hold },
+    { charge, light, outcome, hold, ...{ x: 0, y: 0, z: 0 } },
     new Vector3(),
     new PerspectiveCamera(),
     dt,
@@ -152,4 +160,16 @@ it('bites into the charge while the ship truly loses speed in a hold, and is sil
   // It cannot take more than there is, and a hold that costs charge has no such bite.
   expect(slowed({ charge: 0.02, hold: taking(0, 49) }, 48)).toEqual({ from: 0, fill: 0.02 });
   expect(slowed({ charge: 0.4, hold: taking(0.1) }, 48).fill).toBe(0);
+});
+
+it('says beside a fed star whether its rings shine on the ship, or behind its limb only the star', () => {
+  const w = map.fedStar({
+    ...{ x: 0, y: 0, z: 0, normal: [0, 1, 0], radius: 240, mass: 8.5e6, tesla: 10, spin: 30 },
+    ...{ rim: 490, outer: 3600, slim: 40, middle: 2e-3, haze: 1e-10 },
+  });
+  const beside = (over: number) => givenBy('+20', w, { x: w.x + w.radius + over, y: w.y, z: w.z });
+  expect(beside(100).gives).toBe('+20 RINGS');
+  expect(beside(30).gives).toBe('+20 STAR');
+  expect(beside(100).color).not.toBe(beside(30).color);
+  expect(givenBy('+20', undefined, { x: 0, y: 0, z: 0 }).gives).toBe('+20');
 });

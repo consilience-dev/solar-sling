@@ -2,18 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { map } from '@/sim';
 import { makeBowl } from './bowl';
 
-const leg = makeBowl();
-const { whirlpool: w, destination: gate } = leg;
+describe.each([
+  ['the test star', 'bowl', 7],
+  ['the star that is fed harder', 'furnace', 8],
+] as const)('the bowl round %s', (_, id, down) => {
+  const leg = makeBowl(id);
+  const { whirlpool: w, destination: gate } = leg;
 
-describe('the bowl', () => {
   it('is the same every time, so a time on it can be compared', () => {
-    expect(makeBowl()).toEqual(leg);
+    expect(makeBowl(id)).toEqual(leg);
   });
 
-  it('starts over the thin gas, 7 degrees over the plane, with the star ahead', () => {
+  it('starts over the thin gas, some degrees over the plane, with the star ahead', () => {
     const start = { x: 0, y: 0, z: 0 };
     const { high, wide } = map.spotIn(w, start);
-    expect(Math.abs(Math.atan2(high, w.z) - (7 * Math.PI) / 180)).toBeLessThan(0.01);
+    expect(Math.abs(Math.atan2(high, w.z) - (down * Math.PI) / 180)).toBeLessThan(0.01);
     expect(wide).toBeGreaterThan(2 * w.rim);
     // So thin that it does as good as nothing to the ship.
     expect(map.layerAt(w, start)?.density ?? 0).toBeLessThan(2e-6);
@@ -31,5 +34,9 @@ describe('the bowl', () => {
     const { high, wide } = map.spotIn(w, gate);
     const floor = map.thickUpTo(w) * map.thicknessOf(w, wide);
     expect(high - gate.radius).toBeGreaterThan(floor);
+  });
+
+  it('has a star that turns as a fed one with a clean bowl does', () => {
+    expect(map.isClean(w)).toBe(true);
   });
 });

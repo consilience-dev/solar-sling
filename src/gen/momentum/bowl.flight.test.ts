@@ -113,7 +113,10 @@ describe('the hold in the bowl', () => {
     const { log, s } = fly(holds(), 1, {}, beside(40, 600));
     expect(log.at(-1)!.speed).toBeLessThan(560);
     expect(log.at(-1)!.speed).toBeGreaterThan(540);
-    expect(s.charge).toBeGreaterThan(0.5);
+    // So low the caps are behind the limb, and the light is the star's own.
+    const own = leg.gates[0]!.light!;
+    const far = own.at / (w.radius + 40);
+    expect(s.light / (own.rate * far * far)).toBeCloseTo(1, 1);
   });
 
   it('pulls toward the star and never away: it saves nobody from the face', () => {
@@ -336,7 +339,8 @@ describe('a flight through the bowl', () => {
     expect(lowest.over).toBeLessThan(70);
     expect(lowest.high).toBeLessThan(-10);
     expect(of('hit')).toHaveLength(0);
-    expect(s.charge).toBeLessThan(0.95);
+    // Under the plane one of the caps shines on it all the way out, and still it is not enough.
+    expect(s.charge).toBeLessThan(1);
   });
 
   it.each([1000, 2100])(
@@ -366,5 +370,43 @@ describe('a flight through the bowl', () => {
     // The rim is no springboard to the gate.
     expect(s.outcome).toBeNull();
     expect(speedOf(s)).toBeLessThan(250);
+  });
+});
+
+describe('the star that is fed harder', () => {
+  const furnace = makeBowl('furnace');
+  /** Levels out, holds on with the stick to one side for a while, climbs with the last of it and burns to the gate. */
+  const round = (aside: number, out: number, press = 2.3) => {
+    const s = momentum.createFlight(furnace, 0.8, { ...TUNING });
+    let low = Number.POSITIVE_INFINITY;
+    while (s.seconds < 8 && s.outcome === null) {
+      const t = s.seconds;
+      if (s.hold) low = Math.min(low, map.spotIn(furnace.whirlpool, s).wide - w.radius);
+      const hands: Hands = {
+        thrust: t >= 1.9,
+        pitch: (t >= 1.9 && t < 2.05) || (t >= out - 0.3 && t < out) ? 1 : 0,
+        sling: t >= press && t < out,
+        yaw: t >= press && t < 3.3 ? aside : 0,
+      };
+      momentum.stepFlight(s, { ...momentum.idle(), ...hands }, DT);
+    }
+    return { s, low };
+  };
+
+  it('opens its gate for a turn where its caps show, and not for the faster one under them', () => {
+    const rise = map.capsRiseAt(furnace.whirlpool);
+    const [deep, high] = [round(1, 3.6), round(-0.5, 3.78)];
+    expect(deep.low).toBeLessThan(rise - 20);
+    expect(high.low).toBeGreaterThan(rise + 10);
+    expect(deep.s.charge).toBeLessThan(1);
+    expect(deep.s.outcome).toBeNull();
+    expect(high.s.charge).toBeGreaterThan(1.1);
+    expect(high.s.outcome).toBe('arrived');
+  });
+
+  it('catches a ship whose pilot has pressed over the dome already', () => {
+    // At this moment the ship is inside the rim, and the curtains are still under it.
+    const { s } = round(0, 3.7, 2.3);
+    expect(s.slings).toBe(1);
   });
 });

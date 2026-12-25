@@ -22,6 +22,7 @@ import {
 } from '../flight/index';
 import { isThick, layerAt, slowedBy } from './bowl';
 import { gripGroove, needGas, roundBowl } from './catch';
+import { capLightAt } from './fed-star';
 import { gripStar, letGo, roundStar } from './hold';
 import { clearLine } from './line';
 import { addMoves, placeAt } from './orbit';
@@ -139,13 +140,19 @@ export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEven
 
 /** Charges the ship with the light that falls on it. */
 function gather(s: Visitor, dt: number): void {
-  const { gates, lamps, rocks } = s.leg;
+  const { gates, lamps, rocks, whirlpool } = s.leg;
   const star = gates.find((g) => g.light);
   if (!star && !lamps) return;
   s.folded = Math.max(0, s.folded - dt);
   if (s.folded > 0) s.light = 0;
   else if (lamps) s.light = lamps.reduce((sum, lamp) => sum + lampAt(lamp, s, rocks, s.t), 0);
   else s.light = lightAt(star!, s, rocks, s.t);
+  if (whirlpool && star?.light && s.folded <= 0) {
+    // The collector takes light of every kind, and that of the caps is X-rays.
+    const { at, rate } = star.light;
+    const face = at / whirlpool.radius;
+    s.light += rate * face * face * capLightAt(whirlpool, s);
+  }
   s.charge += s.light * dt;
 }
 

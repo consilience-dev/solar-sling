@@ -10,6 +10,7 @@ import {
   type Tell,
 } from '../flight/index';
 import { isInBowl, type Spot, spotIn } from './bowl';
+import { hazeAt, speedInHaze } from './fed-star';
 import { type Hold, letGo } from './hold';
 import type { Visitor, Whirlpool } from './types';
 
@@ -139,9 +140,14 @@ const isDiving = (s: Visitor, w: Whirlpool, { pass, rises }: Seen): boolean =>
 const canHold = (s: Visitor, w: Whirlpool, now: Seen): boolean =>
   now.speed >= s.tuning.slingLeast && isInGroove(w, now) && !isDiving(s, w, now);
 
-/** Whether a press waits here for the star: over the bowl, or just before it on the way in. */
+/** Whether a press waits here for the star: over the bowl, or just before it on the way in, also over its dome. */
 function isAtBowl(w: Whirlpool, now: Seen): boolean {
-  if (now.wide <= w.rim) return isInBowl(w, now);
+  const lifts = dot(now.way, w.normal) * now.speed;
+  if (now.wide <= w.rim)
+    return (
+      isInBowl(w, now) ||
+      (now.high * lifts < 0 && Math.abs(now.high) < Math.abs(lifts) * TUNING.early)
+    );
   const left = now.wide - w.rim;
   return now.rises < 0 && left < -now.rises * TUNING.early && now.pass < outermost(w);
 }
@@ -254,15 +260,16 @@ function lowestOf(w: Whirlpool, { speed, wide }: Seen, strength: number): number
   return null;
 }
 
-/** What the line takes of the speed for its push, cu/s²: its two legs plough the haze, and so does the knot. */
+/** What the line takes of the speed for its push, cu/s²: its two legs plough the haze, and so does the knot. `speed` is that through it. */
 export function slowsAt(w: Whirlpool, wide: number, speed: number, push: number): number {
   if (push <= 0) return 0;
   const { drag, wave, light, knot } = TUNING;
-  const millionths = w.haze * 1e6;
+  const haze = hazeAt(w, wide);
+  const millionths = haze * 1e6;
   const free = (wave * fieldAt(w, wide)) / Math.sqrt(millionths);
   const waves = light / Math.sqrt(1 + (light / free) * (light / free));
   const least = (knot.least * push) / (speed * speed * knot.wide * knot.wide);
-  return push * ((drag * speed) / waves + least / (2 * w.haze));
+  return push * ((drag * speed) / waves + least / (2 * haze));
 }
 
 /** What the star does to the way in this step, last of all pushes. */
@@ -321,7 +328,7 @@ export function roundBowl(
   hold.toward = [...toward];
   hold.bow = bowAt(w, wide);
   hold.amps = force / (TUNING.perAmp * fieldAt(w, wide) * Math.max(hold.bow, TUNING.shallow));
-  hold.slows = slowsAt(w, wide, speed, force);
+  hold.slows = slowsAt(w, wide, speedInHaze(w, now, [s.vx, s.vy, s.vz]), force);
   s.slingSeconds += dt;
   s.stickEases = TUNING.eases.wait + TUNING.eases.grows;
   const level = (back * force * high) / wide;

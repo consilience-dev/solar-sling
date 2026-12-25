@@ -10,7 +10,7 @@ import {
 } from '../core/views';
 // Brings in the sky and nebula layers. This file then puts its own view in place of today's.
 import '../cruise';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { type Departure, Join } from '../crossing/depart';
 import { cruiseLayerMakers } from '../cruise/layers';
 import { Marks } from '../cruise/marks';
@@ -63,7 +63,7 @@ import { SolidRings } from './solid-rings';
 import { drawnRocks, legFor, StandIn } from './stand-in';
 import { StarHold } from './star-hold';
 import { BoostTrail } from './trail';
-import { WhirlpoolView } from './whirlpool';
+import { shineOfCaps, WhirlpoolView } from './whirlpool';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
@@ -523,6 +523,7 @@ export function createFlightView(host: ViewHost): FlightView {
       trail.update(pose, curr.thrusting, camera.position, dt);
       ghosts.update(others, pose.position, camera, dt);
       const one = (star ?? parts.world)?.lightOn(pose.position);
+      if (one && leg.whirlpool) shineOfCaps(one, map.capLightAt(leg.whirlpool, curr));
       const shine = one ? [one] : parts.system?.lightsOn(pose.position);
       ship.update(curr, pose, camera, time, dt, shine, leg.gates.some(isLight));
       parts.whirlpool.update((curr as Partial<momentum.Flight>).isMired === true, dt);

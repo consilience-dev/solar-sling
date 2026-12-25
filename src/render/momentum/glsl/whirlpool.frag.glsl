@@ -4,6 +4,8 @@
 #include <noise>
 uniform float uTime;
 uniform float uOpen; // 1 while the ship is in the thick gas
+uniform float uCaps; // how bright the caps are
+uniform float uRise; // from here on out their light reaches the plane
 uniform vec4 uEdges; // of the star, of the groove, of the whirlpool: rim and end
 in vec3 vAt;
 in vec2 vPart;
@@ -93,9 +95,10 @@ void main() {
   outColor = vec4(mix(vec3(0.72, 0.42, 1.0), vec3(0.85, 0.8, 1.0), t) * 0.8 * veil, 0.2 * veil);
 #endif
 #ifdef CAPS
-  float across = 1.0 - vPart.y * vPart.y;
+  // The patch is brightest along its middle, and the column over it at its foot.
+  float across = vPart.x > 0.5 ? 0.75 * (1.0 - vPart.y) : 1.0 - vPart.y * vPart.y;
   float beads = 0.75 + 0.45 * snoise(vec3(cos(angle) * 12.0, sin(angle) * 12.0, 0.8 * uTime));
-  outColor = vec4(vec3(0.75, 0.7, 1.0) * 3.2 * across * across * beads, 0.0);
+  outColor = vec4(vec3(0.78, 0.6, 1.0) * 1.6 * uCaps * across * across * beads, 0.0);
 #endif
 #ifdef GROOVE
   float share = (r - uEdges.x) / (uEdges.y - uEdges.x);
@@ -115,7 +118,15 @@ void main() {
     light = (0.05 + 0.75 * line / (1.0 + 30.0 * px)) * smoothstep(1.02, 0.9, share);
     light *= smoothstep(20.0, 120.0, away);
   }
+  // The haze glows where the caps shine on it. Nearer to the star the limb hides them, and the edge of that shadow is a
+  // line. Seen flat along the plane there is more of the haze to see.
+  float lit = 0.0;
+  if (vPart.y < 0.5) {
+    float over = r - uRise;
+    lit = smoothstep(-1.0, 5.0, over) * (0.10 + 0.5 * exp(-max(over, 0.0) / 9.0)) * uEdges.x * uEdges.x / (r * r);
+    lit *= uCaps * 0.32 / max(abs(eye.y), 0.18) * smoothstep(10.0, 90.0, away) * smoothstep(1.02, 0.8, share);
+  }
   // Before the glow of the rim it needs a dark ground.
-  outColor = vec4(vec3(0.3, 0.95, 1.0) * 0.85 * light, vPart.y > 0.5 ? 0.45 : 0.0);
+  outColor = vec4(vec3(0.3, 0.95, 1.0) * 0.85 * light + vec3(0.7, 0.3, 1.0) * lit, vPart.y > 0.5 ? 0.45 : 0.0);
 #endif
 }

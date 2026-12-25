@@ -55,6 +55,8 @@ export const LIGHTHOUSE_AT = -2;
 export const PAIR_AT = -5;
 /** The test place for the true catch. Only its own page opens it. */
 export const BOWL_AT = -6;
+/** The same round a star that is fed harder. */
+export const FURNACE_AT = -7;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
 export const FIRST_RINGS = 1;
@@ -72,6 +74,7 @@ const APART: Readonly<Record<number, string>> = {
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
   [PAIR_AT]: 'pair',
   [BOWL_AT]: 'bowl',
+  [FURNACE_AT]: 'furnace',
 };
 
 /** Which flight of the lessons has a number, or undefined for any other course. */

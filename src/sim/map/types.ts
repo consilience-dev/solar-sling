@@ -162,9 +162,16 @@ export interface Whirlpool extends Point {
   outer: number;
   /** It is thinner than it is far from the star by this factor. */
   slim: number;
-  /** The density in its middle, and that of the haze in the bowl, kg/m³. */
+  /** The density in its middle, and that of the haze halfway across the bowl, kg/m³. */
   middle: number;
   haze: number;
+  /** The star turns once in so long, s, and the haze with it, by the right hand about the normal. */
+  spin: number;
+  /**
+   * Where the gas comes down: a bright ring round each pole, at this magnetic latitude, rad. Both together give off so many
+   * times the star's own light. `fedStar` works them out.
+   */
+  caps: { latitude: number; light: number };
 }
 
 export interface WorldMap {
