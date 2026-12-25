@@ -46,7 +46,7 @@ void addPiece(vec3 d, vec2 cloth, vec4 at, vec4 look, inout vec4 light, inout ve
     float silk = heap * (0.05 + PIECE_SILK * cloth.x * cloth.x * cloth.x * (0.2 + 1.4 * smoothstep(0.3, 0.7, cloth.y)));
     float near = exp(-3.5 * r * r);
     gas.x += look.w * silk * (1.3 - 1.0 * near);
-    gas.y += look.w * silk * (0.15 + 1.3 * near);
+    gas.y += look.w * silk * (0.02 + 1.4 * near);
     light.zw += look.w * 0.9 * silk * exp(-9.0 * r * r) * vec2(1.0, 1.4);
   }
 }
