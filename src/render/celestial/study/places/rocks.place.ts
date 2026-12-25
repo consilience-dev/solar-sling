@@ -1,4 +1,5 @@
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
+import { derive, makeRng } from '@/core/prng';
 import { createRocks, type FieldSpec, type Rocks, SHAPES } from '../../rocks';
 import { v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
@@ -12,16 +13,21 @@ const TUNING = {
   /** The camera's sway begins here, s, so that the first picture is the one that was liked. */
   start: 8,
   sway: 0.2,
+  /** A ring that goes past the star of the page, which is to the left (`look` turns the eye toward it, rad), through a belt of rocks. */
   belt: {
-    from: [0, 0, 0],
+    ...{ radius: 5000, middle: [-3200, 0, 1400], level: 260, from: 0 },
     /** m/s, and how the eye wanders about its way: how far, m, and how fast, rad/s. */
     speed: 95,
-    wander: { side: 9, over: 6, at: 0.23, tilt: 0.05 },
+    wander: { side: 9, over: 6, at: 0.23, tilt: 0.05, look: 0.22 },
     wide: 13,
     fov: 58,
     ship: [0, -3.4, -20],
+    /** Huge ones that the way goes close by: how many round the ring, their size, m, and how near their ground is. */
+    huge: { many: 26, size: [48, 96], near: [14, 60] },
   },
-  sun: { color: '#fff0dc', bright: 1.9, warmth: 5600, from: [-76, 64, 42] },
+  /** The ship's shadow. */
+  hull: { radius: 3.6, flat: 0.28 },
+  sun: { color: '#fff0dc', bright: 1.65, warmth: 5600, from: [-76, 64, 42] },
   back: { color: '#5b8dff', bright: 0.42, from: [74, -8, -84] },
   sky: { up: [0.012, 0.02, 0.046], down: [0.02, 0.012, 0.03] },
 } as const;
@@ -35,14 +41,22 @@ const COLORS = {
 const { large, rubble } = SHAPES;
 /** The rubble round every large rock. */
 const COMPANY = { many: 40, size: [0.015, 0.16], shapes: rubble } as const;
-const KINDS: FieldSpec['kinds'] = [
+const RUBBLE: FieldSpec['kinds'] = [
   { size: [0.08, 0.3], many: 1400, reach: 130, high: 70, shapes: rubble },
   { size: [0.3, 1.2], many: 1400, reach: 420, high: 130, shapes: rubble },
+];
+/** Round the rocks of the picture there is room, as in it. */
+const LOOSE: FieldSpec['kinds'] = [
+  ...RUBBLE,
   { size: [1.2, 5], many: 700, reach: 1300, high: 260, shapes: rubble },
-  {
-    ...{ size: [6, 26], many: 60, reach: 2200, high: 330, shapes: large },
-    company: COMPANY,
-  },
+  { size: [6, 26], many: 60, reach: 2200, high: 330, shapes: large, company: COMPANY },
+];
+const DENSE: FieldSpec['kinds'] = [
+  ...RUBBLE,
+  { size: [1.2, 5], many: 1500, reach: 1100, high: 200, shapes: rubble },
+  { size: [5, 14], many: 360, reach: 1200, high: 220, shapes: large },
+  { size: [14, 38], many: 440, reach: 2400, high: 260, shapes: large },
+  { size: [45, 110], many: 90, reach: 4800, high: 260, shapes: large },
 ];
 
 /** The light of the picture, for a view that looks along `facing`. */
@@ -58,17 +72,24 @@ function lightFor(facing: Quaternion) {
 }
 const rest = () => new Promise((go) => setTimeout(go));
 
-function shown(ctx: Kit['ctx'], rocks: Rocks, toSun: Vector3) {
+function shown(ctx: Kit['ctx'], rocks: Rocks, toSun: Vector3, ship: Vector3) {
+  const [at, up] = [new Vector3(), new Vector3()];
   return {
     ...{ system: { name: 'white-star', isSeen: true }, hasSun: true, hasSky: true },
     ...{ object: rocks.object, parts: [rocks.object] },
+    ship,
     light: {
       position: toSun.clone().multiplyScalar(1e4),
       color: new Color(TUNING.sun.color),
     },
-    update: ({ camera, time }) => rocks.update(camera, time, ctx.shared.uResolution.value.y),
+    update({ camera, time }) {
+      at.copy(ship).applyQuaternion(camera.quaternion).add(camera.position);
+      up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      rocks.setShip(at, up, TUNING.hull.radius, TUNING.hull.flat);
+      rocks.update(camera, time, ctx.shared.uResolution.value.y);
+    },
     prepare: () => rocks.prepare(),
-    setLevel() {},
+    setLevel: (now) => rocks.setLight(now === 'light'),
     dispose: () => rocks.dispose(),
   } satisfies Partial<Shown>;
 }
@@ -86,7 +107,7 @@ async function makeRocks({ ctx }: Kit): Promise<Shown> {
   const light = lightFor(facing);
   const rocks = await createRocks(ctx, {
     field: {
-      ...{ seed: 8, level: from.y, kinds: KINDS, company: COMPANY },
+      ...{ seed: 8, level: from.y, kinds: LOOSE, company: COMPANY },
       placed: [
         { at: at(15, -3.5, -52), size: 21, shape: 0 },
         { at: at(-52, 13, -125), size: 15, shape: 1 },
@@ -101,8 +122,8 @@ async function makeRocks({ ctx }: Kit): Promise<Shown> {
   const right = new Vector3(1, 0, 0).applyQuaternion(facing);
   const q = new Quaternion();
   return {
-    ...shown(ctx, rocks, light.toSun),
-    ...{ fov, ship: v3(TUNING.ship) },
+    ...shown(ctx, rocks, light.toSun, v3(TUNING.ship)),
+    fov,
     move(time, turn, camera) {
       const a = -sway * Math.sin((time - TUNING.start) * 0.11) + turn.x;
       camera.position
@@ -121,39 +142,60 @@ async function makeRocks({ ctx }: Kit): Promise<Shown> {
   };
 }
 
-/** A flight through the belt, past rocks of every size. */
+/** A flight through the belt, past rocks of every size, with the star to the left. */
 async function makeBelt({ ctx }: Kit): Promise<Shown> {
-  const { from, speed, wander, wide, fov, ship } = TUNING.belt;
-  const ahead = v3(TUNING.to).sub(v3(TUNING.eye)).setY(0).normalize();
-  const start = v3(TUNING.eye).add(v3(from));
-  const facing = new Quaternion().setFromUnitVectors(new Vector3(0, 0, -1), ahead);
-  const light = lightFor(facing);
+  const { radius, level, from, speed, wander, wide, fov, ship } = TUNING.belt;
+  const up = new Vector3(0, 1, 0);
+  const middle = new Vector3(...TUNING.belt.middle);
+  const facing = new Quaternion();
+  const face = (a: number) => facing.setFromAxisAngle(up, a);
+  const light = lightFor(face(from));
+  const rng = makeRng(derive(0, 'huge-rocks'));
+  const { huge } = TUNING.belt;
+  const placed = Array.from({ length: huge.many }, (_, i) => {
+    const size = rng.range(...huge.size);
+    const off = size + rng.range(...huge.near);
+    // To the right, above or below, and to the left only now and then, where the star is.
+    const lean = rng.range(-1.9, 1.9);
+    const at = new Vector3(radius + off * Math.cos(lean), level + off * Math.sin(lean), 0)
+      .applyAxisAngle(up, from + ((i + rng.range(0.35, 0.65)) / huge.many) * Math.PI * 2)
+      .add(middle);
+    return { at: [at.x, at.y, at.z] as const, size, shape: rng.int(0, large[1] - 1) };
+  });
   const rocks = await createRocks(ctx, {
     field: {
-      ...{ seed: 21, level: start.y, kinds: KINDS },
-      way: { from: [start.x, start.y, start.z], along: [ahead.x, ahead.y, ahead.z], wide },
+      placed,
+      company: COMPANY,
+      seed: 21,
+      level,
+      kinds: DENSE,
+      way: { middle: [middle.x, middle.z], radius, wide },
     },
     ...{ light, colors: COLORS, rest },
   });
-  const right = new Vector3(1, 0, 0).applyQuaternion(facing);
   const [q, side] = [new Quaternion(), new Vector3()];
-  const up = new Vector3(0, 1, 0);
+  const base = shown(ctx, rocks, light.toSun, v3(ship));
   return {
-    ...shown(ctx, rocks, light.toSun),
-    ...{ fov, ship: v3(ship) },
+    ...base,
+    fov,
     move(time, turn, camera) {
       const a = wander.at * time;
+      const round = from + (speed / radius) * time;
+      face(round);
+      const now = lightFor(facing);
+      rocks.setSun(now.toSun, now.toBack);
+      base.light.position.copy(now.toSun).multiplyScalar(1e4);
       camera.position
-        .copy(start)
-        .addScaledVector(ahead, speed * time)
-        .addScaledVector(right, wander.side * Math.sin(a))
-        .addScaledVector(up, wander.over * Math.sin(a * 1.31));
+        .set(radius + wander.side * Math.sin(a), level + wander.over * Math.sin(a * 1.31), 0)
+        .applyAxisAngle(up, round)
+        .add(middle);
+
       camera.up.copy(up);
       camera.quaternion
-        .setFromAxisAngle(up, turn.x - wander.tilt * Math.cos(a))
+        .setFromAxisAngle(up, turn.x + wander.tilt * Math.cos(a) + wander.look)
         .multiply(facing)
         .multiply(q.setFromAxisAngle(side.set(1, 0, 0), -turn.y))
-        .multiply(q.setFromAxisAngle(side.set(0, 0, 1), -wander.tilt * 2 * Math.cos(a)));
+        .multiply(q.setFromAxisAngle(side.set(0, 0, 1), wander.tilt * 2 * Math.cos(a)));
     },
   };
 }
