@@ -2,6 +2,7 @@ import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import type { FrameInfo, QualitySettings } from '@/contracts';
 import { type bodies, momentum } from '@/sim';
 import { createRenderer } from '../core/renderer';
+import type { RenderContext } from '../core/types';
 import {
   type CruiseSceneView,
   registerCruiseView,
@@ -10,7 +11,7 @@ import {
 } from '../core/views';
 // Brings in the sky and nebula layers.
 import '../cruise';
-import { cruiseLayerMakers } from '../cruise/layers';
+import { type CruiseLayer, cruiseLayerMakers } from '../cruise/layers';
 import { CruiseMotes } from '../cruise/motes';
 import { createPose } from '../cruise/pose';
 import { attitudeOf, createFlightPose } from '../momentum/pose';
@@ -40,6 +41,9 @@ export interface Spot {
 }
 
 export interface Stage extends SceneSource {
+  readonly ctx: RenderContext;
+  /** The painted sky. */
+  readonly layers: readonly CruiseLayer[];
   /** Fetches what a system needs, and then shows it in place of the last one. */
   setSystem(system: bodies.BodySystem): Promise<void>;
   readonly system: SystemView | null;
@@ -75,6 +79,8 @@ export function createStage({ ctx, post, aspect }: ViewHost): Stage {
   let wanted = 0;
 
   return {
+    ctx,
+    layers,
     scene,
     camera,
     get system() {
