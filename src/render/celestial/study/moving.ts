@@ -151,6 +151,8 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     }
     made.setLevel(level);
     shown = made;
+    // Where the ship hangs and the camera goes round, a trail would show the way of the camera.
+    hull.wake.object.visible = !!made.isStraight;
     scene.add(made.object);
     if (made.double) scene.add(made.double);
     mirrored.clear();

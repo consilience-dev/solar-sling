@@ -21,6 +21,8 @@ const TUNING = {
   lean: [0.2, 0.62],
   /** Light of a galaxy far away and of the one that a place is about. */
   gain: { far: 0.5, whole: 1 },
+  /** Size of the galaxy that a place is about, as a share of its subject: small and sharp reads as immense and far away. 1 is the large one. */
+  immense: 1 / 3,
 } as const;
 
 /** What stands in the sky at one end of a leg, finer than the painted sky can hold. */
@@ -68,7 +70,9 @@ export function subjectsOf(place: SkyPlace | undefined, look: PlaceLook): Subjec
   const hasWhole = look.heroLook.x === TUNING.spiral;
   // Flattening is how much wider than high it is seen: the same as how far its axis leans away from us.
   if (hasWhole)
-    galaxies.push(galaxyAt(at, size, 1 / look.heroLook.w, look.heroLook.z, TUNING.gain.whole));
+    galaxies.push(
+      galaxyAt(at, size * TUNING.immense, 1 / look.heroLook.w, look.heroLook.z, TUNING.gain.whole),
+    );
   let nebula: NebulaLook | null = null;
   if (place && (place.kind === 'nebula' || place.kind === 'remnant')) {
     const kind: NebulaKind = place.kind === 'nebula' ? 'cloud' : 'ring';
