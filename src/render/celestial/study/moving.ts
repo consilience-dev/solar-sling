@@ -9,6 +9,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import type { QualitySettings } from '@/contracts';
 import { defaultQuality } from '../../core/quality';
 import { DressedHull } from '../../momentum/dressed';
 import { SHAPES } from '../../ship/study/shapes';
@@ -32,6 +33,13 @@ const TUNING = {
 
 export type { Level };
 
+const FULL = defaultQuality('high');
+/** What the speed test calls these, and the quality without them. */
+const LESS: Record<string, QualitySettings> = {
+  filter: { ...FULL, painterly: false },
+  'high quality': defaultQuality('medium'),
+};
+
 /** Lets the page draw itself, between two long sums. */
 const rest = () => new Promise((go) => setTimeout(go));
 
@@ -42,7 +50,7 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
-  const { game, stage } = await openStage(canvas, defaultQuality('high'), renderer);
+  const { game, stage } = await openStage(canvas, FULL, renderer);
   const { scene, camera } = stage as unknown as { scene: Scene; camera: PerspectiveCamera };
   const clock = value(0);
   const kit: Kit = { renderer, ctx: stage.ctx, volume: borrowVolume(), clock };
@@ -216,6 +224,11 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
         hasNoSky = false;
       };
     }
+    const quality = LESS[what];
+    if (quality) {
+      game.setQuality(quality);
+      return () => game.setQuality(FULL);
+    }
     return shown!.without![what]!();
   }
 
@@ -224,10 +237,11 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     draw,
     steady,
     without,
-    /** What `without` can leave out here, besides all of the place, the ship and the sky. */
+    /** What `without` can leave out here, besides all of the place. */
     get pieces() {
       return Object.keys(shown?.without ?? {});
     },
+    shared: ['ship', 'sky', ...Object.keys(LESS)],
     get place() {
       return place;
     },
