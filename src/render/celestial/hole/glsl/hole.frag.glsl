@@ -8,6 +8,7 @@ uniform vec3 uEye;          // from the hole, local axes, horizon radii
 uniform float uFarthest;    // the largest b there is from here
 uniform float uTurn;        // 1 or -1: which way the gas goes round
 uniform float uPixel;       // size of a pixel, rad
+uniform vec3 uRing;         // light that went round the hole more than once
 uniform vec2 uReach;        // the bending fades out between these angles from the hole, rad
 #ifdef HIDES
 uniform float uRadius;      // of the horizon, in the lengths of the scene
@@ -62,6 +63,9 @@ void main() {
   Path path = pathOf(b, atan(facing, sine));
   float end = endOf(path);
 
+  vec3 light = vec3(0.0);
+  float through = 1.0;
+#ifdef GAS
   // The planes of the ray and of the disc meet in a line. The ray goes through it once each half turn.
   float tilt = length(vec2(gE1.z, gE2.z));
   float first = atan(-gE1.z, gE2.z);
@@ -69,26 +73,29 @@ void main() {
   // Seen edge on, gas is only as sharp as the pixel is there. The second picture of it is squeezed besides.
   float r1 = 1.0 / max(along(path, first), 0.03), r2 = 1.0 / max(along(path, first + PI), 0.03);
   float foot1 = min(0.5 * fwidth(r1), 3.0), foot2 = min(0.5 * fwidth(r2), 3.0);
-  vec3 light = vec3(0.0);
-  float through = 1.0;
   meetJet(path, first - 0.5 * PI, end, light, through);
   crossDisc(path, first, tilt, end, foot1, PIECES, light, through);
-#ifdef HIDES
-  // Thick gas and the dark disc hide what is farther away than they are. The bent sky lies behind everything.
-  float hit = through < 0.5 ? length(placeAt(path, first) - uEye) : isLost(path) ? away : 0.0;
-  vec4 at = uToClip * vec4(cameraPosition + apparent * hit * uRadius, 1.0);
-  gl_FragDepth = hit > 0.0 && at.w > 0.0 ? clamp(0.5 + 0.5 * at.z / at.w, 0.0, 1.0) : 1.0;
-#endif
+  float thick = through < 0.5 ? length(placeAt(path, first) - uEye) : 0.0;
   meetJet(path, first + 0.5 * PI, end, light, through);
   crossDisc(path, first + PI, tilt, end, foot2, PIECES / 2, light, through);
   meetJet(path, first + 1.5 * PI, end, light, through);
 
+#else
+  const float thick = 0.0;
+#endif
+#ifdef HIDES
+  // Thick gas and the dark disc hide what is farther away than they are. The bent sky lies behind everything.
+  float hit = thick > 0.0 ? thick : isLost(path) ? away : 0.0;
+  vec4 at = uToClip * vec4(cameraPosition + apparent * hit * uRadius, 1.0);
+  gl_FragDepth = hit > 0.0 && at.w > 0.0 ? clamp(0.5 + 0.5 * at.z / at.w, 0.0, 1.0) : 1.0;
+#endif
+
   // Light that went round more than once lies in a hair-thin ring at the edge of the shadow.
   float px = max(uFarthest * uPixel, 1e-5);
   float width = max(0.012, 0.8 * px);
-  float off = (b - SHADOW - 0.4 * width) / width;
   float ahead = step(0.0, facing);
-  light += ahead * through * uIn * 0.9 * exp(-off * off) * min(1.0, 0.02 / width);
+  float off = (b - SHADOW - 0.4 * width) / width;
+  light += ahead * through * uRing * exp(-off * off) * min(1.0, 0.02 / width);
 
   float open = mix(1.0, smoothstep(-0.7, 0.7, (b - SHADOW) / px), ahead);
   if (through * open > 0.002) {
