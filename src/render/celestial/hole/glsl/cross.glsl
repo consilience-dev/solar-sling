@@ -24,9 +24,10 @@ void crossHalo(Path path, float middle, float tilt, float end, inout vec3 light,
   vec2 inside = insideOf(path);
   float a = max(middle - half1, inside.x), b = min(min(middle + half1, inside.y), end - 1e-3);
   if (b <= a) return;
-  vec3 p = placeAt(path, a);
+  vec3 p = placeAt(path, a), last = placeAt(path, b);
+  if (min(length(p.xy), length(last.xy)) > 1.15 * uGas.y) return;
   for (int i = 1; i <= COARSE; i++) {
-    vec3 q = placeAt(path, a + (b - a) * float(i) / float(COARSE));
+    vec3 q = i == COARSE ? last : placeAt(path, a + (b - a) * float(i) / float(COARSE));
     vec3 m = 0.5 * (p + q);
     float r = length(m.xy), tall = TALLER * (uGas.z * r + 0.012);
     vec2 h = vec2(p.z, q.z) / tall;
