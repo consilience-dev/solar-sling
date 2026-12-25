@@ -59,7 +59,8 @@ const shot = (name: string, look: RockLook): ShotDef => ({
       const r = rock(`${name}-${seed}`, fine, look);
       r.scale.setScalar(size);
       r.position.copy(place);
-      r.rotation.set(size, size * 2, 1);
+      // The ends of the ball, where its net is drawn together, stay out of sight above and below.
+      r.rotation.set(0.25, size * 2, 0.2);
       view.dress(r, sky, TUNING.mirrors);
       scene.add(r);
     }

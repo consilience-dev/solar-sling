@@ -15,6 +15,7 @@ import {
 import { arches } from '../../ship/study/lens';
 import { SHAPES } from '../../ship/study/shapes';
 import type { ShotDef } from '../../shots/types';
+import noise from './noise.glsl?raw';
 import starFrag from './star.frag.glsl?raw';
 import { openView } from './view';
 
@@ -85,7 +86,7 @@ const shot = (name: string, way: Way): ShotDef => ({
         ...{ blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
         vertexShader:
           'out vec2 vAt; void main() { vAt = position.xy; gl_Position = vec4(position.xy, 0.99999, 1.0); }',
-        fragmentShader: starFrag,
+        fragmentShader: starFrag.replace('#include <study_noise>', noise),
         uniforms: {
           uEye: value(AT.eye),
           uUnproject: value(turned.multiply(camera.projectionMatrixInverse)),
