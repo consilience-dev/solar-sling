@@ -86,9 +86,9 @@ export async function openMoving(canvas: HTMLCanvasElement, places: readonly Pla
     at.copy(shown.ship);
     at.y += 0.18 * Math.sin(time * 0.8);
     at.applyQuaternion(facing).add(home);
-    lean.setFromAxisAngle(up, -0.55 + 0.12 * sway);
+    lean.setFromAxisAngle(up, shown.isStraight ? 0.05 * sway : -0.55 + 0.12 * sway);
     tilt.copy(facing).multiply(lean);
-    lean.setFromAxisAngle(back, -0.25 + 0.2 * sway);
+    lean.setFromAxisAngle(back, shown.isStraight ? 0.12 * sway : -0.25 + 0.2 * sway);
     tilt.multiply(lean);
     const light = shown.light && { ...shown.light, intensity: 1, radius: 1 };
     hull.update(at, tilt, false, time, dt, light);
