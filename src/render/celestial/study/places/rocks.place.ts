@@ -1,6 +1,7 @@
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { createRocks, type FieldSpec, type Rocks, SHAPES } from '../../rocks';
+import { createRocks, type FieldSpec, GROUND, groundShape, type Rocks, SHAPES } from '../../rocks';
+import { heightAt } from '../../rocks/shape';
 import { v3 } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
@@ -24,6 +25,18 @@ const TUNING = {
     ship: [0, -3.4, -20],
     /** Huge ones that the way goes close by: how many round the ring, their size, m, and how near their ground is. */
     huge: { many: 26, size: [48, 96], near: [14, 60] },
+  },
+  /**
+   * Over the ground of a huge one. The way is a ring round the line to the sun, so that the sun stands at the same
+   * height all the way round, to one side, and shadows are always long.
+   */
+  skim: {
+    ...{ size: 900, away: 4300, sun: 0.42, speed: 62, over: 20, fov: 62, ship: [0, -2.6, -19] },
+    /** The way goes over the highest ground in so many metres before and behind, and is then smoothed. */
+    smooth: 50,
+    points: 1440,
+    /** Boulders: how many, their size, m, how wide the band is, rad, and how deep they are in the ground. */
+    boulders: { many: 14000, size: [0.25, 5], band: 0.2, sunk: 0.4 },
   },
   /** The ship's shadow. */
   hull: { radius: 3.6, flat: 0.28 },
@@ -58,6 +71,11 @@ const DENSE: FieldSpec['kinds'] = [
   { size: [5, 14], many: 360, reach: 1200, high: 220, shapes: large },
   { size: [14, 38], many: 440, reach: 2400, high: 260, shapes: large },
   { size: [45, 110], many: 90, reach: 4800, high: 260, shapes: large },
+];
+
+/** In the sky of the huge one, well off its ground. */
+const SKY_KINDS: FieldSpec['kinds'] = [
+  { size: [14, 38], many: 160, reach: 2400, high: 1200, shapes: large },
 ];
 
 /** The light of the picture, for a view that looks along `facing`. */
@@ -201,7 +219,98 @@ async function makeBelt({ ctx }: Kit): Promise<Shown> {
   };
 }
 
+/** Skims the ground of a rock that is nearly two kilometres across. */
+async function makeSkim({ ctx }: Kit): Promise<Shown> {
+  const { size, away, sun, speed, over, fov, ship, smooth, points, boulders } = TUNING.skim;
+  const shape = groundShape();
+  const toSun = new Vector3(0.55, 0.32, 0.77).normalize();
+  const [across, along] = [new Vector3(), new Vector3()];
+  across.set(0, 1, 0).cross(toSun).normalize();
+  along.crossVectors(toSun, across);
+  /** The way up at a place: an angle along the ring, and one toward the sun. */
+  const upAt = (a: number, toward: number, out = new Vector3()) =>
+    out
+      .set(0, 0, 0)
+      .addScaledVector(across, Math.cos(a) * Math.cos(toward))
+      .addScaledVector(along, Math.sin(a) * Math.cos(toward))
+      .addScaledVector(toSun, Math.sin(toward));
+  const stretch = new Vector3(...shape.stretch);
+  /** The ground under a way up, for a rock of size 1. The rock is stretched, so the way is bent back first. */
+  const groundAt = (up: Vector3) => {
+    const way = up.clone().divide(stretch).normalize();
+    const own = [way.x, way.y, way.z] as const;
+    return way.multiplyScalar(heightAt(shape, own)).multiply(stretch);
+  };
+  const turns = 2 * Math.PI;
+  const step = turns / points;
+  const reach = Math.ceil(smooth / (size * Math.cos(sun) * step));
+  const round = (i: number) => ((i % points) + points) % points;
+  const near = (list: number[], i: number) =>
+    Array.from({ length: 2 * reach + 1 }, (_, k) => list[round(i + k - reach)]!);
+  const ground = Array.from({ length: points }, (_, i) => groundAt(upAt(i * step, sun)).length());
+  const highest = ground.map((_, i) => Math.max(...near(ground, i)));
+  const mean = (list: number[]) =>
+    list.map((_, i) => near(list, i).reduce((a, b) => a + b, 0) / (2 * reach + 1));
+  const height = mean(mean(highest)).map((h) => h * size + over);
+  const heightOf = (a: number) => {
+    const t = a / step;
+    const i = Math.floor(t);
+    const k = t - i;
+    // Through four points, so that the way has no corners.
+    const [p, q, r, s] = [-1, 0, 1, 2].map((d) => height[round(i + d)]!) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    return q + 0.5 * k * (r - p + k * (2 * p - 5 * q + 4 * r - s + k * (3 * (q - r) + s - p)));
+  };
+  const rng = makeRng(derive(0, 'boulders'));
+  const at = Array.from({ length: boulders.many }, () => {
+    const up = upAt(rng.range(0, turns), sun + rng.normal() * 0.5 * boulders.band);
+    const p = groundAt(up);
+    return [p.x, p.y, p.z] as const;
+  });
+  await rest();
+  const middle = toSun.clone().multiplyScalar(-away);
+  const light = lightFor(new Quaternion());
+  light.toSun.copy(toSun);
+  light.toBack.copy(toSun).multiplyScalar(-1).addScaledVector(along, 0.6);
+  light.back.multiplyScalar(0.45);
+  const rocks = await createRocks(ctx, {
+    field: {
+      ...{ seed: 5, level: middle.y, kinds: SKY_KINDS },
+      placed: [{ at: [middle.x, middle.y, middle.z], size, shape: GROUND, isStill: true }],
+      strewn: { at, size: boulders.size, shapes: rubble, sunk: boulders.sunk },
+    },
+    ...{ light, colors: COLORS, rest, hasGround: true },
+  });
+  const [up, next, nose, side] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+  const [frame, q] = [new Matrix4(), new Quaternion()];
+  const pace = speed / (size * Math.cos(sun));
+  return {
+    ...shown(ctx, rocks, light.toSun, new Vector3(...ship)),
+    fov,
+    move(time, turn, camera) {
+      const a = pace * time;
+      upAt(a, sun, up);
+      camera.position.copy(up).multiplyScalar(heightOf(a)).add(middle);
+      upAt(a + 0.02, sun, next)
+        .multiplyScalar(heightOf(a + 0.02))
+        .add(middle);
+      nose.copy(next).sub(camera.position).normalize();
+      camera.up.copy(up);
+      side.set(0, 0, 0);
+      camera.quaternion
+        .setFromRotationMatrix(frame.lookAt(side, nose, up))
+        .multiply(q.setFromAxisAngle(side.set(0, 1, 0), turn.x))
+        .multiply(q.setFromAxisAngle(side.set(1, 0, 0), -turn.y - 0.2));
+    },
+  };
+}
+
 export default [
   { id: 'rocks', name: 'Asteroids', order: 0, make: makeRocks },
+  { id: 'skim', name: 'Skim a giant rock', order: 0.6, make: makeSkim },
   { id: 'belt', name: 'Fly the asteroids', order: 0.5, make: makeBelt },
 ] satisfies PlaceDef[];

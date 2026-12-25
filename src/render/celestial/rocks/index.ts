@@ -11,6 +11,7 @@ import {
   Matrix4,
   NearestFilter,
   type PerspectiveCamera,
+  Quaternion,
   RGBAFormat,
   Scene,
   ShaderMaterial,
@@ -19,6 +20,7 @@ import {
   Vector4,
   type WebGLRenderTarget,
 } from 'three';
+import { BAKE_ORDER } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import { bakeRocks, bakeStone, type RockPictures } from './bake';
 import { Crowd } from './crowd';
@@ -31,9 +33,10 @@ import rockShadow from './glsl/rock-shadow.glsl?raw';
 import rockShapeGlsl from './glsl/rock-shape.glsl?raw';
 import shadeFrag from './glsl/shade.frag.glsl?raw';
 import shadeVert from './glsl/shade.vert.glsl?raw';
+import { Ground, PATCH } from './ground';
 import { type Fineness, finenessOf, levelsOf, net } from './nets';
 import { ShadeBoxes } from './shadows';
-import { rockShape } from './shape';
+import { type RockShape, rockShape } from './shape';
 
 export type { FieldSpec } from './field';
 
@@ -45,6 +48,12 @@ const TUNING = {
     { shapes: 3, size: 1024, fine: 256, craters: 230 },
     { shapes: 4, size: 256, fine: 32, craters: 30 },
   ],
+  /** The one rock that is so large that it is ground, if a field has it: its net is cut into squares. */
+  ground: { shapes: 1, size: 1024, fine: 1024, craters: 1600 },
+  /** A side of a square of its finest net, px. */
+  groundSide: { drawn: 11, light: 18 },
+  /** The same in its shadow, which has all of the ground, seen or not. */
+  groundShade: 26,
   /** A side of a square of a net, in pixels: in the picture and in the shadows. */
   /**
    * The finest net in the shadows. A rock shades itself by its pictures, so only its outline counts there. It is drawn
@@ -57,9 +66,17 @@ const TUNING = {
   row: 512,
   shade: 2048,
   stone: {
-    ...{ SOFT: '0.035', LIFT: '1.6', DUSTY: '0.45', BOUNCE: '0.05', GREY: '0.25', SHRINK: '0.025' },
+    ...{
+      SOFT: '0.035',
+      LIFT: '1.6',
+      DUSTY: '0.45',
+      BOUNCE: '0.05',
+      GREY: '0.25',
+      SHRINK: '0.025',
+      SHRINK_GROUND: '0.004',
+    },
     /** The grain: how steep it is, and how many pieces of it there are along a metre, for each of three sizes. */
-    ...{ COARSE: '0.55', MIDDLE: '0.5', FINE: '0.45' },
+    ...{ COARSE: '0.55', COARSE_GROUND: '0.36', MIDDLE: '0.5', FINE: '0.45' },
     PER_METRE: 'vec3(0.115, 0.53, 2.7)',
   },
 } as const;
@@ -69,6 +86,11 @@ export const SHAPES = {
   large: [0, TUNING.sets[0].shapes],
   rubble: [TUNING.sets[0].shapes, TUNING.sets[1].shapes],
 } as const;
+
+/** The shape of the rock that is ground. */
+export const GROUND = TUNING.sets.reduce((n, { shapes }) => n + shapes, 0);
+export const groundShape = (): RockShape =>
+  rockShape(`stone-${GROUND}`, TUNING.ground.craters, 'ground');
 
 export interface RockLight {
   /** The way to the sun, and its light on a surface that faces it. */
@@ -90,6 +112,8 @@ export interface RockColors {
 
 export interface RocksSpec {
   field: FieldSpec;
+  /** The first placed rock has the shape GROUND, and the eye comes close to it. */
+  hasGround?: boolean;
   light: RockLight;
   colors: RockColors;
   /** Called between parts of the work of making it, so that frames can be drawn. */
@@ -102,8 +126,9 @@ interface RockSet {
   fine: number;
   pictures: RockPictures;
   nets: BufferGeometry[];
-  seen: Crowd;
-  shade: { crowd: Crowd; scene: Scene }[];
+  seen: Crowd | null;
+  ground: Ground | null;
+  shade: { crowd: Crowd | null; ground: Ground | null; scene: Scene }[];
 }
 
 export interface Rocks {
@@ -168,63 +193,92 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     return Math.max(1, n);
   };
 
+  const eye = new Vector3();
+  const all = spec.hasGround ? [...sets, TUNING.ground] : sets;
   const made: RockSet[] = [];
   let first = 0;
-  for (const { shapes, size: texels, fine, craters } of sets) {
+  for (const { shapes, size: texels, fine, craters } of all) {
+    const isGround = first === GROUND;
     const forms = Array.from({ length: shapes }, (_, i) =>
-      rockShape(`stone-${first + i}`, craters),
+      rockShape(`stone-${first + i}`, craters, isGround ? 'ground' : 'whole'),
     );
     const work = bakeRocks(renderer, ctx.glsl, { shapes: forms, size: texels, fine });
-    let step = work.next();
-    while (!step.done) {
+    let pictures: RockPictures | null = null;
+    const bake = ctx.bakes.add({
+      ...{ name: 'rocks', order: BAKE_ORDER.near, ms: 2 },
+      slice() {
+        const step = work.next();
+        if (step.done) pictures = step.value;
+        return !step.done;
+      },
+    });
+    while (!pictures) {
+      bake.want();
       await spec.rest?.();
-      step = work.next();
     }
-    const pictures = step.value;
-    const nets = Array.from({ length: levelsOf(fine) }, (_, l) => net(fine >> l));
-    const defines = { ROW: row, SHAPES: shapes, ...stone };
+    const { corners, normals, tints, highA, highB, share } = pictures as RockPictures;
+    const nets = isGround ? [] : Array.from({ length: levelsOf(fine) }, (_, l) => net(fine >> l));
+    const square = isGround ? net(PATCH, 1) : null;
+    const defines = {
+      ...{ ROW: row, SHAPES: shapes, ...stone },
+      ...(isGround && { GROUND: '', SHRINK: stone.SHRINK_GROUND, COARSE: stone.COARSE_GROUND }),
+    };
     const place = {
-      ...{ uCorners: value(pictures.corners), uRocks: value(places), uStep: value(1) },
+      ...{ uCorners: value(corners), uRocks: value(places), uStep: value(1) },
       ...{ uFine: value(fine), uFirst: value(first) },
       uStretch: value(forms.map((f) => new Vector3(...f.stretch))),
     };
     const most = mostOf(first, shapes);
-    const seen = new Crowd(
-      nets,
-      new ShaderMaterial({
-        ...{ glslVersion: GLSL3, defines },
-        vertexShader: ctx.glsl(rockVert),
-        fragmentShader: ctx.glsl(rockFrag),
-        uniforms: {
-          ...{ ...ctx.shared, ...place, ...shadeUniforms },
-          ...{ uNormals: value(pictures.normals), uTints: value(pictures.tints) },
-          ...{ uHighA: value(pictures.highA), uHighB: value(pictures.highB) },
-          ...{ uGrain: value(grain.texture), uShare: value(pictures.share), uFinest },
-          ...{ uLow: value(colors.low), uHigh: value(colors.high), uDust: value(colors.dust) },
-          ...{ uSunWay: value(boxes.toSun), uSun: value(light.sun), uSunK: value(light.sunK) },
-          ...{ uBackWay: value(toBack), uBack: value(light.back) },
-          ...{ uSkyUp: value(light.skyUp), uSkyDown: value(light.skyDown) },
-        },
-      }),
-      most,
-      object,
-    );
+    const stoneMaterial = new ShaderMaterial({
+      ...{ glslVersion: GLSL3, defines },
+      vertexShader: ctx.glsl(rockVert),
+      fragmentShader: ctx.glsl(rockFrag),
+      uniforms: {
+        ...{ ...ctx.shared, ...place, ...shadeUniforms },
+        ...{ uNormals: value(normals), uTints: value(tints) },
+        ...{ uHighA: value(highA), uHighB: value(highB) },
+        ...{ uGrain: value(grain.texture), uShare: value(share), uFinest },
+        ...{ uLow: value(colors.low), uHigh: value(colors.high), uDust: value(colors.dust) },
+        ...{ uSunWay: value(boxes.toSun), uSun: value(light.sun), uSunK: value(light.sunK) },
+        ...{ uBackWay: value(toBack), uBack: value(light.back) },
+        ...{ uSkyUp: value(light.skyUp), uSkyDown: value(light.skyDown), uReach: value(1) },
+        uEye: value(eye),
+      },
+    });
+    const seen = isGround ? null : new Crowd(nets, stoneMaterial, most, object);
+    const ground = square && new Ground(square, stoneMaterial, forms[0]!, fine, object);
     const shade = boxes.boxes.map(({ view }) => {
       const scene = new Scene();
       const material = new ShaderMaterial({
         ...{ glslVersion: GLSL3, defines, colorWrite: false },
         vertexShader: ctx.glsl(shadeVert),
         fragmentShader: shadeFrag,
-        uniforms: { ...place, uSunView: value(view) },
+        uniforms: { ...place, uSunView: value(view), uReach: value(1), uEye: value(eye) },
       });
-      return { crowd: new Crowd(nets, material, most, scene), scene };
+      return {
+        crowd: isGround ? null : new Crowd(nets, material, most, scene),
+        ground: square && new Ground(square, material, forms[0]!, fine, scene),
+        scene,
+      };
     });
-    made.push({ first, shapes, fine, pictures, nets, seen, shade });
+    made.push({
+      first,
+      shapes,
+      fine,
+      pictures,
+      nets: square ? [square] : nets,
+      seen,
+      ground,
+      shade,
+    });
     first += shapes;
   }
 
-  const [eye, nose, ball] = [new Vector3(), new Vector3(), new Sphere()];
+  const [nose, ball] = [new Vector3(), new Sphere()];
   const [cone, clip] = [new Frustum(), new Matrix4()];
+  const place = { at: new Vector3(), size: 1, turn: new Quaternion() };
+  let isLighter = false;
+  const inPicture = (b: Sphere) => cone.intersectsSphere(b);
   const need: Fineness = { level: 0, on: 0 };
 
   const shadeNeed = (texels: number, fine: number): Fineness => {
@@ -251,8 +305,10 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
       places.needsUpdate = true;
       const perRadian = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
       for (const set of made) {
-        set.seen.clear();
-        for (const [b, { crowd }] of set.shade.entries()) if (boxes.boxes[b]!.isDue) crowd.clear();
+        set.seen?.clear();
+        set.ground?.clear();
+        for (const [b, { crowd, ground }] of set.shade.entries())
+          if (boxes.boxes[b]!.isDue) (crowd ?? ground)!.clear();
       }
       for (let i = 0, o = 0; i < field.count; i++, o += PER_ROCK) {
         const r = data[o + 3]!;
@@ -264,18 +320,30 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
         ball.radius = r * 1.6;
         const off = Math.max(ball.center.distanceTo(eye) - r, r * 0.1);
         const across = (r * perRadian) / off;
-        if (across >= least.picture && (!isSlow || cone.intersectsSphere(ball)))
-          set.seen.add(i, finenessOf(across, side.picture, set.fine, need));
+        if (set.ground) {
+          place.at.set(x, y, z);
+          place.size = r;
+          place.turn.set(data[o + 4]!, data[o + 5]!, data[o + 6]!, data[o + 7]!);
+          const px = isLighter ? TUNING.groundSide.light : TUNING.groundSide.drawn;
+          set.ground.add(i, place, eye, perRadian, px, isSlow ? inPicture : null);
+        } else if (across >= least.picture && (!isSlow || cone.intersectsSphere(ball)))
+          set.seen?.add(i, finenessOf(across, side.picture, set.fine, need));
         for (const [b, box] of boxes.boxes.entries()) {
           if (!box.isDue) continue;
           const texels = r / box.texel;
           if (texels < least.shade || !boxes.touches(box, x, y, z, ball.radius)) continue;
-          set.shade[b]!.crowd.add(i, shadeNeed(texels, set.fine));
+          const { crowd, ground } = set.shade[b]!;
+          crowd?.add(i, shadeNeed(texels, set.fine));
+          const inBox = ({ center: c, radius }: Sphere) =>
+            boxes.touches(box, c.x, c.y, c.z, radius);
+          ground?.add(i, place, eye, perRadian, TUNING.groundShade, inBox);
         }
       }
       for (const set of made) {
-        set.seen.finish();
-        for (const [b, { crowd }] of set.shade.entries()) if (boxes.boxes[b]!.isDue) crowd.finish();
+        set.seen?.finish();
+        set.ground?.finish();
+        for (const [b, { crowd, ground }] of set.shade.entries())
+          if (boxes.boxes[b]!.isDue) (crowd ?? ground)!.finish();
       }
     },
     setSun(toSun, away) {
@@ -283,6 +351,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
       toBack.copy(away).normalize();
     },
     setLight(isLight) {
+      isLighter = isLight;
       side = isLight ? TUNING.side.light : TUNING.side.drawn;
       uFinest.value = isLight ? 0 : 1;
     },
@@ -305,17 +374,18 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     },
     stats: () => ({
       rocks: field.count,
-      triangles: made.reduce((n, s) => n + s.seen.triangles, 0),
+      triangles: made.reduce((n, s) => n + (s.seen ?? s.ground)!.triangles, 0),
       shadeTriangles: made.reduce(
-        (n, s) => n + s.shade.reduce((m, { crowd }) => m + crowd.triangles, 0),
+        (n, s) => n + s.shade.reduce((m, { crowd, ground }) => m + (crowd ?? ground)!.triangles, 0),
         0,
       ),
     }),
     dispose() {
-      for (const { pictures, nets, seen, shade } of made) {
+      for (const { pictures, nets, seen, ground, shade } of made) {
         pictures.dispose();
-        seen.dispose();
-        for (const { crowd } of shade) crowd.dispose();
+        seen?.dispose();
+        ground?.dispose();
+        for (const { crowd, ground } of shade) (crowd ?? ground)!.dispose();
         for (const one of nets) one.dispose();
       }
       boxes.dispose();

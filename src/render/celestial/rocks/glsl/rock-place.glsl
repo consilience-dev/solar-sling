@@ -8,6 +8,11 @@ uniform vec3 uStretch[SHAPES];
 uniform int uFirst;             // number of the first of these shapes
 uniform int uStep;              // corners of the finest net for each one of this net
 uniform float uFine;            // parts of the finest net along a face
+#ifdef GROUND
+in vec4 aSquare;                // a piece of a face: which one, its corner, and corners of the finest net for each one
+uniform float uReach;           // how far the finest net goes, m
+uniform vec3 uEye;
+#endif
 in vec2 aRock;                  // which rock, and how far on the way to the next coarser net it is
 struct Corner { vec3 own; vec3 world; vec2 at; int layer; int shape; vec4 place; vec4 turn; vec2 more; };
 
@@ -24,16 +29,26 @@ Corner corner() {
   vec4 more = texelFetch(uRocks, t + ivec2(2, 0), 0);
   o.shape = int(more.x) - uFirst;
   o.more = more.yz;
-  int face = int(position.z);
-  o.layer = o.shape * 6 + face;
-  ivec2 c = ivec2(position.xy), odd = c & 1;
   vec3 stretch = uStretch[o.shape];
-  o.own = cornerAt(c * uStep, o.layer, face, stretch);
-  if (aRock.y > 0.0 && odd != ivec2(0)) {
-    vec3 on = 0.5 * (cornerAt((c - odd) * uStep, o.layer, face, stretch) + cornerAt((c + odd) * uStep, o.layer, face, stretch));
-    o.own = mix(o.own, on, aRock.y);
+#ifdef GROUND
+  int face = int(aSquare.x), by = int(aSquare.w);
+  ivec2 c = ivec2(position.xy), odd = c & 1, from = ivec2(aSquare.yz);
+#else
+  int face = int(position.z), by = uStep;
+  ivec2 c = ivec2(position.xy), odd = c & 1, from = ivec2(0);
+#endif
+  o.layer = o.shape * 6 + face;
+  o.own = cornerAt(from + c * by, o.layer, face, stretch);
+  float on = aRock.y;
+#ifdef GROUND
+  float far = distance(o.place.xyz + turned(o.own * o.place.w, o.turn), uEye) / (uReach * aSquare.w);
+  on = smoothstep(0.86, 0.985, far);
+#endif
+  if (on > 0.0 && odd != ivec2(0)) {
+    vec3 line = 0.5 * (cornerAt(from + (c - odd) * by, o.layer, face, stretch) + cornerAt(from + (c + odd) * by, o.layer, face, stretch));
+    o.own = mix(o.own, line, on);
   }
-  o.at = vec2(c * uStep) / uFine * 2.0 - 1.0;
+  o.at = vec2(from + c * by) / uFine * 2.0 - 1.0;
   o.world = o.place.xyz + turned(o.own * o.place.w, o.turn);
   return o;
 }

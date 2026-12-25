@@ -2,7 +2,7 @@ import { Group, Mesh, MeshBasicMaterial, SphereGeometry, Vector3 } from 'three';
 import { flares } from '../flares';
 import { borrowCubes } from '../star-cubes';
 import starFrag from '../star-live.frag.glsl?raw';
-import { blockOf, color, setDefines, sheet, v3, value } from './sheet';
+import { blockOf, color, defining, hiding, setDefines, sheet, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
 /** Pictures 5 and 6 in motion: a star of fire and a blue one, close by. */
@@ -16,7 +16,7 @@ const TUNING = {
   round: 0.022,
   breath: 0.07,
   ship: [-5.2, -3.4, -26],
-  levels: { drawn: { REACH: 8, SHELL: 14 }, light: { REACH: 5, SHELL: 7 } },
+  levels: { drawn: { NEAR: 1, SHELL: 12 }, light: { SHELL: 6 } },
 } as const;
 
 const STARS = {
@@ -38,6 +38,8 @@ export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit):
   const from = v3(eye);
   const uEye = value(from.clone());
   const cubes = borrowCubes(ctx);
+  cubes.update(0, 0);
+  cubes.finish();
   const { mesh, material } = sheet(
     starFrag,
     {
@@ -78,12 +80,18 @@ export function makeStar(kind: keyof typeof STARS, { ctx, volume, clock }: Kit):
       at.copy(from).applyAxisAngle(axis, a).multiplyScalar(near);
       look.set(...to).applyAxisAngle(axis, a);
       uEye.value.copy(at);
-      cubes.update(time);
+      cubes.update(time, 0);
       camera.position.copy(at).multiplyScalar(radius);
       camera.up.copy(axis);
       camera.lookAt(look.multiplyScalar(radius));
     },
     setLevel: (level) => setDefines(material, TUNING.levels[level]),
+    without: {
+      flares: hiding(arcs),
+      surface: defining(material, 'NO_SURFACE'),
+      threads: defining(material, 'NO_THREADS'),
+      edge: defining(material, 'NO_EDGE'),
+    },
   };
 }
 

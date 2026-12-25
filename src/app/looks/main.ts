@@ -4,13 +4,15 @@ import { openMoving } from '@/render/celestial/study/moving';
 import { gpuName } from '@/render/core/gpuInfo';
 import { el } from '../proto/dom';
 import { PLACES } from './places';
-import { type Found, lineOf, median, verdict } from './timing';
+import { type Found, lineOf, verdict } from './timing';
 
 /** The page of the new look in motion: a few places to look round in, and a test of how fast each is drawn. */
 
 const TUNING = {
-  /** Frames that are drawn before those that count, and those that count. */
-  test: { warm: 6, frames: 24 },
+  /** How long each thing is timed at least, ms. */
+  test: 450,
+  /** The place where what all places share is left out too. */
+  shared: 'star',
   longestFrame: 0.1,
   /** How often the speed in the corner is renewed, s. */
   renew: 0.5,
@@ -43,9 +45,12 @@ async function start(): Promise<void> {
     node.onclick = does;
     return node;
   };
+  const names = new Map(PLACES.map(({ id, name }) => [id, name]));
   const show = async (place: string) => {
     for (const [i, { id }] of PLACES.entries())
       choices[i]!.setAttribute('aria-pressed', String(id === place));
+    // Some are painted the first time they are seen, which takes a moment.
+    if (!isTesting) speed.textContent = `Painting ${names.get(place)!.toLowerCase()}…`;
     await view.go(place);
   };
   const choices = PLACES.map(({ id, name }) => button(name, () => void show(id)));
@@ -61,15 +66,12 @@ async function start(): Promise<void> {
   said.hidden = true;
   panel.append(bar, said);
 
-  const time = async (): Promise<number> => {
-    const all: number[] = [];
-    for (let i = 0; i < TUNING.test.warm + TUNING.test.frames; i++) {
-      const ms = view.timed();
-      if (i >= TUNING.test.warm) all.push(ms);
-      // The page stays alive between two of them.
-      if (i % 4 === 3) await new Promise((go) => setTimeout(go));
-    }
-    return median(all);
+  /** One frame with something left out, ms. */
+  const without = async (what: string): Promise<number> => {
+    const undo = view.without(what);
+    const { frame } = await view.steady(TUNING.test);
+    undo();
+    return frame;
   };
 
   async function measure(): Promise<void> {
@@ -83,26 +85,32 @@ async function start(): Promise<void> {
       speed.textContent = `Testing ${name.toLowerCase()}, ${i + 1} of ${PLACES.length}…`;
       setLight(false);
       await show(id);
-      const drawn = await time();
+      const { frame: drawn, page } = await view.steady(TUNING.test);
+      const pieces: Found['pieces'] = {};
+      for (const what of [...view.pieces, ...(id === TUNING.shared ? ['ship', 'sky'] : [])])
+        pieces[what] = await without(what);
+      const bare = await without('all');
       setLight(true);
-      const light = await time();
-      view.setBare(true);
-      const bare = await time();
-      view.setBare(false);
-      found.push({ name, bare, drawn, light });
+      const { frame: light } = await view.steady(TUNING.test);
+      found.push({ name, bare, drawn, light, page, pieces });
     }
+    speed.textContent = 'Testing the first once more…';
+    setLight(false);
+    await show(PLACES[0]!.id);
+    const { frame: again } = await view.steady(TUNING.test);
     setLight(wasLight);
     await show(before);
     for (const node of bar.querySelectorAll('button')) node.disabled = false;
-    report(found);
+    report(found, again);
     isTesting = false;
   }
 
-  function report(found: readonly Found[]): void {
+  function report(found: readonly Found[], again: number): void {
     const { world, screen } = view.drawn();
     const gl = canvas.getContext('webgl2');
     const text = lineOf(
       found,
+      again,
       `${world.width} × ${world.height} of ${screen.width} × ${screen.height}`,
       gl ? gpuName(gl) : '',
     );
