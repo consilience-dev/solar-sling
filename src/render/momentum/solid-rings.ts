@@ -81,6 +81,8 @@ export class SolidRings {
   private readonly b = new Vector3();
   /** Buoys flown past on the way in to a ring, since the start. A tick for each tells the closing speed. */
   passed = 0;
+  /** The last ring is drawn by something else. Its buoys and its light on the rocks stay. */
+  isLastHidden = false;
   private step: { ring: momentum.FlightGate; left: number } | null = null;
   private eyes: Eyes = { ship: new Vector3(), eye: new Vector3() };
 
@@ -156,7 +158,7 @@ export class SolidRings {
       const shut = isShut(leg, s);
       const own = shut ? SHUT : GAME_COLORS.anchor;
       const color = last ? tinted(own) : own;
-      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0), !shut);
+      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0), !shut, true);
     }
     rings.upload();
     buoys.upload();
@@ -220,12 +222,14 @@ export class SolidRings {
     rim: readonly number[],
     /** Lights lead only to a ring that lets the ship through. */
     leads = true,
+    isLast = false,
   ): void {
     const { middle, normal, a, rings, buoys, lamps } = this;
     const { light, room } = TUNING;
     const { ship, eye } = this.eyes;
     placeOf(ring, middle, normal);
-    this.write(rings, middle, ring.radius, color, [gain, chain, number, 0], rim);
+    if (!(this.isLastHidden && isLast))
+      this.write(rings, middle, ring.radius, color, [gain, chain, number, 0], rim);
     if (gain <= light.taken) return;
     lamps.push({
       ...{ middle: middle.clone(), normal: normal.clone(), radius: ring.radius },
