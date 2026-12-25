@@ -47,6 +47,12 @@ const DEFINES = {
   GRAIN: '0.55',
   GRAIN_SCALE: '3.1',
   DRIFT: '0.02',
+  /** Where the shell of a ring ends and its fringe is combed, and the least and the most of the threads on each. */
+  RIM: 'vec2(0.2, 0.27)',
+  /** How far the gas bends the threads of a ring. */
+  BENT: '0.07',
+  VEINS: 'vec2(0.6, 0.95)',
+  COMB: 'vec2(0.28, 2.5)',
   /** Of the light, K, for what speed does to it. */
   HEAT: '8000.0',
 };
@@ -140,7 +146,7 @@ export class DeepNebula {
       ctx,
       { vert: screenVert, frag: nebulaFrag },
       this.uniforms,
-      DEFINES,
+      { ...DEFINES, ...(look.kind === 'ring' ? { RING: '' } : {}) },
       TUNING.order,
     );
     mesh.name = 'deep-nebula';
