@@ -40,5 +40,5 @@ void main() {
     lit *= uCaps * 0.32 / max(abs(eye.y), 0.18) * smoothstep(10.0, 90.0, away) * smoothstep(1.02, 0.8, share);
   }
   // Before the glow of the rim it needs a dark ground.
-  outColor = vec4(vec3(0.3, 0.95, 1.0) * 0.85 * light + vec3(0.7, 0.3, 1.0) * lit, vPart.y > 0.5 ? 0.45 : 0.0);
+  outColor = vec4(vec3(0.3, 0.95, 1.0) * 0.85 * light + vec3(0.7, 0.3, 1.0) * lit, vPart.y > 0.5 ? 0.2 : 0.0);
 }
