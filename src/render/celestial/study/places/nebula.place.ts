@@ -21,7 +21,7 @@ const TUNING = {
   ship: [-4.2, -2.6, -12],
   way: { cloud: [0.1, 0.04, -1], ring: [0.12, 0.04, -1], galaxy: [0.1, 0.04, -1] },
   /** From how far to how near the ship flies, in shares of the distance that it is drawn for, and how long there and back takes, s. */
-  flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.34], galaxy: [-0.7, 0.42], period: 80 },
+  flight: { cloud: [-0.3, 0.36], ring: [-0.6, 0.26], galaxy: [-0.7, 0.42], period: 80 },
   /** The cloud whose shapes come closest to picture 11. */
   seed: { cloud: 3, ring: 0 },
   /** The band of our own galaxy is dimmed behind the ring and the galaxy, as in pictures 12 and 13: what is left, and the dark it sinks into. */

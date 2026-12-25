@@ -135,3 +135,14 @@ export function eyeRow(paths: Paths, distance: number, outer: number, into: Floa
     into[4 * j + 3] = 0;
   }
 }
+
+/** One such row for each of many distances, from endlessly far (the first) to `least`, evenly in 1 / distance. */
+export function eyeTable(paths: Paths, least: number, lines: number, outer: number): Float32Array {
+  const long = 8 * H;
+  const out = new Float32Array(long * lines);
+  for (let i = 0; i < lines; i++) {
+    const distance = i === 0 ? 1e6 : (least * (lines - 1)) / i;
+    eyeRow(paths, distance, outer, out.subarray(i * long, (i + 1) * long));
+  }
+  return out;
+}

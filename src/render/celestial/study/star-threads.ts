@@ -23,12 +23,16 @@ const TUNING = {
   /** Pixels along a side: on a strong machine, and on a weak one. */
   size: { fine: 1536, plain: 768 },
   /** Cells of the grain in a radius on the finest level of the first size, and never fewer than the second. */
-  grains: [260, 34],
+  grains: [330, 34],
   /** Steps to each side along a thread, and how long each is, in cells of the grain. */
-  reach: 16,
-  stride: 0.23,
+  reach: 40,
+  stride: 0.24,
+  /** Threads that a pixel is the mean of. */
+  samples: 4,
+  /** What is painted, for each unit of the sum. A long smear is faint. */
+  gain: '1.8',
   /** The finest level is painted in so many strips a side, since it is most of the work. */
-  strips: 8,
+  strips: 48,
   /** A side no larger than this is there from the start. */
   first: 192,
   cost: 2.5,
@@ -77,12 +81,17 @@ export class StarThreads {
     });
     // Tells three.js that every level is painted here.
     this.target.texture.mipmaps = Array.from({ length: levels }, () => ({}) as never);
-    const own = { uSide: { value: 0 }, uGrains: { value: 1 }, uStride: { value: 0.001 } };
+    const own = {
+      uSide: { value: 0 },
+      uGrains: { value: 1 },
+      uStride: { value: 0.001 },
+      uTexel: { value: 0 },
+    };
     this.quad = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, depthTest: false, depthWrite: false },
-        defines: { REACH: TUNING.reach },
+        defines: { REACH: TUNING.reach, GAIN: TUNING.gain, SAMPLES: TUNING.samples },
         uniforms: {
           ...own,
           ...{ uWays0: { value: ways }, uGrain: { value: grain }, uNoise: { value: null } },
@@ -108,6 +117,7 @@ export class StarThreads {
         const isWhole = level > 0;
         const high = isWhole ? wide : wide / TUNING.strips;
         own.uSide.value = side;
+        own.uTexel.value = 2 / wide;
         own.uGrains.value = Math.max(least, ((most / TUNING.size.fine) * this.size) / 2 ** level);
         own.uStride.value = TUNING.stride / own.uGrains.value;
         target.viewport.set(0, 0, wide, wide);
