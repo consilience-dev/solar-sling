@@ -53,6 +53,8 @@ export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
 /** Not next to the Lighthouse: the numbers between are the canyon's, which is on its way. */
 export const PAIR_AT = -5;
+/** The test place for the true catch. Only its own page opens it. */
+export const BOWL_AT = -6;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
 export const FIRST_RINGS = 1;
@@ -69,6 +71,7 @@ const APART: Readonly<Record<number, string>> = {
   [ROW]: 'row',
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
   [PAIR_AT]: 'pair',
+  [BOWL_AT]: 'bowl',
 };
 
 /** Which flight of the lessons has a number, or undefined for any other course. */

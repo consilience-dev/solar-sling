@@ -177,6 +177,13 @@ export class Ahead {
     return to + rate * (at - last.seconds);
   }
 
+  /** In how many seconds the ship runs into the middle of a whirlpool with hands off, or null. */
+  whirlpoolIn(s: Flight): number | null {
+    const { flown } = this;
+    const last = flown?.places.at(-1);
+    return last?.isGas ? Math.max(0, flown!.from + last.seconds - s.seconds) : null;
+  }
+
   /**
    * Where the ship crosses the plane of a ring with hands off, as it moves at this moment, or null. On the sling it is
    * for letting go now. In mist that rests the engine holds the speed that the mist takes, so while it burns there the

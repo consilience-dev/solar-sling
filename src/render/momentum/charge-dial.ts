@@ -19,6 +19,11 @@ const TUNING = {
    * for it are rounded to so many hundredths a second, and stand so far down from the charge.
    */
   flow: { seconds: 0.6, round: 5, gain: 2.6, widthPx: 13, down: 0.52, apart: 0.4, scale: 1.7 },
+  /**
+   * The speed that the hold takes: outside the ring, back from its top against the clock, a turn for so many cu/s². An
+   * engine full on makes up for a quarter of a turn.
+   */
+  speed: { turn: 480, out: 1.13, widthPx: 8, round: 5, aside: 0.3 },
   /** The words stand to the right of the ring, so far out and up in shares of its radius, and so large. */
   words: { out: 1.4, up: 0.62, scale: 2.4 },
   /** As the gate opens a second ring runs outward to so many times the size, and the words stand, s. */
@@ -45,45 +50,50 @@ export interface Piece {
 }
 
 /**
- * What a hold gives and takes, on the ring: the light runs on ahead of the charge, and from the end of that the price eats
- * back. Where nothing of the light is left the charge stands still, and where the price is larger it eats the charge.
+ * What a hold gives or takes in all, on the ring, in one colour at a time: where it pays, that runs on ahead of the charge,
+ * and where it costs, it bites into the end of it. In balance there is nothing.
  */
 export function flowOf({
   charge,
   light,
   hold,
-}: Readonly<Omit<Flying, 'outcome'>>): { gives: Piece; takes: Piece } | null {
+}: Readonly<Omit<Flying, 'outcome'>>): { pays: boolean; piece: Piece } | null {
   if (!hold) return null;
   const { seconds } = TUNING.flow;
   const head = charge >= 1 ? charge % 1 : charge;
-  // The ring ends at a full charge. What runs over is not drawn, and the price eats of that first.
-  const end = head + light * seconds;
-  const from = Math.max(0, end - hold.cost * seconds);
-  return {
-    gives: { from: head, fill: Math.min(1, end) - head },
-    takes: { from: Math.min(1, from), fill: Math.max(0, Math.min(1, end) - from) },
-  };
+  const net = (light - hold.cost) * seconds;
+  // The ring ends at a full charge, and begins at none.
+  const end = clamp01(head + net);
+  return { pays: net >= 0, piece: { from: Math.min(head, end), fill: Math.abs(end - head) } };
 }
 
 /** The same in words: hundredths of a charge a second, rounded, so that they can be read. */
 export function flowWords({ light, hold }: Readonly<Pick<Flying, 'light' | 'hold'>>): {
   gives: string;
   takes: string | null;
+  slows: string | null;
   net: string;
   color: string;
 } | null {
   if (!hold) return null;
   const { round } = TUNING.flow;
   const near = (rate: number) => round * Math.round((100 * rate) / round);
+  const { round: step } = TUNING.speed;
+  const slows = step * Math.round((hold.slows ?? 0) / step);
   const net = near(light - hold.cost);
   const sign = net > 0 ? '+' : net < 0 ? '-' : '';
   return {
     gives: `+${near(light)}`,
     takes: near(hold.cost) > 0 ? `-${near(hold.cost)}` : null,
+    slows: slows > 0 ? `-${slows} SPEED` : null,
     net: `${sign}${Math.abs(net)} A SECOND`,
     color: net < 0 ? COLORS.takes : COLORS.gives,
   };
 }
+
+/** How much of a turn the speed takes that the hold costs. */
+export const slowed = ({ hold }: Readonly<Pick<Flying, 'hold'>>): number =>
+  clamp01((hold?.slows ?? 0) / TUNING.speed.turn);
 
 /** How plainly the ring stands round the ship, 0 to 1. */
 export function dialShown({ charge, light }: Readonly<Charging>): number {
@@ -157,8 +167,13 @@ export class ChargeDial {
         const style = { widthPx: wide, dashes: 1, fill, turn: turnOf(fill, from), billboard: true };
         marks.hoop(x, y, z, radius, color, gain, 1, style);
       };
-      piece(flow.gives, GIVES);
-      piece(flow.takes, TAKES);
+      piece(flow.piece, flow.pays ? GIVES : TAKES);
+      const fill = slowed(s);
+      if (fill > 0)
+        marks.hoop(x, y, z, radius * TUNING.speed.out, TAKES, gain, 1, {
+          ...{ widthPx: TUNING.speed.widthPx, dashes: 1, fill, billboard: true },
+          turn: turnOf(fill, -fill),
+        });
     }
     for (let i = 0; i < open.rings; i++) {
       const k = (this.openFor - i * open.apart) / open.seconds;
@@ -184,8 +199,12 @@ export class ChargeDial {
     const { down, apart, scale: small } = TUNING.flow;
     at.addScaledVector(up, -radius * down);
     labels.add(rates.gives, COLORS.gives, at.x, at.y, at.z, spread, 1, small);
-    if (!rates.takes) return;
-    at.addScaledVector(up, -radius * apart);
-    labels.add(rates.takes, COLORS.takes, at.x, at.y, at.z, spread, 1, small);
+    for (const words of [rates.takes, rates.slows]) {
+      if (!words) continue;
+      at.addScaledVector(up, -radius * apart);
+      // Words are drawn round their middle, and the longer ones would lie on the ring.
+      if (words === rates.slows) at.addScaledVector(aside, radius * TUNING.speed.aside);
+      labels.add(words, COLORS.takes, at.x, at.y, at.z, spread, 1, small);
+    }
   }
 }

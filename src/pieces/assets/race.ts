@@ -517,6 +517,23 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     answers: { ...GAS, carries: 'yes: It takes a ship along and feeds it fuel.' },
   },
   {
+    ...{ id: 'gas/fed-star', kind: 'gas', name: 'Whirlpool of a fed star', places: ['race'] },
+    about:
+      'A thick whirlpool with a clear bowl round the star, where its strong field leads a ship round.',
+    files: [`${IN}/whirlpool.ts`],
+    still: 'momentum-bowl-start',
+    variety: 'part: Any width, rim and tilt, in one colour.',
+    checks: {
+      afar: 'yes: A glowing floor with a dark hole round the star, under a dome of curtains.',
+      near: 'yes: The rim is a bright wall, and the plane of the hold is marked in the bowl.',
+      card: 'yes: The start card says what to do, and what is left out.',
+      physics:
+        'no: Layers, hold and price follow the sheet Z24, which the rulebook does not have yet. It is drawn far redder than it is.',
+      flight: 'no: Only a script has flown it so far.',
+    },
+    answers: { ...GAS, carries: 'part: Its thin top flows, and slows or takes a ship along.' },
+  },
+  {
     ...{ id: 'gas/ring-dust', kind: 'gas', name: 'Dust of a planet’s ring', places: ['race'] },
     about: 'The ring beside a giant planet, seen from inside.',
     files: [`${IN}/ring-dust.ts`],

@@ -138,9 +138,9 @@ export class StarHold {
     this.object.visible = false;
   }
 
-  /** The star as the floor of the view while it is held, or null. */
+  /** The star as the floor of the view while it is held, or null. Held in a bowl the ship stays level with its plane. */
   floorAt(ship: Vector3, { hold }: Pick<momentum.FlightState, 'hold'>): Floor | null {
-    if (!hold) return null;
+    if (!hold || hold.high !== undefined) return null;
     this.middle.set(hold.x, hold.y, -hold.z);
     this.place.radius = hold.radius;
     this.place.width =

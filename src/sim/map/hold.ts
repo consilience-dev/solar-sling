@@ -92,6 +92,9 @@ export interface Hold extends Point {
   cost: number;
   /** Magnetic latitude of the ship, as a sine. */
   tilt: number;
+  /** In the bowl of a fed star: how high over the plane the ship is, cu, and the speed that the hold takes, cu/s². */
+  high?: number;
+  slows?: number;
 }
 
 type Star = Pick<Hold, 'x' | 'y' | 'z' | 'radius' | 'axis'>;

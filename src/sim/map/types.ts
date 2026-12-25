@@ -146,6 +146,27 @@ export interface Surface extends Point {
   bend?: number;
 }
 
+/**
+ * The whirlpool of a star that is fed and has a strong field. The field keeps the gas off at `rim`, and inside it is a clear
+ * bowl. The point is the middle of the star. Its magnet has its axis on the normal.
+ */
+export interface Whirlpool extends Point {
+  /** Unit vector square to its plane. The gas goes round by the right hand about it. */
+  normal: Dir;
+  /** Of the star, cu, its mass as a pull at a distance of 1 cu, cu³/s², and its field over the poles, T. */
+  radius: number;
+  mass: number;
+  tesla: number;
+  /** From the axis to the rim, and to where the whirlpool ends, cu. */
+  rim: number;
+  outer: number;
+  /** It is thinner than it is far from the star by this factor. */
+  slim: number;
+  /** The density in its middle, and that of the haze in the bowl, kg/m³. */
+  middle: number;
+  haze: number;
+}
+
 export interface WorldMap {
   length: number;
   rocks: Rock[];
@@ -159,6 +180,7 @@ export interface WorldMap {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: Mist[];
   pulls?: Pull[];
+  whirlpool?: Whirlpool;
   /** With them the ship charges in the light of them all. Without them, in that of the star among `gates`. */
   lamps?: Lamp[];
   surfaces?: Surface[];
@@ -214,6 +236,8 @@ export type MapEvent = Point &
     | { type: 'crash'; index: number; speed: number }
     | { type: 'break'; index: number }
     | { type: 'crash'; surface: number; speed: number }
+    // The middle of a whirlpool.
+    | { type: 'crash'; isGas: true; speed: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }

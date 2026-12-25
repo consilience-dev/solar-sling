@@ -62,6 +62,7 @@ import { SolidRings } from './solid-rings';
 import { drawnRocks, legFor, StandIn } from './stand-in';
 import { StarHold } from './star-hold';
 import { BoostTrail } from './trail';
+import { WhirlpoolView } from './whirlpool';
 
 type FlightEvent = momentum.FlightEvent;
 type FlightLeg = momentum.FlightLeg;
@@ -251,6 +252,7 @@ export function createFlightView(host: ViewHost): FlightView {
       mist: new MistThreads(ctx, leg),
       gas: new FlowingGas(ctx, leg, star ?? system),
       ringDust: new RingDust(ctx, leg),
+      whirlpool: new WhirlpoolView(ctx, leg),
       star,
       system,
       body,
@@ -284,6 +286,7 @@ export function createFlightView(host: ViewHost): FlightView {
       made.mist.object,
       made.gas.object,
       made.ringDust.object,
+      made.whirlpool.object,
       made.hulls.object,
       made.giants.object,
       made.shutter.object,
@@ -318,6 +321,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.mist.dispose();
     parts.gas.dispose();
     parts.ringDust.dispose();
+    parts.whirlpool.dispose();
     parts.hulls.dispose();
     parts.giants.dispose();
     parts.shutter.dispose();
@@ -619,8 +623,20 @@ export function createFlightView(host: ViewHost): FlightView {
     things() {
       if (!parts) return [];
       const { solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, world } = parts;
-      const { system } = parts;
-      const all = [solids, motes, mist, gas, ringDust, hulls, giants, rings, sparks, system];
+      const { system, whirlpool } = parts;
+      const all = [
+        solids,
+        motes,
+        mist,
+        gas,
+        ringDust,
+        whirlpool,
+        hulls,
+        giants,
+        rings,
+        sparks,
+        system,
+      ];
       return [...all, world?.isHole ? world : null].flatMap((thing) => thing?.object ?? []);
     },
     arriving() {

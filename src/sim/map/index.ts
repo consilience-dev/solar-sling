@@ -1,5 +1,15 @@
 export { type FlownWay, type RingAim, ringAim } from './aim';
 export { type Approach, approachTo } from './approach';
+export {
+  isInBowl,
+  layerAt,
+  layerOf,
+  type Spot,
+  solidUpTo,
+  spotIn,
+  thicknessOf,
+} from './bowl';
+export { isInReach, slowsAt, waitsFor } from './catch';
 export { type Hold, holdable, isOffBelt, isStarAhead, STAR_HOLD } from './hold';
 export { type Landing, landingAhead } from './landing';
 export {

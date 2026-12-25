@@ -76,6 +76,21 @@ export const MAPS: readonly MapPiece[] = [
     },
   },
   {
+    id: 'bowl',
+    version: 1,
+    name: 'The Bowl',
+    line: 'Drop into the clear bowl round a white dwarf and let its field swing you round.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf'],
+    seeds: [1],
+    options: {},
+    async load() {
+      const { makeBowl } = await import('../gen/momentum/bowl');
+      return { build: () => makeBowl() };
+    },
+  },
+  {
     id: 'mist',
     version: 2,
     name: 'First rings',

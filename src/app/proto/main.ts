@@ -41,6 +41,7 @@ import { copyState } from './copy';
 import { CourseHold } from './course-hold';
 import { CoursePicker } from './course-picker';
 import {
+  BOWL_AT,
   buildCourse,
   CORNER_AT,
   chooseCourse,
@@ -69,7 +70,7 @@ import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
 import { GATE, RingLock } from './lock';
-import { HeldAhead, holdOf, loopOf } from './loop';
+import { bowlLine, HeldAhead, holdOf, loopOf } from './loop';
 import { resultData, type Split } from './race-result';
 import { openRealView } from './real-view';
 import { type FlightReport, uncounted } from './results';
@@ -102,6 +103,8 @@ const TUNING = {
   firstSeed: LIGHTHOUSE_AT,
   /** Seconds to read why the ship is being carried back, in the middle of flying. */
   edgeToast: 4,
+  /** Why a press did nothing, s. */
+  refusal: 1.8,
   /** What the gas does, on entering it, s. */
   gasToast: 3,
   /** s */
@@ -151,6 +154,8 @@ const TUNING = {
     hairpin: HAIRPIN_AT,
     /** Two stars that go round each other. */
     pair: PAIR_AT,
+    /** The true catch, in the bowl of a fed star. */
+    bowl: BOWL_AT,
   } as Readonly<Record<string, number>>,
 };
 
@@ -167,12 +172,15 @@ const SLING_TOASTS = {
   none: 'Tank empty. The sling holds only when you are slow',
   star: 'A star is in the way of the line. Point the nose to the other side',
   slow: 'Too slow for the sling. It turns speed, and there is none',
+  thin: 'No gas here for the sling to grip',
 };
 /** On the test page with a star to hold. */
 const STAR_TOASTS = {
   dry: 'Charge used up. The star let go',
   parted: 'Too far from the star to hold it',
   pole: 'Too near the pole of the star to hold it',
+  high: 'Off the ring. The star let go',
+  rim: 'Too near the rim. The star let go',
 };
 const NEAR_TOAST = 'Close. Pass a rock belly first and the dodge comes back';
 const LANDING_TOAST = 'Come down slower than 40, belly first, to glide';
@@ -189,6 +197,7 @@ const GAS_TOASTS = {
   mist: 'Mist slows and steadies you, and fills the tank',
   dust: 'Ring dust. It slows and steadies the ship, and fills the tank',
   stream: 'Stream. It carries you along',
+  top: 'The whirlpool. Its top can be flown, its glowing middle wrecks a ship',
 };
 const EMPTY_TOAST = 'Tank empty. The reactor alone gives a quarter thrust, up to 160';
 const EDGE_TOAST = 'Edge of the course. The current carries you back in';
@@ -205,14 +214,21 @@ const NO_KEYS: ReadonlySet<string> = new Set();
 /** What the page's address ends in. A check may ask for more than one thing, as in `#manual-pair`. */
 const PAGE: string = import.meta.env.VITE_PROTO_PAGE ?? '';
 const ENDINGS = (window.location.hash.slice(1) || PAGE).split('-');
-const [LOOP, HOLD] = [loopOf(ENDINGS), holdOf(ENDINGS)];
+const IS_BOWL = ENDINGS.includes('bowl');
+// The bowl has the strong line, unless its address asks for another.
+const LOOP = loopOf(ENDINGS) ?? (IS_BOWL ? loopOf([...ENDINGS, 'loop']) : null);
+const HOLD = holdOf(ENDINGS);
 /** Why the star lets go of a ship. */
 const LETS_GO = {
   dry: 'Your charge runs out',
   pole: 'You are too near its pole',
   far: 'You are too far out',
+  high: 'You are drifting off the ring',
 };
-/** On the start card of a test page. SLING is the button. */
+/** On the start card of the bowl: what is true there and left out so far. */
+const BOWL_LINE =
+  'Test page: a star that can truly hold a ship. The hold takes speed, not charge. Left out so far: the light of the two bright caps, the tongues of thick gas that reach in from the rim, the gas on one circle wearing thin after two or three laps, and a field that is stronger close to the star. No medals or crew times here.';
+/** On that of any other test page. SLING is the button. */
 const TEST_LINE = [
   'Test page:',
   LOOP &&
@@ -825,7 +841,8 @@ class Page {
   private showStart(): void {
     const side = sideOfGate(this.flight.leg);
     const { seed } = this;
-    this.hud.testLine = this.isTest ? TEST_LINE : null;
+    const line = this.flight.leg.whirlpool ? BOWL_LINE : TEST_LINE;
+    this.hud.testLine = this.isTest ? line : null;
     this.hud.showStart(
       ...([this.settings.engine, courseTitle(seed)] as const),
       ...([otherSystem(seed), side, tipOf(seed)] as const),
@@ -866,9 +883,14 @@ class Page {
   /** What a pilot has to know while the line is out on the test page, or null. A hit comes before all else. */
   private gripLine(): { words: string; isAlarm: boolean } | null {
     const { way, met, isStar, ends: why } = this.heldAhead;
-    const { hold, sling, outcome, t, mist } = this.flight;
+    const { hold, sling, outcome, t, mist, leg } = this.flight;
     if (!this.flying || outcome !== null) return null;
     const calm = (words: string) => ({ words, isAlarm: false });
+    const inBowl = leg.whirlpool ? bowlLine(this.flight) : null;
+    if (inBowl) return calm(inBowl.replace('SLING', this.hud.slingName()));
+    const rim = leg.whirlpool && !sling ? this.ahead.whirlpoolIn(this.flight) : null;
+    if (!hold && rim !== null && rim < TUNING.gripTold)
+      return calm(`The whirlpool is ${rim.toFixed(1)} s ahead. Nose out of it, and burn`);
     if (this.flight.holdWaits) return calm('Keep holding. The star is about to catch you');
     if (!sling && !hold) {
       if (isStarAhead(this.flight))
@@ -877,7 +899,7 @@ class Page {
     }
     if (met && met.t - t < TUNING.gripTold) {
       const left = Math.max(0, met.t - t).toFixed(1);
-      const what = met.isStar ? 'the star' : 'a rock';
+      const what = met.what === 'rock' ? 'a rock' : `the ${met.what}`;
       // Who was aimed into the face goes there without the line as well.
       const isFull = hold && -hold.pull > 0.95 * hold.most;
       const late = isFull ? 'You took hold too late' : 'Let the stick go';
@@ -889,14 +911,23 @@ class Page {
     }
     if (hold?.isSliding) return calm('Too fast to hold this low');
     const ends = way?.endsIn ?? null;
-    if (ends === null || ends > TUNING.gripTold)
+    if (ends === null || ends > TUNING.gripTold) {
+      if (hold && rim !== null) return calm('Let go now and you hit the rim. Lift the nose first');
       return hold && this.isShutOut() ? calm('Let go now and the gate is still shut') : null;
+    }
     if (isStar) return calm(`The star lets go in ${ends.toFixed(1)} s. ${LETS_GO[why ?? 'far']}`);
     // It is the gas that takes the speed, and with it the turn.
     if (mist > 0) return calm("The star's gas is slowing you. Let go");
     return calm(
       ends > 0.1 ? `The swing ends in ${ends.toFixed(1)} s` : 'The swing is over. Let go',
     );
+  }
+
+  /** Why the star has let go of the ship. */
+  private partedToast(): string {
+    const { ends } = this.heldAhead;
+    if (ends === 'pole' || ends === 'high') return STAR_TOASTS[ends];
+    return this.flight.leg.whirlpool ? STAR_TOASTS.rim : STAR_TOASTS.parted;
   }
 
   /** On the test page: whether the ship, with hands off from now on, gets to the gate before that is open. */
@@ -1009,15 +1040,15 @@ class Page {
           TUNING.edgeToast,
         );
       if (type === 'slingEnd' && cause === 'parted' && this.heldAhead.isStar)
-        this.hud.toast(
-          this.heldAhead.ends === 'pole' ? STAR_TOASTS.pole : STAR_TOASTS.parted,
-          now,
-          TUNING.edgeToast,
-        );
+        this.hud.toast(this.partedToast(), now, TUNING.edgeToast);
       else if (type === 'slingEnd' && cause === 'parted' && this.coach.explain('parted'))
         this.hud.toast(PARTED_TOAST, now, TUNING.partedToast);
       if (type === 'slingNo' && event.why && event.why !== 'wait')
-        this.hud.toast(SLING_TOASTS[event.why === 'dry' ? 'none' : event.why], now);
+        this.hud.refuse(
+          SLING_TOASTS[event.why === 'dry' ? 'none' : event.why],
+          now,
+          TUNING.refusal,
+        );
       if (type === 'dodgeEmpty') this.hud.toast('Dodge is not back yet', now);
       else if (type === 'flipReset' && cause === 'skim' && this.coach.explain('skim')) {
         this.hud.toast(SKIM_TOAST, now, TUNING.edgeToast);
@@ -1165,7 +1196,7 @@ class Page {
       this.hasBegun = true;
       // The first arrival is by the safe way. After it there is a faster one to find.
       const isFirst = this.settings.guide === 'first';
-      if (this.coach.explain(isFirst ? 'charge' : 'flyFree'))
+      if (!s.leg.whirlpool && this.coach.explain(isFirst ? 'charge' : 'flyFree'))
         this.hud.toast(isFirst ? CHARGE_TOAST : FREE_TOAST, now, TUNING.chargeToast);
     }
     for (const { name, gaps } of this.race.splits({

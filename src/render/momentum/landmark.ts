@@ -177,7 +177,8 @@ export class LandmarkStar implements CourseBody {
       this.object.add(this.glare);
     }
     const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
-    if (pull) {
+    // Round a fed star its whirlpool stands where the hoops would.
+    if (pull && !leg.whirlpool) {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
       this.object.add(this.hoops);
     }

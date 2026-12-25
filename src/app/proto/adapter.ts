@@ -149,8 +149,10 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   return out;
 }
 
-/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, or mist at rest. */
-export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
+/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, the thin top of a
+ * whirlpool, or mist at rest. */
+export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' | 'top' {
+  if (s.leg.whirlpool) return 'top';
   const all = s.leg.mist ?? [];
   const gas = map.gasAt(all, s);
   if (gas && Math.hypot(...gas.flow) > STREAM) return 'stream';

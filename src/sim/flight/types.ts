@@ -137,7 +137,7 @@ export type ShipEvent =
   | { type: 'glide' | 'bounce'; surface: number; x: number; y: number; z: number }
   | { type: 'sling'; x: number; y: number; z: number }
   | { type: 'slingEnd'; cause: 'release' | 'dry' | 'parted' | 'hit' | 'dodge' }
-  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' | 'star' }
+  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' | 'star' | 'thin' }
   | { type: 'dodgeEmpty' }
   | { type: 'dodgeReady' }
   | { type: 'empty' };

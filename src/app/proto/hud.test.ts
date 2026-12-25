@@ -126,6 +126,19 @@ it('ends a line that is no longer true, and leaves another one up', () => {
   expect(said()).toBe(null);
 });
 
+it('says why a press did nothing, also while a line asks for that very press', () => {
+  const { hud } = page(false);
+  // biome-ignore lint/complexity/useLiteralKeys: the words, without a whole frame of the display
+  const said = (now: number) => hud['promptOf'](now);
+  hud.prompt('sling', true);
+  hud.refuse('A star is in the way', 1, 2);
+  expect(said(2)).toEqual(['A star is in the way']);
+  expect(said(3.5)?.[0]).toContain('Too fast');
+  // A rock ahead is more urgent.
+  hud.prompt('dodge', false, false, 'ROCK');
+  expect(said(2)?.[0]).toContain('Rock ahead');
+});
+
 it('shows the tip of a map that has one, with the key that the player has for the engine', () => {
   const { root, hud } = page(false);
   const tip = () => root.querySelector<HTMLElement>('.card .tip')!;

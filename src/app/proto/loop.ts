@@ -6,7 +6,7 @@
 
 import type { HeldWay } from '@/render/momentum/held-way';
 import type { momentum } from '@/sim';
-import { flyAhead, type PathPoint, STAR_HOLD } from '@/sim/map';
+import { flyAhead, isInReach, type PathPoint, STAR_HOLD, waitsFor } from '@/sim/map';
 import { type Flight, isStar, nearestTo } from './adapter';
 
 const TUNING = {
@@ -66,13 +66,31 @@ export function holdOf(
   };
 }
 
+/**
+ * In the bowl of a fed star: what a pilot has to do for the star to take hold, or null. SLING is the button. The ship may
+ * wait with the button down, or be free.
+ */
+export function bowlLine(s: Flight): string | null {
+  if (s.hold || s.sling) return null;
+  if (s.holdWaits) {
+    const what = waitsFor(s);
+    if (what === 'face') return 'You are heading into the star. Steer off it';
+    if (what === 'plane') return 'Keep holding, and level out on the blue ring';
+    return 'Keep holding. The star is about to catch you';
+  }
+  // Whoever has held it once has let go to leave.
+  return isInReach(s) && s.charge < 1 && s.slingSeconds === 0
+    ? 'You are on the ring. Hold SLING'
+    : null;
+}
+
 /** Works out the held way over a few frames, again and again while the sling is out. */
 export class HeldAhead {
   way: HeldWay | null = null;
   /** What is held is a star, also just after the hold has ended. */
   isStar = false;
   /** What the held way runs into, and when by the clock of the map. */
-  met: { t: number; isStar: boolean } | null = null;
+  met: { t: number; what: 'star' | 'rock' | 'whirlpool' } | null = null;
   /** Why the star will let go, or has. */
   ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
@@ -126,7 +144,8 @@ export class HeldAhead {
     });
     const isHit = last.isHit === true;
     const met = nears.at(-1)!;
-    this.met = isHit ? { t: t + last.seconds, isStar: isStar(leg, met.index) } : null;
+    const what = last.isGas ? 'whirlpool' : isStar(leg, met.index) ? 'star' : 'rock';
+    this.met = isHit ? { t: t + last.seconds, what } : null;
     let pass: HeldWay['pass'] = null;
     nears.forEach(({ room, skin }, i) => {
       const [before, after] = [nears[i - 1]?.room ?? 0, nears[i + 1]?.room ?? 0];

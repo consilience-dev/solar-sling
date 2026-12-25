@@ -1,4 +1,5 @@
 import { type Point, type ShipInput, STEP_SECONDS } from '../flight/index';
+import { endOf } from './catch';
 import { isOffBelt } from './hold';
 import { flyMap, isThrough } from './step';
 import type { Visitor } from './types';
@@ -14,10 +15,13 @@ export interface PathPoint extends Point {
   pull?: number;
   /** The charge that the ship has there. */
   charge?: number;
-  /** The hold on a star ended just before this place, and why: no charge, too near a pole, or too far out. */
-  ends?: 'dry' | 'pole' | 'far';
+  /** The hold on a star ended just before this place, and why: no charge, too near a pole, too far out, or too far off
+   * the plane of a whirlpool. */
+  ends?: 'dry' | 'pole' | 'far' | 'high';
   /** The last place, where it runs into something. */
   isHit?: boolean;
+  /** That is the middle of a whirlpool. */
+  isGas?: boolean;
 }
 
 const HANDS_OFF: Omit<ShipInput, 'engine'> = {
@@ -80,18 +84,25 @@ export function* flyAhead(
   const steps = Math.round(seconds / STEP_SECONDS);
   let isOver = false;
   let isHit = false;
+  let isGas = false as boolean;
   let end: Pick<PathPoint, 'ends'> = {};
   for (let i = 1; i <= steps && !isOver; i++) {
     const { hold } = ahead;
     const from = flyMap(ahead, hands, (event) => {
-      if (event.type === 'crash') isOver = isHit = true;
+      if (event.type === 'crash') {
+        isOver = isHit = true;
+        isGas = 'isGas' in event;
+      }
       if (event.type !== 'slingEnd' || !hold) return;
       if (event.cause === 'dry') end = { ends: 'dry' };
-      if (event.cause === 'parted') end = { ends: isOffBelt(hold) ? 'pole' : 'far' };
+      if (event.cause === 'parted') {
+        const fled = s.leg.whirlpool ? endOf(hold) : isOffBelt(hold) ? 'pole' : 'far';
+        end = { ends: fled };
+      }
     });
     if (isThrough(ahead, from, s.leg.destination)) isOver = true;
     if (!isOver && i !== steps && i % TUNING.every !== 0) continue;
-    yield isHit ? { ...place(i), ...end, isHit } : { ...place(i), ...end };
+    yield isHit ? { ...place(i), ...end, isHit, ...(isGas && { isGas }) } : { ...place(i), ...end };
     end = {};
   }
 }

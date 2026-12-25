@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum } from '@/sim';
 import { fitTuning, roomOf } from './adapter';
-import { courseFor, LIGHTHOUSE_AT } from './courses';
-import { HeldAhead, holdOf, loopOf } from './loop';
+import { BOWL_AT, courseFor, LIGHTHOUSE_AT } from './courses';
+import { bowlLine, HeldAhead, holdOf, loopOf } from './loop';
 import { uncounted } from './results';
 
 await fetchAllMaps();
@@ -103,7 +103,7 @@ describe('the test page with a sling that holds at full speed', () => {
       momentum.stepFlight(s, hands, DT);
       ahead.update(s, DT);
       if (ahead.met) {
-        expect(ahead.met.isStar).toBe(true);
+        expect(ahead.met.what).toBe('star');
         expect(ahead.way!.pass!.room).toBe(0);
         told ??= ahead.met.t;
       }
@@ -178,5 +178,30 @@ describe('the test page with a star to hold', () => {
     expect(ahead.isStar).toBe(true);
     expect(ahead.way!.places.length).toBeGreaterThan(10);
     expect(ahead.way!.places.at(-1)!.seconds).toBeLessThan(1.2);
+  });
+
+  it('tells a pilot in the bowl of a fed star what the hold still asks for', () => {
+    const leg = courseFor(BOWL_AT, 1);
+    const w = leg.whirlpool!;
+    /** On the left of the star, so high over the plane, so far before it. */
+    const words = (high: number, back: number, sling: boolean, aside = w.radius + 60, held = 0) => {
+      const tuning = { ...momentum.FLIGHT_TUNING };
+      fitTuning(tuning, leg);
+      const s = momentum.createFlight(leg, 0.8, Object.assign(tuning, LOOP));
+      const [, up, tilt] = w.normal;
+      Object.assign(s, { x: w.x - aside, y: w.y + high * up + back * tilt });
+      Object.assign(s, { z: w.z + high * tilt - back * up, vx: 0, vy: -600 * tilt, vz: 600 * up });
+      s.slingSeconds = held;
+      for (let i = 0; i < 2; i++)
+        momentum.stepFlight(s, { ...momentum.idle(), sling: sling && i > 0 }, DT);
+      return bowlLine(s);
+    };
+    expect(words(0, 0, false)).toBe('You are on the ring. Hold SLING');
+    expect(words(0, 0, true)).toBeNull();
+    // It has let go to leave.
+    expect(words(0, 0, false, w.radius + 60, 1.2)).toBeNull();
+    expect(words(35, 0, true)).toContain('level out on the blue ring');
+    expect(words(0, 330, true, 60)).toContain('into the star');
+    expect(words(400, 0, false)).toBeNull();
   });
 });

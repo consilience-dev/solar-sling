@@ -1,3 +1,4 @@
+export { type BowlMap, makeBowl } from './bowl';
 export { type CornerMap, makeCorner } from './corner';
 export { makeCourse } from './course';
 export { type FlankMap, makeFlankMap } from './flank';

@@ -677,9 +677,9 @@ export class FlightHud {
     const hasNumber = this.ringAim?.ring === DESTINATION;
     const over = hasNumber ? this.overNumber(at, radius) : up;
     this.signOver(text, SIGN.shut, at, over);
+    // Over the charge, one line up. Where nothing is taken the charge says it all.
     const rates = rings > 0 ? null : flowWords(s);
-    // Over the charge, one line up.
-    if (rates)
+    if (rates?.takes)
       this.signOver(rates.net, rates.color, at, over + TUNING.shut.line / pxPerCu(at, this.camera));
   }
 

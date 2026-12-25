@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import type { HoopStyle, Marks } from '../cruise/marks';
 import { AheadRims } from './ahead';
-import { ChargeDial, dialShown, dialWords, flowOf, flowWords } from './charge-dial';
+import { ChargeDial, dialShown, dialWords, flowOf, flowWords, slowed } from './charge-dial';
 import { FlightHud } from './hud';
 import type { Labels } from './labels';
 import { createFlightPose, interpolateFlight } from './pose';
@@ -98,39 +98,47 @@ it('leaves out the light speed that a hit takes in a system, where the next cros
   expect(said(system)).toEqual([]);
 });
 
-/** A star that takes so much a second. */
-const taking = (cost: number) => ({ cost }) as NonNullable<momentum.FlightState['hold']>;
+/** A star that takes so much a second, and so much speed. */
+const taking = (cost: number, slows?: number) =>
+  ({ cost, slows }) as NonNullable<momentum.FlightState['hold']>;
 
-it('shows what a hold gives and takes at the end of the charge, and nothing without a hold', () => {
+it('shows in one colour at a time what a hold pays or costs, and nothing without a hold', () => {
   expect(flowOf({ charge: 0.5, light: 0.3, hold: null })).toBeNull();
   expect(flowWords({ light: 0.3, hold: null })).toBeNull();
-  const flow = (charge: number, light: number, cost: number) => {
-    const { gives, takes } = flowOf({ charge, light, hold: taking(cost) })!;
-    const end = (p: { from: number; fill: number }) => p.from + p.fill;
-    return { gives, takes, ends: [end(gives), end(takes)] };
-  };
-  // It pays: some of the light is left.
+  const flow = (charge: number, light: number, cost: number) =>
+    flowOf({ charge, light, hold: taking(cost) })!;
+  // It pays: that runs on ahead of the charge.
   const pays = flow(0.4, 0.3, 0.1);
-  expect(pays.gives.from).toBe(0.4);
-  expect(pays.takes.from).toBeGreaterThan(0.4);
-  expect(pays.ends[1]).toBeCloseTo(pays.ends[0]!, 9);
-  // In balance the price covers just the light, and beyond that it eats the charge.
-  expect(flow(0.4, 0.3, 0.3).takes.from).toBeCloseTo(0.4, 9);
-  expect(flow(0.4, 0.2, 0.4).takes.from).toBeLessThan(0.4);
-  // Close to a full charge what runs over is not drawn, and a hold that pays does not look as if it costs.
-  const full = flow(0.9, 0.5, 0.2);
-  expect(full.ends[0]).toBeCloseTo(1, 9);
-  expect(full.takes.from).toBeGreaterThan(0.9);
-  expect(full.ends[1]).toBeLessThanOrEqual(1 + 1e-9);
+  expect(pays.pays).toBe(true);
+  expect(pays.piece.from).toBe(0.4);
+  expect(pays.piece.fill).toBeGreaterThan(0.05);
+  // It costs: a bite out of the end of the charge.
+  const costs = flow(0.4, 0.1, 0.3);
+  expect(costs.pays).toBe(false);
+  expect(costs.piece.from + costs.piece.fill).toBeCloseTo(0.4, 9);
+  expect(costs.piece.fill).toBeCloseTo(pays.piece.fill, 9);
+  expect(flow(0.4, 0.3, 0.3).piece.fill).toBeCloseTo(0, 9);
+  // The ring ends at a full charge and begins at none.
+  expect(flow(0.9, 0.5, 0.2).piece.fill).toBeCloseTo(0.1, 9);
+  expect(flow(0.05, 0, 0.4).piece).toEqual({ from: 0, fill: 0.05 });
 });
 
 it('writes it beside the charge, and goes on for a second one', () => {
-  const at = (charge: number, light: number, cost: number) =>
-    drawn(new ChargeDial(), charge, light, 1 / 60, system, null, taking(cost));
+  const at = (charge: number, light: number, cost: number, slows?: number) =>
+    drawn(new ChargeDial(), charge, light, 1 / 60, system, null, taking(cost, slows));
   expect(at(0.4, 0.31, 0.14).words).toEqual(['40%', '+30', '-15']);
   // A price too small to round to anything is no news.
   expect(at(0.4, 0.31, 0.01).words).toEqual(['40%', '+30']);
   expect(at(1.4, 0.31, 0.14).words).toEqual(['+30', '-15']);
   expect(at(1.4, 0.31, 0.14).hoops[1]!.fill).toBeCloseTo(0.4, 9);
   expect(flowWords({ light: 0.2, hold: taking(0.4) })!.net).toBe('-20 A SECOND');
+});
+
+it('says what a hold takes of the speed, on an arc of its own', () => {
+  const held = drawn(new ChargeDial(), 0.4, 0.5, 1 / 60, system, null, taking(0, 49));
+  const free = drawn(new ChargeDial(), 0.4, 0.5, 1 / 60, system, null, taking(0));
+  expect(held.words).toEqual(['40%', '+50', '-50 SPEED']);
+  expect(held.hoops.length).toBe(free.hoops.length + 1);
+  // As much as the engine gives is a quarter of a turn.
+  expect(slowed({ hold: taking(0, momentum.FLIGHT_TUNING.thrust) })).toBeCloseTo(0.25, 9);
 });

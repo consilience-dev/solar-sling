@@ -255,6 +255,9 @@ const SYSTEM_LEADS: Readonly<
     'white star, and keep it level: the gate opens sooner. ' +
     `At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
     'and let go when the gate is ahead.',
+  'The Bowl': (sling, _, side) =>
+    `Drop into the clear bowl and level out on the blue ring beside the star. Hold ${sling} there: the star swings you round. ` +
+    `Lift the nose, let go, and climb out over the rim to the gate on the ${side}. The glowing middle of the whirlpool wrecks a ship.`,
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
@@ -280,6 +283,9 @@ export class Hud {
   /** What a teaching line says, and until when. */
   private line = '';
   private lineUntil = 0;
+  /** Why the last press did nothing, and until when that stays. */
+  private refusal = '';
+  private refusalUntil = 0;
   /** Writes the parts of the open card that name keys or buttons. */
   private fillCard: () => void = () => {};
   private readonly card = el('div', 'card');
@@ -445,6 +451,8 @@ export class Hud {
         cap,
         ' to dodge',
       ];
+    // The next line may be the very one that asked for the press.
+    if (now < this.refusalUntil) return [this.refusal];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
         `Too fast for ${this.target}. ${this.isAstray ? 'Nose toward it, then hold ' : 'Hold '}`,
@@ -725,6 +733,13 @@ export class Hud {
     }
   }
 
+  /** Why a press did nothing, low in the middle, where the pilot looks: without words the button seems to be broken. */
+  refuse(text: string, now: number, seconds: number): void {
+    if (this.isQuiet) return;
+    this.refusal = text;
+    this.refusalUntil = now + seconds;
+  }
+
   /** Ends a line that teaches, when it is up and no longer true. */
   takeBack(text: string): void {
     if (this.line === text) this.lineUntil = 0;
@@ -894,7 +909,7 @@ export class Hud {
     this.watchBar.hide();
     this.card.hidden = true;
     this.resultUp = false;
-    this.lineUntil = 0;
+    this.lineUntil = this.refusalUntil = 0;
     this.race.result(null);
     this.race.show(true);
     if (this.isQuiet) {
