@@ -2,7 +2,7 @@ import { SHIP_RADIUS_CU } from '@/contracts/units';
 import { createRace, RACE_TUNING } from '../modes/ring-race/index';
 import type { Flight, FlightLeg, FlightTuning } from './types';
 
-export { dodged, STEADY_FLIGHT, slingAt, slingSide, throwLength } from '../flight/index';
+export { dodged, STEADY_FLIGHT, slingAt, slingSide, throwLength, throwOf } from '../flight/index';
 export { lightAt, MIST, rockAt } from '../map/index';
 export {
   clockOf,

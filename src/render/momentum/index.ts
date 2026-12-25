@@ -62,6 +62,7 @@ import { Sling } from './sling';
 import { SolidRings } from './solid-rings';
 import { drawnRocks, legFor, StandIn } from './stand-in';
 import { StarHold } from './star-hold';
+import type { ThrowAhead } from './throw-ahead';
 import { BoostTrail } from './trail';
 import { shineOfCaps, WhirlpoolView } from './whirlpool';
 
@@ -125,6 +126,10 @@ export interface FlightView extends SceneSource {
   setHeld(way: HeldWay | null): void;
   /** How the ship lies to the plane where a star can hold it, beside the ship until the next call. */
   setGroove(sign: GrooveSign | null): void;
+  /** Where a sling thrown now would grip gas that moves, until the next call. */
+  setThrow(ahead: ThrowAhead | null): void;
+  /** The gas has flung the ship by so much, cu/s, or below 0 held it back. */
+  flung(by: number): void;
   /** Turns the velocity marker amber: the engine alone can no longer bring the ship to the ring. */
   setDriftWarning(on: boolean): void;
   /**
@@ -210,6 +215,7 @@ export function createFlightView(host: ViewHost): FlightView {
   let landing: Landing | null = null;
   let aim: Aim | null = null;
   let groove: GrooveSign | null = null;
+  let throwAhead: ThrowAhead | null = null;
   let held: HeldWay | null = null;
   let told: Approach = null;
   let edgeRush = true;
@@ -534,6 +540,7 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.ringAim = aim;
       hud.held = held;
       hud.groove = groove;
+      hud.throwAhead = throwAhead;
       hud.hasPushMark = hasPushMark;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
@@ -565,7 +572,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts?.shell.settle();
       parts?.shutter.settle();
       parts?.ship.settle();
-      lock = skyW = landing = aim = held = groove = told = null;
+      lock = skyW = landing = aim = held = groove = throwAhead = told = null;
     },
 
     bodies() {
@@ -591,6 +598,10 @@ export function createFlightView(host: ViewHost): FlightView {
     setGroove(next) {
       groove = next;
     },
+    setThrow(next) {
+      throwAhead = next;
+    },
+    flung: (by) => parts?.hud.flung(by),
     setShips(ships) {
       others = ships;
     },

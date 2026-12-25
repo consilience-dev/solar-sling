@@ -12,6 +12,8 @@ import {
 } from 'three';
 import { momentum } from '@/sim';
 import type { RenderContext } from '../core/types';
+import patchFrag from './glsl/fling-patch.frag.glsl?raw';
+import patchVert from './glsl/fling-patch.vert.glsl?raw';
 import knotFrag from './glsl/knot.frag.glsl?raw';
 import knotVert from './glsl/knot.vert.glsl?raw';
 import lineFrag from './glsl/sling-line.frag.glsl?raw';
@@ -34,6 +36,11 @@ const TUNING = {
     /** So many can be seen at once: the oldest gives way. */
     most: 4,
   },
+  /**
+   * With `slingFling` the knot is brighter, so many times, and leaves a patch of gas that it has slowed: half as long along the
+   * stream and half as wide as this, cu. It glows in full once it is slowed by `full`, cu/s, in gas that goes faster than `least`.
+   */
+  patch: { half: [170, 80], full: 40, least: 30, knot: 1.8 },
   /** Half its width on a picture 1080 high, px, and its light. `slack` is the light without a pull. */
   line: { px: 3, gain: 1.7, slack: 0.22, steps: 96 },
   /** While it pays out it is this much thicker, and it takes this long to look as before, s. */
@@ -54,6 +61,13 @@ interface Knot {
   age: { value: number };
   /** The flash as its line parts, 1 to 0. */
   snap: { value: number };
+  patch: Mesh<PlaneGeometry, ShaderMaterial>;
+  glow: { value: number };
+  stream: { value: Vector3 };
+  /** With `slingFling`: how the gas moves that it holds, cu/s, as the picture has it. Else it goes as the gas at the ship. */
+  way: Vector3 | null;
+  /** How much it has slowed that gas, 0 to 1. */
+  slowed: number;
   /** What is left after the line was let go, 1 to 0. Below 0 it is free. */
   left: number;
 }
@@ -73,7 +87,7 @@ export function turnRound(
 }
 
 type Slung = Readonly<Pick<momentum.FlightState, 'sling' | 'gas'>> & {
-  tuning?: Pick<momentum.FlightTuning, 'slingPull' | 'slingReach' | 'slingParts'>;
+  tuning?: Pick<momentum.FlightTuning, 'slingPull' | 'slingReach' | 'slingParts' | 'slingFling'>;
 };
 
 export class Sling {
@@ -129,7 +143,19 @@ export class Sling {
           uSize: { value: TUNING.knot.size },
         },
       });
+      const [glow, stream] = [{ value: 0 }, { value: new Vector3(0, 0, 1) }];
+      const patch = new ShaderMaterial({
+        ...base,
+        vertexShader: patchVert,
+        fragmentShader: ctx.glsl(patchFrag),
+        uniforms: {
+          ...{ uAge: age, uLight: glow, uStream: stream },
+          uHalf: { value: new Vector2(...TUNING.patch.half) },
+        },
+      });
       this.knots.push({
+        ...{ patch: add(new Mesh(this.plane, patch), 'sling-patch'), glow, stream },
+        ...{ way: null, slowed: 0 },
         mesh: add(new Mesh(this.plane, material), 'sling-knot'),
         light,
         age,
@@ -186,8 +212,8 @@ export class Sling {
     camera: PerspectiveCamera,
     dt: number,
   ): void {
-    const { knot, line, pays, parts } = TUNING;
-    const { slingPull, slingReach, slingParts } = tuning;
+    const { knot, line, pays, parts, patch } = TUNING;
+    const { slingPull, slingReach, slingParts, slingFling } = tuning;
     if (sling && !this.held) {
       this.held = this.take();
       this.lost = null;
@@ -200,16 +226,31 @@ export class Sling {
       k.snap.value = Math.max(0, k.snap.value - dt / parts.flash);
       if (k === this.held) {
         k.mesh.position.set(sling!.x, sling!.y, -sling!.z);
-        k.light.value = knot.held * Math.min(1, k.age.value / knot.opens);
+        const opens = Math.min(1, k.age.value / knot.opens);
+        k.light.value = knot.held * (slingFling ? patch.knot : 1) * opens;
+        if (slingFling) {
+          const { gas: g, slip } = sling!;
+          k.way ??= new Vector3();
+          k.way.set(g[0] + slip[0], g[1] + slip[1], -(g[2] + slip[2]));
+          k.slowed = Math.hypot(...g) < patch.least ? 0 : Math.hypot(...slip) / patch.full;
+          if (k.slowed > 0) k.stream.value.set(g[0], g[1], -g[2]).normalize();
+          k.glow.value = Math.min(1, k.slowed);
+        }
       } else {
         // It is a knot in the gas, so it goes where the gas goes.
-        k.mesh.position.x += gas[0] * dt;
-        k.mesh.position.y += gas[1] * dt;
-        k.mesh.position.z -= gas[2] * dt;
+        if (k.way) k.mesh.position.addScaledVector(k.way, dt);
+        else {
+          k.mesh.position.x += gas[0] * dt;
+          k.mesh.position.y += gas[1] * dt;
+          k.mesh.position.z -= gas[2] * dt;
+        }
         k.left -= dt / knot.fades;
         k.light.value = knot.left * Math.max(0, k.left) ** 1.5;
+        k.glow.value = Math.min(1, k.slowed) * Math.max(0, k.left);
       }
       k.mesh.visible = k.left > 0;
+      k.patch.position.copy(k.mesh.position);
+      k.patch.visible = k.mesh.visible && k.glow.value > 0.01;
     }
     this.slips.value = Math.max(0, this.slips.value - dt / pays.calms);
     this.ship.value.copy(pose.position);
@@ -245,7 +286,7 @@ export class Sling {
     this.line.visible = this.flash.visible = false;
     for (const k of this.knots) {
       k.left = -1;
-      k.mesh.visible = false;
+      k.mesh.visible = k.patch.visible = false;
     }
   }
 
@@ -253,13 +294,15 @@ export class Sling {
     const free =
       this.knots.find((k) => k.left < 0) ?? this.knots.reduce((a, b) => (b.left < a.left ? b : a));
     free.left = 1;
+    free.way = null;
+    free.slowed = free.glow.value = 0;
     free.age.value = free.snap.value = 0;
     return free;
   }
 
   dispose(): void {
     this.object.removeFromParent();
-    for (const mesh of [...this.knots.map((k) => k.mesh), this.line, this.flash])
+    for (const mesh of [...this.knots.flatMap((k) => [k.mesh, k.patch]), this.line, this.flash])
       mesh.material.dispose();
     this.plane.dispose();
     this.strip.dispose();

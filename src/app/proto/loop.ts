@@ -8,6 +8,7 @@ import type { HeldWay } from '@/render/momentum/held-way';
 import { map, type momentum } from '@/sim';
 import { flyAhead, isInReach, type PathPoint, STAR_HOLD, waitsFor } from '@/sim/map';
 import { type Flight, isStar, nearestTo } from './adapter';
+import { FLING } from './fling';
 
 const TUNING = {
   /** Ship masses of gas that the anchor holds, and the pull that holds 500 cu/s on a circle of 120 cu, cu/s². */
@@ -26,11 +27,12 @@ const TUNING = {
   near: 150,
 };
 
+type LoopTuning = Pick<momentum.FlightTuning, 'slingGrip' | 'slingPull'> &
+  Partial<Pick<momentum.FlightTuning, 'slingLong' | 'slingFling' | 'ceiling'>>;
+
 /** What the page's address asks for: `loop` is the test, and `grip20` and `pull1000` move it. `long` is the other test: the
- * same line, which a fast ship throws farther. Null without either. */
-export function loopOf(
-  endings: readonly string[],
-): Pick<momentum.FlightTuning, 'slingGrip' | 'slingPull' | 'slingLong'> | null {
+ * same line, which a fast ship throws farther. With `fling` as well the gas flings the ship. Null without either. */
+export function loopOf(endings: readonly string[]): LoopTuning | null {
   const isLong = endings.includes('long');
   if (!isLong && !endings.includes('loop')) return null;
   const of = (name: string, usual: number): number => {
@@ -38,7 +40,8 @@ export function loopOf(
     return found ? Number(found.slice(name.length)) : usual;
   };
   const slingGrip = of('grip', TUNING.grip);
-  return { slingGrip, slingPull: of('pull', TUNING.pull), ...(isLong && { slingLong: true }) };
+  const far = isLong && (endings.includes('fling') ? FLING : { slingLong: true });
+  return { slingGrip, slingPull: of('pull', TUNING.pull), ...far };
 }
 
 /**
@@ -92,7 +95,7 @@ export class HeldAhead {
   ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
   private places: PathPoint[] = [];
-  private from: { t: number; leg: Flight['leg']; hull: number } | null = null;
+  private from: { t: number; leg: Flight['leg']; hull: number; isFling: boolean } | null = null;
   private most = 0;
   private since = 0;
 
@@ -112,7 +115,12 @@ export class HeldAhead {
       // The engine goes on as well, along the nose as it stands.
       this.work = flyAhead(s, TUNING.horizon, { sling: true, thrust: s.thrusting });
       this.places = [];
-      this.from = { t: s.t, leg: s.leg, hull: s.tuning.radius };
+      this.from = {
+        t: s.t,
+        leg: s.leg,
+        hull: s.tuning.radius,
+        isFling: s.tuning.slingFling === true,
+      };
     }
     for (let i = 0; i < TUNING.places; i++) {
       const next = this.work.next();
@@ -130,9 +138,13 @@ export class HeldAhead {
     const { places, from, most } = this;
     const last = places.at(-1)!;
     // A star lets go at once, and the gas gives way little by little.
-    const end = places.find(({ pull }) =>
-      this.isStar ? pull === undefined : (pull ?? 0) < TUNING.slack * most,
-    );
+    const isSlack = ({ pull }: PathPoint, of = most): boolean =>
+      this.isStar ? pull === undefined : (pull ?? 0) < TUNING.slack * of;
+    // A knot in gas that comes at the ship slackens the line for a moment before it bites. So there the end is after the last bite.
+    const peak = Math.max(most, ...places.map(({ pull }) => pull ?? 0));
+    const end = this.from!.isFling
+      ? places[places.findLastIndex((place) => !isSlack(place, peak)) + 1]
+      : places.find((place) => isSlack(place));
     this.ends = places.find(({ ends }) => ends)?.ends;
     const { t, leg, hull } = from!;
     const nears = places.map(({ x, y, z, seconds }) => {

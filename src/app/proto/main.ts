@@ -66,6 +66,7 @@ import {
   tipOf,
 } from './courses';
 import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
+import { FlingMeter, throwAhead, withTrueGas } from './fling';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
 import { type Bounce, bounceOf, grooveLine, grooveOf } from './groove';
@@ -118,6 +119,7 @@ const TUNING = {
   landingEvery: 3,
   /** And why a line has parted, s. The pilot lines up with the gate in the next second. */
   partedToast: 1,
+  flungToast: 3,
   /** A race that takes so many times its par has gone wrong: the page says how to start over. */
   lostAfterPars: 2,
   /** In a small window the text of the moves folds away after so long in flight, s. */
@@ -240,6 +242,8 @@ const TEST_LINE = [
   'Test page:',
   LOOP &&
     `the sling holds at full speed, and swings you round ${LOOP.slingLong ? 'wide, on a longer line' : 'in half a second'}.`,
+  LOOP?.slingFling &&
+    'Where green arrows run past a green swirl, the gas there comes at you: throw onto it, and it flings you past 600.',
   HOLD &&
     `${LOOP ? 'Beside' : 'beside'} the star, hold SLING and it takes hold of the star itself.`,
   'No medals or crew times here.',
@@ -353,6 +357,9 @@ class Page {
   /** This course is flown with the sling of the test page. */
   private isTest = false;
   private readonly heldAhead = new HeldAhead();
+  private readonly fling = new FlingMeter();
+  /** A sling has ended, and what the gas did through it is still to be told. */
+  private isFlung = false;
   /** How the ship lies to the ring of a fed star. */
   private groove: GrooveSign | null = null;
   /** What the last catch there was like. */
@@ -452,12 +459,15 @@ class Page {
     // They are not among the settings of the race, not even at 0.
     for (const name of ['starField', 'starPrice', 'starAmps', 'starSlide', 'slingLong'] as const)
       delete this.tuning[name];
+    delete this.tuning.slingFling;
+    this.tuning.ceiling = momentum.FLIGHT_TUNING.ceiling;
     this.tuning.slingPull = this.settings.slingPull;
     if (this.isTest) Object.assign(this.tuning, LOOP, HOLD);
   }
 
   private newFlight(): Flight {
-    const course = chooseCourse(this.seed, this.settings.rocks);
+    const picked = chooseCourse(this.seed, this.settings.rocks);
+    const course = LOOP?.slingFling ? withTrueGas(picked) : picked;
     const leg = buildCourse(course);
     fitTuning(this.tuning, leg);
     this.isTest = (LOOP ?? HOLD) !== null && ghosts.isSystem(leg);
@@ -789,6 +799,7 @@ class Page {
       this.view.setAim(null);
       this.view.setHeld(null);
       this.view.setGroove(null);
+      this.view.setThrow(null);
       // It is the teacher of the glide, and so belongs to the showing.
       this.view.setLanding(this.lessons.current ? momentum.landingAhead(flight) : null);
       this.view.setAhead(this.ahead.taken);
@@ -826,6 +837,7 @@ class Page {
     const input = ghosts.roundInput(this.pilot ? this.pilot(s) : toModel(this.hands), this.tuning);
     momentum.stepFlight(s, input, TUNING.step);
     this.recorder?.step(input, this.pilotView());
+    if (s.tuning.slingFling && this.fling.step(s, TUNING.step)) this.isFlung = true;
     this.lessons.see(s);
     if (isFreeFlight(s.leg)) keepFresh(s);
     this.lock.follow(s);
@@ -907,6 +919,18 @@ class Page {
     this.view.setGroove(this.groove);
     this.heldAhead.update(this.isTest && isFlying && !this.loading ? this.flight : null, dt);
     this.view.setHeld(this.heldAhead.way);
+    const canThrow = this.isTest && isFlying && !this.loading;
+    this.view.setThrow(canThrow ? throwAhead(this.flight, toModel(this.hands)) : null);
+  }
+
+  /** After a sling onto moving gas: what that gave, over the ship and in a line of words. */
+  private tellFling(now: number): void {
+    if (!this.isFlung) return;
+    this.isFlung = false;
+    const words = this.fling.words();
+    if (!words) return;
+    this.view.flung(this.fling.given);
+    this.hud.toast(words, now, TUNING.flungToast);
   }
 
   /** What a pilot has to know while the line is out on the test page, or null. A hit comes before all else. */
@@ -945,6 +969,8 @@ class Page {
         isAlarm: true,
       };
     }
+    const flings = this.flight.tuning.slingFling && sling ? this.fling.holding() : null;
+    if (flings) return calm(flings);
     const ends = way?.endsIn ?? null;
     const isClear = hold ? this.groove?.isClear : null;
     // Whoever is on the way out lets the star go, and need not be told that it will.
@@ -1038,6 +1064,7 @@ class Page {
       if (this.coach.heldByGas(isHeld, dt, move === null && s.offer === null))
         this.hud.toast(HELD_TOAST, now, TUNING.edgeToast);
       if (!this.lessons.current) this.hintGate(s, dt, now);
+      this.tellFling(now);
     }
     for (const event of this.heard > 0 ? this.events.slice(this.heard) : this.events) {
       const { type, cause } = event;

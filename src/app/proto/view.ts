@@ -3,6 +3,7 @@ import type { CameraMode, CameraValues, FreeLooks, UpRule } from '@/render/momen
 import type { GhostShip } from '@/render/momentum/ghosts';
 import type { GrooveSign } from '@/render/momentum/groove-sign';
 import type { HeldWay } from '@/render/momentum/held-way';
+import type { ThrowAhead } from '@/render/momentum/throw-ahead';
 import type { momentum } from '@/sim';
 import type { RingAim } from '@/sim/map';
 import type { Approach, Taken } from './approach';
@@ -70,6 +71,10 @@ export interface FlightView {
   setHeld(way: HeldWay | null): void;
   /** How the ship lies to the plane where a star can hold it. */
   setGroove(sign: GrooveSign | null): void;
+  /** Where a sling thrown now would grip gas that moves. */
+  setThrow(ahead: ThrowAhead | null): void;
+  /** The gas has flung the ship by so much, cu/s, or below 0 held it back. */
+  flung(by: number): void;
   /** What the ship will do at the surface that it is about to meet, or null. */
   setLanding(landing: momentum.Landing | null): void;
   /** The marker of the ship's drift warns, or not. */

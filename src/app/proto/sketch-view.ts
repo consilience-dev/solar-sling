@@ -158,6 +158,8 @@ export class SketchView implements FlightView {
   setAim(): void {}
   setHeld(): void {}
   setGroove(): void {}
+  setThrow(): void {}
+  flung(): void {}
   setLanding(): void {}
   setGuide(): void {}
   setDriftWarning(): void {}

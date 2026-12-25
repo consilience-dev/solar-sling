@@ -9,8 +9,12 @@ import type { Dir, Point, Ship, ShipEvent, ShipInput, Tell } from './types';
 const TUNING = {
   /** A long line is thrown so far that a ship swings with this pull, cu/s², however much more the line stands. */
   longPull: 900,
-  /** Where the knot lands and how the gas moves there hang on each other: they are looked for so many times. */
-  looks: 6,
+  /**
+   * Where the knot lands and how the gas moves there hang on each other. So the anchor flies out in steps of so many cu, and
+   * grips at the first place where the line is long enough for the gas that is there. No throw is longer than `most`.
+   */
+  step: 10,
+  most: 1200,
 };
 
 type SlingEnd = Extract<ShipEvent, { type: 'slingEnd' }>['cause'];
@@ -155,11 +159,14 @@ export function throwOf(s: Ship, input: ShipInput, gasAt?: GasAt): Throw {
   };
   let now = by([...s.gas]);
   if (!s.tuning.slingFling || !gasAt) return now;
-  for (let i = 0; i < TUNING.looks; i++) {
-    const { long, side } = now;
-    now = by(gasAt({ x: s.x + side[0] * long, y: s.y + side[1] * long, z: s.z + side[2] * long }));
+  const { step, most } = TUNING;
+  for (let out = s.tuning.slingReach; out <= most; out += step) {
+    const { side } = now;
+    now = by(gasAt({ x: s.x + side[0] * out, y: s.y + side[1] * out, z: s.z + side[2] * out }));
+    // In the step before it was still too short.
+    if (now.long <= out) return { ...now, long: Math.max(now.long, out - step) };
   }
-  return now;
+  return { ...now, long: most };
 }
 
 function throwAnchor(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, gasAt?: GasAt): void {

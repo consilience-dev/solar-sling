@@ -661,6 +661,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
       `${IN}/ahead.ts`,
       `${IN}/aim.ts`,
       `${IN}/held-way.ts`,
+      `${IN}/throw-ahead.ts`,
     ],
     'momentum-ahead-first',
     ['race'],

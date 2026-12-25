@@ -25,6 +25,7 @@ import {
   ringAt,
 } from './rings';
 import { turnRound } from './sling';
+import { drawThrow, type ThrowAhead } from './throw-ahead';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -479,6 +480,8 @@ export class FlightHud {
   /** Where the ship crosses the plane of the next ring. */
   ringAim: Aim | null = null;
   held: HeldWay | null = null;
+  /** Where a sling thrown now would grip moving gas, on its test page. */
+  throwAhead: ThrowAhead | null = null;
   /** How the ship lies to the plane where a star can hold it. */
   groove: GrooveSign | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
@@ -564,6 +567,11 @@ export class FlightHud {
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
+    if (this.throwAhead && !s.sling) {
+      const { x, y, z } = this.throwAhead;
+      const seen = onScreen(this.a.set(x, y, -z), camera, TUNING.edge, this.other);
+      drawThrow(this.own, this.throwAhead, slideOffPlate(seen, camera.aspect), camera, time);
+    }
     if (this.groove) drawGroove(this.groove, pose, camera, this.own, this.labels);
     // Over the engine's own ceiling, or at it, nothing is lost that the engine would have kept.
     const speed = Math.hypot(s.vx, s.vy, s.vz);
@@ -814,6 +822,12 @@ export class FlightHud {
     this.own.hoop(x, y, z, radius, WHITE, 2.4, 1 - 0.5 * left, { widthPx, billboard: true });
     // Where it is going to arrive.
     this.own.hoop(x, y, z, to, WHITE, 1.2, inner, { widthPx: 2, billboard: true });
+  }
+
+  /** The gas has flung the ship, or held it back, by so much, cu/s. It stands over the ship for a moment. */
+  flung(by: number): void {
+    const text = `${by > 0 ? '+' : '−'}${Math.round(Math.abs(by))} ${by > 0 ? 'FLUNG' : 'SPEED'}`;
+    this.change = { text, color: by > 0 ? SIGN.gate : SIGN.loss, left: 1 };
   }
 
   private gain(pose: FlightPose, camera: PerspectiveCamera): void {
