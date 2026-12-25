@@ -29,6 +29,7 @@ import {
 import { makeGasTexture } from '../../bodies/blackhole/gasTexture';
 import type { LightInfo, RenderContext } from '../../core/types';
 import type { CruiseLayer } from '../../cruise/layers';
+import { drawnRadius, type Reach } from '../../worlds/distance';
 import { SkyBehind } from '../../worlds/sky-behind';
 import studyNoise from '../study/noise.glsl?raw';
 import type { SkyFrame } from '../types';
@@ -51,6 +52,8 @@ const TUNING = {
   closest: 1.7,
   /** The gas goes once round at its inner edge in so many seconds. */
   lap: 18,
+  /** cu/s: 1 cu is 25 km on a map to scale. */
+  speedOfLight: 11_992,
   /** And drifts inward by a factor e in so many. */
   drift: 170,
   /** Fineness of the gas (up to 6), and pieces of a ray through the disc. */
@@ -63,6 +66,10 @@ const TUNING = {
   /** Where the bending has faded out: this far from the hole across the picture, and at least this wide, rad. */
   reach: { across: 70, least: 0.35, from: 0.6 },
   light: { most: 4, width: 0.8 },
+  /** Brightness and strength of colour of the gas. The sky of the flight is much brighter than that of the study. */
+  grade: { study: [1, 1], game: [0.42, 1.5] } as const,
+  /** The ring at the edge of the dark disc: a share of the colour of the gas, or starlight where there is none. */
+  ring: { ofGas: 0.9, starlight: new Color(0.62, 0.74, 1) },
 };
 
 export type HoleLevel = keyof typeof TUNING.levels;
@@ -106,7 +113,8 @@ export const HOLE_LOOKS = {
 } as const satisfies Record<string, HoleLook>;
 
 export interface HoleOptions {
-  look: HoleLook;
+  /** Null for a hole that nothing falls into: dark, with only the bent sky round it. */
+  look: HoleLook | null;
   position: Vector3;
   /** Of the horizon, in the lengths of the scene. The dark disc in the sky is 2.6 times as large. */
   radius: number;
@@ -114,11 +122,24 @@ export interface HoleOptions {
   axis: Vector3;
   /** `study` brings the sky of the pictures. `game` bends the sky of the flight, and wants `prepare` for it. */
   sky: 'study' | 'game';
+  /** `drawn` if not given. */
+  level?: HoleLevel;
+  /** The gas goes once round at its inner edge in so many seconds. */
+  lap?: number;
+  /** How far off the hole is taken to be, as in `render/worlds/distance.ts`. Truly where it is if not given. */
+  reach?: Reach;
   /** Rocks and moons round it, which show how large it is. */
   hasDebris?: boolean;
   /** Pixels along one side of the study's painted sky. */
   skySize?: number;
 }
+
+/** Seconds for the gas at the inner edge to go once round. Never less than the true time, or it would outrun light. */
+export const lapOf = (radius: number): number =>
+  Math.max(
+    TUNING.lap,
+    (2 * Math.PI * Math.SQRT2 * radius * HOLE_LOOKS.gold.gas[0] ** 1.5) / TUNING.speedOfLight,
+  );
 
 const value = <T>(v: T): IUniform<T> => ({ value: v });
 
@@ -142,7 +163,10 @@ function curvesTexture(renderer: WebGLRenderer): DataTexture {
 }
 
 export function createHole(ctx: RenderContext, options: HoleOptions) {
-  const { look, position, radius, axis } = options;
+  const { position, radius, axis, reach: stretch } = options;
+  const look = options.look ?? HOLE_LOOKS.gold;
+  /** All that moves here is worked out for `TUNING.lap`, and its clock then runs slower or faster. */
+  const pace = TUNING.lap / (options.lap ?? TUNING.lap);
   const { renderer } = ctx;
   const chunks: Record<string, string> = {
     ...{ study_noise: studyNoise, hole_paths: paths, hole_gas: gas, hole_jet: jet },
@@ -182,6 +206,12 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     },
     ...{ uDrift: value(drift), uLaps: value((rate * TUNING.drift) / 1.5), uClock: value(0) },
     ...{ uIn: value(look.inner), uMid: value(look.mid), uOut: value(look.outer) },
+    uGrade: value(new Vector2(...TUNING.grade[options.sky])),
+    uRing: value(
+      options.look
+        ? look.inner.clone().multiplyScalar(TUNING.ring.ofGas * TUNING.grade[options.sky][0])
+        : TUNING.ring.starlight,
+    ),
     ...{ uGas: value(new Vector4(...look.gas)), uVeil: value(look.veil) },
     ...{ uJets: value(look.jets), uJetColor: value(look.jet), uJetCore: value(look.core) },
     uVeilSky: value(veil?.texture ?? null),
@@ -192,11 +222,12 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     ...{ ROWS: PATHS.rows, COLUMNS: PATHS.columns },
     ...TUNING.levels[level],
     ...(behind && { HIDES: 1 }),
+    ...(options.look && { GAS: 1 }),
   });
   const material = new ShaderMaterial({
     ...{ name: 'live-hole', glslVersion: GLSL3, transparent: true, depthWrite: behind !== null },
     blending: NoBlending,
-    defines: defines('drawn'),
+    defines: defines(options.level ?? 'drawn'),
     vertexShader: vert,
     fragmentShader: ctx.glsl(frag.replace('#include <hole_sky>', sky)),
     uniforms,
@@ -223,10 +254,14 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     material,
     uniforms,
     /** After the camera has moved. */
-    update({ camera, time }: SkyFrame): void {
+    update({ camera, time: seconds }: SkyFrame): void {
+      const time = seconds * pace;
       turned.setFromUnitVectors(up, axis).invert();
       toLocal.setFromMatrix4(turn.makeRotationFromQuaternion(turned));
-      eye.setFromMatrixPosition(camera.matrixWorld).sub(position).divideScalar(radius);
+      eye.setFromMatrixPosition(camera.matrixWorld).sub(position);
+      const drawn = stretch ? drawnRadius(eye.length(), radius, stretch) : radius;
+      uniforms.uRadius.value = drawn;
+      eye.divideScalar(drawn);
       const away = Math.max(TUNING.closest, eye.length());
       eye.setLength(away).applyMatrix3(toLocal);
       if (Math.abs(away - distance) > 1e-5 * away) {
@@ -267,6 +302,7 @@ export function createHole(ctx: RenderContext, options: HoleOptions) {
     },
     /** The glow of the gas on a ship. */
     lightOn(ship: Vector3): LightInfo[] {
+      if (!options.look) return [];
       const { most, width } = TUNING.light;
       const share = Math.min(
         1,

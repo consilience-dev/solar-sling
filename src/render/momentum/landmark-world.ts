@@ -1,8 +1,8 @@
 import { Color, type Object3D, type PerspectiveCamera, Vector3 } from 'three';
+import { createHole, HOLE_LOOKS, lapOf } from '../celestial/hole';
 import type { LightInfo, RenderContext } from '../core/types';
 import type { CruiseLayer } from '../cruise/layers';
 import {
-  HeavyHole,
   halfAngle,
   type Reach,
   shadowAngle,
@@ -51,7 +51,7 @@ export interface Floor {
 export class LandmarkWorld implements CourseBody {
   readonly object: Object3D;
   private readonly world: World | null = null;
-  private readonly hole: HeavyHole | null = null;
+  private readonly hole: ReturnType<typeof createHole> | null = null;
   private readonly reach: Reach;
   private readonly place: Floor;
   private readonly sun: Vector3;
@@ -78,7 +78,11 @@ export class LandmarkWorld implements CourseBody {
       const [x, y, z] = at.axis ?? TUNING.axis;
       const axis = new Vector3(x, y, -z).normalize();
       this.reach = { ...reach, exact: holeExact * radius };
-      this.hole = new HeavyHole(ctx, { position, radius, seed, axis, reach: this.reach });
+      this.hole = createHole(ctx, {
+        ...{ look: { ...HOLE_LOOKS.color, jets: 0 }, position, radius, axis, sky: 'game' },
+        ...{ reach: this.reach, lap: lapOf(radius) },
+        level: ctx.quality.tier === 'low' ? 'light' : 'drawn',
+      });
       this.object = this.hole.object;
     } else {
       // It stands where it is hit, in its own colours, however fast the stream is.
@@ -109,7 +113,7 @@ export class LandmarkWorld implements CourseBody {
 
   update(camera: PerspectiveCamera, time: number, dt: number): void {
     this.world?.update({ camera, time, sun: this.sun, sunColor: TUNING.sun.color });
-    this.hole?.update(camera, time, dt);
+    this.hole?.update({ camera, time, dt });
   }
 
   /** Just before the main pass, after the same call of the layers. Only a hole has work here. */

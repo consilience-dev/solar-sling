@@ -8,6 +8,8 @@ uniform vec3 uMid;
 uniform vec3 uOut;
 uniform vec4 uGas;                // inner edge, outer edge, height over radius, how far the thin veil reaches
 uniform float uVeil;
+uniform float uClock;
+uniform vec2 uGrade;               // how bright the gas is, and how strong its colours are
 
 const float ROW_COUNT = 256.0;
 const float PITCH[6] = float[](2.4, 8.0, 19.0, 44.0, 101.0, 233.0);
@@ -78,6 +80,16 @@ vec4 gasBetween(vec3 a, vec3 b, float turnSense, float foot) {
   float middle = uGas.x * 1.77;
   vec3 hue = r < middle ? mix(uIn, uMid, smoothstep(uGas.x, middle, r)) : mix(uMid, uOut, smoothstep(middle, uGas.y * 0.85, r));
   vec3 glow = hue * (0.10 + 2.6 * warm) * (0.12 + 1.9 * clamp(0.42 + 3.0 * c.x + 0.8 * c.y, 0.0, 1.9)) * side * side;
+  // Seen along its edge the disc has a lane of dust in the middle of its height, and grain, or it would be a smooth bar.
+  float graze = 1.0 - smoothstep(0.03, 0.16, abs(dir.z));
+  if (graze > 0.0) {
+    float high = clamp(0.5 * (h.x + h.y), -3.0, 3.0);
+    vec4 dust = textureLod(uThreads, vec2(fract(3.0 * turn - 0.07 * uClock), 0.5 + 0.045 * high), 0.0);
+    // It all turns as one, for a ray along the disc goes through too many threads to show each.
+    float lane = exp(-5.0 * (high + 0.5 * dust.r) * (high + 0.5 * dust.r)) * smoothstep(1.2, 2.2, r / uGas.x);
+    glow *= mix(1.0, (1.0 - 0.8 * lane) * clamp(1.0 + 1.6 * dust.g + 1.2 * dust.b, 0.3, 1.8), graze);
+  }
+  glow = uGrade.x * max(mix(vec3(dot(glow, vec3(0.2126, 0.7152, 0.0722))), glow, uGrade.y), 0.0);
   float cover = 1.0 - exp(-dense * len * 5.0 / (0.3 + 0.10 * r));
   vec4 sum = vec4(cover * glow * 1.15, 0.80 * cover);
 
