@@ -60,7 +60,9 @@ const TUNING = {
    * The finest net in the shadows. A rock shades itself by its pictures, so only its outline counts there. It is drawn
    * a little smaller there (SHRINK), or the coarse net would stand out of the fine one here and there and spot it.
    */
-  shadeFine: { drawn: 64, plain: 16 },
+  shadeFine: { drawn: [64, 64, 64], plain: [16, 8, 8] },
+  /** The coarsest net in the picture, and in the shadows. Every net in use costs a draw. */
+  coarsest: { drawn: { picture: 4, shade: 4 }, plain: { picture: 8, shade: 8 } },
   side: {
     drawn: { picture: 5, shade: 5 },
     /** Enough for rocks that are whole and round: only their outlines show the net. */
@@ -202,6 +204,7 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   );
   const fullSide = spec.isPlain ? TUNING.side.plain : TUNING.side.drawn;
   const shadeFine = spec.isPlain ? TUNING.shadeFine.plain : TUNING.shadeFine.drawn;
+  const coarsest = spec.isPlain ? TUNING.coarsest.plain : TUNING.coarsest.drawn;
   let side: { picture: number; shade: number } = fullSide;
   const uFinest = value(1);
   const object = new Group();
@@ -222,8 +225,8 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
     uShipUp: value(new Vector4(0, 1, 0, 1)),
   };
   const toBack = light.toBack.clone().normalize();
-  /** Where the sun is. With a last number of 0 it is far off, and only its way counts. */
-  const uSunAt = value(new Vector4());
+  /** Where the sun is. With a last number of 0, as at first, it is far off, and only its way counts. */
+  const uSunAt = value(new Vector4(0, 0, 0, 0));
   const rings = {
     uRing: value(Array.from({ length: RINGS }, () => new Vector4())),
     uRingAxis: value(Array.from({ length: RINGS }, () => new Vector3())),
@@ -295,10 +298,16 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
   const inPicture = (b: Sphere) => cone.intersectsSphere(b);
   const need: Fineness = { level: 0, on: 0 };
 
-  const shadeNeed = (texels: number, fine: number): Fineness => {
+  const shadeNeed = (texels: number, fine: number, box: number): Fineness => {
     finenessOf(texels, side.shade, fine, need);
-    const finest = Math.max(0, Math.log2(fine / shadeFine));
+    const finest = Math.max(0, Math.log2(fine / shadeFine[box]!));
     if (need.level < finest) Object.assign(need, { level: finest, on: 0 });
+    return notCoarser(fine, coarsest.shade);
+  };
+  /** Keeps `need` from going past a net of so many parts. */
+  const notCoarser = (fine: number, parts: number): Fineness => {
+    const last = Math.max(0, Math.log2(fine / parts));
+    if (need.level >= last) Object.assign(need, { level: last, on: 0 });
     return need;
   };
 
@@ -341,14 +350,16 @@ export async function createRocks(ctx: RenderContext, spec: RocksSpec): Promise<
           place.turn.set(data[o + 4]!, data[o + 5]!, data[o + 6]!, data[o + 7]!);
           const px = isLighter ? TUNING.groundSide.light : TUNING.groundSide.drawn;
           one.ground.add(i, place, eye, perRadian, px, isCut ? inPicture : null);
-        } else if (across >= least.picture && (!isCut || cone.intersectsSphere(ball)))
-          one.seen?.add(i, finenessOf(across, side.picture, fine, need));
+        } else if (across >= least.picture && (!isCut || cone.intersectsSphere(ball))) {
+          finenessOf(across, side.picture, fine, need);
+          one.seen?.add(i, notCoarser(fine, coarsest.picture));
+        }
         for (const [b, box] of boxes.boxes.entries()) {
           if (!box.isDue) continue;
           const texels = r / box.texel;
           if (texels < least.shade || !boxes.touches(box, x, y, z, ball.radius)) continue;
           const { crowd, ground } = one.shade[b]!;
-          crowd?.add(i, shadeNeed(texels, fine));
+          crowd?.add(i, shadeNeed(texels, fine, b));
           const inBox = ({ center: c, radius }: Sphere) =>
             boxes.touches(box, c.x, c.y, c.z, radius);
           ground?.add(i, place, eye, perRadian, TUNING.groundShade, inBox);

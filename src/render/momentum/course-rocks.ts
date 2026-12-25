@@ -37,7 +37,7 @@ const TUNING = {
   bright: [0.8, 1.12],
   colors: { low: '#2e2722', high: '#a08c78', dust: '#8a6f58' },
   /** Without a star: as on the ship, from above on the left. */
-  sun: { way: [-0.6, 0.65, 0.35], color: [1, 0.92, 0.82], bright: 1.85, warmth: 5600 },
+  sun: { way: [-0.6, 0.65, 0.35], color: [1, 0.92, 0.82], bright: 1.65, warmth: 5600 },
   /** A star's light on stone is this much paler than the star. */
   pale: 0.35,
   /** Dim light from the other side and from all round, so that a dark side is still seen as a rock. */

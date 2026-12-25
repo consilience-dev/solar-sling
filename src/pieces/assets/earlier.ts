@@ -256,8 +256,13 @@ export const EARLIER_THINGS: readonly Thing[] = [
     },
   },
   {
-    ...{ id: 'sling-flight/debris', kind: 'prop', name: 'Wrecks, pods and scrap', places: EARLIER },
-    about: 'A drifting hulk, delivery pods and metal scrap.',
+    ...{
+      id: 'sling-flight/debris',
+      kind: 'prop',
+      name: 'Wrecks, rocks, pods and scrap',
+      places: EARLIER,
+    },
+    about: 'A drifting hulk, plain rocks, delivery pods and metal scrap.',
     files: [`${C}/solids.ts`, `${C}/landmarks.ts`],
     still: 'scene-cruise-debris',
     variety: 'part: One shape of each.',

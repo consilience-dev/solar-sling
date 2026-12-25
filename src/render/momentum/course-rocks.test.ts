@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { makeCourse } from '@/gen/momentum';
 import { momentum } from '@/sim';
 import { PER_ROCK } from '../celestial/rocks';
 import { rockShape, surfaceAt, waysOut } from '../celestial/rocks/shape';
 import { CourseRows, STONES } from './course-rocks';
 import { drawnRocks } from './stand-in';
 
-const leg = makeCourse(3, 1);
+const leg = momentum.makeLeg(3);
 const rowOf = (rows: CourseRows, i: number) =>
   Array.from(rows.data.slice(i * PER_ROCK, i * PER_ROCK + 4));
 

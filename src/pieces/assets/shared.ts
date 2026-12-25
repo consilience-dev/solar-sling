@@ -113,8 +113,6 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/bodies/placeholder.ts': 'a plain ball for a body without a look',
   'render/bodies/placeholder.glsl': 'a plain ball for a body without a look',
   'render/celestial/exhibits.ts': 'the list of the page of all bodies',
-  'render/celestial/rocks/':
-    'asteroids of the new look, on the page of the look only, not yet in the game',
   'render/celestial/lightspeed/':
     'a new look of the sky near light speed, on the page of the look, not yet in the game',
   'render/celestial/stage.ts': 'the page of all bodies and its stills',

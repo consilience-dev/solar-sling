@@ -1,5 +1,5 @@
 import { Mesh, MeshNormalMaterial, SphereGeometry, Vector3 } from 'three';
-import { DT, type FrameInfo } from '@/contracts';
+import { DT, type FrameInfo, type QualityTier } from '@/contracts';
 import { momentum } from '@/sim';
 import { defaultQuality } from '../../core/quality';
 import { SHAPES } from '../../ship/study/shapes';
@@ -48,6 +48,8 @@ export interface Take {
   fuel?: number;
   /** As on a MacBook: two pixels of the screen for each of the page, and one and a half of the world. */
   isFine?: boolean;
+  /** Another quality than high. */
+  tier?: QualityTier;
   /** With a hull of the look studies. */
   isDressed?: boolean;
   /** A round stone half way from the camera to the ship, so far to its right, cu. */
@@ -113,7 +115,11 @@ function fly(take: Take) {
 }
 
 async function shoot(shot: ShotContext, take: Take): Promise<void> {
-  const { game, view } = await openFlight(shot.canvas, defaultQuality('high'), shot.renderer);
+  const { game, view } = await openFlight(
+    shot.canvas,
+    defaultQuality(take.tier ?? 'high'),
+    shot.renderer,
+  );
   const dpr = take.isFine ? 2 : 1;
   game.resize(shot.width / dpr, shot.height / dpr, dpr);
   if (take.isDressed) view.setHull(SHAPES.saucer!);

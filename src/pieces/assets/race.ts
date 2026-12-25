@@ -151,14 +151,14 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     },
   },
   {
-    ...{ id: 'prop/rock', kind: 'prop', name: 'Rocks', places: ['race', 'earlier'] },
+    ...{ id: 'prop/rock', kind: 'prop', name: 'Rocks', places: ['race'] },
     about: 'From pebbles to boulders. Some stand, some drift, swing or circle a ring.',
-    files: ['render/cruise/solids.ts'],
+    files: [`${IN}/course-rocks.ts`, 'render/celestial/rocks/'],
     still: 'momentum-belt-dense',
-    variety: 'part: One shape at any size in three colours.',
+    variety: 'part: Five shapes at any size, some greyer and some darker than others.',
     checks: {
-      afar: 'part: A dark lump, hard to tell from the next one.',
-      near: 'part: Glowing cracks. On a large one the flat faces show, with nothing small on them.',
+      afar: 'yes: Lit stone with a dark side, before and behind others by their shadows.',
+      near: 'yes: Craters, ridges and broken stone down to its grain, and the shadow of the ship.',
       card: 'part: The word ROCK stands at the next one in the way.',
       physics:
         'yes: One at rest gives no speed. One that moves can, and only the way it goes (rulebook, "The one rule").',
@@ -179,8 +179,8 @@ export const FLIGHT_THINGS: readonly Thing[] = [
       },
       moved: 'no: Some go their own set ways. A ship moves none of them.',
       lit: {
-        rule: 'no: Whatever star is near, no light reaches it.',
-        look: 'part: From one fixed side, and by the glow of a ring near by. Never by a star.',
+        rule: 'no: Light does nothing to it.',
+        look: 'yes: By the strongest star, or from one side where there is none, and by a ring near by. Rocks shade each other.',
         sound: NO_SOUND,
       },
     },

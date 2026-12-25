@@ -90,6 +90,10 @@ void main() {
   vec3 rock = mix(uLow, uHigh, clamp(0.55 * tint.x + 0.7 * tint.w - 0.12 + 0.55 * grain.w, 0.0, 1.0));
   rock = mix(rock, uDust, clamp(tint.y * (0.75 + 0.2 * tint.w), 0.0, 0.8));
   rock *= 1.0 + 0.6 * tint.z * smoothstep(-0.15, 0.25, grain.w);
+#ifdef GROUND
+  // The dust of a place gives ground its colour: dark and brown, or pale and grey.
+  rock *= mix(vec3(0.5, 0.45, 0.42), vec3(1.42, 1.46, 1.52), tint.w);
+#endif
   // Some are greyer than others.
   rock = mix(rock, vec3(dot(rock, vec3(0.3, 0.55, 0.15))), GREY * vMore.y) * vMore.z;
 

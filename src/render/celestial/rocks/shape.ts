@@ -11,6 +11,8 @@ export interface RockShape {
   cuts: { way: Way; at: number }[];
   /** Craters: where, how wide, radians, and how deep for their width. */
   holes: { way: Way; wide: number; deep: number }[];
+  /** Craters so young that pale rays of what they threw out still lie round them. */
+  young: { way: Way; wide: number }[];
   /** How high its ridges are, against those of a rock that is seen from afar. */
   rough: number;
 }
@@ -20,8 +22,12 @@ const TUNING = {
   /** Of the planes, so many go deep. */
   deep: 9,
   hole: { first: 0.03, rest: 0.9, power: 1.05 },
+  /** Of the craters this wide, one in so many is a deep pit, black but for its rim when the sun is low. */
+  pits: { every: 3, wide: [0.02, 0.1], deep: [0.45, 0.8] },
+  /** The lip of a crater is no higher than that of one this deep. */
+  lip: 0.24,
   whole: {
-    deepAt: [0.72, 0.9],
+    deepAt: [0.66, 0.88],
     at: [0.86, 1],
     widest: 0.5,
     rough: 1,
@@ -61,6 +67,8 @@ const TUNING = {
       [0.95, 1.05],
     ],
   },
+  /** Young craters of ground, and how wide they are, radians. */
+  young: { many: 32, wide: [0.009, 0.035] },
   /** A crater reaches this many times its width, with its lip and the wobble of its edge. */
   reach: 2.05,
   /** The farthest place of a round one is so far out, for a ball of 1, looked for in so many ways. */
@@ -70,6 +78,8 @@ const TUNING = {
 export type RockKind = 'whole' | 'round' | 'ground';
 
 export const CUTS = TUNING.cuts;
+export const LIP = TUNING.lip;
+export const YOUNG = TUNING.young.many;
 
 export function rockShape(name: string, craters: number, kind: RockKind = 'whole'): RockShape {
   const own = TUNING[kind];
@@ -84,21 +94,40 @@ export function rockShape(name: string, craters: number, kind: RockKind = 'whole
   const [x, y, z] = own.stretch;
   const { widest, rough, wide, deep } = own;
   const { first, rest, power } = TUNING.hole;
+  const stretch: Way = [between(x), between(y), between(z)];
+  const cuts = Array.from({ length: TUNING.cuts }, (_, i) => ({
+    way: way(),
+    at: between(i < TUNING.deep ? own.deepAt : own.at),
+  }));
+  const holes = Array.from({ length: craters }, (_, i) => ({
+    way: way(),
+    wide:
+      Math.min(widest, wide / (first + (rest * (i + 1)) / craters) ** power) * rng.range(0.7, 1.2),
+    deep: between(deep),
+  }));
+  const { pits } = TUNING;
+  if (kind !== 'ground') {
+    const [from, to] = pits.deep;
+    holes.forEach((hole, i) => {
+      if (i % pits.every !== 0 || hole.wide < pits.wide[0] || hole.wide > pits.wide[1]) return;
+      hole.deep = from + ((to - from) * (hole.deep - deep[0])) / (deep[1] - deep[0]);
+    });
+  }
+  const [small, large] = TUNING.young.wide;
+  const isYoung = ({ wide }: { wide: number }) => wide > small && wide < large;
   const shape: RockShape = {
     seed,
     rough,
-    stretch: [between(x), between(y), between(z)],
-    cuts: Array.from({ length: TUNING.cuts }, (_, i) => ({
-      way: way(),
-      at: between(i < TUNING.deep ? own.deepAt : own.at),
-    })),
-    holes: Array.from({ length: craters }, (_, i) => ({
-      way: way(),
-      wide:
-        Math.min(widest, wide / (first + (rest * (i + 1)) / craters) ** power) *
-        rng.range(0.7, 1.2),
-      deep: between(deep),
-    })),
+    stretch,
+    cuts,
+    holes,
+    young:
+      kind === 'ground'
+        ? holes
+            .filter(isYoung)
+            .filter((_, i) => i % 3 === 0)
+            .slice(0, YOUNG)
+        : [],
   };
   return kind === 'round' ? fitted(shape) : shape;
 }
@@ -189,7 +218,8 @@ export function heightAt(shape: RockShape, [x, y, z]: Way): number {
     if (d > 1.7) continue;
     const wob = d * (1 + 0.16 * lumps(seed, x * 9 + wide * 90, y * 9, z * 9));
     const bowl = wob < 1 ? wob * wob - 1 : 0;
-    r += (bowl + 0.32 * Math.exp(-(((wob - 1) / 0.2) ** 2))) * deep * wide;
+    const lip = 0.32 * Math.exp(-(((wob - 1) / 0.2) ** 2));
+    r += (bowl * deep + lip * Math.min(deep, TUNING.lip)) * wide;
   }
   let [f, a] = [RIDGE.fine, RIDGE.high * shape.rough];
   let [p, q, s] = [x, y, z];
