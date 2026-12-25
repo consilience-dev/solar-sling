@@ -24,7 +24,7 @@ void main() {
   for (int side = -1; side <= 1; side += 2) {
     vec3 q = p, t = vec3(0.0);
     for (int i = 0; i < REACH; i++) {
-      if (i % 4 == 0) t = normalize(texture(uWays0, q).xyz * 2.0 - 1.0);
+      if (i % 3 == 0) t = normalize(texture(uWays0, q).xyz * 2.0 - 1.0);
       q = normalize(q + float(side) * t * uStride);
       float along = float(side) * (float(i) + 1.0) / float(REACH);
       float w = 1.0 - abs(along) * 0.92;

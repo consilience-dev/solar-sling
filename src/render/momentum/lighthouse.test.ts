@@ -181,6 +181,25 @@ describe('the visor before a white dwarf', () => {
   });
 });
 
+describe('the star of a race map', () => {
+  it('is drawn as the stars of the systems are, and not as the old one', () => {
+    const at = { x: 5, y: 0, z: 9, radius: 100, kind: 'star', rock: 0 };
+    const star = new LandmarkStar(ctx, at, base);
+    star.update(new PerspectiveCamera(), 1);
+    const names: string[] = [];
+    star.object.traverse((o) => {
+      const { material } = o as Mesh<BufferGeometry, ShaderMaterial>;
+      if (material) names.push(material.name);
+    });
+    expect(names).not.toContain('star-surface');
+    expect(names).toContain('celestial-star-glow');
+    // It works out its place in the world itself, so what holds it must not move it a second time.
+    star.object.updateMatrixWorld(true);
+    const glow = star.object.getObjectByName('celestial-star-glow')!;
+    expect(glow.matrixWorld.elements.slice(12, 15).map(Math.abs)).toEqual([0, 0, 0]);
+  });
+});
+
 describe('the light collector', () => {
   const run = (fans: LightCollector, seconds: number, more = {}, gathers = true) => {
     const s = { charge: 0.3, light: 0.05, folded: 0, ...more };
