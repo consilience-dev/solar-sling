@@ -6,7 +6,7 @@ import type { Labels } from './labels';
 
 const base: GrooveSign = {
   ...{ high: 30, next: 5, reach: 20, verdict: 'steep', crosses: [0, 0, 100], normal: [0, 1, 0] },
-  ...{ isClear: null, stick: null },
+  ...{ isClear: null, stick: null, bounce: null },
 };
 
 function drawn(sign: Partial<GrooveSign>) {
@@ -32,12 +32,24 @@ it('has the groove in the middle of its scale, and keeps a ship far off it on th
 
 it('says in words how the ship comes to the ring, and once it is held only whether the rim is clear', () => {
   expect(grooveWords(base)).toEqual({ text: 'TOO STEEP', isGood: false });
-  expect(grooveWords({ verdict: 'in', isClear: null }).isGood).toBe(true);
-  expect(grooveWords({ verdict: 'high', isClear: true })).toEqual({
+  expect(grooveWords({ ...base, verdict: 'in', isClear: null }).isGood).toBe(true);
+  expect(grooveWords({ ...base, verdict: 'high', isClear: true })).toEqual({
     text: 'RIM CLEAR',
     isGood: true,
   });
-  expect(grooveWords({ verdict: 'in', isClear: false }).isGood).toBe(false);
+  expect(grooveWords({ ...base, verdict: 'in', isClear: false }).isGood).toBe(false);
+});
+
+it('says how big the bounce is just after the catch, and shows it on the scale', () => {
+  const held = { ...base, isClear: false };
+  expect(grooveWords({ ...held, bounce: 15.2 })).toEqual({ text: 'BOUNCE 15', isGood: false });
+  expect(grooveWords({ ...held, bounce: 4 })).toEqual({
+    text: 'FLAT CATCH, BOUNCE 4',
+    isGood: true,
+  });
+  const bars = (bounce: number | null) =>
+    drawn({ isClear: false, bounce }).glyphs.filter(({ id }) => id === Glyph.Bar).length;
+  expect(bars(15)).toBe(bars(null) + 2);
 });
 
 it('marks where the way goes through the plane, and points the stick', () => {

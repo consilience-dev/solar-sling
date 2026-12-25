@@ -67,7 +67,7 @@ import {
 import { arrivalSeconds, crossingAhead, crossingSeconds } from './crossing';
 import { GhostRace, type RivalLine } from './ghost-race';
 import { GhostWatch } from './ghost-watch';
-import { grooveLine, grooveOf } from './groove';
+import { type Bounce, bounceOf, grooveLine, grooveOf } from './groove';
 import { Hints } from './hints';
 import { Hud, type Readout } from './hud';
 import { flyLesson, LessonDesk } from './lessons';
@@ -346,6 +346,8 @@ class Page {
   private readonly heldAhead = new HeldAhead();
   /** How the ship lies to the ring of a fed star. */
   private groove: GrooveSign | null = null;
+  /** What the last catch there was like. */
+  private bounce: Bounce | null = null;
   /** The other ships, and the best on each course since the page was opened. */
   private readonly race = new GhostRace(TUNING.entryW, TUNING.model);
   /** The course of this flight. */
@@ -885,9 +887,13 @@ class Page {
     this.view.setAim(this.aim && { ...this.aim, ring: next, isBlocked: rim !== null });
     this.groove =
       leg.whirlpool && isFlying && !this.loading
-        ? grooveOf(this.flight, ahead.wayOf(this.flight), rim !== null, {
-            invertPitch: this.settings.invertPitch,
-          })
+        ? grooveOf(
+            this.flight,
+            ahead.wayOf(this.flight),
+            rim !== null,
+            { invertPitch: this.settings.invertPitch },
+            this.bounce,
+          )
         : null;
     this.view.setGroove(this.groove);
     this.heldAhead.update(this.isTest && isFlying && !this.loading ? this.flight : null, dt);
@@ -1035,8 +1041,10 @@ class Page {
       }
       if (type === 'chainBreak') this.hud.toast(`Chain of ${event.chain} ended`, now);
       // The star has the ship now, and what the gas does is no longer the news.
-      if (type === 'sling' && s.hold)
+      if (type === 'sling' && s.hold) {
+        this.bounce = bounceOf(s);
         for (const words of [...Object.values(GAS_TOASTS), HELD_TOAST]) this.hud.takeBack(words);
+      }
       if (type === 'mire') this.hud.toast(MIRE_TOAST, now, TUNING.edgeToast);
       if (type === 'mistIn') {
         const gas = gasRound(s);

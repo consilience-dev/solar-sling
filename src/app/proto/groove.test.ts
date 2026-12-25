@@ -3,7 +3,7 @@ import { makeBowl } from '@/gen/momentum';
 import { momentum } from '@/sim';
 import { spotIn } from '@/sim/map';
 import { Ahead } from './approach';
-import { grooveLine, grooveOf } from './groove';
+import { bounceOf, grooveLine, grooveOf } from './groove';
 import { loopOf } from './loop';
 
 const DT = 1 / 120;
@@ -133,4 +133,24 @@ it('shows where a held ship would go if it let go now, as the ship really goes',
   for (let i = 0; i < aim.seconds / DT; i++)
     momentum.stepFlight(s, { ...momentum.idle(), thrust: true }, DT);
   expect(Math.hypot(s.x - aim.x, s.y - aim.y, s.z - aim.z)).toBeLessThan(40);
+});
+
+it.each([20, 50])('says at the catch how far a ship that falls at %i cu/s will swing', (fall) => {
+  const s = held(0);
+  // The same place and hold, but falling.
+  lift(s, -fall);
+  const bounce = bounceOf(s)!;
+  let far = 0;
+  for (let i = 0; i < 1.5 / DT && s.hold; i++) {
+    momentum.stepFlight(s, { ...momentum.idle(), sling: true }, DT);
+    far = Math.max(far, Math.abs(spotIn(w, s).high));
+  }
+  expect(far / bounce.size).toBeGreaterThan(0.85);
+  expect(far / bounce.size).toBeLessThan(1.15);
+  // It stands there for a moment, and then the rim is the news.
+  const say = (t: number) =>
+    grooveOf({ ...held(0), t }, null, true, HANDS, { ...bounce, t: 0 })!.bounce;
+  expect(say(0.5)).toBe(bounce.size);
+  expect(say(3)).toBeNull();
+  expect(bounceOf(flight())).toBeNull();
 });

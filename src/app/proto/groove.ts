@@ -5,7 +5,7 @@
 
 import type { GrooveSign, GrooveVerdict } from '@/render/momentum/groove-sign';
 import type { momentum } from '@/sim';
-import { bobOf, GROOVE_HIGH, type PathPoint, spotIn } from '@/sim/map';
+import { bobOf, flyAhead, GROOVE_HIGH, type PathPoint, spotIn } from '@/sim/map';
 import { bowlLine } from './loop';
 
 type Flight = Readonly<momentum.Flight>;
@@ -17,12 +17,22 @@ const TUNING = {
   from: 3,
   /** It is called in only with something to spare, as a share of the most that the groove holds. */
   sure: 0.97,
+  /** How big the bounce is stands there for so long after the catch, s. */
+  bounceTold: 1.2,
+  /** It is looked for within so long: more than half a swing, s. */
+  swing: 1.2,
 };
 
 /** The hands-off way of the ship, and how long ago it began, s. */
 interface Way {
   places: readonly PathPoint[];
   since: number;
+}
+
+/** What the star makes of a catch: how far the ship will swing off the plane, cu, and when that was. */
+export interface Bounce {
+  size: number;
+  t: number;
 }
 
 interface Hands {
@@ -37,21 +47,23 @@ export function grooveOf(
   way: Way | null,
   isBlocked: boolean,
   { invertPitch }: Hands,
+  bounce: Bounce | null = null,
 ): GrooveSign | null {
   const { whirlpool: w, destination } = s.leg;
   if (!w || s.outcome !== null) return null;
   const { high, wide } = spotIn(w, s);
   const n = w.normal;
   const lifts = dot([s.vx, s.vy, s.vz], n);
-  const base = { high, reach: GROOVE_HIGH, normal: n };
+  const base = { high, reach: GROOVE_HIGH, normal: n, bounce: null };
   if (s.hold) {
     // The gate is on one side of the plane, and that is the way out.
     const side = spotIn(w, destination).high < 0 ? -1 : 1;
     const back = side * dot(s.up, n);
     const next = high + lifts * TUNING.soon;
     const isClear = !isBlocked && way !== null && isOver(s, way.places, side);
+    const isTold = bounce !== null && s.t - bounce.t < TUNING.bounceTold;
     return {
-      ...{ ...base, next, crosses: null, isClear },
+      ...{ ...base, next, crosses: null, isClear, bounce: isTold ? bounce.size : null },
       verdict: next > GROOVE_HIGH ? 'high' : next < -GROOVE_HIGH ? 'low' : 'in',
       // A stick that is pulled back lifts the nose, unless the player has turned that round.
       stick: isClear ? null : { right: side * dot(s.right, n), up: invertPitch ? back : -back },
@@ -66,6 +78,18 @@ export function grooveOf(
   else if (next < -GROOVE_HIGH) verdict = 'low';
   else if (bobOf(s, next, falls) > TUNING.sure * GROOVE_HIGH) verdict = 'steep';
   return { ...base, next, crosses, verdict, isClear: null, stick: null };
+}
+
+/** The bounce of a ship that a fed star has caught just now, flown ahead with the stick let go, or null at any other star. */
+export function bounceOf(s: Flight): Bounce | null {
+  const { whirlpool: w } = s.leg;
+  if (!w || !s.hold) return null;
+  const off = (at: Flight | PathPoint): number => Math.abs(spotIn(w, at).high);
+  const way = [...flyAhead(s, TUNING.swing, { sling: true, thrust: s.thrusting })];
+  const highs = way.filter(({ pull }) => pull !== undefined).map(off);
+  // Where it turns back to the plane. What it comes in with is not yet the bounce.
+  const turns = highs.filter((h, i) => i > 0 && h > highs[i - 1]! && h >= (highs[i + 1] ?? h));
+  return { size: Math.max(...(turns.length > 0 ? turns : [off(s)])), t: s.t };
 }
 
 /** Whether the way goes out over the rim on that side of the plane. Under it there is no gate. */

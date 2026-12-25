@@ -21,6 +21,8 @@ export interface GrooveSign {
   normal: momentum.Dir;
   /** Only while it is held: whether a ship that is let go now clears the rim. */
   isClear: boolean | null;
+  /** Just after the star has caught the ship: how far off the plane it will swing to each side with hands off, cu. */
+  bounce: number | null;
   /** Where the stick has to go to climb out, right and up as it lies in the hand, for the ship as it is rolled. */
   stick: { right: number; up: number } | null;
 }
@@ -39,6 +41,9 @@ const TUNING = {
   bar: { zone: 24, plane: 34, ship: 38, linePx: 4, shipPx: 11, next: 14 },
   gain: 2.4,
   words: { over: 1.75, scale: 1.55 },
+  /** A catch is flat with a bounce of at most this share of the groove. The bounce is shown by two short bars, px. */
+  flat: 0.3,
+  bounce: { px: 30, linePx: 7 },
   /** The mark in the plane where the way goes through it, cu and px. */
   cross: { cu: 45, widthPx: 5, gain: 2.4 },
   /** The arrow for the stick, on the ring round the ship. The words low in the picture say what it is, and must not cover it. */
@@ -63,10 +68,19 @@ export function onScale(high: number, reach: number): number {
 }
 
 /** What stands over the scale. */
-export function grooveWords({ verdict, isClear }: Pick<GrooveSign, 'verdict' | 'isClear'>): {
+export function grooveWords({
+  verdict,
+  isClear,
+  bounce,
+  reach,
+}: Pick<GrooveSign, 'verdict' | 'isClear' | 'bounce' | 'reach'>): {
   text: string;
   isGood: boolean;
 } {
+  if (bounce !== null) {
+    const isGood = bounce <= TUNING.flat * reach;
+    return { text: `${isGood ? 'FLAT CATCH, ' : ''}BOUNCE ${Math.round(bounce)}`, isGood };
+  }
   if (isClear !== null) return { text: isClear ? 'RIM CLEAR' : 'RIM AHEAD', isGood: isClear };
   return { text: SAYS[verdict], isGood: verdict === 'in' };
 }
@@ -85,7 +99,7 @@ export function drawGroove(
   labels: Labels,
 ): void {
   const { radius, aside, half, end, dots, dotPx, bar, gain, words, cross, arrow } = TUNING;
-  const { high, next, reach, verdict, crosses, normal, stick } = sign;
+  const { high, next, reach, verdict, crosses, normal, stick, bounce } = sign;
   right.setFromMatrixColumn(camera.matrixWorld, 0);
   up.setFromMatrixColumn(camera.matrixWorld, 1);
   const spread = Math.tan((camera.fov * Math.PI) / 360);
@@ -107,8 +121,13 @@ export function drawGroove(
   glyph(Glyph.Bar, 0, bar.plane, ZONE, 1, bar.linePx);
   glyph(Glyph.Circle, onScale(next, reach), bar.next, color, 1, bar.linePx);
   glyph(Glyph.Bar, onScale(high, reach), bar.ship, STICK, isIn ? 1 : 0.75, bar.shipPx);
-  const top = put(-aside, words.over);
   const hue = says.isGood ? WORDS.good : WORDS.bad;
+  if (bounce !== null) {
+    const mark = says.isGood ? GAME_COLORS.gain : GAME_COLORS.loss;
+    for (const y of [bounce, -bounce])
+      glyph(Glyph.Bar, onScale(y, reach), TUNING.bounce.px, mark, 1, TUNING.bounce.linePx);
+  }
+  const top = put(-aside, words.over);
   labels.add(says.text, hue, top.x, top.y, top.z, spread, 1, words.scale);
 
   if (crosses) {
