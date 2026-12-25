@@ -2,23 +2,25 @@ import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector3, type WebGLRend
 import { setRelativity } from '../../../relativity/uniforms';
 import { createLightspeed, type Lightspeed } from '../../lightspeed';
 import { bowAt, LEVELS } from '../../lightspeed/trip';
-import { v3, value } from './sheet';
+import { color, v3, value } from './sheet';
 import type { Kit, PlaceDef, Shown } from './types';
 
 /** Pictures 16 and 17 in motion: two moments of one trip, from the sky at rest to near light speed and back. */
 const TUNING = {
   fov: 74,
-  ship: [0, -3.3, -21],
+  ship: [0, -2.7, -15],
+  /** The ring's gold on the ship's rear, in the axes of the camera. */
+  glow: { from: [6, 14, 10], color: [2.4, 1.6, 1] },
   /** Seconds, and the level reached then. Between two rows the speed changes softly. */
   trip: [
     [0, 0],
     [2, 0],
-    [11, LEVELS.cloud],
-    [18, LEVELS.cloud],
-    [22, LEVELS.black],
-    [30, LEVELS.black],
-    [40, 0],
+    [13, LEVELS.cloud],
+    [20, LEVELS.cloud],
+    [24, LEVELS.black],
+    [31, LEVELS.black],
     [42, 0],
+    [44, 0],
   ],
   /** Levels a second that count as a full push. */
   hard: 0.3,
@@ -59,7 +61,8 @@ function mirrored() {
           float x = acos(clamp(dot(normalize(vD), uAhead), -1.0, 1.0)) / uRing;
           float ring = exp(-pow((x - 1.0) / 0.13, 2.0));
           vec3 c = vec3(0.30, 0.58, 1.35) * (2.4 * exp(-x * x * 9.0) + 0.3 * exp(-x * 1.5)) + vec3(1.0, 0.45, 0.15) * ring * 0.8
-            + vec3(0.30, 0.05, 0.03) * uCloud * smoothstep(1.0, 1.4, x) * exp(-max(x - 1.4, 0.0) * 0.6);
+            + vec3(0.30, 0.05, 0.03) * uCloud * smoothstep(1.0, 1.4, x) * exp(-max(x - 1.4, 0.0) * 0.6)
+            + vec3(0.9, 0.42, 0.18) * 0.35 * smoothstep(0.0, 1.0, -dot(normalize(vD), uAhead));
           gl_FragColor = vec4(c, uCover);
         }`,
     }),
@@ -89,6 +92,10 @@ function makeBow({ renderer, ctx }: Kit): Shown {
     system: { name: 'white-star', isSeen: false },
     ...{ object: element.object, parts: element.object.children, fov: TUNING.fov },
     ...{ ship: v3(TUNING.ship), isStraight: true, double: dome },
+    light: {
+      position: v3(TUNING.glow.from).multiplyScalar(1000),
+      color: color(...TUNING.glow.color),
+    },
     get hasSky() {
       return bowAt(now.level).cover < TUNING.covered;
     },

@@ -97,6 +97,8 @@ async function shoot(
   await flight.load(leg);
   flight.setCamera('free');
   if (isLookingBack) for (const view of [flight, crossing]) view.look(0, 1);
+  // Its own shots have the bubble, whose painting takes long here.
+  crossing.setLook('sky');
   await crossing.load({ distance: 4.2, from: leg, course, start: new Vector3(0, 0, -3000) });
 
   let frame: FrameInfo = { alpha: 1, dt: 0, time: 0 };
