@@ -51,11 +51,11 @@ export class FullscreenPass<U extends Record<string, IUniform>> {
     this.mesh.frustumCulled = false;
   }
 
-  /** Draws without clearing, so blended passes can accumulate. `null` is the canvas. */
-  render(renderer: WebGLRenderer, target: WebGLRenderTarget | null): void {
+  /** Draws without clearing, so blended passes can accumulate. `null` is the canvas. `layer` is for a target with several. */
+  render(renderer: WebGLRenderer, target: WebGLRenderTarget | null, layer = 0): void {
     const autoClear = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(target);
+    renderer.setRenderTarget(target, layer);
     renderer.render(this.mesh, camera);
     renderer.autoClear = autoClear;
   }

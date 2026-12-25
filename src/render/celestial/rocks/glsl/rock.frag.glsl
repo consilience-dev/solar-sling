@@ -65,7 +65,8 @@ void main() {
   faceAxes(vLayer.y, u, v, w);
   u = normalize(u - up * dot(u, up));
   v = cross(up, u);
-  vec3 plain = normalize(texture(uNormals, st).xyz * 2.0 - 1.0);
+  vec2 lean = texture(uNormals, st).xy;
+  vec3 plain = normalize(lean.x * u + lean.y * v + sqrt(max(1.0 - dot(lean, lean), 0.01)) * up);
   vec4 tint = texture(uTints, st);
   vec4 highA = texture(uHighA, st), highB = texture(uHighB, st);
 

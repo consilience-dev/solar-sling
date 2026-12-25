@@ -1,4 +1,5 @@
-// The way the surface faces, in the rock's own axes, from the heights. Any net of triangles is shaded the same with it.
+// The way the surface faces, from the heights: how far it leans along the two sides of the face, away from the middle.
+// Any net of triangles is shaded the same with it.
 #include <rock-face>
 uniform highp sampler2DArray uHeight;
 uniform int uFace;
@@ -15,5 +16,9 @@ vec3 spot(ivec2 t) {
 void main() {
   ivec2 t = ivec2(gl_FragCoord.xy);
   vec3 n = cross(spot(t + ivec2(1, 0)) - spot(t - ivec2(1, 0)), spot(t + ivec2(0, 1)) - spot(t - ivec2(0, 1)));
-  outNormal = vec4(normalize(n) * 0.5 + 0.5, 1.0);
+  vec3 up = faceWay(uFace, (gl_FragCoord.xy - uRim) / uInner * 2.0 - 1.0), u, v, w;
+  faceAxes(uFace, u, v, w);
+  u = normalize(u - up * dot(u, up));
+  n = normalize(n);
+  outNormal = vec4(dot(n, u), dot(n, cross(up, u)), 0.0, 1.0);
 }

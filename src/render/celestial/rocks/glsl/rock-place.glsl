@@ -5,6 +5,7 @@
 uniform highp sampler2DArray uCorners;
 uniform highp sampler2D uRocks; // three texels for each: place and size; turn; which shape, and a number of its own
 uniform vec3 uStretch[SHAPES];
+uniform int uFirst;             // number of the first of these shapes
 uniform int uStep;              // corners of the finest net for each one of this net
 uniform float uFine;            // parts of the finest net along a face
 in vec2 aRock;                  // which rock, and how far on the way to the next coarser net it is
@@ -21,7 +22,7 @@ Corner corner() {
   o.place = texelFetch(uRocks, t, 0);
   o.turn = texelFetch(uRocks, t + ivec2(1, 0), 0);
   vec4 more = texelFetch(uRocks, t + ivec2(2, 0), 0);
-  o.shape = int(more.x);
+  o.shape = int(more.x) - uFirst;
   o.more = more.yz;
   int face = int(position.z);
   o.layer = o.shape * 6 + face;

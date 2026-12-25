@@ -8,8 +8,8 @@ uniform float uInner; // of the height picture
 uniform float uRim;
 uniform float uOwn;   // texels of this picture for each of the height picture's
 uniform vec3 uStretch;
-layout(location = 0) out vec4 outA;
-layout(location = 1) out vec4 outB;
+uniform int uHalf;    // the first four ways, or the others
+out vec4 outHigh;
 float heightAt(vec3 d) {
   vec3 f = faceOf(d);
   vec2 t = (f.xy * 0.5 + 0.5) * uInner + uRim - 0.5;
@@ -28,9 +28,9 @@ void main() {
   u = normalize(u - up * dot(u, up));
   v = cross(up, u);
   vec3 here = up * heightAt(up) * uStretch;
-  float found[8];
-  for (int k = 0; k < 8; k++) {
-    float angle = float(k) * 0.785398163397;
+  vec4 found;
+  for (int k = 0; k < 4; k++) {
+    float angle = float(k + uHalf * 4) * 0.785398163397;
     vec3 way = cos(angle) * u + sin(angle) * v;
     float high = -1.0;
     for (int i = 0; i < STEPS; i++) {
@@ -40,6 +40,5 @@ void main() {
     }
     found[k] = high * 0.5 + 0.5;
   }
-  outA = vec4(found[0], found[1], found[2], found[3]);
-  outB = vec4(found[4], found[5], found[6], found[7]);
+  outHigh = found;
 }
