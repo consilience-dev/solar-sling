@@ -247,6 +247,11 @@ export interface MapTuning {
    * recorded in the race can still be flown again.
    */
   starField?: number;
-  /** The charge that such a hold takes each second for 1,000 cu/s² in one tesla and thick gas. */
+  /**
+   * The charge that such a hold takes each second for 1,000 cu/s² in one tesla and thick gas, where the line hangs as
+   * deep as it can. With less room it is more, by the square of that.
+   */
   starPrice?: number;
+  /** And the most current that the line carries then, million amperes. */
+  starAmps?: number;
 }

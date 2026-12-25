@@ -1,5 +1,5 @@
-// The light of a hold on a star. As a curve: a strip as wide on the screen near and far, along the line that trails
-// behind the ship or along the field of the star. As a spot: a round glow, flat on the star or facing the camera.
+// The light of a hold on a star. As a curve: a strip as wide on the screen near and far, along the line that hangs
+// from the ship or along the field of the star. As a spot: a round glow, flat on the star or facing the camera.
 uniform vec2 uPicture;
 uniform float uPx;
 #ifdef FIELD
@@ -10,9 +10,11 @@ uniform float uWide; // where this line of the field crosses the magnetic equato
 uniform vec2 uFromTo; // magnetic latitudes, rad
 #endif
 #ifdef LINE
+const float HALF_TURN = 3.14159265359;
 uniform vec3 uShip;
-uniform vec3 uTrail; // to its far end
-uniform vec3 uBend; // how far that end hangs to the side of the star
+uniform vec3 uTrail; // to its knot behind
+uniform vec3 uHang; // how deep it hangs in the middle
+uniform vec3 uBend; // how far the way that the ship came bends by the knot
 #endif
 #ifdef SPOT
 uniform vec3 uAt;
@@ -28,7 +30,9 @@ vec3 at(float t) {
   float c = cos(l);
   return uMiddle + uWide * c * c * (c * uOut + sin(l) * uAxis);
 #else
-  return uShip + uTrail * t + uBend * t * t;
+  // A half circle where it hangs as deep as half its way back.
+  float s = 0.5 - 0.5 * cos(HALF_TURN * t);
+  return uShip + uTrail * s + uHang * sin(HALF_TURN * t) + uBend * s * s;
 #endif
 }
 #endif

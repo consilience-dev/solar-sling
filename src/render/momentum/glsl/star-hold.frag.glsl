@@ -18,12 +18,18 @@ void main() {
   // The current runs along it.
   float run = pow(0.5 + 0.5 * sin(vAt.x * 34.0 - uTime * 30.0), 4.0);
   float light = across * (0.55 + 0.7 * run);
-#ifdef LINE
-  light *= smoothstep(0.0, 0.04, vAt.x);
-#else
+#ifdef FIELD
   // Faint where it leaves the ship, and brighter where the gas falls on the star.
   light *= smoothstep(0.0, 0.12, vAt.x) * (0.45 + 0.9 * vAt.x * vAt.x);
 #endif
 #endif
-  outColor = vec4(uColor * light * uLight * uGain, 1.0);
+#ifdef LINE
+  // A bright core in a dark rim.
+  float ends = 1.0 + 0.8 * pow(abs(2.0 * vAt.x - 1.0), 6.0);
+  float core = exp(-14.0 * vAt.y * vAt.y) * (0.6 + 0.6 * run) * smoothstep(0.0, 0.04, vAt.x);
+  float rim = smoothstep(1.0, 0.7, abs(vAt.y)) * smoothstep(0.0, 0.04, vAt.x);
+  outColor = vec4(uColor * core * ends * (0.4 + uLight) * uGain, 0.85 * rim) * min(1.0, uLight * 5.0);
+#else
+  outColor = vec4(uColor * light * uLight * uGain, 0.0);
+#endif
 }

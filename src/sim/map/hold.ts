@@ -14,15 +14,18 @@ import type { MapTuning, Visitor, WorldMap } from './types';
 import { addPull } from './world';
 
 /**
- * The hold: beside a star with a magnetic field the line of the sling trails behind the ship and carries a current,
- * which returns through the gas. The field pushes sideways on it. That turns the way of the ship round the star and
+ * The hold: beside a star with a magnetic field the line of the sling hangs from the ship toward the star in a half
+ * circle, comes back up to its knot in the gas behind, and carries a current, which returns through the gas. The field
+ * pushes sideways on it. That turns the way of the ship round the star and
  * never changes its speed. `MapTuning.starField` switches it on. In the race it is off.
  */
 const TUNING = {
-  /** What the largest current gives, cu/s² for each tesla that stands square to the line. */
-  perTesla: 1450,
-  /** And the most that the line stands, cu/s². It is its own: the sling of a test page may pull harder than that. */
-  most: 1000,
+  /** The push on a ship of 100 t, cu/s², of a million amperes in a tesla for each cu that the line hangs. */
+  perAmp: 10,
+  /** How long the line is, cu. As a half circle it hangs that over pi, or no deeper than the face lets it. */
+  line: 120,
+  /** With less than this the price and the current are reckoned as with this, cu: nothing is held there. */
+  shallow: 1,
   /** The magnetic latitude beyond which it lets go, degrees: over the poles nothing points at the star. */
   tilt: 27,
   /** Farther from the face than this there is no gas for the current to return through, cu. */
@@ -72,6 +75,10 @@ export interface Hold extends Point {
   /** The push now, cu/s²: toward the star above 0. And the most that field and line can give there. */
   pull: number;
   most: number;
+  /** How deep the line hangs, cu. Close to the face it has no room for more. */
+  bow: number;
+  /** The current in it now, million amperes. */
+  amps: number;
   /** The charge that it takes now, 1/s. */
   cost: number;
   /** Magnetic latitude of the ship, as a sine. */
@@ -103,6 +110,10 @@ function fieldAt({ axis, radius }: Star, out: Readonly<Dir>, far: number, polar:
   ];
 }
 
+/** The most push, cu/s²: what the line stands, as the sling, or what its current gives in so many tesla. */
+const mostOf = ({ tuning }: Visitor, tesla: number, bow: number): number =>
+  Math.min(tuning.slingPull, TUNING.perAmp * (tuning.starAmps ?? 0) * tesla * bow);
+
 /** Where the ship is from a star, and what field and line can do for it there. */
 function seen(s: Visitor, star: Star) {
   const r: Dir = [s.x - star.x, s.y - star.y, s.z - star.z];
@@ -119,12 +130,13 @@ function seen(s: Visitor, star: Star) {
   const falls: Dir = [0, 0, 0];
   for (const pull of s.leg.pulls ?? []) addPull(pull, s, falls, s.t);
   const rises = speed * dot(way, out);
+  const bow = clamp(far - star.radius, 0, TUNING.line / PI);
   return {
-    ...{ far, out, way, speed, push, square, rises },
+    ...{ far, out, way, speed, push, square, rises, bow },
     /** Toward the star, cu/s²: what a circle takes here beyond the star's own pull, and that pull, below 0. */
     needed: (speed * speed - rises * rises) / far + dot(falls, out),
     falls: dot(falls, out),
-    most: Math.min(TUNING.most, TUNING.perTesla * square),
+    most: mostOf(s, square, bow),
     tilt: dot(star.axis, out),
   };
 }
@@ -145,11 +157,15 @@ function bendClear(
 }
 
 /** Whether a press now would take hold of the star, for a pilot of the computer's too. */
-export function holdable(s: Visitor): boolean {
+export const holdable = (s: Visitor): boolean => grips(s, false);
+
+/** The same, or with `isRoomy` for a line that has the room to hang as deep as it can. */
+function grips(s: Visitor, isRoomy: boolean): boolean {
   if (!s.tuning.starField) return false;
   const star = starOf(s.leg);
   if (!star) return false;
-  const { far, speed, needed, most, tilt } = seen(s, star);
+  const { far, speed, needed, square, bow, tilt } = seen(s, star);
+  const most = mostOf(s, square, isRoomy ? TUNING.line / PI : bow);
   return (
     speed >= s.tuning.slingLeast &&
     far - star.radius <= TUNING.reach &&
@@ -197,8 +213,10 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
     s.holdSpent = s.holdWaits = false;
     return input;
   }
-  if (isPressed && !s.sling && !holdable(s) && isNearly(s)) s.holdWaits = s.holdSpent = true;
-  if (s.holdWaits && !isNearly(s) && !holdable(s)) s.holdWaits = false;
+  // So close to the face that the line has no room, it waits for that too. A sling would be thrown into the star.
+  const isSoon = (isPressed || s.holdWaits) && (isNearly(s) || grips(s, true));
+  if (isPressed && !s.sling && !holdable(s) && isSoon) s.holdWaits = s.holdSpent = true;
+  if (s.holdWaits && !isSoon) s.holdWaits = false;
   if ((isPressed || s.holdWaits) && !s.sling && holdable(s)) {
     s.holdWaits = false;
     const star = starOf(s.leg)!;
@@ -210,7 +228,11 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
     const { x, y, z } = s.leg.destination;
     // The gate is on the side to which the line then turns the way. Not where the line cannot bend it clear any more.
     const goal: Dir = [x - star.x, y - star.y, z - star.z];
-    const isFree = wide < TUNING.open && bendClear(s, star, far, speed, -wide) < TUNING.most;
+    // What there is for that is what the line can do where it just has the room to hang.
+    const bow = TUNING.line / PI;
+    const near = star.radius / (star.radius + bow);
+    const able = mostOf(s, ((s.tuning.starField ?? 0) / 2) * near * near * near, bow);
+    const isFree = wide < TUNING.open && bendClear(s, star, far, speed, -wide) < able;
     const turn = isFree && dot(push, goal) < 0 ? -1 : 1;
     s.hold = {
       ...star,
@@ -220,6 +242,8 @@ export function gripStar(s: Visitor, input: ShipInput, tell: Tell<ShipEvent>): S
       isComing: isComing && far > wide,
       pull: 0,
       most: 0,
+      bow: 0,
+      amps: 0,
       cost: 0,
       tilt: 0,
     };
@@ -292,12 +316,16 @@ export function roundStar(
   // More than the line can give: it slides out, and stays where that ends.
   if (force === most && !hold.isComing) hold.wide = Math.max(hold.wide, far);
   hold.pull = force;
+  hold.bow = now.bow;
   hold.most = most;
-  const tesla = now.square;
-  const asked = force / 1000;
+  const { square: tesla, bow } = now;
+  // The heat of the current that this push takes: with less room to hang it takes more of it.
+  const asked = (force * (TUNING.line / PI)) / (1000 * Math.max(bow, TUNING.shallow));
   const thick = Math.max(TUNING.thin, s.mist);
   hold.cost =
     tesla > 0 ? ((s.tuning.starPrice ?? 0) * asked * asked) / (tesla * Math.sqrt(thick)) : 0;
+  hold.amps =
+    tesla > 0 ? Math.abs(force) / (TUNING.perAmp * tesla * Math.max(bow, TUNING.shallow)) : 0;
   s.charge -= hold.cost * dt;
   if (s.charge < 0) {
     s.charge = 0;
@@ -325,9 +353,12 @@ const cross = (a: Readonly<Dir>, b: Readonly<Dir>): Dir => [
   a[0] * b[1] - a[1] * b[0],
 ];
 
-/** The hold as the test page flies it. With this `starPrice` a hold at
+/** The hold as the test page flies it. `starAmps` is the rating of the line, a property of the ship like its thrust. With this `starPrice` a hold at
  * the Lighthouse's far limit, 600 cu/s at 300 cu from its face, costs the 0.16 of a charge a second that its light gives there. */
-export const STAR_HOLD: Readonly<Required<Pick<MapTuning, 'starField' | 'starPrice'>>> = {
+export const STAR_HOLD: Readonly<
+  Required<Pick<MapTuning, 'starField' | 'starPrice' | 'starAmps'>>
+> = {
   starField: 10,
   starPrice: 0.18,
+  starAmps: 3.8,
 };

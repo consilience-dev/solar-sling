@@ -40,15 +40,22 @@ export function loopOf(
 
 /**
  * `hold` is the second test: beside the star the sling takes hold of the star itself. `cost200` sets what that takes, in
- * hundredths of the usual. Null without it.
+ * hundredths of the usual, and `amps24` the most current, in tenths of a million amperes. Null without it.
  */
 export function holdOf(
   endings: readonly string[],
-): Pick<momentum.FlightTuning, 'starField' | 'starPrice'> | null {
+): Pick<momentum.FlightTuning, 'starField' | 'starPrice' | 'starAmps'> | null {
   if (!endings.includes('hold')) return null;
-  const cost = endings.find((ending) => /^cost\d+$/.test(ending));
-  const share = cost ? Number(cost.slice(4)) / 100 : 1;
-  return { ...STAR_HOLD, starPrice: STAR_HOLD.starPrice * share };
+  const of = (name: string): number | null => {
+    const found = endings.find((ending) => new RegExp(`^${name}\\d+$`).test(ending));
+    return found ? Number(found.slice(name.length)) : null;
+  };
+  const amps = of('amps');
+  return {
+    ...STAR_HOLD,
+    starPrice: (STAR_HOLD.starPrice * (of('cost') ?? 100)) / 100,
+    ...(amps !== null && { starAmps: amps / 10 }),
+  };
 }
 
 /** Works out the held way over a few frames, again and again while the sling is out. */
@@ -58,7 +65,7 @@ export class HeldAhead {
   isStar = false;
   /** What the held way runs into, and when by the clock of the map. */
   met: { t: number; isStar: boolean } | null = null;
-  /** Why the star will let go. */
+  /** Why the star will let go, or has. */
   ends: PathPoint['ends'];
   private work: Generator<PathPoint> | null = null;
   private places: PathPoint[] = [];
@@ -70,7 +77,6 @@ export class HeldAhead {
     const line = s?.sling ?? s?.hold;
     if (!s || !line) {
       this.way = this.work = this.met = null;
-      this.ends = undefined;
       this.most = 0;
       return;
     }

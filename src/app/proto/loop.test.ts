@@ -156,8 +156,9 @@ describe('the test page with a star to hold', () => {
   it('is only there by its address, which can move what it takes', () => {
     expect(holdOf(['manual', 'loop'])).toBeNull();
     expect(loopOf(['hold'])).toBeNull();
-    expect(HOLD).toEqual({ starField: 10, starPrice: 0.18 });
-    expect(holdOf(['hold', 'cost200'])).toEqual({ starField: 10, starPrice: 0.36 });
+    expect(HOLD).toEqual({ starField: 10, starPrice: 0.18, starAmps: 3.8 });
+    expect(holdOf(['hold', 'cost200'])).toEqual({ ...HOLD, starPrice: 0.36 });
+    expect(holdOf(['hold', 'amps24'])).toEqual({ ...HOLD, starAmps: 2.4 });
   });
 
   it('leads a ship at 500 cu/s half round the Lighthouse, and tells the way', () => {

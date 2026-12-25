@@ -416,7 +416,7 @@ class Page {
   private fitSling(): void {
     this.tuning.slingGrip = 0;
     // They are not among the settings of the race, not even at 0.
-    for (const name of ['starField', 'starPrice'] as const) delete this.tuning[name];
+    for (const name of ['starField', 'starPrice', 'starAmps'] as const) delete this.tuning[name];
     this.tuning.slingPull = this.settings.slingPull;
     if (this.isTest) Object.assign(this.tuning, LOOP, HOLD);
   }

@@ -131,6 +131,23 @@ describe('the hold on a star', () => {
     expect(dry.charge).toBe(0);
   });
 
+  it('takes more for the same push where the line has less room to hang, by the square of that', () => {
+    const at = (high: number) => {
+      const s = beside({ speed: 400, aside: star.radius + high });
+      s.tuning.slingPull = 2100;
+      return held(s, 2 * DT).at(-1)!;
+    };
+    const share = ({ cost, pull }: Hold, high: number) =>
+      (cost / (pull * pull)) * 5 * (240 / (240 + high)) ** 3;
+    const deep = share(at(13), 13);
+    const full = share(at(45), 45);
+    expect(Math.abs(deep / full / (38.2 / 13) ** 2 - 1)).toBeLessThan(0.12);
+    // Higher up it is the same for every height.
+    expect(Math.abs(share(at(45), 45) / share(at(48), 48) - 1)).toBeLessThan(0.02);
+    const { amps, pull, bow } = at(13);
+    expect(amps * 10 * 5 * (240 / 253) ** 3 * bow).toBeCloseTo(pull, -2);
+  });
+
   it('is one throw for one press, and leaves the velocity as it is when it is let go', () => {
     const s = beside({ speed: 500, aside: 340 });
     held(s, 0.5);
@@ -190,15 +207,42 @@ describe('the hold on a star', () => {
     }
   });
 
-  it('is no stronger where the sling of the page is', () => {
-    const slid = (slingPull: number): number => {
-      const s = beside({ speed: 600, aside: 270 });
-      s.tuning.slingPull = slingPull;
-      const holds = held(s, 0.7);
-      expect(Math.max(...holds.map(({ pull }) => Math.abs(pull)))).toBe(1000);
-      return farOf(s);
+  it('pushes with what the line stands, or with less where the current, the field or the room for the bow gives less', () => {
+    const most = (high: number, slingPull: number, starAmps: number): Hold => {
+      const s = beside({ speed: 400, aside: star.radius + high });
+      Object.assign(s.tuning, { slingPull, starAmps });
+      return held(s, 2 * DT)[0]!;
     };
-    expect(slid(2100)).toBe(slid(1000));
+    // It is one line, so a stronger one holds harder.
+    expect(most(60, 1000, 3.8).most).toBe(1000);
+    expect(most(60, 2100, 3.8).most).toBe(2100);
+    // 10 x million amperes x tesla x cu, where the line hangs 38 cu and the field falls with the cube of the distance.
+    const tesla = (high: number) => 5 * (240 / (240 + high)) ** 3;
+    const near = (hold: Hold, wanted: number) =>
+      expect(Math.abs(hold.most / wanted - 1)).toBeLessThan(0.03);
+    near(most(200, 2100, 1.2), 10 * 1.2 * tesla(200) * 38.2);
+    near(most(200, 2100, 2.4), 10 * 2.4 * tesla(200) * 38.2);
+    // Close to the face it hangs no deeper than that.
+    const low = most(20, 2100, 1.2);
+    near(low, 10 * 1.2 * tesla(20) * 20);
+    expect(Math.abs(low.bow - 20)).toBeLessThan(0.5);
+    expect(most(60, 2100, 1.2).bow).toBeCloseTo(120 / Math.PI, 6);
+  });
+
+  it('waits at the very face until the line has room, and throws no sling into the star', () => {
+    const s = beside({ speed: 580, aside: star.radius + 5 });
+    s.tuning.starAmps = 2.4;
+    s.tuning.slingPull = 2100;
+    const early = held(s, 2 * DT);
+    expect(early).toHaveLength(0);
+    expect(s.holdWaits).toBe(true);
+    const holds = held(s, 1);
+    expect(s.hits).toBe(0);
+    expect(s.slings).toBe(1);
+    // It ends where the line hangs deep enough for this speed.
+    expect(farOf(s)).toBeGreaterThan(8);
+    expect(farOf(s)).toBeLessThan(40);
+    expect(holds.at(-1)!.bow).toBeCloseTo(farOf(s), 0);
   });
 
   it('saves no ship that the line cannot bend clear of the face, and never pushes harder than it can', () => {

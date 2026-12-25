@@ -1,11 +1,14 @@
 import {
-  AdditiveBlending,
+  AddEquation,
   Color,
+  CustomBlending,
   DoubleSide,
   GLSL3,
   Group,
   type IUniform,
   Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
   type PerspectiveCamera,
   PlaneGeometry,
   ShaderMaterial,
@@ -20,21 +23,27 @@ import type { Floor } from './landmark-world';
 import type { FlightPose } from './pose';
 
 /**
- * A hold on a star, as the physics thread says that it looks: the line of the sling trails behind the ship with a glow
- * at both ends, where the current enters and leaves the gas, and two bright spots on the star keep pace with the ship.
+ * A hold on a star, as the physics thread says that it looks: the line of the sling hangs from the ship toward
+ * the star in a half circle and comes back up to its knot in the gas behind. It has a glow at both ends, where the
+ * current enters and leaves the gas, and two bright spots on the star keep pace with the ship.
  * They are where the line of the star's field through the ship meets the face, and faint arcs lead down to them.
  */
 const TUNING = {
-  /** The line, cu, and half its width on a picture 1080 high, px. */
-  line: { cu: 120, px: 6, gain: 4, steps: 24 },
+  /**
+   * The line: half its width on a picture 1080 high, px. It hangs to the side that it pulls the ship to, all of its
+   * half circle from so much pull on, cu/s², and swings there at this rate, 1/s.
+   */
+  line: { px: 9, gain: 4, steps: 32, taut: 200, rate: 9 },
   arc: { px: 11, gain: 3.2, steps: 48 },
   /** Half the width of a glow at an end of the line, of the near one, and of a spot on the star, cu. */
   ends: { size: 18, near: 7, gain: 3 },
   spots: { size: 85, gain: 9, above: 3 },
-  /** It is there and gone within so long, s, and shows at least this much without a pull. */
+  /** It is there and gone within so long, s, and shows at least this much without a current. */
   opens: 0.12,
   fades: 0.3,
-  slack: 0.35,
+  slack: 0.3,
+  /** The glow goes with the square of the current, and is full at so many million amperes. It is drawn far too bright. */
+  full: 2.4,
   /** The view comes round to have the star below so many times faster than over a world. */
   haste: 5,
   current: new Color(0.55, 0.95, 1),
@@ -57,6 +66,9 @@ export class StarHold {
   private readonly ship = new Vector3();
   private readonly trail = new Vector3();
   private readonly bend = new Vector3();
+  private readonly hang = new Vector3();
+  /** How much of its half circle the line hangs, below 0 on the side away from the star. */
+  private hangs = 0;
   private readonly arcs = [new Vector2(), new Vector2()] as const;
   private readonly ends = [new Vector3(), new Vector3()] as const;
   private readonly spots = [
@@ -79,7 +91,10 @@ export class StarHold {
     ): void => {
       const material = new ShaderMaterial({
         ...{ glslVersion: GLSL3, vertexShader: vert, fragmentShader: ctx.glsl(frag) },
-        ...{ transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide },
+        ...{ transparent: true, depthWrite: false, side: DoubleSide },
+        // Light on top, and behind the line a dark rim, which shows it before the white of the star.
+        ...{ blending: CustomBlending, blendEquation: AddEquation },
+        ...{ blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
         defines: { [kind]: 1 },
         uniforms: {
           ...{ uTime: ctx.shared.uTime, uLight: this.light, uPicture: this.picture },
@@ -101,7 +116,8 @@ export class StarHold {
     };
     make('LINE', strip(line.steps), current, line.gain, {
       ...{ uShip: { value: this.ship }, uTrail: { value: this.trail } },
-      ...{ uBend: { value: this.bend }, uPx: { value: line.px } },
+      ...{ uBend: { value: this.bend }, uHang: { value: this.hang } },
+      uPx: { value: line.px },
     });
     const curve = strip(arc.steps);
     for (const fromTo of this.arcs)
@@ -139,25 +155,37 @@ export class StarHold {
     camera: PerspectiveCamera,
     dt: number,
   ): void {
-    const { light, middle, axis, out, ship, trail, bend } = this;
-    const { line, spots, slack, opens, fades } = TUNING;
-    const wanted = hold ? slack + (1 - slack) * Math.min(1, Math.abs(hold.pull) / 1000) : 0;
+    const { light, middle, axis, out, ship, trail, bend, hang } = this;
+    const { line, spots, slack, full: most, opens, fades } = TUNING;
+    const share = hold ? Math.min(1, hold.amps / most) : 0;
+    const wanted = hold ? slack + (1 - slack) * share * share : 0;
     const step = dt / (hold ? opens : fades);
     light.value += Math.min(step, Math.max(-step, wanted - light.value));
     this.object.visible = light.value > 0;
-    if (!hold) return;
+    if (!hold) {
+      if (!this.object.visible) this.hangs = 0;
+      return;
+    }
     middle.set(hold.x, hold.y, -hold.z);
     axis.set(hold.axis[0], hold.axis[1], -hold.axis[2]);
     this.picture.value.set(1 / (540 * camera.aspect), 1 / 540);
 
     ship.copy(position);
     const speed = Math.max(1, velocity.length());
-    const back = line.cu / speed;
+    const back = (2 * hold.bow) / speed;
     trail.copy(velocity).multiplyScalar(-back);
     // It lies on the way that the ship came, which bends to the star.
     out.copy(position).sub(middle);
     const far = out.length();
     bend.copy(out).multiplyScalar((-0.5 * hold.pull * back * back) / far);
+    const side = Math.min(1, Math.max(-1, hold.pull / line.taut));
+    this.hangs += (side - this.hangs) * (1 - Math.exp(-line.rate * dt));
+    // Square to the way, as the push.
+    hang
+      .copy(out)
+      .addScaledVector(velocity, -out.dot(velocity) / (speed * speed))
+      .normalize()
+      .multiplyScalar(-this.hangs * hold.bow);
     this.ends[0].copy(ship).addScaledVector(trail, 0.02);
     this.ends[1].copy(ship).add(trail).add(bend);
 
