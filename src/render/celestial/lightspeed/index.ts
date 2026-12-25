@@ -35,14 +35,17 @@ const TUNING = {
   tube: { deep: 16, near: 0.6, wide: 13 },
   /** How fast they are passed, units/s: always, and more with each level. */
   travel: { least: 0.12, more: 0.22 },
-  /** The two copies of the clouds: how long one lasts, s, and how far it drifts in that time, as a power of e. */
-  drift: { seconds: 26, far: 0.55 },
+  /**
+   * The two copies of the clouds: how long one lasts, s, how far it drifts outward in that time, as a power of e, how much
+   * faster under full push, and how far round each new one is turned, so that none is ever seen twice running.
+   */
+  drift: { seconds: 22, far: 1.1, push: 1.2, turn: 2.4 },
   rise: [0.006, 0.016],
   age: 0.07,
   /** The ring answers to the push after so long, s. */
   answer: 0.35,
-  /** Picture height for which the points have their size, pixels. */
-  height: 1080,
+  /** Pixel, as an angle, for which the points have their size: that of the pictures of the look. */
+  pixel: 0.0014,
   order: { sky: -600, points: -599 },
 } as const;
 
@@ -56,13 +59,13 @@ export interface LightspeedFrame {
   camera: PerspectiveCamera;
   time: number;
   dt: number;
-  /** Height of the picture in its own pixels. */
-  height: number;
 }
 
 export interface Lightspeed {
   /** Add it to the scene. It stands round the camera, behind everything, and covers the sky at rest as speed grows. */
   object: Group;
+  /** Width of a pixel of the picture in the middle of the view, as an angle. Set it when the size or the lens changes. */
+  pixel: IUniform<number>;
   /** Paints one strip. Call it once a frame, or until it says false, before the first use. */
   prepare(renderer: WebGLRenderer): boolean;
   update(frame: LightspeedFrame): void;
@@ -111,7 +114,8 @@ export function createLightspeed(): Lightspeed {
   const own = {
     ...{ uUnproject: value(new Matrix4()), uBubble: value(0), uCloud: value(0) },
     ...{ uFlow: value(new Vector4(1, 1, 1, 0)), uRise: { value: [0, 0] } },
-    ...{ uSky: value(paint.sky), uDust: value(paint.dust) },
+    ...{ uEven: value(1), uRound: value(new Vector4(1, 0, 1, 0)) },
+    ...{ uPixel: value(0.0014), uSky: value(paint.sky), uDust: value(paint.dust) },
   };
   const sky = new Mesh(
     new PlaneGeometry(2, 2),
@@ -141,10 +145,13 @@ export function createLightspeed(): Lightspeed {
   object.add(sky, points);
   sky.frustumCulled = points.frustumCulled = false;
 
+  let cycles = 0.5;
+
   return {
     object,
+    pixel: own.uPixel,
     prepare: (renderer) => paint.next(renderer),
-    update({ level, push, ahead, camera, time, dt, height }) {
+    update({ level, push, ahead, camera, time, dt }) {
       const bow = bowAt(level);
       object.visible = bow.cover > 0;
       const { uAhead, uSide, uOver } = shared;
@@ -162,22 +169,26 @@ export function createLightspeed(): Lightspeed {
       own.uCloud.value = bow.cloud;
       const { answer, drift, travel, rise, age, tube } = TUNING;
       shared.uPush.value += (push - shared.uPush.value) * (1 - Math.exp(-dt / answer));
-      const phase = (time / drift.seconds) % 1;
-      const other = (phase + 0.5) % 1;
-      // Squares of the weights add up to 1, so the contrast stays where the two copies are mixed.
+      cycles += (dt / drift.seconds) * (1 + drift.push * Math.max(0, shared.uPush.value));
+      const [phase, other] = [cycles % 1, (cycles + 0.5) % 1];
       const weight = (p: number) => Math.sin(Math.PI * p) ** 2;
       const [one, two] = [weight(phase), weight(other)];
-      const even = Math.hypot(one, two);
+      own.uEven.value = 1 / Math.hypot(one, two);
       own.uFlow.value.set(
         Math.exp(drift.far * (0.5 - phase)),
         Math.exp(drift.far * (0.5 - other)),
-        ...([one / even, two / even] as const),
+        one,
+        two,
       );
+      const [a, b] = [Math.floor(cycles), Math.floor(cycles + 0.5) + 0.5].map(
+        (n) => n * drift.turn,
+      );
+      own.uRound.value.set(Math.cos(a!), Math.sin(a!), Math.cos(b!), Math.sin(b!));
       own.uRise.value = rise.map((r) => (r * time) % 1);
       const speed = travel.least + travel.more * Math.max(0, level);
       moving.uTravel.value = (moving.uTravel.value + speed * dt) % (2 * tube.deep);
       moving.uAge.value = (moving.uAge.value + age * (1 + shared.uPush.value * 0.8) * dt) % 1;
-      moving.uPixels.value = height / TUNING.height;
+      moving.uPixels.value = TUNING.pixel / own.uPixel.value;
       own.uUnproject.value
         .copy(camera.matrixWorld)
         .setPosition(0, 0, 0)

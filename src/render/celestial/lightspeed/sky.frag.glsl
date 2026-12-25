@@ -8,6 +8,8 @@ uniform float uStretch, uRing;
 uniform float uCover, uRainbow, uBubble, uCloud;
 uniform float uPush;                // -1 braking hard .. 1 speeding up hard
 uniform vec4 uFlow;                 // two copies of the clouds that drift past: how far each is, and its weight
+uniform float uEven;                // how much flatter the two are together, to be made up for
+uniform vec4 uRound;                // how far round the way each copy is turned, as cosine and sine
 uniform vec2 uRise;                 // how far the two layers of the ring's dust have moved outward
 uniform samplerCube uSky;
 uniform sampler2D uDust;
@@ -33,7 +35,11 @@ vec3 place(float slow, vec2 turn) {
 vec3 clouds(vec3 a, vec3 ax, vec3 ay, vec3 b, vec3 bx, vec3 by) {
   // Two copies, each of which fades before it has moved so far that it looks drawn out.
   vec3 one = textureGrad(uSky, a, ax, ay).rgb, two = textureGrad(uSky, b, bx, by).rgb;
-  return one * one * uFlow.z + two * two * uFlow.w;
+  vec3 mixed = one * one * uFlow.z + two * two * uFlow.w;
+  // Two unlike pictures mixed are flatter than either. Drawing them out round their mean keeps the dark gaps dark.
+  vec3 mean = textureLod(uSky, uAhead, 12.0).rgb;
+  mean *= mean * 1.2;
+  return max(mean + (mixed - mean) * uEven, 0.0);
 }
 
 void main() {
@@ -47,12 +53,14 @@ void main() {
   float slow = wide / max(1.0 + along, 1e-4);
   // Where each point of the sky would be seen at rest. Lookups need the slopes, and those exist only outside of branches.
   float rest = slow * uStretch;
-  vec3 home1 = place(rest * uFlow.x, turn), home2 = place(rest * uFlow.y, turn);
+  vec2 turn1 = vec2(uRound.x * turn.x - uRound.y * turn.y, uRound.y * turn.x + uRound.x * turn.y);
+  vec2 turn2 = vec2(uRound.z * turn.x - uRound.w * turn.y, uRound.w * turn.x + uRound.z * turn.y);
+  vec3 home1 = place(rest * uFlow.x, turn1), home2 = place(rest * uFlow.y, turn2);
   vec3 h1x = dFdx(home1), h1y = dFdy(home1), h2x = dFdx(home2), h2y = dFdy(home2);
   vec2 tx = dFdx(turn), ty = dFdy(turn);
   // The clouds outside are nearer, and follow at half the pace.
   float near = slow * sqrt(uStretch / 3.41);
-  vec3 gas1 = place(near * uFlow.x, turn), gas2 = place(near * uFlow.y, turn);
+  vec3 gas1 = place(near * uFlow.x, turn1), gas2 = place(near * uFlow.y, turn2);
   vec3 g1x = dFdx(gas1), g1y = dFdy(gas1), g2x = dFdx(gas2), g2y = dFdy(gas2);
   float ax = dFdx(a), ay = dFdy(a);
 
@@ -67,14 +75,14 @@ void main() {
     float veil = clouds(home1, h1x, h1y, home2, h2x, h2y).b * 1.5;
     c += blue * vec3(0.55, 0.8, 1.0) * veil * 0.42 * inside * (0.35 + 1.2 * exp(-x * 2.0));
   }
-  if (x > 0.62 && x < 1.5) {
+  if (x > 0.42 && x < 1.6) {
     float round = atan(turn.y, turn.x) / TAU;
     vec2 ux = vec2((turn.x * tx.y - turn.y * tx.x) / TAU, ax * 11.0 / 8.0);
     vec2 uy = vec2((turn.x * ty.y - turn.y * ty.x) / TAU, ay * 11.0 / 8.0);
     vec2 uv = vec2(round, a * 11.0 / 8.0);
     // A slow layer bends the quick one, so the dust boils and does not slide past as one piece.
     vec4 slowly = textureGrad(uDust, uv - vec2(0.31, uRise.x), ux, uy);
-    vec2 bend = vec2(0.010, 0.05) * (slowly.gw - 0.5);
+    vec2 bend = vec2(0.010, 0.05) * (slowly.ga - 0.5);
     vec4 dusty = textureGrad(uDust, uv + bend - vec2(0.0, uRise.y), ux, uy);
     float heaps = (dusty.g - 0.5) / 0.8, edge = (slowly.a - 0.5) / 0.8, dust = dusty.r * 1.1;
     float uneven = 0.55 + 0.75 * slowly.b;
