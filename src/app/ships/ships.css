@@ -1,0 +1,84 @@
+body {
+  margin: 0;
+  background: #05030d;
+  color: #e9ecff;
+  font-family: "Exo 2 Variable", system-ui, sans-serif;
+}
+
+.hall {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  overflow: auto;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 50% 120%, #4a1a3c, #140a2a 45%, #05030d 80%);
+}
+
+.hall > :first-child {
+  margin-top: auto;
+}
+
+.hall > :last-child {
+  margin-bottom: auto;
+}
+
+.hall h1 {
+  margin-bottom: 0;
+  font:
+    700 clamp(28px, 5vw, 48px) "Orbitron Variable",
+    sans-serif;
+}
+
+.hall .line {
+  margin: 0;
+  color: #b9bfe6;
+}
+
+.hall .doors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  width: min(100%, 720px);
+}
+
+.hall button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  align-content: start;
+  padding: 16px;
+  color: inherit;
+  background: rgb(20 14 48 / 80%);
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 10px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hall button:hover,
+.hall button:focus-visible {
+  border-color: #ffd24a;
+  outline: none;
+}
+
+.hall kbd {
+  color: #ffd24a;
+  font:
+    700 18px "Orbitron Variable",
+    sans-serif;
+}
+
+.hall strong {
+  font-size: 18px;
+}
+
+.hall span {
+  grid-column: 2;
+  color: #b9bfe6;
+}
