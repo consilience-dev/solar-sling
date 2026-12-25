@@ -9,10 +9,12 @@ layout(location = 0) out vec4 outMap;
 #include <deephash>
 
 const float PI = 3.14159265;
+const float WINDING = 4.6;
 
-// Where the gas at p was `age` ago: the inner parts turn faster.
+// Where the gas at p was `age` ago: the inner parts turn faster. By the logarithm, clouds are drawn out alike at every
+// radius. Less of it far out leaves dark gaps across the outer arms, side by side like teeth.
 vec2 unwind(vec2 p, float r, float age) {
-  float a = age / (r + 0.16);
+  float a = -WINDING * age * log(r + 0.05);
   float c = cos(a), s = sin(a);
   return vec2(c * p.x + s * p.y, c * p.y - s * p.x);
 }

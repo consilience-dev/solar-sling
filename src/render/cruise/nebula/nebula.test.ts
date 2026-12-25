@@ -10,14 +10,14 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { NebulaSpec, PaletteId, QualityTier } from '@/contracts';
+import type { LegSpec, NebulaSpec, PaletteId, QualityTier } from '@/contracts';
 import { aberrate } from '@/core/lorentz';
 import { makeRng } from '@/core/prng';
 import { createRenderContext } from '../../core/context';
 import { PALETTES } from '../../core/palettes';
 import { defaultQuality } from '../../core/quality';
 import { setRelativity } from '../../relativity/uniforms';
-import { createNebulaField, type NebulaItem } from '.';
+import { createNebulaField, type NebulaItem, shownNebulae } from '.';
 import { apparentCone, coneBounds } from './cone';
 import { resolveCloud } from './items';
 import { fitLines, LINE_NM, LINE_TABLE_DEFINES, makeLineTable, wideLine } from './lines';
@@ -321,5 +321,26 @@ describe('nebula field', () => {
     expect(meshes.length).toBe(items.length + 3);
     field.dispose();
     expect(alive.size).toBe(0);
+  });
+});
+
+describe('nebulae under a sky that is a nebula', () => {
+  const [through, distant] = [spec('emission'), spec('reflection', { x: 2000 })];
+  const leg = (kind?: string) =>
+    ({
+      landmarks: [{ kind: 'nebula', x: through.x, y: through.y, z: through.z, radius: 250 }],
+      backdrop: {
+        nebulae: [through, distant],
+        placeFrom: kind && { kind, seed: 1, palette: 'rose' },
+      },
+    }) as unknown as LegSpec;
+
+  it('keeps only those that the ship flies through', () => {
+    expect(shownNebulae(leg('nebula'))).toEqual([through]);
+    expect(shownNebulae(leg('remnant'))).toEqual([through]);
+  });
+  it('keeps all of them under any other sky', () => {
+    expect(shownNebulae(leg('halo'))).toEqual([through, distant]);
+    expect(shownNebulae(leg())).toEqual([through, distant]);
   });
 });
