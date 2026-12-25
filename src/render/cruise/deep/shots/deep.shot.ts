@@ -69,9 +69,9 @@ const nebula = (
       ...{ kind, seed, detail, tilt: 0, way: new Vector3(...TUNING.way).normalize() },
       ...NEBULA_COLORS[kind],
     });
-    while (!cloud.isReady) cloud.advance();
+    cloud.finish();
     cloud.eye.set(...eye);
-    cloud.update(0);
+    cloud.update(0, 0);
     view.scene.add(cloud.object);
     view.render();
   });
@@ -80,13 +80,14 @@ const galaxy = (name: string, nearer: number, pole: readonly [number, number, nu
   def(`deep-galaxy-${name}`, (shot) => {
     const view = open(shot);
     const map = new GalaxyMap(shot.ctx, new DeepBaker(shot.ctx), new Vector3(3, 1, 4));
-    while (!map.baking.done) map.baking.advance();
+    map.baking.finish();
     const way = new Vector3(...TUNING.way).normalize();
     const it = new DeepGalaxy(shot.ctx, map, {
       ...{ way, away: TUNING.away, pole: new Vector3(...pole).normalize(), turned: 0.4 },
     });
     it.moved.copy(way).multiplyScalar(TUNING.away * nearer);
-    it.update();
+    it.shown = 1;
+    it.update(0);
     view.scene.add(it.object);
     view.render();
   });

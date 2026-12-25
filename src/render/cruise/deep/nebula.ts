@@ -13,6 +13,7 @@ import {
 } from 'three';
 import type { QualityTier } from '@/contracts';
 import { makeRng } from '@/core/prng';
+import { BAKE_ORDER } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import type { Baking, DeepBaker } from './baker';
 import nebulaFrag from './glsl/nebula.frag.glsl?raw';
@@ -27,13 +28,15 @@ export type NebulaKind = 'cloud' | 'ring';
 const TUNING = {
   kinds: {
     // Half its width and height as angles, rad; half its depth; the size of its picture on the `high` tier.
-    cloud: { reach: [1.02, 0.87], depth: 1.1, size: [2048, 1744], tiles: [8, 8], gain: 1 },
-    ring: { reach: [0.6, 0.6], depth: 1.2, size: [1536, 1536], tiles: [6, 6], gain: 1 },
+    cloud: { reach: [1.02, 0.87], depth: 1.1, size: [2048, 1744], tiles: [16, 16], gain: 1 },
+    ring: { reach: [0.6, 0.6], depth: 1.2, size: [1536, 1536], tiles: [12, 12], gain: 1 },
   },
   scale: { low: 0.375, medium: 0.625, high: 1, ultra: 1.25 } satisfies Record<QualityTier, number>,
   /** Before the stars of the sky, which are at -900, so that dust hides them. */
   order: -850,
   referenceHeight: 1080,
+  /** A guess at the time of one tile, ms, and how long it takes to come out, s. */
+  ...{ ms: 2.5, appear: 1.5 },
   cluster: { stars: 34, spread: 0.17, at: [0.08, 0.128, 0.0] },
 } as const;
 
@@ -84,6 +87,8 @@ export class DeepNebula {
   /** The ship, in the cloud's own axes (right, up, forward). The cloud is 1 away and about 1 deep. */
   readonly eye = new Vector3();
   private readonly baking: Baking;
+  /** It comes out slowly once it is painted. */
+  private shown = 0;
   private readonly uniforms;
   private readonly sparks: Points<BufferGeometry, ShaderMaterial>;
 
@@ -91,6 +96,7 @@ export class DeepNebula {
     private readonly ctx: RenderContext,
     baker: DeepBaker,
     look: NebulaLook,
+    order: number = BAKE_ORDER.sky,
   ) {
     const kind = TUNING.kinds[look.kind];
     const scale = TUNING.scale[ctx.quality.tier] * (look.detail ?? 1);
@@ -99,6 +105,7 @@ export class DeepNebula {
     // Seed 0 is the picture that PG picked.
     const place = () => (look.seed === 0 ? 0 : rng.range(0, 40));
     this.baking = baker.bake({
+      ...{ name: `deep-${look.kind}`, order, ms: TUNING.ms },
       ...{ frag: bakeFrag, width, height, count: 3, tiles: kind.tiles },
       uniforms: {
         uSize: { value: new Vector2(width, height) },
@@ -182,17 +189,23 @@ export class DeepNebula {
   get isReady(): boolean {
     return this.baking.done;
   }
-  /** Paints one more tile. */
-  advance(): void {
-    this.baking.advance();
+  want(): void {
+    this.baking.want();
+  }
+  /** Paints the rest of it now, and shows it at once. */
+  finish(): void {
+    this.baking.finish();
+    this.shown = 1;
   }
   restart(): void {
     this.baking.restart();
   }
 
-  update(time: number, fade = 1): void {
+  /** `dt` in s. */
+  update(time: number, dt: number, fade = 1): void {
+    if (this.isReady) this.shown = Math.min(1, this.shown + dt / TUNING.appear);
     this.uniforms.uTime.value = time;
-    this.uniforms.uFade.value = fade;
+    this.uniforms.uFade.value = fade * this.shown;
     this.uniforms.uScale.value = this.ctx.shared.uResolution.value.y / TUNING.referenceHeight;
     this.object.visible = this.isReady && fade > 0;
   }

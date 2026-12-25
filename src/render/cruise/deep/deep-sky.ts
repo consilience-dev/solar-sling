@@ -1,6 +1,7 @@
 import { Group, Vector3 } from 'three';
 import type { SkyPlace } from '@/contracts';
 import { makeRng } from '@/core/prng';
+import { BAKE_ORDER } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import type { PlaceLook } from '../sky/place';
 import { DeepBaker } from './baker';
@@ -26,25 +27,32 @@ class End {
     private readonly isGoal: boolean,
     object: Group,
   ) {
-    this.nebula = subjects.nebula && new DeepNebula(ctx, baker, subjects.nebula);
+    this.nebula =
+      subjects.nebula &&
+      new DeepNebula(ctx, baker, subjects.nebula, isGoal ? BAKE_ORDER.later : BAKE_ORDER.sky);
     this.galaxies = subjects.galaxies.map((look) => new DeepGalaxy(ctx, map(), look));
     for (const it of [this.nebula, ...this.galaxies]) if (it) object.add(it.object);
   }
 
-  update(progress: number, time: number): void {
+  update(progress: number, time: number, dt: number): void {
     const fade = this.isGoal ? progress : 1 - progress;
     // It is as placed where the ship meets it: at the start of the leg behind, at the end of the leg ahead.
     const come = this.isGoal ? progress - 1 : progress;
     const { nears } = TUNING;
     if (this.nebula) {
       this.nebula.eye.z = nears.nebula * come;
-      this.nebula.update(time, fade);
+      this.nebula.update(time, dt, fade);
     }
     this.galaxies.forEach((it, i) => {
       const { way, away } = this.subjects.galaxies[i]!;
       it.moved.copy(way).multiplyScalar(nears.galaxy * away * come);
-      it.update(fade);
+      it.update(dt, fade);
     });
+  }
+
+  finish(): void {
+    this.nebula?.finish();
+    for (const it of this.galaxies) it.shown = 1;
   }
 
   dispose(): void {
@@ -94,29 +102,34 @@ export class DeepSky {
     this.goal = this.end(place, look, true);
   }
 
-  private next() {
-    return [this.start.nebula, this.map?.baking, this.goal?.nebula].find(
-      (it) => it && !('done' in it ? it.done : it.isReady),
-    );
+  private parts() {
+    return [this.start.nebula, this.map?.baking, this.goal?.nebula].filter((it) => !!it);
+  }
+  private readonly isPainted = (it: { done: boolean } | { isReady: boolean }) =>
+    'done' in it ? it.done : it.isReady;
+
+  /** All of it is painted. */
+  get isDone(): boolean {
+    return this.parts().every(this.isPainted);
   }
 
-  /** Paints one more tile. False when all is there. */
-  advance(): boolean {
-    const next = this.next();
-    next?.advance();
-    return next !== undefined;
+  /** Call it in every frame until it is done: one thing after the other is painted. */
+  want(): void {
+    this.parts()
+      .find((it) => !this.isPainted(it))
+      ?.want();
   }
 
-  /** Paints what stands at the start of the leg, now. */
-  finishStart(): void {
-    while (this.start.nebula && !this.start.nebula.isReady) this.start.nebula.advance();
-    while (this.map && !this.map.baking.done) this.map.baking.advance();
+  /** Paints what stands at the start of the leg now, or everything. */
+  finish(part: 'start' | 'all'): void {
+    this.map?.baking.finish();
+    for (const end of [this.start, part === 'all' ? this.goal : null]) end?.finish();
   }
 
   update(progress: number, dt: number): void {
     this.time += dt;
-    this.start.update(progress, this.time);
-    this.goal?.update(progress, this.time);
+    this.start.update(progress, this.time, dt);
+    this.goal?.update(progress, this.time, dt);
   }
 
   contextRestored(): void {

@@ -27,6 +27,34 @@ const material = new ShaderMaterial({
 - Keep output finite and below 60,000. The chain contains a NaN or infinite pixel, but may draw it dark.
 - MSAA smooths geometry edges only up to moderate brightness. Fade very bright shapes out in the shader.
 
+## Bake a texture over several frames
+
+Never bake at once when a leg loads. Everything takes turns in one queue, `ctx.bakes`, with about 4 ms of GPU a frame.
+
+```ts
+const bake = ctx.bakes.add({
+  name: 'star-cube', // things with one name share what was measured for a slice
+  order: BAKE_ORDER.goal, // preview, goal, sky, near, later
+  ms: 2, // your guess for one slice on a laptop, until it is measured
+  meshes: [quad], // what the slices draw, so that its shaders compile in the background first
+  slice() {
+    renderer.setRenderTarget(cube, face); // the queue puts target and autoClear back
+    renderer.render(quad, camera);
+    return ++face < 6; // true while there is more to do
+  },
+});
+bake.want(); // each frame it is on screen: it goes before others of its order
+bake.isDone; // show the plain version until then
+bake.finish(); // now, for a shot
+bake.again(); // from the start: reset your own counter first. Call it in contextRestored
+bake.cancel(); // in dispose
+```
+
+- Keep a slice below 4 ms: a side, or a strip of one with a scissor. A slice that costs more waits until it was saved up.
+- Let a 64 px version with `BAKE_ORDER.preview` stand in until the real one is done, and fade between the two.
+- `isLazy: true` bakes only in frames that call `want`. Use it for what belongs to a system that may never be reached.
+- In shots every frame bakes by your `ms` alone, so that the same frames bake the same slices on every machine.
+
 ## Draw a body
 
 ```ts

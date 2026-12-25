@@ -1,5 +1,6 @@
 import { Color, Group, Matrix3, type Mesh, Vector3 } from 'three';
 import type { QualityTier } from '@/contracts';
+import { BAKE_ORDER } from '../../core/bakeQueue';
 import type { RenderContext } from '../../core/types';
 import type { Baking, DeepBaker } from './baker';
 import galaxyFrag from './glsl/galaxy.frag.glsl?raw';
@@ -18,6 +19,8 @@ const TUNING = {
   /** One that reaches further from its middle than this, tan, is drawn over the whole screen. */
   small: 0.35,
   gain: 1,
+  /** A guess at the time of one tile of the map, ms, and how long a galaxy takes to come out, s. */
+  ...{ ms: 1.5, appear: 1.5 },
 } as const;
 
 /** What the painting of a galaxy and the drawing of it both know. */
@@ -52,6 +55,7 @@ export class GalaxyMap {
   constructor(ctx: RenderContext, baker: DeepBaker, seed: Vector3, isFine = true) {
     const size = TUNING.size[ctx.quality.tier] * (isFine ? 1 : TUNING.coarse);
     this.baking = baker.bake({
+      ...{ name: 'deep-galaxy', order: BAKE_ORDER.later, ms: TUNING.ms },
       ...{ frag: bakeFrag, width: size, height: size, count: 1, tiles: TUNING.tiles },
       uniforms: { uSize: { value: size }, uSeed: { value: seed } },
       defines: MAP,
@@ -75,6 +79,8 @@ export class DeepGalaxy {
   readonly object = new Group();
   /** How far the ship has come from where `look` was seen from, in radii of the disc, world axes. */
   readonly moved = new Vector3();
+  /** 0 until its map is there, then it comes out. 1 shows it at once. */
+  shown = 0;
   private readonly uniforms;
   private readonly wide: Mesh;
   private readonly patch: Mesh;
@@ -127,7 +133,8 @@ export class DeepGalaxy {
     this.object.add(this.wide, this.patch);
   }
 
-  update(fade = 1): void {
+  update(dt: number, fade = 1): void {
+    if (this.map.baking.done) this.shown = Math.min(1, this.shown + dt / TUNING.appear);
     const u = this.uniforms;
     const to = u.uWay.value.copy(this.heart).sub(this.moved);
     const away = to.length();
@@ -135,7 +142,7 @@ export class DeepGalaxy {
     to.divideScalar(away);
     const reach = Number(MAP.REACH) / Math.max(away, 1e-3);
     u.uWide.value = reach / Math.sqrt(Math.max(1 - reach * reach, 0.01));
-    u.uFade.value = fade;
+    u.uFade.value = fade * this.shown;
     const isReady = this.map.baking.done && fade > 0;
     // At speed the sky ahead is squeezed too much for a flat window.
     const isSmall = u.uWide.value < TUNING.small && this.ctx.shared.uRelBeta.value < 0.9;

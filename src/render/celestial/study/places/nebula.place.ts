@@ -40,7 +40,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
     ...{ kind, seed: 0, tilt: 0, way: v3(TUNING.way[kind]).normalize() },
     ...NEBULA_COLORS[kind],
   });
-  while (!cloud.isReady) cloud.advance();
+  cloud.finish();
   return {
     ...view(cloud.object),
     move: aim,
@@ -51,7 +51,7 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
         0.6 * drift * Math.sin(time * 0.083),
         flight[kind] * there(time),
       );
-      cloud.update(time);
+      cloud.update(time, 0);
     },
     dispose() {
       cloud.dispose();
@@ -63,11 +63,12 @@ async function nebula(kind: NebulaKind, { ctx }: Kit): Promise<Shown> {
 async function galaxy({ ctx }: Kit): Promise<Shown> {
   const baker = new DeepBaker(ctx);
   const map = new GalaxyMap(ctx, baker, new Vector3(3, 1, 4));
-  while (!map.baking.done) map.baking.advance();
+  map.baking.finish();
   const way = v3(TUNING.way.galaxy).normalize();
   const it = new DeepGalaxy(ctx, map, {
     ...{ way, away: TUNING.away, pole: v3(TUNING.pole).normalize(), turned: 0.4 },
   });
+  it.shown = 1;
   const object = new Group();
   object.add(it.object);
   return {
@@ -75,7 +76,7 @@ async function galaxy({ ctx }: Kit): Promise<Shown> {
     move: aim,
     update({ time }) {
       it.moved.copy(way).multiplyScalar(TUNING.flight.galaxy * TUNING.away * there(time));
-      it.update();
+      it.update(0);
     },
   };
 }

@@ -37,6 +37,10 @@ export const NOISE_DEFINES = {
 };
 
 export interface Picture {
+  /** For the queue of all that is baked (../../core/bakeQueue.ts): its name, its place, and a guess at the ms of a tile. */
+  name: string;
+  order: number;
+  ms: number;
   frag: string;
   uniforms: Record<string, IUniform>;
   defines: Record<string, string | number>;
@@ -52,8 +56,10 @@ export interface Picture {
 export interface Baking {
   readonly target: WebGLRenderTarget;
   readonly done: boolean;
-  /** Draws one more tile. */
-  advance(): void;
+  /** Call it in every frame that could show it, until it is done. */
+  want(): void;
+  /** Draws the rest of it now. */
+  finish(): void;
   /** Draws it again from the start, after a lost context. */
   restart(): void;
   dispose(): void;
@@ -166,33 +172,38 @@ export class DeepBaker {
     );
     const many = tiles[0] * tiles[1];
     let next = 0;
-    const setMips = (on: boolean) => {
-      for (const t of target.textures) t.generateMipmaps = on;
-    };
-    return {
-      target,
-      get done() {
-        return next >= many;
-      },
-      advance: () => {
-        if (next >= many) return;
+    const quad = new Mesh(this.quad.geometry, material);
+    quad.frustumCulled = false;
+    const job = this.ctx.bakes.add({
+      ...{ name: picture.name, order: picture.order, ms: picture.ms, isLazy: true, meshes: [quad] },
+      slice: () => {
         this.makeNoise();
         const x = Math.floor(((next % tiles[0]) * width) / tiles[0]);
         const y = Math.floor((Math.floor(next / tiles[0]) * height) / tiles[1]);
         const x1 = Math.floor((((next % tiles[0]) + 1) * width) / tiles[0]);
         const y1 = Math.floor(((Math.floor(next / tiles[0]) + 1) * height) / tiles[1]);
-        next++;
+        const isLast = ++next === many;
         // The smaller levels are made once, after the last tile.
-        setMips(next === many);
+        for (const t of target.textures) t.generateMipmaps = isLast;
         target.scissor.set(x, y, x1 - x, y1 - y);
         target.scissorTest = true;
         this.draw(target, material);
-        if (next === many) material.dispose();
+        return !isLast;
       },
+    });
+    return {
+      target,
+      get done() {
+        return job.isDone;
+      },
+      want: () => job.want(),
+      finish: () => job.finish(),
       restart: () => {
         next = 0;
+        job.again();
       },
       dispose: () => {
+        job.cancel();
         target.dispose();
         material.dispose();
       },
