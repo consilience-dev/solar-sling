@@ -50,7 +50,7 @@ import stillFrag from './glsl/nebula-still.frag.glsl?raw';
 import { type Cloud, type NebulaItem, resolveCloud } from './items';
 import { LINE_TABLE_DEFINES, makeLineTable } from './lines';
 import { makeNoiseVolume } from './noise-volume';
-import { painterOf, Stills, type Subject } from './still';
+import { painterOf, STILL_STEPS, Stills, type Subject } from './still';
 
 const TUNING = {
   /** The Low tier has no raymarch entry in TIERS (it allows billboards). These few steps are as cheap. */
@@ -64,7 +64,9 @@ const TUNING = {
    * distance (in cloud radii) to this share of its steps at the second. Scenery would turn grainy. */
   inside: { from: 1, full: 0.6, share: 0.6 },
   /** Draw after the sky and the stars, so that clouds dim them, and before other glowing things. */
-  order: { clouds: -800, stars: -790, motes: -780 },
+  order: { stills: -801, clouds: -800, stars: -790, motes: -780 },
+  /** Height of the picture of far clouds that dims the stars inside them, pixels. */
+  thumb: 90,
   maxSolids: 4,
   /** Light from outside when the scene names none: the glow of the galactic centre, ahead and above. */
   fallbackLight: {
@@ -116,6 +118,14 @@ const DIMMING = {
   blendDstAlpha: SrcAlphaFactor,
 } as const;
 
+/** Clouds over the scene: alpha is what they hide, also for the stars that are drawn later. */
+const OVER = {
+  blending: CustomBlending,
+  blendEquation: AddEquation,
+  blendSrc: OneFactor,
+  blendDst: OneMinusSrcAlphaFactor,
+} as const;
+
 export interface SolidSphere {
   /** World position at rest. */
   position: Vector3;
@@ -164,6 +174,11 @@ class Field implements NebulaField {
   private readonly offscreen = new Scene();
   private readonly noise = makeNoiseVolume();
   private readonly target: WebGLRenderTarget;
+  /** Clouds that are stills stand in the scene themselves, as sharp as it is. This is a very small picture of them. */
+  private readonly thumb: WebGLRenderTarget;
+  private readonly laid = new Group();
+  /** Nothing is marched, and the target says so. */
+  private isClear = false;
   private readonly triangle = new BufferGeometry();
   private readonly slots: Slot[];
   private readonly stills: Stills;
@@ -199,6 +214,7 @@ class Field implements NebulaField {
       magFilter: LinearFilter,
       depthBuffer: false,
     });
+    this.thumb = this.target.clone();
     this.triangle.setAttribute(
       'position',
       new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3),
@@ -209,11 +225,14 @@ class Field implements NebulaField {
       const painter = painterOf(mesh.material);
       return { cloud, mesh, laid: this.makeLaid(mesh.material), painter, still: null, distance: 0 };
     });
-    for (const { mesh, laid } of this.slots) this.offscreen.add(mesh, laid);
+    for (const { mesh, laid } of this.slots) {
+      this.offscreen.add(mesh);
+      this.laid.add(laid);
+    }
     this.composite = this.makeComposite();
     this.stars = this.makeStars(clouds);
     this.motes = this.makeMotes();
-    this.object.add(this.composite, this.motes);
+    this.object.add(this.laid, this.composite, this.motes);
     if (this.stars) this.object.add(this.stars);
   }
 
@@ -303,7 +322,7 @@ class Field implements NebulaField {
     this.slots.sort((a, b) => b.distance - a.distance);
     this.slots.forEach((slot, i) => {
       slot.mesh.renderOrder = i;
-      slot.laid.renderOrder = i;
+      slot.laid.renderOrder = TUNING.order.stills + i / this.slots.length;
     });
 
     const c = this.composite.material.uniforms;
@@ -314,6 +333,12 @@ class Field implements NebulaField {
     });
     const m = camera.projectionMatrix.elements;
     (c.uDepth!.value as Vector2).set(m[10]!, m[14]!);
+    const firstGas = Number(COMPOSITE_DEFINES.FIRST_GAS);
+    for (const { cloud, laid, distance } of this.slots) {
+      // Its gas begins here. What is nearer, such as a rock, hides it, and it dims what is farther away.
+      const front = Math.max(Number(COMPOSITE_DEFINES.GUARD), distance - firstGas * cloud.radius);
+      laid.material.uniforms.uDepthAt!.value = Math.min(m[14]! / front - m[10]!, 1);
+    }
     camera.getWorldDirection(c.uForward!.value as Vector3);
     c.uSolids!.value = this.solidCount;
     (c.uUnproject!.value as Matrix4)
@@ -321,6 +346,8 @@ class Field implements NebulaField {
       .setPosition(0, 0, 0)
       .multiply(camera.projectionMatrixInverse);
     this.updateAir(c);
+    // With no cloud to march and no air of one around the ship there is nothing to lay over the scene.
+    this.composite.visible = c.uVeilOpacity!.value > 0 || this.slots.some((s) => s.mesh.visible);
     if (this.stars)
       this.stars.material.uniforms.uPixelScale!.value =
         shared.uResolution.value.y / TUNING.referenceHeight;
@@ -333,7 +360,10 @@ class Field implements NebulaField {
     const { scale } = marchSettings(ctx.quality.tier);
     const width = Math.max(2, Math.ceil(shared.uResolution.value.x * scale));
     const height = Math.max(2, Math.ceil(shared.uResolution.value.y * scale));
-    if (target.width !== width || target.height !== height) target.setSize(width, height);
+    if (target.width !== width || target.height !== height) {
+      target.setSize(width, height);
+      this.isClear = false;
+    }
 
     const before = renderer.getRenderTarget();
     const autoClear = renderer.autoClear;
@@ -342,16 +372,21 @@ class Field implements NebulaField {
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 1);
     this.stills.paint(renderer, camera, this.far);
-    renderer.setRenderTarget(target);
-    renderer.clear(true, false, false);
-    if (this.slots.some((s) => s.mesh.visible || s.laid.visible))
-      renderer.render(this.offscreen, camera);
+    const isMarching = this.slots.some((s) => s.mesh.visible);
+    if (isMarching || !this.isClear) {
+      renderer.setRenderTarget(target);
+      renderer.clear(true, false, false);
+      if (isMarching) renderer.render(this.offscreen, camera);
+      this.isClear = !isMarching;
+    }
+    this.drawThumb(camera, width / height);
     renderer.setRenderTarget(before);
     renderer.setClearColor(this.clearColor, clearAlpha);
     renderer.autoClear = autoClear;
   }
 
   contextRestored(): void {
+    this.isClear = false;
     this.stills.forget(this.slots);
   }
 
@@ -360,6 +395,7 @@ class Field implements NebulaField {
     this.stills.dispose(this.slots);
     this.noise.dispose();
     this.target.dispose();
+    this.thumb.dispose();
     this.triangle.dispose();
     for (const { mesh } of this.slots) {
       mesh.material.uniforms.uLines!.value?.dispose();
@@ -383,6 +419,20 @@ class Field implements NebulaField {
       const { x, y, z } = this.offset.subVectors(s.position, eye);
       this.solidUniform[i]!.set(x, y, z, s.radius);
     });
+  }
+
+  /** What the far clouds hide, for the stars born inside them. */
+  private drawThumb(camera: PerspectiveCamera, aspect: number): void {
+    if (!this.stars) return;
+    const { renderer } = this.ctx;
+    const { thumb } = this;
+    const width = Math.ceil(TUNING.thumb * aspect);
+    if (thumb.width !== width) thumb.setSize(width, TUNING.thumb);
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(thumb);
+    renderer.clear(true, false, false);
+    if (this.slots.some((s) => s.laid.visible))
+      renderer.render(this.laid as unknown as Scene, camera);
   }
 
   /** Whether a solid body stands in a cloud or before it. A still knows nothing of those, so the cloud is marched. */
@@ -460,7 +510,11 @@ class Field implements NebulaField {
       glslVersion: GLSL3,
       vertexShader: rectVert,
       fragmentShader: ctx.glsl(marchFrag),
-      defines: { ...cloud.defines, ...LINE_TABLE_DEFINES, MAX_STEPS: String(TUNING.maxSteps) },
+      defines: {
+        ...cloud.defines,
+        ...LINE_TABLE_DEFINES,
+        MAX_STEPS: String(Math.max(TUNING.maxSteps, STILL_STEPS)),
+      },
       uniforms: {
         ...ctx.shared,
         uNoise: { value: this.noise },
@@ -508,13 +562,16 @@ class Field implements NebulaField {
       defines: { ...defines },
       uniforms: {
         ...uniforms,
+        uDepthAt: { value: 0 },
         uFrom: { value: new Vector3() },
         uAxes: { value: new Matrix3() },
         uWide: { value: 1 },
         uGlow: { value: null },
         uRim: { value: null },
       },
-      ...DIMMING,
+      depthWrite: false,
+      transparent: true,
+      ...OVER,
     });
     const mesh = new Mesh(this.triangle, material);
     mesh.frustumCulled = false;
@@ -543,10 +600,7 @@ class Field implements NebulaField {
       },
       depthWrite: false,
       transparent: true,
-      blending: CustomBlending,
-      blendEquation: AddEquation,
-      blendSrc: OneFactor,
-      blendDst: OneMinusSrcAlphaFactor,
+      ...OVER,
     });
     const mesh = new Mesh(this.triangle, material);
     mesh.name = 'nebula-composite';
@@ -581,6 +635,7 @@ class Field implements NebulaField {
       uniforms: {
         ...this.ctx.shared,
         uClouds: { value: this.target.texture },
+        uStills: { value: this.thumb.texture },
         uPixelScale: { value: 1 },
       },
       transparent: true,

@@ -1,10 +1,12 @@
 import {
   type Color,
   DataUtils,
+  type Group,
   type Material,
   Mesh,
   PerspectiveCamera,
   Points,
+  type ShaderMaterial,
   Vector3,
   Vector4,
   type WebGLRenderer,
@@ -304,6 +306,8 @@ describe('nebula field', () => {
       clear: vi.fn(),
       render: vi.fn(),
     });
+    /** Frames until a far cloud has its still: one for each strip. */
+    const PAINTED = 10;
     const flown = (items: NebulaItem[]) => {
       const gl = renderer();
       const ctx = context('high', gl);
@@ -327,20 +331,26 @@ describe('nebula field', () => {
 
     it('marches a cloud until its still is painted, and then no more', () => {
       const { at } = flown([spec('emission')]);
-      expect(at(0, 4)).toEqual({ isStill: false, isMarched: true, passes: 8 });
+      expect(at(0, PAINTED - 1)).toEqual({
+        isStill: false,
+        isMarched: true,
+        passes: 2 * (PAINTED - 1),
+      });
+      at(0, 2);
+      // Only the very small picture that dims the stars inside it.
       expect(at(0, 10)).toEqual({ isStill: true, isMarched: false, passes: 10 });
     });
 
     it('paints again after the ship has moved enough to see it, and not before', () => {
       const { at } = flown([spec('emission')]);
-      at(0, 5);
+      at(0, PAINTED + 1);
       expect(at(-1).passes).toBe(1);
       expect(at(-60).passes).toBe(2);
     });
 
     it('marches clouds that are near, or that a solid body stands before', () => {
       const { field, at } = flown([spec('emission')]);
-      at(0, 5);
+      at(0, PAINTED + 1);
       expect(at(-500)).toMatchObject({ isStill: false, isMarched: true });
       expect(at(0).isStill).toBe(true);
       field.setSolids([{ position: new Vector3(0, 0, -500), radius: 40 }]);
@@ -349,9 +359,23 @@ describe('nebula field', () => {
       expect(at(0).isStill).toBe(true);
     });
 
+    it('lays a still in the scene itself, and draws no large picture for it', () => {
+      const { field, at } = flown([spec('emission')]);
+      const { composite, laid } = field as unknown as { composite: Mesh; laid: Group };
+      at(0);
+      expect(composite.visible).toBe(true);
+      at(0, PAINTED + 1);
+      expect(composite.visible).toBe(false);
+      expect(field.object.children).toContain(laid);
+      const material = (laid.children[0] as Mesh).material as ShaderMaterial;
+      const depth = material.uniforms.uDepthAt!.value;
+      expect(depth).toBeGreaterThan(-1);
+      expect(depth).toBeLessThanOrEqual(1);
+    });
+
     it('paints everything again when the graphics card has lost it', () => {
       const { field, at } = flown([spec('emission')]);
-      at(0, 5);
+      at(0, PAINTED + 1);
       field.contextRestored();
       expect(at(0)).toMatchObject({ isStill: false, isMarched: true });
     });
@@ -370,7 +394,7 @@ describe('nebula field', () => {
       alive.add(x);
       x.addEventListener('dispose', () => alive.delete(x));
     };
-    const meshes = [...offscreen(field).map((s) => s.mesh)];
+    const meshes = offscreen(field).map((s) => s.mesh);
     field.object.traverse((o) => {
       if (o instanceof Mesh || o instanceof Points) meshes.push(o as Mesh);
     });
@@ -383,7 +407,7 @@ describe('nebula field', () => {
       for (const name of ['uNoise', 'uLines'])
         watch((material.uniforms[name]?.value ?? null) as never);
     }
-    expect(meshes.length).toBe(items.length + 3);
+    expect(meshes.length).toBe(2 * items.length + 3);
     field.dispose();
     expect(alive.size).toBe(0);
   });
