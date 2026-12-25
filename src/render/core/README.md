@@ -110,3 +110,15 @@ setup({ ctx, present, width, height, seed }) {
 ## Add a post filter
 
 `registerPostFilter((ctx) => filter)` from `../post/chain.ts`. It runs between the grade and FXAA; see `PostFilter` in `../post/params.ts`. With `stage: 'final'` it writes the canvas itself and may choose the world size.
+
+## Tune for one kind of computer
+
+`platformOf(renderer)` in `platform.ts` says what is true of the graphics chip, such as `hasTiles`. Ask it for that, never for the chip's name, so that the next platform only needs a row in `KINDS`. A platform changes how the picture is asked for, never how it looks.
+
+Only Apple chips are tuned so far. For later:
+
+- **Phones and tablets** (Adreno, Mali, Apple's own) draw in tiles too. Time `hasTiles` on them first, then a lower `maxCanvasDpr`.
+- **Intel graphics in laptops**: short on memory speed. Time fewer samples and fewer bloom levels.
+- **NVIDIA and AMD cards on Windows**: they have power to spare. Time a higher world resolution.
+
+Time every change on the machine itself, with the old and the new one after the other in one run. The cloud has no graphics card.
