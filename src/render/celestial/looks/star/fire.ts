@@ -1,5 +1,4 @@
 import {
-  type BufferGeometry,
   type Color,
   Group,
   type IUniform,
@@ -15,7 +14,7 @@ import {
 import { makeRng } from '@/core/prng';
 import type { bodies } from '@/sim';
 import type { RenderContext } from '../../../core/types';
-import { flares } from '../../study/flares';
+import { type Flares, flares } from '../../study/flares';
 import { blockOf, color, setDefines, sheet, value } from '../../study/places/sheet';
 import { borrowCubes, returnCubes, type StarCubes } from '../../study/star-cubes';
 import starFrag from '../../study/star-live.frag.glsl?raw';
@@ -124,7 +123,8 @@ export class Fire {
   private readonly uEye = value(new Vector3());
   private readonly uLight = value(TUNING.light);
   private readonly cubes: StarCubes;
-  private readonly arcs: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly flares: Flares;
+  private readonly look = new Vector3();
   private readonly block: Mesh;
   /** Its own way round, so that no two stars show the same face. */
   private readonly own = new Quaternion();
@@ -159,18 +159,19 @@ export class Fire {
     );
     if (ctx.quality.tier === 'low') setDefines(this.face.material, TUNING.steps.low);
     this.block = blockOf(1);
-    this.arcs = flares(1, TUNING.flares, paint.flare, this.clock);
-    this.object.add(this.face.mesh, this.block, this.arcs);
+    this.flares = flares(1, TUNING.flares, paint.flare, this.clock);
+    this.object.add(this.face.mesh, this.block, this.flares.mesh);
   }
 
   /** `height` of the picture in pixels. */
   update(camera: PerspectiveCamera, time: number, dt: number, height: number): void {
     const { star, turn, back, spin, face, object, middle, uEye, toStar } = this;
+    const arcs = this.flares.mesh;
     this.clock.value = time % TUNING.clock;
     this.cubes.update(this.clock.value, dt);
     turn.copy(this.own).premultiply(spin.setFromAxisAngle(star.axis, star.turn * time));
     back.copy(turn).invert();
-    for (const ball of [this.block, this.arcs]) {
+    for (const ball of [this.block, arcs]) {
       ball.position.copy(star.position);
       ball.quaternion.copy(turn);
       ball.scale.setScalar(star.radius);
@@ -179,6 +180,7 @@ export class Fire {
     uEye.value.copy(camera.position).sub(star.position).divideScalar(star.radius);
     const away = uEye.value.length();
     uEye.value.applyQuaternion(back);
+    this.flares.update(uEye.value, camera.getWorldDirection(this.look).applyQuaternion(back));
     const { from, to, light } = TUNING.far;
     const f = Math.min(1, Math.max(0, (away - from) / (to - from)));
     this.uLight.value = TUNING.light + (light - TUNING.light) * f;
@@ -189,7 +191,7 @@ export class Fire {
       .multiply(camera.projectionMatrixInverse)
       .premultiply(toStar.makeRotationFromQuaternion(back));
     const pixel = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, height);
-    uniforms.uPixel!.value = this.arcs.material.uniforms.uPixel!.value = pixel;
+    uniforms.uPixel!.value = arcs.material.uniforms.uPixel!.value = pixel;
     middle.copy(star.position).applyMatrix4(camera.matrixWorldInverse);
     const box = boxOf(
       middle,
@@ -202,7 +204,7 @@ export class Fire {
   }
 
   dispose(): void {
-    for (const mesh of [this.face.mesh, this.block, this.arcs]) {
+    for (const mesh of [this.face.mesh, this.block, this.flares.mesh]) {
       mesh.geometry.dispose();
       (mesh.material as ShaderMaterial | MeshBasicMaterial).dispose();
     }
