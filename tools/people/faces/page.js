@@ -1,8 +1,10 @@
 import { FACES, MOVES, READY } from './faces.js';
 import { EMOTIONS, EXPR, expand } from './js/face.js';
 import { LINES } from './lines.js';
+import { locks } from './locks.js';
 import { aging, MEN, recipeOf } from './men.js';
 import { mouth } from './mouth.js';
+import { skin } from './skin.js';
 import { Line } from './talk.js';
 import { collar, uniform, WORN } from './uniform.js';
 
@@ -463,8 +465,8 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
 }
 
 async function start() {
-  const [{ HumanLab }, { CameraRig }, { DEFAULT }, gfx, wardrobe] = await Promise.all(
-    ['api', 'controls', 'recipe', 'gfx', 'wardrobe'].map((f) => import(`./js/${f}.js`)),
+  const [{ HumanLab }, { CameraRig }, { DEFAULT }, gfx, wardrobe, strands] = await Promise.all(
+    ['api', 'controls', 'recipe', 'gfx', 'wardrobe', 'hair'].map((f) => import(`./js/${f}.js`)),
   );
   const { LIGHTS, THREE, T } = gfx;
   uniform({ ...gfx, ...wardrobe });
@@ -489,6 +491,19 @@ async function start() {
   });
   const { human, stage } = lab;
   const age = aging(human, gfx);
+  // Human Lab builds his hair again whenever his head changes.
+  const theirs = human.setHair.bind(human);
+  human.setHair = (cfg) => {
+    if (human.hairCfg.style !== 'swept') return theirs(cfg);
+    if (human.hair) {
+      human.hair.mesh.removeFromParent();
+      human.hair.geo.dispose();
+      human.hair.mesh.material.dispose();
+    }
+    human.hair = locks(human, gfx, strands);
+    human.group.add(human.hair.mesh);
+  };
+  const surface = skin(human, gfx, strands);
   const tongue = mouth(human, { stage, T });
   let neck = [];
   const become = async (id) => {
@@ -496,6 +511,7 @@ async function start() {
     age(man.age);
     lab.load({ ...recipeOf(man, lab, DEFAULT), clothes: WORN, light: stage.lightName });
     await lab.ready;
+    surface(man.surface);
     human.setIdentity();
     for (const o of neck) {
       o.removeFromParent();

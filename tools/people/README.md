@@ -21,6 +21,8 @@ The result is `out/people/<id>.png`.
 - **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, which reads as silly.
 - **`faces/men.js`**: who he is. Three older men and the first young one, with their build, hair, resting wrinkles and sculpted age. `rugged` is the default. The scene in `page.mjs` still draws the young man until one is chosen.
 - **`faces/uniform.js`**: the uniform. The tunic and trousers are painted on Human Lab's sweater and chinos in the cloth's rest space. The collar is a mesh cut to the neck.
+- **`faces/skin.js`**: pores, uneven colour, small marks and stubble, laid over Human Lab's skin. Both pictures are made when the page opens, nothing is downloaded.
+- **`faces/locks.js`**: his hair, medium length and a little wavy. Strands belong to locks that bend together. It replaces Human Lab's `swept` style.
 - **`faces/mouth.js`**: makes the open mouth look right. Human Lab lets the light behind the head shine onto the inside of the mouth and keeps the teeth nearly black. Here only the front light reaches in, the teeth show, the lips are calmer, and the tongue can move.
 - **`faces/talk.js`**: speech. Turns the start and end of every sound in a recording into mouth shapes that blend with their neighbours. Lips close fully on m, b and p.
 - **`faces/lines.js`**: the test lines, with the brows, eyes and head acted word by word.

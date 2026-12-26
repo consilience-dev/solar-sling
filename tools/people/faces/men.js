@@ -2,7 +2,8 @@
  * The runner, older. Human Lab's people have no age, so time is added here: lines that stay when the face rests (its own
  * wrinkle map, never quite off), a sculpted face (bags, folds, hollows, a heavier brow), tired eyes, stubble and grey.
  */
-const HAIR = { color: '#1c1614', style: 'curly' };
+/** `swept` is drawn by locks.js. */
+const HAIR = { color: '#2b1d15', style: 'swept' };
 const EYES = { color: '#38220f', inner: '#4a2c14' };
 
 /** `build` is in standard deviations of real people. `age` is lines, sculpting, and dark round the eyes, 0 to 1. */
@@ -21,8 +22,9 @@ export const MEN = [
       noseWidth: 0.3,
     },
     age: { lines: [0.3, 0.4, 0.38, 0.42], sculpt: 0.75, dark: 0.85 },
+    surface: { colour: 1, stubble: 1 },
     recipe: {
-      skin: { tone: 1.75, stubble: 1.05, relief: 1.9, sun: 0.5, redness: 1.05, lips: 0.2 },
+      skin: { tone: 1.75, oil: 0.6, relief: 1.9, sun: 0.5, redness: 1.05, lips: 0.2 },
       hair: { ...HAIR, brows: 1.3 },
       eyes: { ...EYES, red: 0.4 },
     },
@@ -41,6 +43,7 @@ export const MEN = [
       noseLength: 0.5,
     },
     age: { lines: [0.4, 0.5, 0.5, 0.55], sculpt: 0.75, dark: 0.9 },
+    surface: { colour: 1, stubble: 1.2 },
     recipe: {
       skin: { tone: 1.75, stubble: 1.25, relief: 2.1, sun: 0.7, redness: 1.1, lips: 0.3 },
       hair: { ...HAIR, grey: 0.03, brows: 1.35 },
@@ -64,6 +67,7 @@ export const MEN = [
       noseBridge: 0.5,
     },
     age: { lines: [0.7, 0.8, 0.8, 0.85], sculpt: 1.1, dark: 1 },
+    surface: { colour: 1, stubble: 1.2 },
     recipe: {
       skin: { tone: 1.9, stubble: 1.6, relief: 2.6, sun: 1, redness: 1.2, lips: 0.22 },
       hair: { ...HAIR, grey: 0.1, brows: 1.6 },
@@ -73,7 +77,7 @@ export const MEN = [
   {
     id: 'veteran',
     name: 'Early fifties',
-    note: 'Greying, cropped hair, deep lines',
+    note: 'Greying hair, deep lines',
     build: {
       jawWidth: 1,
       faceWidth: -0.3,
@@ -86,6 +90,7 @@ export const MEN = [
       noseWidth: 0.5,
     },
     age: { lines: [1, 1, 1.05, 1.1], sculpt: 1.4, dark: 1.15 },
+    surface: { colour: 1, stubble: 1.2 },
     recipe: {
       skin: {
         tone: 1.7,
@@ -96,7 +101,7 @@ export const MEN = [
         lips: 0.15,
         freckles: 0.7,
       },
-      hair: { ...HAIR, style: 'crop', grey: 0.42, brows: 1.4 },
+      hair: { ...HAIR, grey: 0.42, brows: 1.4 },
       eyes: { ...EYES, red: 0.6 },
     },
   },
@@ -106,7 +111,8 @@ export const MEN = [
     note: 'As he was',
     build: {},
     age: { lines: [0, 0, 0, 0], sculpt: 0, dark: 0 },
-    recipe: { skin: { tone: 1.7 }, hair: HAIR, eyes: EYES },
+    surface: { colour: 0.25, stubble: 0.3 },
+    recipe: { skin: { tone: 1.7 }, hair: { color: '#1c1614', style: 'curly' }, eyes: EYES },
   },
 ];
 
