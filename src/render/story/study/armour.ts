@@ -141,8 +141,14 @@ export interface Cover {
   bevel: number;
   /** The share of places left open, where the machinery below shows. */
   open?: number;
+  /** Strips where nothing is left open in the first layer. */
+  closed?: readonly number[];
   /** How far a cut between two slabs leans, in the hull's units. */
   lean?: number;
+  /** How high above the hull it lies: a second layer lies on the first. */
+  lift?: number;
+  /** Paint by place, over the tones that chance gives. */
+  paint?: (at: Vector3) => Tone | undefined;
   /** The share of slabs in the second colour, and that colour. */
   accent?: readonly [number, number, number, number];
   /** The share of slabs that are split along the hull. */
@@ -159,7 +165,11 @@ export function armour(ribs: readonly Rib[], c: Cover, rng: Rng, to: Faces): voi
       const wide = (p.distanceTo(q) + r.distanceTo(s)) / 2;
       if (wide < c.gap * 4) continue;
       const at = (u: number, v: number) =>
-        p.clone().lerp(r, u).lerp(q.clone().lerp(s, u), v).addScaledVector(n, -0.01);
+        p
+          .clone()
+          .lerp(r, u)
+          .lerp(q.clone().lerp(s, u), v)
+          .addScaledVector(n, (c.lift ?? 0) - 0.01);
       const many = Math.max(1, Math.round(run / c.long));
       // Where the cuts are, and how they lean. The ends stand upright, so that the next stretch joins.
       const cuts = Array.from({ length: many + 1 }, (_, i) => {
@@ -182,7 +192,8 @@ export function armour(ribs: readonly Rib[], c: Cover, rng: Rng, to: Faces): voi
           const [share, ...second] = c.accent ?? [0, 1, 1, 1];
           const tone: Tone = roll < share ? second : plain;
           const cutOff = rng.float();
-          if (rng.float() < (c.open ?? 0)) continue;
+          const gapHere = rng.float() < (c.open ?? 0);
+          if (gapHere && (c.lift || !c.closed?.includes(k))) continue;
           const [x0, x1] = [v0 + gv, v1 - gv];
           const left = (v: number) => l.u + gu + l.lean * (v - 0.5) * 2;
           const right = (v: number) => m.u - gu + m.lean * (v - 0.5) * 2;
@@ -202,13 +213,9 @@ export function armour(ribs: readonly Rib[], c: Cover, rng: Rng, to: Faces): voi
               spot.splice(2, 1, [right(x1 - deep), x1 - deep], [u1 - bite * (u1 - u0), x1]);
             else spot.splice(3, 1, [u0 + bite * (u1 - u0), x1], [left(x1 - deep), x1 - deep]);
           }
-          to.slab(
-            spot.map(([u, v]) => at(u, v)),
-            n,
-            high,
-            Math.min(c.bevel, high * 0.8),
-            tone,
-          );
+          const line = spot.map(([u, v]) => at(u, v));
+          const middle = line.reduce((s0, v) => s0.add(v), new Vector3()).divideScalar(line.length);
+          to.slab(line, n, high, Math.min(c.bevel, high * 0.8), c.paint?.(middle) ?? tone);
         }
       }
     }
@@ -225,4 +232,94 @@ export function blade(
   const q = line.map(([x, z]) => new Vector3(x, 0, z));
   to.slab(q, new Vector3(0, 1, 0), thick / 2, bevel);
   to.slab(q, new Vector3(0, -1, 0), thick / 2, bevel);
+}
+
+/** Calls back with each stretch of a strip: a point on it from two shares, its face, its length and its width. */
+function along(
+  ribs: readonly Rib[],
+  [from, to]: readonly [number, number],
+  strip: number,
+  go: (at: (u: number, v: number) => Vector3, n: Vector3, run: number, wide: number) => void,
+): void {
+  for (let j = from; j < to; j++) {
+    const [a, b] = [half(ribs[j]!), half(ribs[j + 1]!)];
+    const [p, q, r, s] = [a[strip]!, a[strip + 1]!, b[strip]!, b[strip + 1]!];
+    const at = (u: number, v: number) => p.clone().lerp(r, u).lerp(q.clone().lerp(s, u), v);
+    go(
+      at,
+      facing(a, b, strip),
+      (p.distanceTo(r) + q.distanceTo(s)) / 2,
+      (p.distanceTo(q) + r.distanceTo(s)) / 2,
+    );
+  }
+}
+
+/** Open decks along a strip: shelves over one another, with posts between them. */
+export function gallery(
+  ribs: readonly Rib[],
+  span: readonly [number, number],
+  strip: number,
+  decks: number,
+  deep: number,
+  to: Faces,
+): void {
+  along(ribs, span, strip, (at, n, run) => {
+    const down = at(0.5, 1).sub(at(0.5, 0)).normalize();
+    const shelf = (
+      u0: number,
+      v0: number,
+      u1: number,
+      v1: number,
+      way: Vector3,
+      k: number,
+      out: number,
+    ) => {
+      const [a, b] = [at(u0, v0), at(u1, v1)];
+      to.slab(
+        [a, b, b.clone().addScaledVector(n, out), a.clone().addScaledVector(n, out)],
+        way,
+        k,
+        k * 0.3,
+        0.8,
+      );
+    };
+    for (let i = 0; i <= decks; i++) shelf(0.01, i / decks, 0.99, i / decks, down, 0.05, deep);
+    const posts = Math.max(2, Math.round(run / 0.8));
+    for (let i = 0; i <= posts; i++)
+      shelf(
+        0.01 + (0.95 * i) / posts,
+        0,
+        0.01 + (0.95 * i) / posts,
+        1,
+        new Vector3(0, 0, 1),
+        0.07,
+        deep * 0.8,
+      );
+  });
+}
+
+/** Places for lit windows on a strip, in rows, gathered in clusters. */
+export function windows(
+  ribs: readonly Rib[],
+  span: readonly [number, number],
+  strip: number,
+  rows: number,
+  share: number,
+  lift: number,
+  rng: Rng,
+): { at: Vector3; way: Vector3 }[] {
+  const out: { at: Vector3; way: Vector3 }[] = [];
+  along(ribs, span, strip, (at, n, run) => {
+    const groups = Math.max(1, Math.round(run / 0.8));
+    for (let g = 0; g < groups; g++)
+      for (let r = 0; r < rows; r++) {
+        if (rng.float() > share) continue;
+        const many = rng.int(2, 5);
+        for (let i = 0; i < many; i++) {
+          const u = (g + 0.16 + (i * 0.13 * 0.8) / 0.8) / groups;
+          out.push({ at: at(u, (r + 0.5) / rows).addScaledVector(n, lift), way: n });
+        }
+      }
+  });
+  return out;
 }

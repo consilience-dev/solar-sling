@@ -263,9 +263,9 @@ export default [
   home,
   calm('story-ship-front', v(-34, 9, -36)),
   calm('story-ship-back', v(-32, 16, 38)),
-  ...(['spear', 'hammer', 'blade'] as const).flatMap((f) => [
-    calm(`story-form-${f}`, v(-34, 11, -36), () => warship(f)),
-    calm(`story-form-${f}-back`, v(-32, 16, 38), () => warship(f)),
+  ...(['slab', 'trident', 'gunship'] as const).flatMap((f) => [
+    calm(`story-form-${f}`, v(-23, 21, -33), () => warship(f)),
+    calm(`story-form-${f}-back`, v(-31, 6, 37), () => warship(f)),
   ]),
   enemy,
   away,
