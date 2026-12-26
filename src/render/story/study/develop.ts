@@ -63,6 +63,8 @@ export interface Still {
   mirrors?: number;
   /** GLSL: `vec3 lamps(vec3 way)`. Large soft lamps that are seen only in what shines, as in a photographer's studio. */
   studio?: string;
+  /** Called before each sample is drawn: what moves a little there comes out soft. */
+  each?: (sample: number) => void;
 }
 
 /** Shared by all materials of a still: no mirror image from the lamps that stand for the sky. */
@@ -188,6 +190,7 @@ export async function develop(s: ShotContext, still: Still): Promise<void> {
   const [x, y] = [new Vector3(), new Vector3()];
   for (let i = 0; i < samples; i++) {
     const isReal = i < lit;
+    still.each?.(i);
     const [jx, jy] = even(i);
     camera.setViewOffset(w, h, jx - 0.5, jy - 0.5, w, h);
     const lamp = isReal ? real[i % real.length]! : dome!;
