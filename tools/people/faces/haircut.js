@@ -175,8 +175,11 @@ function moving(all, k, head) {
   return sim;
 }
 
-/** Builds the hair. Same shape as Human Lab's own: { mesh, geo, sim }. */
-export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
+/**
+ * Builds the hair. Same shape as Human Lab's own: { mesh, geo, sim }. `still` says for a strand's points how much of the
+ * physics it leaves out, 0 to 1: hair that is pinned up hardly moves.
+ */
+export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }, still = () => 0) {
   const { stage, bones, hu } = human;
   const { n, k, at, light, wide, pins } = cut;
   // Skin that shows between moving strands is as dark as under Human Lab's own long hair.
@@ -210,7 +213,14 @@ export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
     const thin = 1 - s.edge * TUNING.fine * R();
     rb.put(i, s.p, out, ((thick * s.wide) / 255) * (0.75 + 0.5 * R()) * thin, shade, R());
     const f = sim.follow(s);
-    rb.follow(i, f.id, f.w, f.per, s.L / (k - 1));
+    const free = 1 - still(s.p);
+    rb.follow(
+      i,
+      f.id,
+      f.w.map((x) => x * free),
+      f.per,
+      s.L / (k - 1),
+    );
   });
   rb.done();
   rb.sim = sim;

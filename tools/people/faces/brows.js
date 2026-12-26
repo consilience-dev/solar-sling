@@ -54,7 +54,7 @@ export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1 } = {}) {
   return { along, across, full };
 }
 
-/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch }) to grow them again. */
+/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy }) to grow them again. */
 export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
   const { faceHair, head, stage, bones, hu } = human;
   const { d } = head;
@@ -90,14 +90,18 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
         0.5 +
         0.28 * Math.sin(t * 17 + side.seed) +
         0.22 * Math.sin(t * 31 + u * 2.6 + side.seed * 2.3);
-      if (R() > Math.max(inside, full * (1 - TUNING.patchy * patch))) continue;
+      if (
+        R() >
+        Math.max(inside * (look.messy ?? 1), full * (1 - TUNING.patchy * (look.messy ?? 1) * patch))
+      )
+        continue;
       // Up at the nose, outwards along the middle, a little down at the tail. Each edge leans to the middle.
       const up =
         mix(1, 0.32, ramp(0, 0.28, t)) - 0.5 * ramp(0.5, 1, t) - 0.42 * u * ramp(0.08, 0.35, t);
       const out = mix(0.3, 1, ramp(0, 0.25, t));
       list.push({
         r,
-        d: V.norm([s * out, up + (R() - 0.5) * TUNING.messy, -0.42 * t]),
+        d: V.norm([s * out, up + (R() - 0.5) * TUNING.messy * (look.messy ?? 1), -0.42 * t]),
         L:
           (TUNING.length[0] + TUNING.length[1] * R()) *
           mix(1, 0.5, ramp(0.5, 1, t)) *

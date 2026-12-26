@@ -49,7 +49,8 @@ function badge(THREE) {
   return t;
 }
 
-export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
+/** `shades` changes some of the colours, by their names above. */
+export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
   const {
     abs,
     attribute,
@@ -68,6 +69,7 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     vec3,
     vec4,
   } = T;
+  const C = { ...TUNING, ...shades };
   const sign = badge(THREE);
   const col = (c) => vec3(...new THREE.Color(c).toArray());
   const line = (d, w) => T.exp(d.div(w).pow(2).negate());
@@ -179,18 +181,18 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     const cuffD = cuff.sub(5.2);
     const cuffLine = abs(cuff.sub(5.6)).sub(0.22);
 
-    let c = col(TUNING.navy);
-    c = mix(c, col(TUNING.grey).mul(rib.mul(0.5).add(0.62)), ribbed);
-    c = mix(c, col(TUNING.grey), inside(float(27).sub(s)).mul(arm));
-    c = mix(c, col(TUNING.sage), sage);
-    c = mix(c, col(TUNING.pipe), inside(abs(sageD).sub(0.16)).mul(0.9));
-    c = mix(c, col(TUNING.navy).mul(0.45), line(side, 0.12).mul(arm.oneMinus()));
-    c = mix(c, col(TUNING.pipe), inside(flap).mul(front));
-    c = mix(c, col(TUNING.grey).mul(0.5), inside(band));
-    c = mix(c, col(TUNING.navy).mul(0.8), inside(cuffD).mul(arm));
-    c = mix(c, col(TUNING.orange), inside(cuffLine).mul(arm));
-    c = mix(c, col(TUNING.navy).mul(0.9), inside(neck.sub(2.2)));
-    c = mix(c, col(TUNING.orange), inside(tabs).mul(front));
+    let c = col(C.navy);
+    c = mix(c, col(C.grey).mul(rib.mul(0.5).add(0.62)), ribbed);
+    c = mix(c, col(C.grey), inside(float(27).sub(s)).mul(arm));
+    c = mix(c, col(C.sage), sage);
+    c = mix(c, col(C.pipe), inside(abs(sageD).sub(0.16)).mul(0.9));
+    c = mix(c, col(C.navy).mul(0.45), line(side, 0.12).mul(arm.oneMinus()));
+    c = mix(c, col(C.pipe), inside(flap).mul(front));
+    c = mix(c, col(C.grey).mul(0.5), inside(band));
+    c = mix(c, col(C.navy).mul(0.8), inside(cuffD).mul(arm));
+    c = mix(c, col(C.orange), inside(cuffLine).mul(arm));
+    c = mix(c, col(C.navy).mul(0.9), inside(neck.sub(2.2)));
+    c = mix(c, col(C.orange), inside(tabs).mul(front));
     const e = p.xy.sub(vec2(10.2, 127.2)).div(7).add(0.5);
     const b = texture(sign, e).level(0);
     const on = b.a
@@ -228,12 +230,12 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     const knee = vec2(ax.sub(13).div(6.2), p.y.sub(48).div(8.5)).length().sub(1).mul(6);
     const pad = inside(knee).mul(front);
     const rib = sin(p.y.mul(3.6)).mul(0.5).add(0.5);
-    let c = col(TUNING.navy);
-    c = mix(c, col(TUNING.grey).mul(rib.mul(0.5).add(0.62)), pad);
-    c = mix(c, col(TUNING.navy).mul(0.4), line(knee, 0.14).mul(front));
-    c = mix(c, col(TUNING.grey), inside(low));
-    c = mix(c, col(TUNING.pipe), inside(abs(low).sub(0.25)));
-    c = mix(c, col(TUNING.sage).mul(0.8), inside(stripe).mul(smoothstep(29, 31, p.y)));
+    let c = col(C.navy);
+    c = mix(c, col(C.grey).mul(rib.mul(0.5).add(0.62)), pad);
+    c = mix(c, col(C.navy).mul(0.4), line(knee, 0.14).mul(front));
+    c = mix(c, col(C.grey), inside(low));
+    c = mix(c, col(C.pipe), inside(abs(low).sub(0.25)));
+    c = mix(c, col(C.sage).mul(0.8), inside(stripe).mul(smoothstep(29, 31, p.y)));
     const bump = rib
       .mul(pad)
       .mul(0.1)
@@ -247,7 +249,7 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
 }
 
 /** The standing collar. Returns its meshes, to take away before another neck gets one. It is cut to this neck and held by the bones at the neck's foot, so the head turns inside it. */
-export function collar(human, { THREE, skinNode }) {
+export function collar(human, { THREE, skinNode }, shades = {}) {
   const K = TUNING.collar;
   const { base } = human.head;
   const { si, sw } = human.headPart.mesh.geometry.attributes;
@@ -346,7 +348,10 @@ export function collar(human, { THREE, skinNode }) {
   for (let i = 1; i < 40; i++) edge.push(at(gap(1) + (i / 40) * (Math.PI * 2 - 2 * gap(1)), 1));
   for (let j = 8; j >= 0; j--) edge.push(at(-gap(j / 8), j / 8));
   const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 260, K.cord, 10);
-  return [mesh(cloth, TUNING.navy, 0.7), mesh(cord, TUNING.orange, 0.5)];
+  return [
+    mesh(cloth, shades.navy ?? TUNING.navy, 0.7),
+    mesh(cord, shades.orange ?? TUNING.orange, 0.5),
+  ];
 }
 
 /** What to put in a recipe. */

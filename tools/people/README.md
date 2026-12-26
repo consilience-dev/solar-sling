@@ -63,6 +63,21 @@ node tools/people/hair/look.mjs --out out/people/hair        # pictures from eve
 - **`style.py`** runs Blender's hair tools (clump twice, noise, frizz, keep off the skin and ears), works out how much light reaches each strand through the rest, and packs it.
 - **Licence.** Blender's hair nodes are CC0, and the haircut is ours. The hairstyles in Blender's demo file are CC BY-SA, so they are not used.
 
+## Her
+
+`her/` is his partner, on the same body, bent to the owner's drawing of her. The drawing itself stays out of this repository.
+
+```sh
+node tools/people/her/look.mjs jobs.json --out out/people/her   # pictures; a job is explained in look.js
+python tools/people/her/skin.py tools/people/faces/real/skin.jpg tools/people/her/skin.jpg
+python tools/people/her/groom.py head.json tools/people/her/haircut.bin
+```
+
+- **`her.js`**: who she is, and `her(HumanLab, tools, options)`, which builds her.
+- **`shape.bin`**: how far each point of her head is from Human Lab's (int16, 1/4000 cm). It was measured from the drawing: MediaPipe's face points in it, and in a render from the same side, say where every feature belongs.
+- **`skin.py`, `skin.jpg`**: the scanned man's skin without his beard and brows. The credit in `faces/real/CREDITS.txt` counts for her too.
+- **`groom.py`, `haircut.bin`**: her hair, drawn by `faces/haircut.js`. It is imported under another address, so that he and she can each have a haircut on one page. For `head.json`, run `return her.head()` as a job.
+
 ## What to know
 
 - **Two pictures laid together.** Human Lab needs the newer renderer of three.js (`three/webgpu`), and the game uses the older one. To use these people live, their skin, hair and cloth shaders have to be rewritten for the game, or the game has to change renderer.
