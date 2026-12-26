@@ -35,7 +35,7 @@ export type Landing = Pick<momentum.Landing, 'kind' | 'seconds' | 'closing' | 'n
 
 const TUNING = {
   /** The outline of what the camera can stay on: how much wider than it, and its light before and after the press. */
-  pick: { wide: 1.12, gain: 1.3, faint: 0.3, clear: 0.75, widthPx: 2 },
+  pick: { wide: 1.12, gain: 1.3, faint: 0.3, clear: 0.75, widthPx: 2, nearest: 1.7 },
   /** Markers stay inside this share of the screen and turn into arrows at its edge. */
   edge: 0.86,
   /**
@@ -585,7 +585,7 @@ export class FlightHud {
     const isRing = !isFree(leg) && !isLight(ringAt(leg, lock));
     this.pass(leg, s, camera);
     this.aim(isRing ? ringAt(leg, lock) : null, s, pose, camera, time);
-    if (this.pick) this.outline(this.pick);
+    if (this.pick) this.outline(this.pick, camera);
     if (this.isPlain) this.plainLanding(pose, camera);
     else this.meters(s, pose, camera, time);
     this.gain(pose, camera);
@@ -1110,9 +1110,13 @@ export class FlightHud {
     });
   }
 
-  private outline({ x, y, z, radius, isHeld }: Picked): void {
-    const { wide, gain, faint, clear, widthPx } = TUNING.pick;
-    this.own.hoop(x, y, -z, radius * wide, KNOT, gain, isHeld ? clear : faint, {
+  private outline({ x, y, z, radius, isHeld }: Picked, { position: eye }: PerspectiveCamera): void {
+    const { wide, gain, faint, clear, widthPx, nearest } = TUNING.pick;
+    const away = Math.hypot(x - eye.x, y - eye.y, -z - eye.z) / radius;
+    if (away < nearest) return;
+    // A ball looks wider than its middle is from near by.
+    const seen = (radius * away) / Math.sqrt(away * away - 1);
+    this.own.hoop(x, y, -z, seen * wide, KNOT, gain, isHeld ? clear : faint, {
       ...{ widthPx, billboard: true },
     });
   }

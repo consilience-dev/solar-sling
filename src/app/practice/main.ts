@@ -14,14 +14,18 @@ import type { FlightView, Gauges } from '../proto/view';
 import { PracticeHud } from './hud';
 import {
   type Body,
+  bendSwing,
   bodyIn,
+  driveFar,
   flightAt,
+  followWay,
   heatAfter,
   isHot,
   isOut,
   isStarInReach,
   keepUp,
   landingWords,
+  levelOut,
   pullShare,
   retune,
   SEEN_MAP,
@@ -138,6 +142,10 @@ class Practice {
     this.goTo(this.spot);
   }
 
+  private get isFar(): boolean {
+    return SPOTS[this.spot]!.isFar === true;
+  }
+
   private goTo(spot: number): void {
     this.spot = (spot + SPOTS.length) % SPOTS.length;
     const { name, tell } = SPOTS[this.spot]!;
@@ -158,7 +166,7 @@ class Practice {
   private change(row: number, by: -1 | 1): void {
     const before = this.settings;
     this.settings = { ...before, ...ROWS[row]!.turn(before, by) };
-    retune(this.flight, this.settings);
+    retune(this.flight, this.settings, this.isFar);
     if (this.settings.ship !== before.ship) this.wear();
     if (this.settings.isMuted !== before.isMuted) this.sound.toggle();
     this.fit();
@@ -217,6 +225,13 @@ class Practice {
       },
       this.hands,
     );
+    if (this.isFar) driveFar(s, this.settings.slowsDown, TUNING.step);
+    if (s.sling) {
+      bendSwing(s, this.hands, TUNING.step);
+      followWay(s, TUNING.step);
+      // The stick has done its work. Only a dodge out of the sling still asks where it points.
+      if (!this.hands.dodge) this.hands.pitch = this.hands.yaw = 0;
+    } else if (!s.sling && !s.hold && this.held.roll === 0) levelOut(s, TUNING.step);
     momentum.stepFlight(s, toModel(this.hands), TUNING.step);
     keepUp(s);
     this.heat = heatAfter(this.heat, s, TUNING.step);
@@ -278,7 +293,8 @@ class Practice {
           ? 'Too fast to stay this close, so you are sliding out'
           : `Circling the star. Stick ${this.settings.invertPitch ? 'forward' : 'back'}: farther out. Let go of {sling} to leave`,
       );
-    else if (s.sling) this.hud.sayNow('Swinging round the hook. Let go of {sling} to fly off');
+    else if (s.sling)
+      this.hud.sayNow('Left stick bends the swing any way. Let go of {sling} to fly off');
     else if (isStarInReach(s)) this.hud.sayNow('The star is in reach: hold {sling} to circle it');
     else this.hud.sayNow(this.landing && landingWords(this.landing));
   }

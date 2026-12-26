@@ -48,7 +48,7 @@ const MOVES: ReadonlyArray<readonly [Move, (n: PadNames) => string, string]> = [
   ['boost', () => 'Press right stick', 'boost'],
   ['dodge', (n) => `${padName(BUTTONS.dodge, n)} + left stick`, 'dodge that way'],
   ['stop', (n) => `${padName(BUTTONS.dodge, n)} alone`, 'brake hard'],
-  ['sling', (n) => `Hold ${padName(BUTTONS.sling, n)}`, 'hook and swing'],
+  ['sling', (n) => `Hold ${padName(BUTTONS.sling, n)}`, 'swing, stick bends it'],
   ['grab', (n) => `Hold ${padName(BUTTONS.sling, n)} by the star`, 'circle it'],
   ['glide', () => 'Belly down on the hull', 'glide'],
 ];
@@ -229,7 +229,11 @@ export class PracticeHud {
   update({ speed, topSpeed, pull, dodge, heat }: Reading, dt: number): void {
     this.left = Math.max(0, this.left - dt);
     this.words.classList.toggle('gone', this.left === 0);
-    this.speed.set(String(Math.round(speed)), speed / topSpeed, `Top speed is ${topSpeed}`);
+    this.speed.set(
+      String(Math.round(speed)),
+      speed / topSpeed,
+      `Top speed is ${Math.round(topSpeed)}`,
+    );
     const share = Math.round(100 * pull);
     this.pull.set(
       `${share}%`,

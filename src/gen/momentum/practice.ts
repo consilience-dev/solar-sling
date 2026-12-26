@@ -3,41 +3,47 @@ import { type Giant, type GiantKind, giantRocks } from './giants';
 
 type Vec = [x: number, y: number, z: number];
 
-/** In cu. The ship starts at the origin and looks along +z at the star, with the asteroids to its right and the hull to its left. */
+/**
+ * In cu. The ship starts at the origin and looks along +z at the station, with the asteroids to its right and the hull to
+ * its left. The star is a thousand times as wide as a ship and more, and so far away that it is a small sun from there.
+ */
 const TUNING = {
-  /** As large and as heavy as the star of the Lighthouse, and it throws off a ship that touches it as that does. */
-  star: { at: [0, 0, 1500] as Vec, radius: 240, pull: 147, fade: 1200, reach: 2000, shove: 270 },
+  /** It pulls at its face as the star of the Lighthouse does, and throws off a ship that touches it as that does. */
+  star: {
+    ...{ at: [-60_000, 23_000, 165_000] as Vec, radius: 6000 },
+    ...{ pull: 70, fade: 18_000, reach: 30_000, shove: 270 },
+  },
   /** Its light only says to the rules which body can be held. */
   light: { at: 300, rate: 0.53 },
   /** Something large to circle, far from any pull. */
-  station: { at: [150, -60, -1500] as Vec, radius: 130 },
+  station: { at: [120, -20, 850] as Vec, radius: 130 },
   /** An asteroid never gives way here, and pushes a ship off this fast at least, cu/s, as every rock does. */
   solid: 50,
   giants: [
-    { kind: 'long', at: [1900, 60, 1200], radius: 230, along: [0.2, 0.35, 0.91] },
-    { kind: 'split', at: [2350, -260, 420], radius: 190, along: [0.3, 0.9, -0.3] },
+    { kind: 'long', at: [1500, 60, 1200], radius: 230, along: [0.2, 0.35, 0.91] },
+    { kind: 'split', at: [1950, -260, 420], radius: 190, along: [0.3, 0.9, -0.3] },
   ] as { kind: GiantKind; at: Vec; radius: number; along: Vec }[],
   /** Single ones round them, with room to fly between. */
   rocks: [
-    [1480, -90, 520, 95],
-    [1620, 210, 800, 60],
-    [1560, -170, 1080, 70],
-    [2050, 330, 640, 85],
-    [2300, 160, 1500, 120],
-    [1700, 330, 1560, 75],
-    [2620, 240, 900, 110],
+    [1080, -90, 520, 95],
+    [1220, 210, 800, 60],
+    [1160, -170, 1080, 70],
+    [1650, 330, 640, 85],
+    [1900, 160, 1500, 120],
+    [1300, 330, 1560, 75],
+    [2220, 240, 900, 110],
   ] as [number, number, number, number][],
   /** Small enough to burst on a dodge. */
   small: [
-    [1500, 40, 240, 22],
-    [1590, 60, 330, 18],
-    [1690, 20, 430, 26],
-    [1800, 90, 560, 20],
+    [1100, 40, 240, 22],
+    [1190, 60, 330, 18],
+    [1290, 20, 430, 26],
+    [1400, 90, 560, 20],
   ] as [number, number, number, number][],
   /** A long flat piece of hull, for landing on and gliding along. */
-  hull: { at: [-1700, -120, 900] as Vec, length: 1600, width: 340 },
+  hull: { at: [-1100, -160, 900] as Vec, length: 1600, width: 340 },
   /** Room round everything before a current carries a ship back in. */
-  room: 3500,
+  room: 20_000,
   /** The rules want somewhere to arrive. This is far beyond where anybody can fly. */
   nowhere: 1e6,
 };
@@ -85,7 +91,7 @@ export function makePractice(): { flown: PracticeMap; seen: PracticeMap } {
   const berth = rocks.push({ ...port, ...still, shove: solid }) - 1;
   const span = (axis: 'x' | 'y' | 'z'): [number, number] => {
     const all = [0, point(hull.at)[axis], ...rocks.map((rock) => rock[axis])];
-    return [Math.min(...all) - room, Math.max(...all) + room];
+    return [Math.min(...all) - star.radius - room, Math.max(...all) + star.radius + room];
   };
   const seen: PracticeMap = {
     ...{ seed: 1, length: star.at[2] },

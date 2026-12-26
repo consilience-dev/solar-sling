@@ -44,6 +44,7 @@ import {
 import { CourseRocks } from './course-rocks';
 import { DressedHull } from './dressed';
 import { BellyField, StallDish } from './field';
+import { FlatFloor } from './flat-floor';
 import { FlowingGas } from './flowing';
 import { FlightFx } from './fx';
 import { type GhostShip, GhostShips } from './ghosts';
@@ -85,6 +86,7 @@ type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
 
 export { CAMERA_RANGES, CAMERA_VALUES } from './camera';
+export { nearHull } from './flat-floor';
 export { DESTINATION } from './rings';
 export type {
   Aim,
@@ -215,6 +217,8 @@ const TUNING = {
   /** The camera stands so far over the skin of a star at least, cu. */
   clear: 4,
   far: 60_000,
+  /** On a plain page a star stands where it is, however far that is. */
+  farPlain: 500_000,
   /** More than any screen, in reference pixels from its centre. */
   screen: 10_000,
   bloom: { rest: 1, fast: 0.45, fullW: 2.5 },
@@ -338,6 +342,7 @@ export function createFlightView(host: ViewHost): FlightView {
       body,
       station,
       world,
+      flat: isPlain ? new FlatFloor(leg.surfaces, landmarkOf(leg)) : null,
       hulls: new Hulls(ctx, leg, scars),
       shutter: new Shutter(ctx, leg),
       giants: new Giants(ctx, leg, star?.object.position ?? system?.middle),
@@ -536,9 +541,10 @@ export function createFlightView(host: ViewHost): FlightView {
       sawAt = looksAt;
       if (watched) target.copy(watched);
       const world = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
-      chase.floor = parts.hold.floorAt(pose.position, curr) ?? world;
+      chase.floor =
+        parts.hold.floorAt(pose.position, curr) ?? parts.flat?.under(pose.position) ?? world;
       chase.hasStar = curr.hold !== null;
-      chase.isSwinging = (curr.sling !== null || curr.hold !== null) && hasKeel(curr);
+      chase.isSwinging = (curr.sling !== null || curr.hold !== null) && (isPlain || hasKeel(curr));
       chase.update(pose, target, dt, time, ctx.quality.shake);
       if (join) {
         entered += dt;
@@ -767,6 +773,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setPlain(on) {
       isPlain = on;
+      camera.far = on ? TUNING.farPlain : TUNING.far;
     },
     setWatch(at) {
       if (at && watched) chase.swing('ring');

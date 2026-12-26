@@ -214,7 +214,8 @@ function sideOf(s: Ship, way: Dir, { engine, pitch, yaw }: ShipInput): Dir {
           pitch * up[2] + yaw * right[2],
         ])
       : null;
-  const toGoal = goal ? unit([goal.x - s.x, goal.y - s.y, goal.z - s.z]) : null;
+  const toGoal =
+    goal && !s.tuning.slingRoof ? unit([goal.x - s.x, goal.y - s.y, goal.z - s.z]) : null;
   for (const lean of [stick, s.nose, toGoal, s.up, s.right]) {
     if (!lean) continue;
     const along = dot(lean, way);

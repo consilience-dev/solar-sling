@@ -7,6 +7,7 @@ export interface Settings {
   engine: number;
   isLong: boolean;
   lookStays: boolean;
+  slowsDown: boolean;
   invertPitch: boolean;
   sensitivity: number;
   ship: number;
@@ -19,6 +20,7 @@ export const DEFAULTS: Readonly<Settings> = {
   engine: ENGINE.usual,
   isLong: false,
   lookStays: false,
+  slowsDown: true,
   invertPitch: false,
   sensitivity: 1,
   ship: 1,
@@ -26,7 +28,7 @@ export const DEFAULTS: Readonly<Settings> = {
   picture: 'high',
 };
 
-const KEY = 'solar-sling-practice-1';
+const KEY = 'solar-sling-practice-2';
 export const SHIP_NAMES = ["Today's ship", 'Ship 1', 'Ship 2', 'Ship 3'];
 
 export interface Row {
@@ -45,7 +47,8 @@ const yes = (on: boolean) => (on ? 'On' : 'Off');
 export const ROWS: readonly Row[] = [
   {
     name: 'Top speed',
-    about: () => `The most your engine can reach. ${TOP_SPEED.usual} is how the game is today`,
+    about: () =>
+      `For flying close to things. The race goes up to ${TOP_SPEED.race}. The far drive to the star has its own speeds`,
     value: ({ topSpeed }) => String(topSpeed),
     turn: ({ topSpeed }, by) => ({
       topSpeed: within(topSpeed + by * TOP_SPEED.step, TOP_SPEED.min, TOP_SPEED.max),
@@ -55,7 +58,7 @@ export const ROWS: readonly Row[] = [
   {
     name: 'Engine strength',
     about: ({ topSpeed, engine }) =>
-      `${ENGINE.usual} is today's engine. Now the tightest circle at top speed is ${Math.round(tightest(topSpeed, engine))} across, and the station is 260`,
+      `The race has ${ENGINE.race}. Now the tightest circle at top speed is ${Math.round(tightest(topSpeed, engine))} across, and the station is 260`,
     value: ({ engine }) => String(engine),
     turn: ({ engine }, by) => ({
       engine: within(engine + by * ENGINE.step, ENGINE.min, ENGINE.max),
@@ -68,6 +71,13 @@ export const ROWS: readonly Row[] = [
       'Springs back: you look ahead again when you let go. Stays: the camera stays where you turned it',
     value: ({ lookStays }) => (lookStays ? 'Stays' : 'Springs back'),
     turn: ({ lookStays }) => ({ lookStays: !lookStays }),
+  },
+  {
+    name: 'Slow down near the star',
+    about: () =>
+      'On the way to the star. Off: one steady speed of 6000, and you have to brake yourself',
+    value: ({ slowsDown }) => yes(slowsDown),
+    turn: ({ slowsDown }) => ({ slowsDown: !slowsDown }),
   },
   {
     name: 'Sling',
@@ -115,7 +125,7 @@ export function clean(saved: unknown): Settings {
   const out = { ...DEFAULTS };
   if (typeof saved !== 'object' || saved === null) return out;
   const from = saved as Partial<Settings>;
-  for (const key of ['isLong', 'lookStays', 'invertPitch', 'isMuted'] as const)
+  for (const key of ['isLong', 'lookStays', 'slowsDown', 'invertPitch', 'isMuted'] as const)
     if (typeof from[key] === 'boolean') out[key] = from[key];
   const number = (x: unknown, min: number, max: number, usual: number) =>
     typeof x === 'number' && Number.isFinite(x) ? within(x, min, max) : usual;

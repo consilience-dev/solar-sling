@@ -2,26 +2,32 @@ import { describe, expect, it } from 'vitest';
 import { momentum } from '@/sim';
 import { noHands } from '../controls/input';
 import {
+  bendSwing,
   bodyIn,
   type Choices,
+  driveFar,
   ENGINE,
   flightAt,
+  followWay,
   heatAfter,
   isStarInReach,
   keepUp,
+  levelOut,
   MAP,
   pullShare,
   retune,
   roomOf,
   SEEN_MAP,
   SPOTS,
+  type Spot,
   STAR,
   speedOf,
   TOP_SPEED,
 } from './rules';
 
 const USUAL: Choices = { topSpeed: TOP_SPEED.usual, engine: ENGINE.usual, isLong: false };
-const [SPACE, BESIDE, STATION, ROCKS, HULL] = SPOTS;
+const [STATION, UP_TO, HULL, ROCKS, TO_STAR, OVER] = SPOTS;
+const RACE: Choices = { ...USUAL, topSpeed: TOP_SPEED.race, engine: ENGINE.race };
 type Hands = Partial<momentum.FlightInput>;
 
 function fly(s: momentum.Flight, seconds: number, hands: Hands = {}) {
@@ -35,15 +41,20 @@ function fly(s: momentum.Flight, seconds: number, hands: Hands = {}) {
   return told;
 }
 
+const gapOf = (s: momentum.Flight) =>
+  Math.hypot(s.x - STAR.x, s.y - STAR.y, s.z - STAR.z) - STAR.radius;
+const alongWay = (s: momentum.Flight) =>
+  (s.nose[0] * s.vx + s.nose[1] * s.vy + s.nose[2] * s.vz) / speedOf(s);
+
 describe('the practice map', () => {
   it('has no gas, no wind and no goal in sight', () => {
     expect(SEEN_MAP.gates).toHaveLength(0);
     expect(SEEN_MAP.mist ?? []).toHaveLength(0);
-    expect(flightAt(SPACE!, USUAL).leg.gates).toHaveLength(1);
+    expect(flightAt(STATION!, USUAL).leg.gates).toHaveLength(1);
   });
 
   it('never ends', () => {
-    const s = flightAt(SPACE!, USUAL);
+    const s = flightAt(STATION!, USUAL);
     fly(s, 60, { thrust: 1 });
     expect(s.outcome).toBeNull();
   });
@@ -57,17 +68,29 @@ describe('the places', () => {
     expect(fly(s, 1).filter(({ type }) => type === 'hit')).toEqual([]);
   });
 
-  it('flies past the star within its reach, and a held sling circles it for as long as it is held', () => {
-    const s = flightAt(BESIDE!, USUAL);
-    let waited = 0;
-    while (!isStarInReach(s) && waited++ < 600) fly(s, 1 / 120);
-    expect(waited).toBeLessThan(240);
+  it('has the station ahead at the very start, large enough to see and with nothing before it', () => {
+    const s = flightAt(STATION!, USUAL);
+    const { x, y, z, radius } = MAP.station;
+    const to = [x - s.x, y - s.y, z - s.z];
+    const away = Math.hypot(...to);
+    const off = Math.acos(to.reduce((sum, v, i) => sum + v * s.nose[i]!, 0) / away);
+    expect(off).toBeLessThan(0.25);
+    expect(radius / away).toBeGreaterThan(0.12);
+  });
+
+  it('is slow in the close-up place, where a ship crosses from thing to thing in seconds', () => {
+    for (const spot of [STATION!, UP_TO!, HULL!, ROCKS!])
+      expect(spot.speed).toBeLessThanOrEqual(TOP_SPEED.usual);
+    expect(gapOf(flightAt(STATION!, USUAL))).toBeGreaterThan(50_000);
+  });
+
+  it('holds the star on the sling low over it for as long as it is held', () => {
+    const s = flightAt(OVER!, USUAL);
+    expect(isStarInReach(s)).toBe(true);
     fly(s, 20, { sling: true });
     expect(s.hold).not.toBeNull();
     fly(s, 0.2);
     expect(s.hold).toBeNull();
-    fly(s, 3);
-    expect(Math.hypot(s.x - STAR.x, s.z - STAR.z)).toBeGreaterThan(700);
   });
 
   it('touches down on the hull and glides with no hands', () => {
@@ -79,18 +102,17 @@ describe('the places', () => {
 
 describe('the rules in the panel', () => {
   it('brings a ship down to a lower top speed and leaves its way', () => {
-    const s = flightAt({ ...SPACE!, speed: 600 }, USUAL);
+    const s = flightAt({ ...STATION!, speed: 600 }, RACE);
     const way = s.vx / s.vz;
     retune(s, { ...USUAL, topSpeed: 200 });
     expect(speedOf(s)).toBeCloseTo(200);
     expect(s.vx / s.vz).toBeCloseTo(way);
-    // Longer, and the pull of the star would add its own, which no top speed holds back.
     fly(s, 1, { thrust: 1 });
     expect(speedOf(s)).toBeLessThan(210);
   });
 
   it('goes to the long sling and back', () => {
-    const s = flightAt(SPACE!, USUAL);
+    const s = flightAt(STATION!, USUAL);
     const quick = { ...s.tuning };
     retune(s, { ...USUAL, isLong: true });
     expect(s.tuning.slingLong).toBe(true);
@@ -100,11 +122,108 @@ describe('the rules in the panel', () => {
 });
 
 describe('what the page says', () => {
-  it('feels the star near it, and hardly at the start', () => {
-    const near = flightAt(BESIDE!, USUAL);
-    fly(near, 2.5);
-    expect(pullShare(near)).toBeGreaterThan(0.1);
-    expect(pullShare(flightAt(SPACE!, USUAL))).toBeLessThan(0.05);
+  it('feels the star near it, and not at the start', () => {
+    expect(pullShare(flightAt(OVER!, USUAL))).toBeGreaterThan(0.1);
+    expect(pullShare(flightAt(STATION!, USUAL))).toBe(0);
+  });
+});
+
+describe('the drive to the star', () => {
+  function drive(slowsDown: boolean, seconds: number) {
+    const s = flightAt(TO_STAR!, USUAL);
+    let [fastest, low, waited] = [0, 0, 0];
+    while (gapOf(s) > 1000 && waited < seconds) {
+      driveFar(s, slowsDown, 1 / 120);
+      fly(s, 1 / 120, { thrust: 1 });
+      fastest = Math.max(fastest, speedOf(s));
+      low = speedOf(s);
+      waited += 1 / 120;
+    }
+    return { fastest, low, waited };
+  }
+
+  it('is very fast far out, slow near the star, and there in well under a minute', () => {
+    const { fastest, low, waited } = drive(true, 60);
+    expect(fastest).toBeGreaterThan(8000);
+    expect(low).toBeLessThan(1500);
+    expect(waited).toBeGreaterThan(8);
+    expect(waited).toBeLessThan(40);
+  });
+
+  it('keeps one speed when the slowing is off', () => {
+    const { fastest, low } = drive(false, 60);
+    expect(low).toBeGreaterThan(5000);
+    expect(fastest).toBeLessThan(6600);
+  });
+});
+
+describe('what the ship does by itself', () => {
+  it('turns its nose to the way it flies', () => {
+    const s = flightAt(STATION!, USUAL);
+    [s.vx, s.vy, s.vz] = [-150, 0, -20];
+    expect(alongWay(s)).toBeLessThan(0);
+    for (let i = 0; i < 120; i++) {
+      followWay(s, 1 / 120);
+      fly(s, 1 / 120);
+    }
+    expect(alongWay(s)).toBeGreaterThan(0.98);
+  });
+
+  it('bends the swing where the stick points, up and down too, however the ship is rolled', () => {
+    for (const roll of [0, 0.8, 2, Math.PI]) {
+      const s = flightAt({ ...STATION!, speed: 200 }, USUAL);
+      const [c, n] = [Math.cos(roll), Math.sin(roll)];
+      s.up.splice(0, 3, -n, c, 0);
+      s.right.splice(0, 3, c, n, 0);
+      // The nose leans to the right, so there the hook goes.
+      fly(s, 0.15, { yaw: 1 });
+      fly(s, 1 / 120, { sling: true });
+      expect(s.sling).not.toBeNull();
+      const { x, y, z } = s.sling!;
+      const up = [...s.up];
+      const flat = structuredClone(s);
+      fly(flat, 0.3, { sling: true });
+      const speed = speedOf(flat);
+      for (let i = 0; i < 36; i++) {
+        bendSwing(s, { pitch: 1, yaw: 0 }, 1 / 120);
+        followWay(s, 1 / 120);
+        fly(s, 1 / 120, { sling: true });
+      }
+      const climbs = (s.vx * up[0]! + s.vy * up[1]! + s.vz * up[2]!) / speed;
+      expect(climbs).toBeGreaterThan(0.5);
+      expect(speedOf(s)).toBeCloseTo(speed, 0);
+      expect(Math.hypot(s.x - x, s.y - y, s.z - z) - 120).toBeLessThan(2);
+      expect(alongWay(s)).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('throws the line over the roof when it flies straight ahead, as there is no goal', () => {
+    const s = flightAt(STATION!, USUAL);
+    fly(s, 1 / 120, { sling: true });
+    const to = [s.sling!.x - s.x, s.sling!.y - s.y, s.sling!.z - s.z];
+    expect(to.reduce((sum, v, i) => sum + v * s.up[i]!, 0) / 120).toBeGreaterThan(0.95);
+  });
+
+  it('rolls its belly to the hull near it, from either side, and leaves the nose', () => {
+    for (const side of [1, -1]) {
+      const { x, y, z } = MAP.surfaces[0]!;
+      const s = flightAt({ ...HULL!, at: [x, y + 200 * side, z], way: [0, 0, 1] }, USUAL);
+      [s.vx, s.vy, s.vz] = [0, 0, 0];
+      const c = Math.cos(2.5);
+      const n = Math.sin(2.5);
+      s.up.splice(0, 3, n, side * c, 0);
+      s.right.splice(0, 3, side * c, -n, 0);
+      for (let i = 0; i < 480; i++) levelOut(s, 1 / 120);
+      expect(s.up[1] * side).toBeGreaterThan(0.99);
+      expect(s.nose[2]).toBeCloseTo(1);
+    }
+  });
+
+  it('leaves the ship alone far from the hull', () => {
+    const s = flightAt(ROCKS!, USUAL);
+    const up = [...s.up];
+    levelOut(s, 1 / 120);
+    expect(s.up).toEqual(up);
   });
 });
 
@@ -120,22 +239,22 @@ describe('the heat of the star', () => {
   }
 
   it('burns up a ship that flies into it, and never throws it back', () => {
-    const s = flightAt({ ...SPACE!, way: [0, 0, 1], speed: 300 }, USUAL);
+    const at: Spot['at'] = [STAR.x, STAR.y, STAR.z - STAR.radius - 2000];
+    const s = flightAt({ ...OVER!, at, way: [0, 0, 1] }, USUAL);
     expect(heatOf(s, 10)).toBe(1);
-    expect(Math.hypot(s.x - STAR.x, s.y - STAR.y, s.z - STAR.z)).toBeLessThan(STAR.radius + 90);
+    expect(gapOf(s)).toBeLessThan(110);
   });
 
   it('glows on a ship that circles the star, without burning it', () => {
-    const s = flightAt(BESIDE!, USUAL);
-    fly(s, 1.3);
+    const s = flightAt(OVER!, USUAL);
     const heat = heatOf(s, 25, { sling: true });
     expect(s.hold).not.toBeNull();
     expect(heat).toBeGreaterThan(0.3);
-    expect(heat).toBeLessThan(0.85);
+    expect(heat).toBeLessThan(0.95);
   });
 
   it('does not reach the other places', () => {
-    for (const spot of [SPACE!, STATION!, ROCKS!, HULL!])
+    for (const spot of [STATION!, UP_TO!, ROCKS!, HULL!])
       expect(heatAfter(0, flightAt(spot, USUAL), 1)).toBe(0);
   });
 });
@@ -163,23 +282,27 @@ describe('a circle round the station', () => {
     return [near, far];
   }
 
-  it('can be held with the settings that the page suggests', () => {
-    const [near, far] = circle({ ...USUAL, topSpeed: 200, engine: 300 }, 150, 30);
+  it('can be held with the settings that the page starts with', () => {
+    const [near, far] = circle(USUAL, 150, 30);
     expect(near).toBeGreaterThan(MAP.station.radius + 40);
     expect(far).toBeLessThan(700);
   });
 
-  it('cannot be held at the top speed of today with the engine of today', () => {
-    const [, far] = circle(USUAL, TOP_SPEED.usual, 6);
+  it('cannot be held at the top speed of the race with its engine', () => {
+    const [, far] = circle(RACE, RACE.topSpeed, 6);
     expect(far).toBeGreaterThan(1500);
   });
 });
 
 describe('what the camera takes hold of', () => {
   it('is what stands in the middle of the picture', () => {
-    const s = flightAt(SPACE!, USUAL);
-    expect(bodyIn(s, [0, 0, 1])?.name).toBe('the star');
-    expect(bodyIn(s, [0, 0, -1])?.name).toBe('the station');
+    const s = flightAt(STATION!, USUAL);
+    const toward = ({ x, y, z }: { x: number; y: number; z: number }): Spot['way'] => {
+      const away = Math.hypot(x - s.x, y - s.y, z - s.z);
+      return [(x - s.x) / away, (y - s.y) / away, (z - s.z) / away];
+    };
+    expect(bodyIn(s, toward(STAR))?.name).toBe('the star');
+    expect(bodyIn(s, toward(MAP.station))?.name).toBe('the station');
     expect(bodyIn(s, [0, 1, 0])).toBeNull();
   });
 });

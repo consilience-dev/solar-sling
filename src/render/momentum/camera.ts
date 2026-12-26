@@ -101,9 +101,9 @@ const TUNING = {
   galaxy: { axis: new Vector3(0, 1, 0), settle: 8 },
   /**
    * Near a world that is down the view looks this much further down at it, rad, and the camera keeps this far off its
-   * ground, cu. After the world, the galaxy takes over again once the view is level with it to this angle, rad.
+   * ground, cu. A flight that begins over it has `first` steps to be level before it is seen. After the world, the galaxy takes over again once the view is level with it to this angle, rad.
    */
-  floor: { down: (8 * Math.PI) / 180, clear: 2, level: 0.02 },
+  floor: { down: (8 * Math.PI) / 180, clear: 2, level: 0.02, first: 80 },
   look: {
     /** Radians per second for each point of swivel speed, and how it slows down at the end, 1/s. */
     perPoint: 0.7,
@@ -183,6 +183,8 @@ export class FlightCamera {
   private shake = 0;
   private kick = 0;
   private started = false;
+  /** Nothing of this flight has been drawn yet. */
+  private isNew = true;
   /** Share of a swing that is done, and how long it takes, s. */
   private turned = 1;
   private seconds = TUNING.transition.camera;
@@ -229,6 +231,7 @@ export class FlightCamera {
   }
   reset(): void {
     this.started = false;
+    this.isNew = true;
     this.sinceSwing = Number.POSITIVE_INFINITY;
     this.isGrounded = false;
     this.gravity.reset();
@@ -274,6 +277,7 @@ export class FlightCamera {
     this.pace += (speed - this.pace) * (this.started ? approach(back.rate, dt) : 1);
     this.aim(pose, target, dt);
     this.settleUp(pose, dt);
+    this.isNew = false;
     this.swivel(dt);
     this.kick *= 1 - approach(TUNING.kick.decay, dt);
     this.shake *= 1 - approach(TUNING.shake.decay, dt);
@@ -429,6 +433,9 @@ export class FlightCamera {
     if (!this.isGrounded) return false;
     if (floor) away.copy(pose.position).sub(floor.middle).normalize();
     gravity.up.copy(top);
+    // A flight that begins over a floor begins level with it.
+    for (let i = this.isNew ? TUNING.floor.first : 0; i > 0; i--)
+      gravity.update(sight, away, floor?.width ?? 0, 0.1, floor?.haste);
     const left = gravity.update(sight, away, floor?.width ?? 0, dt, floor?.haste);
     top.copy(gravity.up);
     if (share === 0 && left < TUNING.floor.level) {

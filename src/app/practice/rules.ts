@@ -1,8 +1,9 @@
 /** What this page asks of the model: where each place to practise is, and how nothing ever runs out. No DOM. */
 
 import { makePractice } from '@/gen/momentum';
+import { nearHull } from '@/render/momentum/flat-floor';
 import { momentum } from '@/sim';
-import { placeShip } from '@/sim/flight';
+import { faceShip, placeShip } from '@/sim/flight';
 import { addPull, holdable, STAR_HOLD } from '@/sim/map';
 import { type Flight, HULL, nearestTo } from '../proto/adapter';
 import { loopOf } from '../proto/loop';
@@ -19,9 +20,23 @@ const TUNING = {
    * The star heats a ship nearer to its face than `from`, cu, and one that stays within `burns` burns up. It takes on
    * the heat of its place at this pace, 1/s, and gives it off again more slowly.
    */
-  heat: { from: 360, burns: 90, takes: 1.3, cools: 0.6 },
+  heat: { from: 1200, burns: 100, takes: 1.3, cools: 0.6 },
   /** The camera can take hold of what is so near to the middle of the picture, rad. */
   pick: 0.12,
+  /**
+   * The drive for far places: this fast at the face of the star, cu/s, and faster by this share of the way there each
+   * second, up to `most`. It gets to its speed in about `builds` seconds, and comes down to a lower one this fast, 1/s.
+   * Where it does not slow down by itself it flies at `even`.
+   */
+  drive: { near: 600, share: 0.2, most: 30_000, builds: 1.5, eases: 5, even: 6000 },
+  /** On the sling the nose comes round to the way this fast, 1/s. */
+  follows: 7,
+  /** The whole stick turns the way round the line of the sling this fast, rad/s. */
+  bends: 2.4,
+  /** It does so in full unless it points nearly along the line: from an angle whose sine is one over this. */
+  firm: 2,
+  /** Near a hull the ship rolls its belly toward it by this share of what is left, 1/s, and no faster than this, rad/s. */
+  levels: { share: 2.5, most: 1.6 },
   /** The words of the heat come from here on. */
   hot: 0.35,
 };
@@ -33,6 +48,12 @@ const HULL_PLATE = MAP.surfaces[0]!;
 type Dir = [number, number, number];
 type Axis = 'x' | 'y' | 'z';
 
+/** Unit vector along `v`. */
+function unit(v: Readonly<Dir>): Dir {
+  const long = Math.hypot(...v);
+  return [v[0] / long, v[1] / long, v[2] / long];
+}
+
 export interface Spot {
   name: string;
   /** What to try there. {names} of buttons are filled in for the controller. */
@@ -40,33 +61,51 @@ export interface Spot {
   at: Dir;
   way: Dir;
   speed: number;
+  /** The drive for far places is on: its speed goes with the distance to the star. */
+  isFar?: boolean;
+  /** Where the roof points at first. Without it, up as the map has it. */
+  up?: Dir;
 }
+
+/** From the star's middle toward the place where the ship starts, and square to that. */
+const FROM_STAR = unit([-STAR.x, -STAR.y, -STAR.z]);
+const ROUND_STAR = unit([-FROM_STAR[2], 0, FROM_STAR[0]]);
+const overStar = (high: number): Dir => [
+  STAR.x + FROM_STAR[0] * (STAR.radius + high),
+  STAR.y + FROM_STAR[1] * (STAR.radius + high),
+  STAR.z + FROM_STAR[2] * (STAR.radius + high),
+];
 
 export const SPOTS: readonly Spot[] = [
   {
-    name: 'Open space',
-    tell: 'Fly anywhere. {thrust} pushes where the nose points. Then turn, press {sling} and hold it to swing on the hook.',
-    ...{ at: [0, 0, 0], way: [-0.45, 0.1, 0.89], speed: 160 },
-  },
-  {
-    name: 'Beside the star',
-    tell: 'You are flying past the star. Hold {sling} to grab it and circle it. Too close and you burn up.',
-    ...{ at: [-480, 0, 700], way: [0, 0, 1], speed: 260 },
-  },
-  {
     name: 'Space station',
-    tell: 'Fly a circle round it. Start with top speed 200 and engine 300 ({panel}). Look at it, press {watch} to keep it in view, then push toward it.',
-    ...{ at: [-230, -60, -2050], way: [0, 0, 1], speed: 120 },
+    tell: 'The round thing ahead is the station. Fly a circle round it: press {watch} while it has an outline, then push toward it.',
+    ...{ at: [0, 0, 0], way: [0, 0, 1], speed: 100 },
+  },
+  {
+    name: 'Fly up to the hull',
+    tell: 'Fly to the long hull. Near it, it becomes down: your ship and the view level out over it.',
+    ...{ at: [-300, 260, 100], way: [-0.7, -0.24, 0.67], speed: 60 },
+  },
+  {
+    name: 'Glide on the hull',
+    tell: 'Do nothing and you will touch down and glide. Then lift off and try it yourself: belly down, sinking gently.',
+    ...{ at: [HULL_PLATE.x, HULL_PLATE.y + 60, 150], way: [0, -0.09, 1], speed: 180 },
   },
   {
     name: 'Asteroids',
     tell: 'Weave between them. Pass one close with your belly toward it and the dodge comes back. You cannot glide on them yet.',
-    ...{ at: [1500, 20, -250], way: [0.06, 0, 1], speed: 160 },
+    ...{ at: [1100, 20, -250], way: [0.06, 0, 1], speed: 120 },
   },
   {
-    name: 'Hull to glide on',
-    tell: 'Do nothing and you will touch down and glide. Then lift off and try it yourself: belly down, sinking gently.',
-    ...{ at: [HULL_PLATE.x, HULL_PLATE.y + 80, 100], way: [0, -0.09, 1], speed: 200 },
+    name: 'Fly to the star',
+    tell: 'The bright disc ahead is the star. Hold {thrust}. You go very fast out here and slow down by yourself as you get near.',
+    ...{ at: [0, 500, 1500], way: [STAR.x, STAR.y - 500, STAR.z - 1500], speed: 200, isFar: true },
+  },
+  {
+    name: 'Low over the star',
+    tell: 'You are right over the star. Hold {sling} to grab it and fly round it. Lower down you burn up.',
+    ...{ at: overStar(420), way: ROUND_STAR, speed: 640, isFar: true, up: FROM_STAR },
   },
 ];
 
@@ -77,9 +116,22 @@ export interface Choices {
   isLong: boolean;
 }
 
-export const TOP_SPEED = { usual: momentum.FLIGHT_TUNING.topSpeed, min: 100, max: 900, step: 50 };
+/** `usual` for flying close to things. The race of today has 600, with an engine of 120. */
+export const TOP_SPEED = {
+  usual: 200,
+  race: momentum.FLIGHT_TUNING.topSpeed,
+  min: 100,
+  max: 900,
+  step: 50,
+};
 
-export const ENGINE = { usual: momentum.FLIGHT_TUNING.thrust, min: 60, max: 600, step: 20 };
+export const ENGINE = {
+  usual: 300,
+  race: momentum.FLIGHT_TUNING.thrust,
+  min: 60,
+  max: 600,
+  step: 20,
+};
 
 /** Across the tightest circle that an engine can hold at a speed, cu. */
 export const tightest = (speed: number, engine: number): number => (2 * speed * speed) / engine;
@@ -90,15 +142,17 @@ export function tuningFor({ topSpeed, engine, isLong }: Choices): momentum.Fligh
   applySettings({ ...DEFAULTS, topSpeed }, tuning, 'pad');
   return Object.assign(tuning, loopOf([isLong ? 'long' : 'loop']), STAR_HOLD, {
     starSlide: true,
+    slingRoof: true,
     thrust: engine,
   });
 }
 
 /** Changes the rules in the middle of a flight. A ship that is over a new top speed comes down to it. */
-export function retune(s: Flight, choices: Choices): void {
+export function retune(s: Flight, choices: Choices, isFar = false): void {
   const before = s.tuning.topSpeed;
   delete s.tuning.slingLong;
   Object.assign(s.tuning, tuningFor(choices));
+  if (isFar) return;
   const speed = speedOf(s);
   if (choices.topSpeed >= before || speed <= choices.topSpeed) return;
   const k = choices.topSpeed / speed;
@@ -112,9 +166,92 @@ export function flightAt(spot: Spot, choices: Choices): Flight {
   const [x, y, z] = spot.at;
   const long = Math.hypot(...spot.way);
   const way = spot.way.map((v) => v / long) as Dir;
-  placeShip(s, { x, y, z }, way, Math.min(spot.speed, choices.topSpeed), () => {});
+  placeShip(
+    s,
+    { x, y, z },
+    way,
+    spot.isFar ? spot.speed : Math.min(spot.speed, choices.topSpeed),
+    () => {},
+  );
+  // Low over the star its face is under the ship from the start.
+  if (spot.up) s.up.splice(0, 3, ...spot.up);
+  faceShip(s, s.nose, null, 0);
   keepUp(s);
   return s;
+}
+
+const gapTo = (s: Readonly<Flight>): number =>
+  Math.hypot(s.x - STAR.x, s.y - STAR.y, s.z - STAR.z) - STAR.radius;
+
+/** The drive for far places: how fast it goes, and how hard it pushes, by how far the star is. Call it before a step. */
+export function driveFar(s: Flight, slowsDown: boolean, dt: number): void {
+  const { near, share, most, builds, eases, even } = TUNING.drive;
+  const top = slowsDown ? Math.min(most, near + share * Math.max(0, gapTo(s))) : even;
+  Object.assign(s.tuning, { topSpeed: top, ceiling: 1.25 * most, thrust: top / builds });
+  const speed = speedOf(s);
+  if (speed <= top) return;
+  const k = 1 + (top / speed - 1) * (1 - Math.exp(-eases * dt));
+  s.vx *= k;
+  s.vy *= k;
+  s.vz *= k;
+}
+
+/**
+ * On the sling the stick bends the way, as it is seen from the ship however that is rolled. The line keeps the ship on a
+ * ball round the hook, and on that ball it can so go in any direction. The speed stays the same. Along the line itself
+ * the stick does nothing: the ship turns that way already.
+ */
+export function bendSwing(
+  s: Flight,
+  { pitch, yaw }: Pick<momentum.FlightInput, 'pitch' | 'yaw'>,
+  dt: number,
+): void {
+  if (!s.sling) return;
+  const out = unit([s.x - s.sling.x, s.y - s.sling.y, s.z - s.sling.z]);
+  const v: Dir = [s.vx, s.vy, s.vz];
+  const outward = v[0] * out[0] + v[1] * out[1] + v[2] * out[2];
+  const round = v.map((x, i) => x - outward * out[i]!) as Dir;
+  const speed = Math.hypot(...round);
+  if (speed < 1) return;
+  // Square to the line and to the way, and as fast.
+  const side: Dir = [
+    out[1] * round[2] - out[2] * round[1],
+    out[2] * round[0] - out[0] * round[2],
+    out[0] * round[1] - out[1] * round[0],
+  ];
+  const asks = side.reduce((sum, x, i) => sum + x * (pitch * s.up[i]! + yaw * s.right[i]!), 0);
+  const held = Math.min(1, Math.hypot(pitch, yaw));
+  const angle = Math.min(held, Math.max(-held, (TUNING.firm * asks) / speed)) * TUNING.bends * dt;
+  const [c, n] = [Math.cos(angle), Math.sin(angle)];
+  [s.vx, s.vy, s.vz] = round.map((x, i) => x * c + side[i]! * n + outward * out[i]!) as Dir;
+}
+
+/** On the sling the nose follows the way, so that a ship that lets go can push straight on. */
+export function followWay(s: Flight, dt: number): void {
+  const speed = speedOf(s);
+  if (speed < 1) return;
+  const way: Dir = [s.vx / speed, s.vy / speed, s.vz / speed];
+  faceShip(s, way, null, 1 - Math.exp(-TUNING.follows * dt));
+}
+
+/** Near a hull the ship rolls its belly toward it. The nose stays where it points. */
+export function levelOut(s: Flight, dt: number): void {
+  const near = nearHull(s.leg.surfaces, s);
+  if (!near) return;
+  const { up, right } = s;
+  const dot = (v: Readonly<Dir>) => near.out.reduce((sum, x, i) => sum + x * v[i]!, 0);
+  // Straight at the hull no roll brings the belly nearer.
+  const [high, beside] = [dot(up), dot(right)];
+  const lies = Math.hypot(high, beside);
+  const { share, most } = TUNING.levels;
+  const wants = Math.atan2(beside, high) * share * lies * near.share;
+  const angle = Math.min(most, Math.max(-most, wants)) * dt;
+  const [c, n] = [Math.cos(angle), Math.sin(angle)];
+  for (let i = 0; i < 3; i++) {
+    const [u, r] = [up[i]!, right[i]!];
+    up[i] = u * c + r * n;
+    right[i] = r * c - u * n;
+  }
 }
 
 /** Nothing runs out and nothing stays broken. Call it after every step. */
@@ -200,7 +337,7 @@ export function bodyIn(s: Readonly<Flight>, way: readonly [number, number, numbe
 /** How hot the ship is after so long at its place, 0 to 1. At 1 it burns up. */
 export function heatAfter(heat: number, s: Readonly<Flight>, dt: number): number {
   const { from, burns, takes, cools } = TUNING.heat;
-  const gap = Math.hypot(s.x - STAR.x, s.y - STAR.y, s.z - STAR.z) - STAR.radius;
+  const gap = gapTo(s);
   if (s.events.some((e) => e.type === 'hit' && e.index === STAR.rock)) return 1;
   const there = Math.max(0, (from - gap) / (from - burns));
   const pace = there > heat ? takes : cools;

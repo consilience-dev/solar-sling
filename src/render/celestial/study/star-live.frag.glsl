@@ -114,6 +114,8 @@ void main() {
 #ifndef NO_EDGE
   // The gas over the edge, through a thin shell in steps: hairs of fire, sheets that tear off, and a wide thin glow.
   if (middle > 0.0 && b < 1.6) {
+    // It ends where the eye looks level. For a ship low in this gas that would be a line across the sky.
+    float level = smoothstep(0.0, 0.33, middle / length(uEye));
     float out1 = sqrt(max(1.32 * 1.32 - b * b, 0.0));
     float stop = b < 1.0 ? middle - sqrt(1.0 - b * b) : middle + out1;
     float from = max(middle - out1, 0.0);
@@ -153,7 +155,7 @@ void main() {
         float fire = smoothstep(0.0, 0.5, body) * (0.18 + 1.8 * line);
         vec3 tint = mix(uHot * 1.3, uRim, smoothstep(0.0, 0.55, up + 0.4 * (0.5 - body)));
         if (uHolo > 0.0) tint = mix(tint, spectrum(0.5 * up + 0.3 * k + 0.1) * 1.5, 0.8 * uHolo);
-        c += fire * tint * (1.1 - 0.2 * k) * uLight * (1.0 - smoothstep(1.0, 1.6, up));
+        c += fire * tint * (1.1 - 0.2 * k) * uLight * (1.0 - smoothstep(1.0, 1.6, up)) * level;
       }
     }
     vec3 halo = uRim * (0.3 * exp(-high * 45.0) + 0.05 * exp(-high * 8.0) + 0.012 / (1.0 + 9.0 * high)) * step(1.0, b);
@@ -162,7 +164,7 @@ void main() {
       sum = mix(sum, sum.g * 1.6 * bow + sum * 0.3, 0.75 * uHolo);
       halo += uHolo * 0.14 * bow * exp(-high * 9.0) * step(1.0, b);
     }
-    c += (sum + halo) * uLight * 0.8;
+    c += (sum + halo) * uLight * 0.8 * level;
   }
 #endif
   outColor = vec4(c, solid);

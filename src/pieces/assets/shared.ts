@@ -143,6 +143,8 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/momentum/dressed.ts': 'puts a hull of the look studies on the ship, on a test page only',
   'render/momentum/index.ts': 'puts the flight view together',
   'render/momentum/behind-stars.ts': 'the order in which solid things are drawn round a star',
+  'render/momentum/flat-floor.ts':
+    'which way is down for the camera near a flat hull or low over a star',
   'render/momentum/stand-in.ts': 'hands the shared sky the state that it reads',
   'render/run/': 'keeps the views of a run and changes between them',
   'render/rehearse.ts': 'draws once out of sight, so that nothing stutters in play',

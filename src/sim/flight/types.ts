@@ -332,6 +332,8 @@ export interface ShipTuning {
    * through that. So a knot in gas that comes against the ship flings it.
    */
   slingFling?: boolean;
+  /** A nose that leans to no side throws the line over the roof, and not toward the goal. For a place without one. */
+  slingRoof?: boolean;
   /** Seconds from its end to the next throw. */
   slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */
