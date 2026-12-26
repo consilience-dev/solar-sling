@@ -5,35 +5,39 @@
 export const TUNING = {
   /** Between these heights the drawn face goes over into her body (cm). */
   low: [145.2, 147],
-  /** The rims of the lids on the drawn face: so many rings of points, faded over so many, keep so much of the colour. */
-  rim: [2, 2.5, [0.34, 0.24, 0.22]],
-  /** The upper edge lies in the dark of the lashes: what is left of its light. */
-  dark: 0.22,
   /** The hollows of her nose: the middle of one, how far it reaches to every side (cm), and the light that is left in it. */
   hollow: {
-    at: [0.86, 158.6, 13.86],
-    size: [0.33, 0.22, 0.62],
+    at: [0.76, 158.5, 13.93],
+    size: [0.33, 0.2, 0.5],
     edge: [1.2, 0.75],
-    keep: [0.03, 0.02, 0.02],
+    keep: [0.6, 0.6, 0.6],
   },
   /** Where her skin has no shine, near the hair: from which height and how far to the side (cm), and how rough it is there. */
   dull: { from: { top: [165.8, 167.3], side: [4.8, 6] }, rough: 0.85, shine: 0.25 },
   /** Between nose and lip the scanned skin is squeezed, and its pores turn into wrinkles: how wide, from where to where in height, how much of it goes (cm). */
   calm: { wide: [2.6, 1.7], low: [156.5, 156.9], high: [159.2, 158.7], much: 0.85 },
+  /** Her skin is smoother than the scanned one: how much of its relief goes on the face, and on the neck, between which heights (cm). */
+  smooth: { face: 0.5, neck: 0.88, from: [154, 151.5] },
   /** How much light shines red through her ears. */
   glow: 0.2,
-  /** The wet edge of the lids, as light. */
+  /** The wet edge of the lids, as light, and what is left of it on the upper lid. */
   wet: [0.1, 0.045, 0.038],
+  dark: 0.22,
   /** The middle of a brow from the nose outwards: [x, y, half its height]. Measured on the drawing. */
   brow: [
-    [1.1, 164.12, 0.42],
-    [1.85, 164.08, 0.44],
-    [2.5, 163.9, 0.58],
-    [3.35, 163.9, 0.62],
-    [4.6, 164.18, 0.68],
-    [5.2, 164.05, 0.56],
-    [5.7, 163.85, 0.36],
-    [6.1, 163.62, 0.07],
+    [0.95, 164.5, 0.5],
+    [1.5, 164.52, 0.58],
+    [2.1, 164.52, 0.6],
+    [2.8, 164.56, 0.66],
+    [3.5, 164.64, 0.65],
+    [4, 164.76, 0.58],
+    [4.45, 164.88, 0.5],
+    [4.9, 164.9, 0.42],
+    [5.25, 164.72, 0.33],
+    [5.55, 164.45, 0.26],
+    [5.85, 164.1, 0.19],
+    [6.15, 163.8, 0.12],
+    [6.4, 163.6, 0.06],
   ],
   /** Skin under the brows: what it keeps of its colour, and how soft the edge is (parts of the height). */
   under: { color: [0.34, 0.27, 0.25], edge: [1.2, 0.3] },
@@ -91,12 +95,9 @@ export function portrait(human, { T }, picture, { p, fld, mark }) {
   const hollow = T.smoothstep(...rim, inside.div(T.vec3(...size)).length());
   mat.colorNode = T.Fn(() => {
     const drawn = T.texture(picture, T.uv().mul(2)).rgb;
+    // The upper edge lies in the dark of the lashes.
     const wet = T.vec3(...TUNING.wet).mul(T.mix(1, TUNING.dark, T.smoothstep(0, 0.4, mark)));
     const skin = T.mix(drawn, wet, fld.w).toVar();
-    const ring = T.abs(mark).oneMinus().mul(TUNING.lids.rings);
-    const [near, wide, keep] = TUNING.rim;
-    const edge = T.smoothstep(near + wide, near, ring);
-    skin.mulAssign(T.mix(T.vec3(1), T.vec3(...keep), edge));
     skin.mulAssign(T.mix(T.vec3(1), T.vec3(...TUNING.hollow.keep), hollow));
     return T.vec4(T.mix(own.rgb, skin, T.smoothstep(...TUNING.low, p.y)), 1);
   })();
@@ -112,11 +113,13 @@ export function portrait(human, { T }, picture, { p, fld, mark }) {
     .mul(hollow.oneMinus());
   mat.hl.extra = mat.hl.extra.mul(TUNING.glow);
   const { wide: broad, low, high, much } = TUNING.calm;
-  const calm = T.smoothstep(...broad, T.abs(p.x))
+  const { face, neck, from: below } = TUNING.smooth;
+  const lip = T.smoothstep(...broad, T.abs(p.x))
     .mul(T.smoothstep(...low, p.y))
     .mul(T.smoothstep(...high, p.y))
     .mul(T.smoothstep(11, 12.5, p.z))
     .mul(much);
+  const calm = T.max(lip, T.mix(face, neck, T.smoothstep(...below, p.y)));
   mat.normalNode = T.mix(T.vec3(mat.normalNode), T.normalView, calm).normalize();
   mat.needsUpdate = true;
 }

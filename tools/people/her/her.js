@@ -6,7 +6,10 @@ import { mouth } from '../faces/mouth.js';
 import { real } from '../faces/real.js';
 import { tears } from '../faces/tears.js';
 import { collar, uniform, WORN } from '../faces/uniform.js';
+import { linings } from './lids.js';
+import { neck } from './neck.js';
 import { lidMark, TUNING as PAINT, paint, portrait } from './paint.js';
+import { teeth } from './teeth.js';
 
 const TUNING = {
   /** shape.bin holds this many steps for 1 cm. */
@@ -59,7 +62,7 @@ const LOOK = {
   },
   scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -1 },
   asym: 0.6,
-  eyes: { color: '#3a2519', inner: '#4d3323', pupil: 0.27, ring: 1, red: 0.2 },
+  eyes: { color: '#33241b', inner: '#3e2c20', pupil: 0.27, ring: 1, red: 0.2 },
   hair: { style: 'bald', color: '#120c0a', brows: 1, lashes: 1.5 },
   skin: {
     tone: 3.1,
@@ -82,8 +85,8 @@ const LOOK = {
     soft: 1,
     under: [0.8, 0.77, 0.84],
   },
-  /** What is left of the light on her teeth: her lip shades them. */
-  teeth: [0.42, 0.43, 0.48],
+  /** Where her teeth stand against Human Lab's (cm), and what is left of the light on them: her lip shades them. */
+  teeth: { up: 0.13, out: 0.5, low: -0.1, wide: 1.1, light: [0.33, 0.335, 0.41], lining: 0.08 },
   brows: {
     ...{ thick: 0.92, dense: 0.42, arch: 0, messy: 0.1, up: -0.04, wide: 1.1, line: PAINT.brow },
     sides: [
@@ -130,16 +133,18 @@ const LOOK = {
   },
   /** What Human Lab's sliders don't reach: bones by their own names. */
   bones: { scale_neck_length: 0.39 },
-  gaze: { lids: 0.04, size: 0.39 },
+  gaze: { lids: 0.04, size: 0.365 },
+  /** Against the man's lashes: how long, how wide; and where, from the nose outwards, they begin and are full. */
+  lashes: { upper: [0.8, 2.1], lower: [0.5, 1.3], bare: [0.08, 0.42] },
   /** Her eyeballs: the middle of the left one, and its radius (cm). Human Lab would guess them from the lids, and her long inner corners mislead it. */
-  balls: { at: [2.89, 162.64, 10.69], size: 1.386 },
+  balls: { at: [2.84, 162.6, 10.4], size: 1.56 },
   /** The light in her eyes: where from, its size (radians), and how much of the room they mirror. */
-  glint: { from: [0.12, 0.42, 0.9], size: 0.16, bright: 0.75, mirror: 0.3 },
+  glint: { from: [0.12, 0.42, 0.9], size: 0.16, bright: 0.75, mirror: 0.1 },
   /** What the pink corners by her nose keep of their colour. */
   corner: [0.42, 0.34, 0.34],
   /** The whites of her eyes, as light. */
   white: [0.36, 0.31, 0.29],
-  locks: { colour: ['#2b1b15', '#51392d'], bright: [1.35, 1.6] },
+  locks: { colour: ['#2a1b16', '#4d3830'], bright: [1.35, 1.6] },
 };
 
 /** Only the strands round her face hang free. */
@@ -176,6 +181,17 @@ function glint(human, { T }) {
   }
 }
 
+/** Hers are strong and short above, fine and shorter below, and there are hardly any by her nose. Human Lab's reach round the corner. */
+function lashes(human) {
+  const { upper, lower, bare } = LOOK.lashes;
+  for (const l of human.faceHair.lash) {
+    const [long, wide] = l.upper ? upper : lower;
+    const t = Math.min(1, Math.max(0, (l.out - bare[0]) / (bare[1] - bare[0])));
+    l.L *= long * t;
+    l.wide *= wide * t;
+  }
+}
+
 /** Builds her. `with` leaves parts out, for making them: { skin, hair, shape }. `drawn` is the address of her drawn skin (see portrait.py), which isn't in this repository. */
 export async function her(
   HumanLab,
@@ -187,6 +203,7 @@ export async function her(
   Object.assign(tools.LIGHTS, { window: WINDOW, soft: SOFT });
   const lab = await HumanLab.create({ canvas, base, world: false, webgl });
   const { human, stage } = lab;
+  neck(human);
   const brow = brows(human, tools, strands, TUNING.brows);
   for (const e of human.eyes) {
     const [x, y, z] = LOOK.balls.at;
@@ -223,12 +240,12 @@ export async function her(
     const pink = car.material.colorNode;
     car.material.colorNode = T.vec4(pink.rgb.mul(T.vec3(...LOOK.corner)), 1);
   }
+  lashes(human);
   gaze(LOOK.gaze);
   glint(human, tools);
   human.eu.scl.value.set(...LOOK.white);
-  const { material: enamel } = human.mouth.up[0];
-  enamel.colorNode = tools.T.vec4(enamel.colorNode.rgb.mul(tools.T.vec3(...LOOK.teeth)), 1);
-  enamel.clearcoatNode = enamel.clearcoatNode.mul(LOOK.teeth[0]);
+  teeth(human, tools, LOOK.teeth);
+  linings(human, tools);
   if (parts.hair) {
     // A copy of the module of its own, so that he can keep his haircut on the same page.
     const { prepare, locks } = await import('../faces/haircut.js?her');

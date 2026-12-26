@@ -83,9 +83,11 @@ python tools/people/her/groom.py head.json tools/people/her/haircut.bin
 ```
 
 - **`her.js`**: who she is, and `her(HumanLab, tools, options)`, which builds her.
-- **`shape.bin`**: how far each point of her head is from Human Lab's (int16, 1/4000 cm). It was measured from the drawing: MediaPipe's face points in it, and in a render from the same side, say where every feature belongs.
+- **`shape.bin`**: how far each point of her head is from Human Lab's (int16, 1/4000 cm). It was measured from the drawing: MediaPipe's face points in it, and in a render from the same side, say where every feature belongs. Measure on the head as it stands in the picture: a bent neck and an open jaw move her chin by up to 6 mm.
 - **`skin.py`, `skin.jpg`**: the scanned man's skin without his beard and brows. The credit in `faces/real/CREDITS.txt` counts for her too.
 - **`paint.js`**: what the drawing adds to that skin: brows, lids, lips, and where the scanned man's shine and pores don't fit her.
+- **`neck.js`**: Human Lab corrects the folds of a bent neck with small shifts, and they reach her chin and cheeks, where they end in a hard edge. Here they fade before the jaw.
+- **`lids.js`, `teeth.js`**: a dark lining behind the edge of her lids, so that nothing shows through at the corners of her eyes, and the inside of her mouth, which folded over itself at the corners.
 - **The drawn skin and hair stay out.** With `drawn` in the page's address she wears a skin picture taken from the drawing itself, and `groom.py` takes a third file, the drawn directions of her hair. Neither file is in this repository, nor is the haircut grown from them. `haircut.bin` here is the plain one.
 - **`groom.py`, `haircut.bin`**: her hair, drawn by `faces/haircut.js`. It is imported under another address, so that he and she can each have a haircut on one page. For `head.json`, run `return her.head()` as a job.
 

@@ -46,6 +46,7 @@ TUNING = dict(
             ("A", (0.8, 0.1, -1.6), 0.7, 0.06),
             ("B", (0.2, 0.0, -0.6), 0.5, 0.08),
         ],
+        skip=("E",),  # this one hangs over the ear, which the drawn side view shows free
         under=0.42,  # the light that is left to the hair below the locks on top
         below=0.72,  # and how high it stands, against the drawn outline
         ropes=dict(
@@ -531,7 +532,7 @@ if __name__ == "__main__":
     parts = [main, coiled(flow) if flow else bun(head, tie), wisps(head, main)]
     if flow:
         parts.append(ropes(head, flow))
-        parts += [traced(head, flow.m[k], *flow.m["m" + k[1:]]) for k in flow.m if k.startswith("s_")]
+        parts += [traced(head, flow.m[k], *flow.m["m" + k[1:]]) for k in flow.m if k.startswith("s_") and k[2:] not in TUNING["flow"]["skip"]]
         # More of them hang beside the drawn ones, like a thin curtain.
         for k, move, much, wide in TUNING["flow"]["beside"]:
             line = flow.m["s_" + k]

@@ -54,6 +54,7 @@ async function start() {
     look,
     tears,
     clay,
+    hide = [],
     steps = 24,
   }) => {
     const [yaw, pitch, d, y = 160, fov = 22, roll = 0] = view;
@@ -62,6 +63,10 @@ async function start() {
       stage.light('own');
     } else if (light && stage.lightName !== light) stage.light(light);
     stage.clay.value = clay ? 1 : 0;
+    // Parts of the mouth left out, to see which one a mark in it comes from.
+    const { up, lo, tg, lining } = human.mouth;
+    const parts = { teeth: [up[0], lo[0]], gums: [up[1], lo[1]], tongue: [tg], lining: [lining] };
+    for (const k in parts) for (const o of parts[k]) o.visible = !hide.includes(k);
     lab.tears.set(...(tears ?? [0, 0, 0]));
     human.face.user.set(expand(expr));
     for (const k in pose) pose[k] = head[k] ?? 0;
