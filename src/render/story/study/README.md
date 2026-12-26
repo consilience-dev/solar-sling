@@ -12,9 +12,12 @@
 | `corridor.ts`                                      | the passage inside the ship                                                                      |
 | `hull.ts`, `plated.glsl`, `scatter.ts`, `flesh.ts` | what the models are made of                                                                      |
 | `develop.ts`, `kit.glsl`                           | how a still is lit, and fire, shield, beam, planet                                               |
+| `crew-view.ts`, `guests.ts`                        | the passage's camera and lamps, and people drawn elsewhere                                       |
 | `story.shot.ts`, `crew.shot.ts`, `person.shot.ts`  | the scenes, and plain views to judge the person by                                               |
 
 Draw one again: `npm run shots -- --only story-escape --timeout 900`. Ids: `story-home-ship`, `story-enemy-ship`, `story-escape`, `story-crew`, `story-crew-face`; the home ship at rest: `story-ship-front`, `story-ship-back`. Drafts: add `--scale 0.5`.
+
+The passage with people from another project instead of ours: see `tools/people`.
 
 ## For the game
 

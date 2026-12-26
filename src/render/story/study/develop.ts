@@ -55,6 +55,8 @@ export interface Still {
   /** GLSL: `vec4 front(vec3 eye, vec3 way, float depth)`, light and what share of the picture it hides. */
   front?: string;
   uniforms?: Record<string, IUniform>;
+  /** A picture from elsewhere that stands in the scene: light times cover, cover, and how far along the view it is. */
+  layer?: { light: Texture; depth: Texture };
   exposure?: number;
   bloom?: number;
   /** Strength of the reflected sky. */
@@ -245,21 +247,33 @@ export async function develop(s: ShotContext, still: Still): Promise<void> {
 
   const last = quad(
     `${HEAD}uniform sampler2D tSum, tBack, tDepth; uniform vec2 uPixel;
+    uniform sampler2D tLayer, tLayerZ; uniform float uLayer; uniform vec3 uAhead;
     ${still.front ?? 'vec4 front(vec3 eye, vec3 way, float depth) { return vec4(0.0); }'}
     void main() {
       vec2 uv = vAt * 0.5 + 0.5;
       vec4 c = texture(tSum, uv);
       vec3 all = c.rgb + texture(tBack, uv).rgb * (1.0 - clamp(c.a, 0.0, 1.0));
+      vec4 guest = texture(tLayer, uv) * uLayer;
+      all = all * (1.0 - guest.a) + guest.rgb;
       float z = texture(tDepth, uv).r;
       vec4 q = uUnproject * vec4(vAt, z * 2.0 - 1.0, 1.0);
       vec4 f = uUnproject * vec4(vAt, 1.0, 1.0);
       float depth = z >= 1.0 ? 1e6 : length(q.xyz / q.w - uEye);
+      if (guest.a > 0.5) depth = min(depth, texture(tLayerZ, uv).r / dot(normalize(f.xyz / f.w - uEye), uAhead));
       vec4 v = front(uEye, normalize(f.xyz / f.w - uEye), depth);
       outColor = vec4(all * (1.0 - v.a) + v.rgb, 1.0);
     }`,
     {
       ...{ ...own, tSum: { value: sum.texture }, tBack: { value: behind.texture } },
       ...{ tDepth: { value: depth }, uPixel: { value: new Vector2(1 / w, 1 / h) } },
+      ...{
+        tLayer: { value: still.layer?.light ?? null },
+        tLayerZ: { value: still.layer?.depth ?? null },
+      },
+      ...{
+        uLayer: { value: still.layer ? 1 : 0 },
+        uAhead: { value: camera.getWorldDirection(new Vector3()) },
+      },
     },
   );
   s.present(last.scene, flat, { exposure: still.exposure ?? 1, bloom: still.bloom ?? 0.8 });

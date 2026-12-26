@@ -1,0 +1,25 @@
+# tools/people
+
+Puts people from [Human Lab](https://github.com/ndr3svt/humanLab) into the story stills `story-crew` and `story-crew-face`. It is a trial of better people. Nothing of it is in the game, and none of Human Lab's files are in this repository.
+
+```sh
+git clone https://github.com/ndr3svt/humanlab ../ndr3svt/humanlab
+git -C ../ndr3svt/humanlab checkout ee8888e       # the version this was made with
+mkdir -p out/people/three && (cd out/people/three && npm pack three@0.187.0 && tar xzf three-0.187.0.tgz)
+node tools/people/draw.mjs --scale 0.25 --rounds 1                       # a draft, under a minute
+node tools/people/draw.mjs --id story-crew-face --rounds 3               # full size, some minutes
+```
+
+The result is `out/people/<id>.png`.
+
+- **`cast.mjs`**: who runs, where, and in what mood. A recipe is Human Lab's own format, so one from its editor can be pasted in.
+- **`page.mjs`**: draws the people once for every lamp of the still, with the passage as a black shape that hides them and takes light away. It saves their light, how far away they are, and their shape.
+- **`draw.mjs`**: runs that page, then draws the still with `?people`. `guests.ts` in the study folder places them and lets them throw shadows.
+
+## What to know
+
+- **Two pictures laid together.** Human Lab needs the newer renderer of three.js (`three/webgpu`), and the game uses the older one. To use these people live, their skin, hair and cloth shaders have to be rewritten for the game, or the game has to change renderer.
+- **three.js 0.187, not ours.** With 0.188 its hair fails to draw.
+- **Download.** Its data is about 38 MB with its whole wardrobe, without the camera tracking.
+- **Licence.** Human Lab and Meta's body are Apache 2.0. Whoever ships them keeps `CREDITS.txt` and the licence files. The running comes from CMU motion capture: free to use, but the motion data itself may not be sold.
+- **Not measured:** speed on a real graphics card.
