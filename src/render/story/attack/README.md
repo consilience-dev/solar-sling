@@ -1,0 +1,19 @@
+# The attack on the home ship
+
+A 48-second scene for the story, drawn live. `npm run attack` opens it, `npm run attack:build` makes `dist-attack/`, and
+`npm run attack:frames -- --times 24.5,33 --style film --view film` draws single frames to `out/attack/`.
+
+Everything is worked out from the time alone, so the scene can be stopped, wound back and looked at from anywhere.
+
+| To change                                           | Go to                                    |
+| --------------------------------------------------- | ---------------------------------------- |
+| When things happen, paths, cameras, the laser's cut | `script.ts`                              |
+| Flames, puffs, fireballs and sparks                 | `bursts.ts`                              |
+| How the home ship is cut, sheds plates and breaks   | `wound.ts`                               |
+| Light, layers and the finished picture              | `stage.ts`, `lay.glsl`, `finish.glsl`    |
+| The ships themselves                                | `../study/` (welded here to a few draws) |
+
+The enemy ship is used as its model comes, so a change to the model shows here by itself.
+
+The recorded fire (`fire-heat.webp`, `fire-cover.webp`) is not in the repository. It stands beside the built page. Without
+it the page hides the button for movie fireballs.

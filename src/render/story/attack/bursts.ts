@@ -1,0 +1,488 @@
+import { type Matrix4, Vector3 } from 'three';
+import { derive, makeRng } from '@/core/prng';
+import { BEAM_WAY, cutPoint, cutTime, pieceOf, SHIELD_HIT, TANK, WHEN } from './script';
+
+/** Every flame, puff, spray of sparks and ball of fire of the scene, with its place and time, made once. */
+
+/** `real`: gas and flame shoot straight out of the holes. `film`: great balls of rolling fire outside. */
+export type Style = 'real' | 'film';
+
+/** Gas or flame that shoots out of a hole. */
+export interface Jet {
+  at: Vector3;
+  way: Vector3;
+  from: number;
+  life: number;
+  long: number;
+  /** Half width at the hole, and how much wider for each unit of length. */
+  mouth: number;
+  spread: number;
+  /** 0 pale gas and ice, 1 flame. */
+  hot: number;
+  dense: number;
+  piece: number;
+  seed: number;
+}
+/** A recorded ball of fire. */
+export interface Ball {
+  at: Vector3;
+  /** How it moves off, units a second. */
+  go: Vector3;
+  from: number;
+  /** How long its film runs, and how large it is at its end. */
+  life: number;
+  size: number;
+  turn: number;
+  bright: number;
+  piece: number;
+  style: Style | 'both';
+}
+/** Sparks (hot), ice (0) or scrap that glows a little. */
+export interface Spray {
+  at: Vector3;
+  way: Vector3;
+  from: number;
+  /** Over how long they leave. */
+  during: number;
+  many: number;
+  /** 0 a line, 1 half a ball, 2 all round. */
+  wide: number;
+  speed: readonly [number, number];
+  life: readonly [number, number];
+  size: number;
+  hot: number;
+  piece: number;
+}
+
+const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+
+/** Where the beam comes out again, on the far side: the outer hull if it stands behind this place, or the middle one. */
+export function exitPoint(u: number): Vector3 {
+  const p = cutPoint(u);
+  const to = (x: number) => p.clone().addScaledVector(BEAM_WAY, (x - p.x) / BEAM_WAY.x);
+  const far = to(-6.3);
+  return far.z > -9 ? far : to(-1.9);
+}
+
+export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
+  const rng = makeRng(derive(0, 'attack-bursts'));
+  const jets: Jet[] = [];
+  const balls: Ball[] = [];
+  const sprays: Spray[] = [];
+  const some = (k: number) => v(rng.normal(), rng.normal(), rng.normal()).multiplyScalar(k);
+  const piece = (p: Vector3) => pieceOf(p.x, p.y, p.z, 0.5);
+  const jet = (j: Omit<Jet, 'piece' | 'seed'> & { piece?: number }) =>
+    jets.push({ piece: piece(j.at), seed: rng.float() * 50, ...j, way: j.way.clone().normalize() });
+  const spray = (s: Omit<Spray, 'piece'> & { piece?: number }) =>
+    sprays.push({ piece: -1, ...s, way: s.way.clone().normalize() });
+  const ball = (b: Partial<Ball> & Pick<Ball, 'at' | 'from' | 'size'>) =>
+    balls.push({
+      ...{ go: v(0, 0, 0), life: 2.4, turn: rng.float() * 6.3, bright: 1 },
+      ...{ piece: piece(b.at), style: 'both', ...b },
+    });
+  const back = BEAM_WAY.clone().negate();
+
+  // The shield throws the beam's light back.
+  spray({
+    at: SHIELD_HIT,
+    way: back,
+    from: WHEN.beam,
+    during: 3.4,
+    many: 700,
+    wide: 1,
+    speed: [4, 22],
+    life: [0.2, 0.8],
+    size: 0.035,
+    hot: 1,
+  });
+
+  // The beam breaks in, and out on the far side.
+  const [into, out] = [cutPoint(0), exitPoint(0)];
+  jet({
+    at: into,
+    way: v(0.5, 0.9, 0.3),
+    from: WHEN.pierce,
+    life: 1.3,
+    long: 9,
+    mouth: 0.25,
+    spread: 0.32,
+    hot: 1,
+    dense: 1.6,
+  });
+  jet({
+    at: out,
+    way: BEAM_WAY,
+    from: WHEN.pierce + 0.1,
+    life: 1.2,
+    long: 13,
+    mouth: 0.4,
+    spread: 0.3,
+    hot: 1,
+    dense: 1.8,
+  });
+  jet({
+    at: into,
+    way: v(0.25, 1, 0.2),
+    from: WHEN.pierce + 0.35,
+    life: 3.4,
+    long: 12,
+    mouth: 0.3,
+    spread: 0.2,
+    hot: 0,
+    dense: 1.1,
+  });
+  jet({
+    at: out,
+    way: v(-1, -0.12, -0.3),
+    from: WHEN.pierce + 0.35,
+    life: 3.6,
+    long: 15,
+    mouth: 0.35,
+    spread: 0.2,
+    hot: 0,
+    dense: 1.2,
+  });
+  spray({
+    at: out,
+    way: BEAM_WAY,
+    from: WHEN.pierce + 0.05,
+    during: 0.7,
+    many: 1700,
+    wide: 0.42,
+    speed: [9, 60],
+    life: [0.5, 2.6],
+    size: 0.03,
+    hot: 1,
+  });
+  spray({
+    at: into,
+    way: v(0.4, 1, 0.3),
+    from: WHEN.pierce,
+    during: 0.6,
+    many: 700,
+    wide: 0.6,
+    speed: [6, 30],
+    life: [0.4, 1.8],
+    size: 0.028,
+    hot: 1,
+  });
+  spray({
+    at: out,
+    way: v(-1, -0.12, -0.3),
+    from: WHEN.pierce + 0.4,
+    during: 3,
+    many: 900,
+    wide: 0.24,
+    speed: [5, 11],
+    life: [1.5, 4],
+    size: 0.018,
+    hot: 0,
+  });
+  ball({
+    at: out.clone().addScaledVector(BEAM_WAY, 1.2),
+    go: BEAM_WAY.clone().multiplyScalar(1.6),
+    from: WHEN.pierce + 0.05,
+    size: 9,
+    life: 2,
+    style: 'film',
+    piece: -1,
+  });
+  ball({
+    at: into.clone().add(v(0.2, 1.2, 0)),
+    go: v(0.3, 1.4, 0),
+    from: WHEN.pierce,
+    size: 7,
+    life: 1.8,
+    style: 'film',
+    piece: -1,
+  });
+
+  // As it runs forward it opens room after room. Air first, then what burns inside, until the room is empty.
+  const rooms = 11;
+  for (let i = 1; i <= rooms; i++) {
+    const u = i / rooms - rng.float() * 0.05;
+    const [a, b] = [cutPoint(u), exitPoint(u)];
+    const t = cutTime(u);
+    const up = v(rng.normal() * 0.25 - 0.15, 1, rng.normal() * 0.25);
+    const side = v(-1, rng.normal() * 0.2 - 0.1, rng.normal() * 0.25);
+    jet({
+      at: a,
+      way: up,
+      from: t + 0.05,
+      life: rng.range(1.6, 3),
+      long: rng.range(5, 9),
+      mouth: 0.22,
+      spread: 0.17,
+      hot: 0,
+      dense: 0.8,
+    });
+    jet({
+      at: b,
+      way: side,
+      from: t + 0.05,
+      life: rng.range(1.8, 3.2),
+      long: rng.range(6, 11),
+      mouth: 0.24,
+      spread: 0.17,
+      hot: 0,
+      dense: 0.9,
+    });
+    if (i % 2 === 0 || rng.float() < 0.4)
+      jet({
+        at: a,
+        way: up,
+        from: t + rng.range(0.4, 1),
+        life: rng.range(2.4, 5),
+        long: rng.range(4, 7.5),
+        mouth: 0.22,
+        spread: 0.13,
+        hot: 1,
+        dense: 1.5,
+      });
+    if (i % 2 === 1 || rng.float() < 0.4)
+      jet({
+        at: b,
+        way: side,
+        from: t + rng.range(0.3, 1),
+        life: rng.range(2.6, 5.4),
+        long: rng.range(4.5, 9),
+        mouth: 0.26,
+        spread: 0.13,
+        hot: 1,
+        dense: 1.6,
+      });
+    spray({
+      at: a,
+      way: up,
+      from: t - 0.05,
+      during: 0.4,
+      many: 170,
+      wide: 0.7,
+      speed: [3, 20],
+      life: [0.4, 1.7],
+      size: 0.022,
+      hot: 1,
+    });
+    spray({
+      at: b,
+      way: side.clone().add(BEAM_WAY),
+      from: t - 0.05,
+      during: 0.4,
+      many: 260,
+      wide: 0.5,
+      speed: [5, 32],
+      life: [0.4, 2],
+      size: 0.024,
+      hot: 1,
+    });
+    spray({
+      at: b,
+      way: side,
+      from: t + 0.1,
+      during: 2,
+      many: 130,
+      wide: 0.25,
+      speed: [3, 8],
+      life: [1.5, 4],
+      size: 0.014,
+      hot: 0,
+    });
+    // Fire that rolls inside, where there is still air: seen through the cut.
+    ball({
+      at: a
+        .clone()
+        .lerp(b, 0.12)
+        .add(v(0, -0.2, 0)),
+      from: t + 0.1,
+      size: rng.range(1.5, 2.3),
+      life: rng.range(1.6, 2.6),
+      bright: 0.9,
+      style: 'real',
+    });
+    if (i % 2 === 0) {
+      ball({
+        at: a.clone().add(v(0, 0.9, 0)),
+        go: up.clone().multiplyScalar(0.9),
+        from: t + 0.1,
+        size: rng.range(5.5, 9),
+        style: 'film',
+      });
+      ball({
+        at: b.clone().add(v(-0.8, 0, 0)),
+        go: side.clone().multiplyScalar(1.1),
+        from: t + 0.2,
+        size: rng.range(6, 9.5),
+        style: 'film',
+      });
+    }
+  }
+
+  // Both ends of each break flare up and vent.
+  for (const [z, t] of [
+    [7.4, WHEN.breakAft],
+    [-5.6, WHEN.breakFore],
+  ] as const) {
+    for (let i = 0; i < 7; i++) {
+      const s = i % 2 ? 1 : -1;
+      const at = v(rng.range(-1.3, 1.3), rng.range(-0.8, 0.9), z + s * 0.9);
+      const way = v(rng.normal() * 0.8, rng.normal() * 0.8, -s * 1.1);
+      const hot = i % 3 === 0 ? 0 : 1;
+      jet({
+        at,
+        way,
+        from: t + rng.range(0, 1.6),
+        life: rng.range(1.8, 4.2),
+        long: hot ? rng.range(2, 4) : 7,
+        mouth: 0.25,
+        spread: 0.24,
+        hot,
+        dense: 1.2,
+      });
+    }
+    spray({
+      at: v(0, 0.2, z),
+      way: v(-0.6, 0.6, 0),
+      from: t,
+      during: 2.4,
+      many: 620,
+      wide: 1.4,
+      speed: [1.5, 13],
+      life: [0.5, 2.4],
+      size: 0.02,
+      hot: 1,
+    });
+    ball({ at: v(0, 0, z + 0.3), from: t + 0.1, size: 3.4, life: 3, style: 'real' });
+    ball({
+      at: v(-0.8, 1, z),
+      go: v(-0.7, 0.8, 0),
+      from: t + 0.1,
+      size: 13,
+      life: 2.8,
+      style: 'film',
+    });
+  }
+
+  // The tank splits: a great white plume. Then its fuel and oxygen meet.
+  jet({
+    at: v(-0.4, 0.9, 9.6),
+    way: v(-0.62, 0.8, -0.2),
+    from: WHEN.plume,
+    life: 1.9,
+    long: 30,
+    mouth: 0.7,
+    spread: 0.42,
+    hot: 0,
+    dense: 0.6,
+  });
+  jet({
+    at: v(0.8, 0.6, 10.6),
+    way: v(0.8, 0.5, 0.35),
+    from: WHEN.plume + 0.2,
+    life: 1.6,
+    long: 22,
+    mouth: 0.5,
+    spread: 0.4,
+    hot: 0,
+    dense: 0.55,
+  });
+  spray({
+    at: v(-0.4, 0.9, 9.6),
+    way: v(-0.62, 0.8, -0.2),
+    from: WHEN.plume,
+    during: 1.4,
+    many: 1100,
+    wide: 0.5,
+    speed: [8, 24],
+    life: [1.5, 4],
+    size: 0.022,
+    hot: 0,
+  });
+  spray({
+    at: TANK,
+    way: v(0, 1, 0),
+    from: WHEN.blast,
+    during: 0.08,
+    many: 3600,
+    wide: 2,
+    speed: [6, 75],
+    life: [1, 6.5],
+    size: 0.045,
+    hot: 1,
+  });
+  spray({
+    at: TANK,
+    way: v(-0.6, 0.2, -0.8),
+    from: WHEN.blast,
+    during: 0.08,
+    many: 900,
+    wide: 0.9,
+    speed: [16, 60],
+    life: [1.5, 6],
+    size: 0.06,
+    hot: 1,
+  });
+  spray({
+    at: TANK,
+    way: v(0, 1, 0),
+    from: WHEN.blast + 0.2,
+    during: 0.8,
+    many: 1600,
+    wide: 2,
+    speed: [2, 12],
+    life: [6, 15],
+    size: 0.02,
+    hot: 0,
+  });
+  for (let i = 0; i < 9; i++) {
+    const way = some(1).normalize();
+    ball({
+      ...{
+        at: TANK.clone().addScaledVector(way, 2.5),
+        go: way.clone().multiplyScalar(rng.range(4, 10)),
+      },
+      ...{
+        from: WHEN.blast + rng.float() * 0.25,
+        size: rng.range(24, 44),
+        life: rng.range(2.8, 4.4),
+      },
+      ...{ bright: 1.5, style: 'film', piece: -1 },
+    });
+  }
+  // What is trapped in the wreck still burns, and goes out piece by piece.
+  for (let i = 0; i < 14; i++) {
+    const at = v(rng.range(-1.2, 1.2), rng.range(-0.6, 0.9), -5.4 - rng.float() * 1.6);
+    if (i % 3 === 1) at.set(rng.range(-5.6, -3.4), rng.range(-1, 0.2), rng.range(3, 7));
+    if (i % 3 === 2) at.set(rng.range(3.4, 4.4), rng.range(-0.5, 0.3), rng.range(2, 7));
+    const from = WHEN.blast + 1 + rng.float() * 11;
+    const way = v(rng.normal(), rng.normal() + 0.4, i % 3 ? rng.normal() : 1.4);
+    jet({
+      at,
+      way,
+      from,
+      life: rng.range(1.2, 3),
+      long: rng.range(1.6, 3.6),
+      mouth: 0.18,
+      spread: 0.2,
+      hot: i % 4 ? 1 : 0,
+      dense: 1.3,
+    });
+    spray({
+      at,
+      way,
+      from,
+      during: 0.4,
+      many: 70,
+      wide: 0.8,
+      speed: [1.5, 9],
+      life: [0.5, 2],
+      size: 0.016,
+      hot: 1,
+      piece: piece(at),
+    });
+  }
+  return { jets, balls, sprays };
+}
+
+/** Moves a place on the ship along with its part. */
+export const carried = (at: Vector3, piece: number, poses: readonly Matrix4[], out: Vector3) =>
+  piece < 0 ? out.copy(at) : out.copy(at).applyMatrix4(poses[piece]!);

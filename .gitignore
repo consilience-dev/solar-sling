@@ -11,6 +11,7 @@ dist-crossing/
 dist-voyage/
 dist-run/
 dist-bodies/
+dist-attack/
 out/
 *.log
 .DS_Store

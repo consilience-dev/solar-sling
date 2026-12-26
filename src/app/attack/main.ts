@@ -1,0 +1,179 @@
+import '@fontsource-variable/exo-2';
+import './attack.css';
+import { WebGLRenderer } from 'three';
+import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
+import { AttackStage, type Mode } from '@/render/story/attack/stage';
+
+/** The attack on the home ship, live: a film that can be stopped, wound back and looked at from anywhere. */
+
+const TUNING = {
+  /** Pixels for each CSS pixel, at most, and the least share of them it goes down to when it runs slowly. */
+  dpr: 1.5,
+  least: 0.55,
+  /** Slower than this for a while and the picture gets coarser. In milliseconds. */
+  slow: 19,
+  turn: 0.0055,
+};
+/** The recorded fire is not part of the repository: it stands beside the built page. */
+const FIRE = { heat: './fire-heat.webp', cover: './fire-cover.webp' };
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const query = new URLSearchParams(location.search);
+$('panel').innerHTML = `
+  <p id="wait" role="status">Building the ships…</p>
+  <div id="bar" hidden>
+    <div class="time">
+      <button id="play" type="button" aria-label="Pause">Pause</button>
+      <input id="seek" type="range" min="0" max="${WHEN.end}" step="0.05" value="0" aria-label="Time" />
+      <output id="now">0:00.0</output>
+    </div>
+    <div class="row">
+      <span id="take"></span>
+      <span class="set" role="group" aria-label="What to watch">
+        <button type="button" data-view="film" aria-pressed="true">The scene</button>
+        <button type="button" data-view="claw" aria-pressed="false">Enemy ship</button>
+        <button type="button" data-view="home" aria-pressed="false">Home ship</button>
+      </span>
+      <span class="set" role="group" aria-label="Explosions">
+        <button type="button" data-style="real" aria-pressed="true">Realistic blasts</button>
+        <button type="button" data-style="film" aria-pressed="false">Movie fireballs</button>
+      </span>
+      <button id="reset" type="button" hidden>Back to the film camera</button>
+      <span id="speed"></span>
+    </div>
+  </div>`;
+
+const clockText = (t: number) => {
+  const tenths = Math.floor(t * 10 + 1e-6);
+  return `0:${String(Math.floor(tenths / 10)).padStart(2, '0')}.${tenths % 10}`;
+};
+const nextFrame = () => new Promise((done) => setTimeout(done, 30));
+
+async function start(): Promise<void> {
+  await nextFrame();
+  const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.debug.checkShaderErrors = query.has('step');
+  const canvas = renderer.domElement;
+  canvas.setAttribute('aria-label', 'The attack on the home ship, drawn live');
+  $('view').append(canvas);
+  const stage = new AttackStage(renderer, query.has('step') ? 512 : undefined);
+  await stage.loadFire(FIRE).catch(() => {
+    for (const b of document.querySelectorAll<HTMLElement>('[data-style=film]')) b.hidden = true;
+  });
+
+  let [time, clock, playing, share] = [Number(query.get('t') ?? 0), 0, true, 1];
+  const size = () => {
+    const k = Math.min(devicePixelRatio, TUNING.dpr) * share;
+    const [w, h] = [Math.round(innerWidth * k), Math.round(innerHeight * k)];
+    renderer.setSize(w, h, false);
+    stage.resize(w, h);
+  };
+  size();
+  addEventListener('resize', size);
+
+  // Shaders are made ready before the film starts: one frame of each kind.
+  for (const t of query.has('step') ? [] : [3, 20, 27, 33]) {
+    stage.draw(t);
+    await nextFrame();
+  }
+  Object.assign(window, { attack: { stage, renderer, size, WHEN } });
+  $('wait').hidden = true;
+  $('bar').hidden = false;
+  if (query.has('step')) return;
+
+  const seek = $<HTMLInputElement>('seek');
+  const play = (on: boolean) => {
+    playing = on;
+    $('play').textContent = on ? 'Pause' : 'Play';
+    $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  };
+  $('play').addEventListener('click', () => play(!playing));
+  seek.addEventListener('input', () => {
+    time = Number(seek.value);
+    play(false);
+  });
+  const press = (key: 'view' | 'style', value: string) => {
+    for (const b of document.querySelectorAll<HTMLElement>(`[data-${key}]`))
+      b.setAttribute('aria-pressed', String(b.dataset[key] === value));
+  };
+  const straight = () => {
+    stage.mode.turn = { x: 0, y: 0, zoom: 1 };
+    $('reset').hidden = true;
+  };
+  document.addEventListener('click', (e) => {
+    const { view, style } = (e.target as HTMLElement).dataset;
+    if (view) {
+      stage.mode.view = view as Mode['view'];
+      press('view', view);
+      straight();
+    }
+    if (style) {
+      stage.mode.style = style as Mode['style'];
+      press('style', style);
+    }
+  });
+  $('reset').addEventListener('click', straight);
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLButtonElement || e.target === seek) return;
+    if (e.key === ' ') play(!playing);
+    else if (e.key === 'ArrowLeft') time = Math.max(0, time - 1);
+    else if (e.key === 'ArrowRight') time = Math.min(WHEN.end, time + 1);
+    else return;
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId));
+  canvas.addEventListener('pointermove', (e) => {
+    if (!canvas.hasPointerCapture(e.pointerId)) return;
+    const { turn } = stage.mode;
+    turn.x -= e.movementX * TUNING.turn;
+    turn.y += e.movementY * TUNING.turn;
+    $('reset').hidden = stage.mode.view !== 'film';
+  });
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      const { turn } = stage.mode;
+      turn.zoom = Math.min(3, Math.max(0.3, turn.zoom * Math.exp(e.deltaY * 0.001)));
+      $('reset').hidden = stage.mode.view !== 'film';
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  let [last, mean, wait, shown] = [performance.now(), 16.7, 0, 0];
+  // Time out of sight is not a slow picture.
+  document.addEventListener('visibilitychange', () => {
+    last = performance.now();
+  });
+  const tick = (now: number) => {
+    requestAnimationFrame(tick);
+    const ms = Math.min(100, Math.max(0, now - last));
+    last = now;
+    mean += (ms - mean) * 0.06;
+    clock += ms / 1000;
+    if (playing && stage.mode.view === 'film') time += ms / 1000;
+    if (time >= WHEN.end) time = 0;
+    if (++wait > 45) {
+      if (mean > TUNING.slow && share > TUNING.least) {
+        share = Math.max(TUNING.least, share * 0.88);
+        wait = 0;
+        size();
+      }
+    }
+    stage.draw(time, clock);
+    seek.value = String(time);
+    if (now - shown > 100) {
+      shown = now;
+      $('now').textContent = clockText(time);
+      $('take').textContent =
+        stage.mode.view === 'film' ? TAKES[Math.max(0, takeAt(time))]!.name : '';
+      const isFull = share === 1 ? '' : `, picture at ${Math.round(share * 100)}%`;
+      $('speed').textContent = `${Math.round(1000 / mean)} pictures a second${isFull}`;
+    }
+  };
+  requestAnimationFrame(tick);
+}
+start().catch((e: unknown) => {
+  $('wait').textContent = `This did not start: ${e instanceof Error ? e.message : String(e)}`;
+  throw e;
+});

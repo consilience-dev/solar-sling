@@ -1,0 +1,121 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #03030a;
+  color: #eef0ff;
+  font:
+    15px / 1.4 "Exo 2 Variable",
+    system-ui,
+    sans-serif;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+#view canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#wait[hidden],
+#bar[hidden],
+#bar [hidden] {
+  display: none;
+}
+
+#wait {
+  position: fixed;
+  inset: 45% 16px auto;
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+#bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 26px 16px 12px;
+  background: linear-gradient(transparent, rgb(3 3 10 / 82%));
+}
+
+.time,
+.row,
+.set {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.row {
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+}
+
+.set {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#seek {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  accent-color: #ff5a3c;
+}
+
+#now {
+  min-width: 64px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+#take {
+  min-width: 150px;
+  font-weight: 600;
+}
+
+#speed {
+  margin-left: auto;
+  color: #b9bfdc;
+  font-size: 13px;
+}
+
+button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 6px;
+  background: rgb(10 10 26 / 72%);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button[aria-pressed="true"] {
+  border-color: #ff5a3c;
+  background: #5a1a12;
+}
+
+button:hover {
+  border-color: rgb(255 255 255 / 60%);
+}
+
+button:focus-visible,
+#seek:focus-visible {
+  outline: 3px solid #ffb054;
+  outline-offset: 2px;
+}
+
+#play {
+  min-width: 78px;
+}
