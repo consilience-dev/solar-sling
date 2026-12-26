@@ -36,10 +36,10 @@ export const FACES = [
     name: 'Scared but focused',
     note: 'Eyes wide, brows low, mouth tight',
     face: {
-      browLowerer: 1,
-      noseWrinkler: 0.32,
-      upperLidRaiser: 0.5,
-      lidTightener: 0.25,
+      browLowerer: 0.85,
+      noseWrinkler: 0.2,
+      upperLidRaiser: 0.95,
+      lidTightener: 0.05,
       lipStretcher: 0.4,
       lipPressor: 0.35,
       lipTightener: 0.3,
@@ -139,6 +139,7 @@ export const READY = [
   { id: 'happy', name: 'Happy', note: 'Ready-made', mood: 'happy' },
 ];
 
+/** Every movement Human Lab's face has, in plain words. Where the eyes look has controls of its own. */
 export const MOVES = [
   [
     'Brows',
@@ -157,29 +158,44 @@ export const MOVES = [
       'Cheeks up': 'cheekRaiser',
     },
   ],
-  ['Nose', { 'Nose wrinkled': 'noseWrinkler', 'Nostrils flared': 'nostrilDilator' }],
+  [
+    'Nose',
+    {
+      'Nose wrinkled': 'noseWrinkler',
+      'Nostrils flared': 'nostrilDilator',
+      'Nostrils pinched': 'nostrilCompressor',
+    },
+  ],
   [
     'Mouth',
     {
+      'Corners up': 'lipCornerPuller',
+      'Corners down': 'lipCornerDepressor',
+      'Corners tucked in': 'dimpler',
       'Lips pressed': 'lipPressor',
       'Lips tight': 'lipTightener',
       'Lips pulled wide': 'lipStretcher',
+      'Lips rolled in': 'lipSuck',
+      'Lips together': 'lipsToward',
+      'Lips pushed out': 'lipPucker',
+      'Lips in an O': 'lipFunneler',
       'Upper teeth showing': 'upperLipRaiser',
       'Lower teeth showing': 'lowerLipDepressor',
-      'Corners down': 'lipCornerDepressor',
-      'Corners up': 'lipCornerPuller',
       'Mouth lines': 'nasolabialFurrow',
+      'Mouth to the left': 'mouthRight',
+      'Mouth to the right': 'mouthLeft',
     },
   ],
-  ['Jaw', { 'Jaw open': 'jawDrop', 'Jaw forward': 'jawThrust', 'Chin up': 'chinRaiser' }],
-  ['Head', { 'Chin down': 'chin' }],
+  [
+    'Jaw and cheeks',
+    {
+      'Jaw open': 'jawDrop',
+      'Jaw forward': 'jawThrust',
+      'Jaw to the left': 'jawSidewaysRight',
+      'Jaw to the right': 'jawSidewaysLeft',
+      'Chin pushed up': 'chinRaiser',
+      'Cheeks puffed': 'cheekPuff',
+      'Cheeks sucked in': 'cheekSuck',
+    },
+  ],
 ];
-
-/** The man in the corridor. */
-export const MAN = {
-  name: 'First',
-  scale: { height: 173 },
-  hair: { style: 'curly', color: '#1c1614' },
-  skin: { tone: 1.7 },
-  eyes: { color: '#38220f', inner: '#4a2c14' },
-};

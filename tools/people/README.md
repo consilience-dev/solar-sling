@@ -18,9 +18,10 @@ The result is `out/people/<id>.png`.
 
 ## Faces and the uniform
 
-- **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, and PG found it silly.
+- **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, which reads as silly.
+- **`faces/men.js`**: who he is. Three older men and the first young one, with their build, hair, resting wrinkles and sculpted age. `rugged` is the default. The scene in `page.mjs` still draws the young man until one is chosen.
 - **`faces/uniform.js`**: the uniform. The tunic and trousers are painted on Human Lab's sweater and chinos in the cloth's rest space. The collar is a mesh cut to the neck.
-- **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage).
+- **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage). "Copy this face" gives everything needed to rebuild a face: `{"v":2,"man","from","set","head","look","eyes"}`. `set` holds the movements by Human Lab's names, where `_L` is his own left, on the right of the picture.
 
 ## What to know
 

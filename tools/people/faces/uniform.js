@@ -9,7 +9,7 @@ const TUNING = {
   grey: '#2c2b31',
   pipe: '#54535a',
   orange: '#f07a12',
-  collar: { foot: 146.7, high: 7.4, gap: [0.05, 0.42], off: [1.15, 0.95], thick: 0.28, cord: 0.3 },
+  collar: { foot: 146.7, high: 6.5, gap: [0.05, 0.42], off: [1.15, 1.25], thick: 0.28, cord: 0.3 },
 };
 
 function badge(THREE) {
@@ -246,7 +246,7 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
   BOTTOM.uniform = { ...BOTTOM.chinos, label: 'Uniform', mat: make(trousers) };
 }
 
-/** The standing collar. It is cut to this neck and held by the bones at the neck's foot, so the head turns inside it. */
+/** The standing collar. Returns its meshes, to take away before another neck gets one. It is cut to this neck and held by the bones at the neck's foot, so the head turns inside it. */
 export function collar(human, { THREE, skinNode }) {
   const K = TUNING.collar;
   const { base } = human.head;
@@ -282,7 +282,7 @@ export function collar(human, { THREE, skinNode }) {
     const r = radius(t) + K.off[0] + (K.off[1] - K.off[0]) * h + 1.3 * (1 - h) ** 3 + out;
     return new THREE.Vector3(
       r * Math.sin(t),
-      K.foot - 2.1 * front - 0.6 + h * (K.high - 1.1 * front),
+      K.foot - 2.1 * front - 0.6 + h * (K.high - 1.6 * front),
       mid + r * front - 0.5 * h,
     );
   };

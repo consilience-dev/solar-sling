@@ -1,4 +1,6 @@
-import { FACES, MAN, MOVES, READY } from './faces.js';
+import { FACES, MOVES, READY } from './faces.js';
+import { EMOTIONS, EXPR, expand } from './js/face.js';
+import { aging, MEN, recipeOf } from './men.js';
 import { collar, uniform, WORN } from './uniform.js';
 
 const TUNING = {
@@ -7,132 +9,330 @@ const TUNING = {
   running: 330,
   /** Walked this far (cm), he is put back, so that the numbers stay small. */
   lap: 40000,
-  camera: { d: 105, yaw: -0.2, pitch: 0.02, fov: 24 },
+  camera: { d: 98, yaw: -0.2, pitch: 0.02, fov: 24 },
   slow: 34,
+  /** The furthest the eyes and the head go, in radians: to the side, and up or down. */
+  eyes: [0.55, 0.38],
+  head: { turn: 0.6, tilt: 0.35, chin: 0.45 },
+  steps: 60,
 };
 const $ = (id) => document.getElementById(id);
+const make = (tag, props = {}, ...inside) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...inside);
+  return e;
+};
+const clamp = (x, a, b) => Math.min(b, Math.max(a, Number(x) || 0));
 const ALL = [...FACES, ...READY];
 const KEY = 'runner-faces';
-const names = MOVES.flatMap(([, m]) => Object.values(m));
 
-let emotions = null;
-let pick = FACES[0];
-/** The face on the sliders. */
-let mix = {};
-let strength = 1;
-let live = null;
-
-/** Chin down at 100%, in radians. */
-const CHIN = 0.4;
-const base = (f) => ({
-  ...(f.mood ? emotions?.[f.mood].face : f.face),
-  chin: (f.chin ?? 0) / CHIN,
+/** A face's movements, each side by itself, by Human Lab's names. */
+const sided = (moves) =>
+  Object.fromEntries([...expand(moves)].map((v, i) => [EXPR[i], v]).filter(([, v]) => v > 0));
+const fresh = (f) => ({
+  id: f.id,
+  mix: sided(f.mood ? EMOTIONS[f.mood].face : f.face),
+  strength: 1,
+  head: { turn: 0, tilt: 0, chin: (f.chin ?? 0) / TUNING.head.chin },
+  look: 'you',
+  eyes: [0, 0],
 });
-const changed = () => strength !== 1 || JSON.stringify(mix) !== JSON.stringify(base(pick));
+let now = { man: 'rugged', ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
+const past = [];
+let live = null;
+let blendFrom = null;
 
-function card(f) {
-  const b = document.createElement('button');
-  b.id = `face-${f.id}`;
-  const [i, n, s] = ['img', 'b', 'span'].map((t) => document.createElement(t));
-  i.src = `stills/${f.id}.jpg`;
-  i.alt = '';
-  n.textContent = f.name;
-  s.textContent = f.note;
-  const frame = document.createElement('i');
-  frame.append(i);
-  b.append(frame, n, s);
-  b.onclick = () => choose(f);
+const pick = () => ALL.find((f) => f.id === now.id) ?? FACES[0];
+const plain = ({ mix, strength, head, look }) =>
+  JSON.stringify([
+    Object.entries(mix)
+      .filter(([, v]) => v > 0)
+      .sort(),
+    strength,
+    head,
+    look,
+  ]);
+const changed = () => plain(now) !== plain(fresh(pick()));
+
+/** Before a change, so that Undo can go back to it. */
+function keep() {
+  const s = JSON.stringify(now);
+  if (past.at(-1) !== s) past.push(s);
+  if (past.length > TUNING.steps) past.shift();
+}
+
+function card(f, go) {
+  const b = make('button', { type: 'button', id: `card-${f.id}`, onclick: go });
+  b.append(
+    make('i', {}, make('img', { src: `stills/${f.id}.jpg`, alt: '' })),
+    make('b', { textContent: f.name }),
+    make('span', { textContent: f.note }),
+  );
   return b;
 }
 
-const rows = [];
-function slider(id, label, max, get, set) {
-  const row = document.createElement('div');
-  row.className = 'row';
-  const [l, o, i] = ['label', 'output', 'input'].map((t) => document.createElement(t));
-  l.textContent = label;
-  Object.assign(i, { type: 'range', id, min: 0, max, step: 0.01 });
-  l.htmlFor = o.htmlFor = id;
-  const show = () => {
-    i.value = get();
-    o.textContent = `${Math.round(get() * 100)}%`;
-    i.style.setProperty('--p', `${(get() / max) * 100}%`);
-  };
+const shows = [];
+function range(id, min, max, get, set, label) {
+  const i = make('input', { type: 'range', id, min, max, step: 0.01 });
+  if (label) i.ariaLabel = label;
+  i.onpointerdown = i.onkeydown = keep;
   i.oninput = () => {
+    blendFrom = null;
     set(Number(i.value));
     refresh();
   };
-  rows.push(show);
-  row.append(l, o, i);
+  shows.push(() => {
+    i.value = get();
+    i.style.setProperty('--p', `${((get() - min) / (max - min)) * 100}%`);
+  });
+  return i;
+}
+const percent = (v) => `${Math.round(v * 100)}%`;
+function slider(id, label, min, max, get, set) {
+  const o = make('output');
+  o.htmlFor = id;
+  shows.push(() => (o.textContent = percent(get())));
+  const l = make('label', { textContent: label });
+  l.htmlFor = id;
+  return make('div', { className: 'row' }, l, o, range(id, min, max, get, set));
+}
+/** One movement: a slider for the whole face and, where it has sides, one for each. */
+function mover(label, key) {
+  const all = EXPR.filter((n) => n === key || n.startsWith(`${key}_`));
+  const of = (side) => all.filter((n) => n.startsWith(`${key}_${side}`));
+  const top = (list) => Math.max(...list.map((n) => now.mix[n] ?? 0));
+  const put = (list) => (v) => {
+    for (const n of list) now.mix[n] = v;
+  };
+  const row = slider(`m-${key}`, label, 0, 1, () => top(all), put(all));
+  // His right side is on the left of the picture.
+  const [l, r] = [of('R'), of('L')];
+  if (!l.length) return row;
+  const two = make(
+    'div',
+    { className: 'two' },
+    range(`l-${key}`, 0, 1, () => top(l), put(l), `${label}, left of the picture`),
+    range(`r-${key}`, 0, 1, () => top(r), put(r), `${label}, right of the picture`),
+  );
+  const out = row.querySelector('output');
+  shows.push(() => {
+    const on = apart();
+    two.hidden = !on;
+    row.querySelector(':scope > input').hidden = on;
+    if (on) out.textContent = `${percent(top(l))}, ${percent(top(r))}`;
+  });
+  row.append(two);
   return row;
+}
+const pressed = (id) => $(id).getAttribute('aria-pressed') === 'true';
+const press = (id, on) => $(id).setAttribute('aria-pressed', Boolean(on));
+const apart = () => pressed('apart');
+
+/** Everything needed to make this face again, as text. */
+function code() {
+  const round = (v) => Math.round(v * 1000) / 1000;
+  const set = Object.entries(now.mix).map(([k, v]) => [k, round(Math.min(1.15, v * now.strength))]);
+  const man = MEN.find((m) => m.id === now.man).name;
+  const all = {
+    v: 2,
+    man: now.man,
+    from: now.id,
+    set: Object.fromEntries(set.filter(([, v]) => v > 0)),
+    head: Object.fromEntries(Object.entries(now.head).map(([k, v]) => [k, round(v)])),
+    look: now.look,
+    eyes: now.eyes.map(round),
+  };
+  return `${man}, ${pick().name}${changed() ? ', adjusted' : ''} ${JSON.stringify(all)}`;
+}
+/** Takes such a text, or what an earlier visit left, and keeps only what makes sense. */
+function read(o) {
+  if (!o || typeof o !== 'object') return null;
+  const f = ALL.find((q) => q.id === (o.from ?? o.id));
+  if (!f) return null;
+  const s = fresh(f);
+  s.man = MEN.some((m) => m.id === o.man) ? o.man : now.man;
+  let mix = o.set ?? o.mix;
+  if (mix && 'chin' in mix) {
+    // The first version of this page: both sides in one number, and the chin among them.
+    s.head.chin = clamp((mix.chin * 0.4) / TUNING.head.chin, -1, 1);
+    mix = sided(Object.fromEntries(Object.entries(mix).filter(([k]) => k !== 'chin')));
+  }
+  if (mix)
+    s.mix = Object.fromEntries(
+      EXPR.filter((k) => mix[k] > 0).map((k) => [k, clamp(mix[k], 0, 1.15)]),
+    );
+  if (o.strength !== undefined) s.strength = clamp(o.strength, 0, 1.4);
+  for (const k in s.head) if (o.head && k in o.head) s.head[k] = clamp(o.head[k], -1, 1);
+  if (['you', 'ahead', 'pad'].includes(o.look)) s.look = o.look;
+  if (Array.isArray(o.eyes)) s.eyes = [clamp(o.eyes[0], -1, 1), clamp(o.eyes[1], -1, 1)];
+  return s;
 }
 
 function refresh() {
-  for (const show of rows) show();
-  for (const f of ALL) $(`face-${f.id}`).setAttribute('aria-pressed', f === pick);
-  $('name').textContent = pick.name + (live && changed() ? ', adjusted' : '');
-  $('still').src = `stills/${pick.id}.jpg`;
+  for (const show of shows) show();
+  for (const f of ALL) press(`card-${f.id}`, f.id === now.id);
+  for (const m of MEN) press(`card-${m.id}`, m.id === now.man);
+  for (const k of ['you', 'ahead', 'pad']) press(`look-${k}`, k === now.look);
+  $('sides').hidden = !apart();
+  $('pad').hidden = now.look !== 'pad';
+  $('pad').firstElementChild.style.cssText =
+    `left:${50 + now.eyes[0] * 50}%;top:${50 - now.eyes[1] * 50}%`;
+  $('back').disabled = !past.length;
+  if (!blendFrom) $('other-k').value = 0;
+  $('other-k').style.setProperty('--p', `${$('other-k').value * 100}%`);
+  $('other-out').textContent = percent($('other-k').value);
+  $('name').textContent = pick().name + (live && changed() ? ', adjusted' : '');
+  $('still').src = `stills/${now.id}.jpg`;
+  if (document.activeElement !== $('code')) $('code').value = code();
   try {
-    localStorage.setItem(KEY, JSON.stringify(state()));
+    localStorage.setItem(KEY, JSON.stringify(now));
   } catch {}
 }
-const state = () => ({ id: pick.id, mix: live && changed() ? mix : null, strength });
-
-function choose(f, from) {
-  pick = f;
-  mix = from?.mix ?? base(f);
-  strength = from?.strength ?? 1;
+function go(next) {
+  keep();
+  blendFrom = null;
+  const man = now.man;
+  now = { man, ...next };
+  if (now.man !== man) live?.become(now.man);
   refresh();
 }
 
 function build() {
-  $('made').append(...FACES.map(card));
-  $('ready').append(...READY.map(card));
-  const s = $('sliders');
-  s.append(
-    slider(
-      'all',
-      'Whole expression',
-      1.4,
-      () => strength,
-      (v) => (strength = v),
+  $('men').append(
+    ...MEN.map((m) =>
+      card(m, () => {
+        keep();
+        now.man = m.id;
+        live?.become(m.id);
+        refresh();
+      }),
     ),
   );
-  for (const [title, moves] of MOVES) {
-    const h = document.createElement('h3');
-    h.textContent = title;
-    s.append(h);
-    for (const [label, k] of Object.entries(moves))
-      s.append(
-        slider(
-          `m-${k}`,
-          label,
-          1,
-          () => mix[k] ?? 0,
-          (v) => (mix[k] = v),
-        ),
-      );
-  }
-  for (const id of ['pick', 'tune'])
+  const cards = (list) => list.map((f) => card(f, () => go(fresh(f))));
+  $('made').append(...cards(FACES));
+  $('ready').append(...cards(READY));
+  $('whole').append(
+    slider(
+      'all',
+      'Strength',
+      0,
+      1.4,
+      () => now.strength,
+      (v) => (now.strength = v),
+    ),
+  );
+  for (const [k, label] of [
+    ['turn', 'Turned left or right'],
+    ['tilt', 'Tilted left or right'],
+    ['chin', 'Chin up or down'],
+  ])
+    $('head').append(
+      slider(
+        `h-${k}`,
+        label,
+        -1,
+        1,
+        () => now.head[k],
+        (v) => (now.head[k] = v),
+      ),
+    );
+  for (const [title, moves] of MOVES)
+    $('sliders').append(
+      make('h3', { textContent: title }),
+      ...Object.entries(moves).map(([label, k]) => mover(label, k)),
+    );
+  $('other').append(...ALL.map((f) => new Option(f.name, f.id)));
+  $('other').onchange = () => {
+    blendFrom = null;
+    refresh();
+  };
+  $('other-k').oninput = () => {
+    if (!blendFrom) {
+      keep();
+      blendFrom = structuredClone(now);
+    }
+    const k = Number($('other-k').value);
+    const to = fresh(ALL.find((f) => f.id === $('other').value));
+    const a = blendFrom.mix;
+    now.mix = Object.fromEntries(
+      EXPR.map((n) => [n, (a[n] ?? 0) * (1 - k) + (to.mix[n] ?? 0) * k]).filter(([, v]) => v > 0),
+    );
+    now.head.chin = blendFrom.head.chin * (1 - k) + to.head.chin * k;
+    refresh();
+  };
+  for (const id of ['man', 'pick', 'tune'])
     $(`to-${id}`).onclick = () => {
-      for (const q of ['pick', 'tune']) {
+      for (const q of ['man', 'pick', 'tune']) {
         $(q).hidden = q !== id;
-        $(`to-${q}`).setAttribute('aria-pressed', q === id);
+        press(`to-${q}`, q === id);
       }
       $('panel').scrollTop = 0;
     };
-  $('undo').onclick = () => choose(pick);
+  $('apart').onclick = () => {
+    press('apart', !apart());
+    refresh();
+  };
+  for (const k of ['you', 'ahead', 'pad'])
+    $(`look-${k}`).onclick = () => {
+      keep();
+      now.look = k;
+      refresh();
+    };
+  const pad = $('pad');
+  const point = (e) => {
+    const r = pad.getBoundingClientRect();
+    now.eyes = [
+      clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1),
+      clamp(1 - ((e.clientY - r.top) / r.height) * 2, -1, 1),
+    ];
+    refresh();
+  };
+  pad.onpointerdown = (e) => {
+    keep();
+    pad.setPointerCapture(e.pointerId);
+    point(e);
+  };
+  pad.onpointermove = (e) => pad.hasPointerCapture(e.pointerId) && point(e);
+  pad.onkeydown = (e) => {
+    const by = {
+      ArrowLeft: [-0.1, 0],
+      ArrowRight: [0.1, 0],
+      ArrowUp: [0, 0.1],
+      ArrowDown: [0, -0.1],
+    }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    keep();
+    now.eyes = now.eyes.map((v, i) => clamp(v + by[i], -1, 1));
+    refresh();
+  };
+  $('back').onclick = () => {
+    const man = now.man;
+    now = JSON.parse(past.pop());
+    blendFrom = null;
+    if (now.man !== man) live?.become(now.man);
+    refresh();
+  };
+  $('over').onclick = () => go(fresh(pick()));
   $('copy').onclick = async () => {
-    const on = names
-      .filter((k) => mix[k] > 0.005)
-      .map((k) => `${k} ${(mix[k] * strength).toFixed(2)}`);
-    const text = `Face: ${$('name').textContent}. ${on.join(', ')}`;
+    $('code').value = code();
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText($('code').value);
       say('Copied. Paste it in the chat.');
     } catch {
-      say(text);
+      $('code').select();
+      say('Your browser blocked the copy. The text is selected: press Ctrl or Cmd and C.');
     }
+  };
+  $('load').onclick = () => {
+    let s = null;
+    try {
+      s = read(JSON.parse($('code').value.match(/\{.*\}/s)[0]));
+    } catch {}
+    if (!s) return say('That text is not a face from this page.');
+    go(s);
+    $('code').value = code();
+    say('Loaded.');
   };
 }
 let quiet;
@@ -183,14 +383,21 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
   };
 }
 
-async function start(saved) {
-  const [{ HumanLab }, { CameraRig }, { EMOTIONS, expand }, gfx, wardrobe] = await Promise.all(
-    ['api', 'controls', 'face', 'gfx', 'wardrobe'].map((f) => import(`./js/${f}.js`)),
+async function start() {
+  const [{ HumanLab }, { CameraRig }, { DEFAULT }, gfx, wardrobe] = await Promise.all(
+    ['api', 'controls', 'recipe', 'gfx', 'wardrobe'].map((f) => import(`./js/${f}.js`)),
   );
   const { LIGHTS, THREE, T } = gfx;
   uniform({ ...gfx, ...wardrobe });
-  emotions = EMOTIONS;
-  const bow = { head_bend: 0 };
+  /** Everyone's neutral mood carries the head as the sliders say. */
+  const bow = {
+    head_bend: 0,
+    neck_bend: 0,
+    head_twist: 0,
+    neck_twist: 0,
+    head_lean: 0,
+    neck_lean: 0,
+  };
   EMOTIONS.neutral.posture = bow;
   const canvas = $('view');
   const coarse = matchMedia('(pointer:coarse)').matches;
@@ -201,10 +408,23 @@ async function start(saved) {
       ($('state').textContent =
         `Loading the live face, ${Math.round(f * 100)}%. The pictures work already.`),
   });
-  lab.load({ ...MAN, clothes: WORN });
-  await lab.ready;
-  collar(lab.human, gfx);
   const { human, stage } = lab;
+  const age = aging(human, gfx);
+  let neck = [];
+  const become = async (id) => {
+    const man = MEN.find((m) => m.id === id);
+    age(man.age);
+    lab.load({ ...recipeOf(man, lab, DEFAULT), clothes: WORN, light: stage.lightName });
+    await lab.ready;
+    human.setIdentity();
+    for (const o of neck) {
+      o.removeFromParent();
+      o.geometry.dispose();
+      o.material.dispose();
+    }
+    neck = collar(human, gfx);
+  };
+  await become(now.man);
   const m = human.motion;
   m.ground = () => 0;
   m.bounds = () => {};
@@ -216,9 +436,7 @@ async function start(saved) {
     Object.assign(rig, TUNING.camera, { mode: 'portrait', go: null });
     rig.yaw += m.yaw;
   };
-  const is = (id) => $(id).getAttribute('aria-pressed') === 'true';
-  for (const id of ['run', 'look', 'light'])
-    $(id).onclick = () => $(id).setAttribute('aria-pressed', !is(id));
+  for (const id of ['run', 'light']) $(id).onclick = () => press(id, !pressed(id));
   $('front').onclick = front;
 
   let scale = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
@@ -226,81 +444,91 @@ async function start(saved) {
     const r = $('stage').getBoundingClientRect();
     stage.resize(Math.max(1, r.width), Math.max(1, r.height), scale);
   };
-  const user = human.face.user;
-  let was = m.pos.clone ? m.pos.clone() : { ...m.pos };
+  const { face } = human;
+  const user = face.user;
+  // Human Lab aims the eyes at a point. Here they can also be set against the head.
+  const own = face.update.bind(face);
+  const eyes = [0, 0];
+  face.update = (dt, want) => own(dt, now.look === 'you' ? want : eyes);
+  let was = { x: m.pos.x, z: m.pos.z };
   const step = (dt) => {
-    m.setMove(is('run') ? [0, 1] : null, is('run') ? TUNING.running : 0);
+    m.setMove(pressed('run') ? [0, 1] : null, pressed('run') ? TUNING.running : 0);
     if (Math.abs(m.pos.z) > TUNING.lap) {
       m.teleport(0, 0, m.yaw);
       m.speed = TUNING.running;
       rig.cur = null;
-      was = { x: 0, y: 0, z: 0 };
+      was = { x: 0, z: 0 };
     }
-    const { chin, ...moves } = mix;
-    const want = expand(moves);
     const k = 1 - Math.exp(-dt * TUNING.ease);
-    bow.head_bend += ((chin ?? 0) * CHIN - bow.head_bend) * k;
-    for (let i = 0; i < want.length; i++) user[i] += (want[i] * strength - user[i]) * k;
+    for (let i = 0; i < user.length; i++)
+      user[i] += ((now.mix[EXPR[i]] ?? 0) * now.strength - user[i]) * k;
+    const { turn, tilt, chin } = TUNING.head;
+    const aim = {
+      twist: now.head.turn * turn,
+      lean: now.head.tilt * tilt,
+      bend: now.head.chin * chin,
+    };
+    for (const q in aim) {
+      bow[`head_${q}`] += (aim[q] * 0.6 - bow[`head_${q}`]) * k;
+      bow[`neck_${q}`] += (aim[q] * 0.4 - bow[`neck_${q}`]) * k;
+    }
+    const at = now.look === 'pad' ? now.eyes : [0, 0];
+    for (const i of [0, 1]) eyes[i] = at[i] * TUNING.eyes[i];
     const c = stage.camera.position;
-    lab.lookAt(is('look') ? [c.x, c.y, c.z] : [m.pos.x + 60, 150, m.pos.z + 500]);
+    lab.lookAt(now.look === 'you' ? [c.x, c.y, c.z] : [m.pos.x, 160, m.pos.z + 2000]);
     lab.step(dt);
     // The camera runs along, so that only the stride moves him in the picture.
     if (rig.cur) {
       rig.cur.x += m.pos.x - was.x;
       rig.cur.z += m.pos.z - was.z;
     }
-    was = { x: m.pos.x, y: 0, z: m.pos.z };
+    was = { x: m.pos.x, z: m.pos.z };
     rig.update(dt);
-    light(is('light'));
+    light(pressed('light'));
   };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) human.face.auto = false;
-  live = lab;
-  const kept = ALL.find((f) => f.id === saved?.id);
-  choose(
-    kept ?? pick,
-    kept ? { mix: saved.mix ?? undefined, strength: saved.strength } : undefined,
-  );
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) face.auto = false;
+  live = { become };
+  refresh();
   canvas.hidden = false;
   fit();
   front();
   for (let i = 0; i < 40; i++) step(1 / 30);
   stage.render();
   $('still').hidden = true;
-  $('tools').hidden = $('tabs').hidden = false;
+  $('tools').hidden = $('to-tune').disabled = false;
   say('Live. Drag to turn him, scroll or pinch to zoom.');
   new ResizeObserver(fit).observe($('stage'));
   let last = performance.now();
   let [n, since] = [0, last];
   stage.renderer.setAnimationLoop(() => {
     if (window.faces.pause) return;
-    const now = performance.now();
-    step(Math.min(0.05, (now - last) / 1000));
+    const t = performance.now();
+    step(Math.min(0.05, (t - last) / 1000));
     stage.render();
-    last = now;
+    last = t;
     n++;
-    if (now - since > 2000) {
-      if ((n * 1000) / (now - since) < TUNING.slow && scale > 0.75) {
+    if (t - since > 2000) {
+      if ((n * 1000) / (t - since) < TUNING.slow && scale > 0.75) {
         scale = Math.max(0.75, scale * 0.8);
         fit();
       }
-      [n, since] = [0, now];
+      [n, since] = [0, t];
     }
   });
-  Object.assign(window.faces, { lab, rig, step, stage, choose, ALL, ready: true });
+  Object.assign(window.faces, { lab, rig, step, stage, become, ALL, MEN, ready: true });
 }
 
 window.faces = { pause: false };
-build();
 let kept = null;
 try {
   kept = JSON.parse(localStorage.getItem(KEY));
 } catch {}
 const boot = (d) => {
-  const saved = d?.id ? d : kept;
-  pick = ALL.find((f) => f.id === saved?.id) ?? pick;
-  choose(pick);
-  window.claude?.hot?.snapshot?.(state);
-  start(saved).catch((e) => {
+  now = { ...now, ...(read(d) ?? read(kept)) };
+  build();
+  refresh();
+  window.claude?.hot?.snapshot?.(() => now);
+  start().catch((e) => {
     console.error(e);
     $('state').textContent =
       'The live face could not start in this browser. The pictures still work.';

@@ -1,0 +1,205 @@
+/**
+ * The runner, older. Human Lab's people have no age, so time is added here: lines that stay when the face rests (its own
+ * wrinkle map, never quite off), a sculpted face (bags, folds, hollows, a heavier brow), tired eyes, stubble and grey.
+ */
+const HAIR = { color: '#1c1614', style: 'curly' };
+const EYES = { color: '#38220f', inner: '#4a2c14' };
+
+/** `build` is in standard deviations of real people. `age` is lines, sculpting, and dark round the eyes, 0 to 1. */
+export const MEN = [
+  {
+    id: 'worn',
+    name: 'Late thirties',
+    note: 'Lean, tired, heavy stubble',
+    build: {
+      jawWidth: 0.7,
+      faceWidth: 0,
+      browRidge: 0.9,
+      browHeight: -0.9,
+      eyeHeight: -0.2,
+      lipFullness: -0.7,
+      noseLength: 0.5,
+    },
+    age: { lines: [0.4, 0.5, 0.5, 0.55], sculpt: 0.75, dark: 0.9 },
+    recipe: {
+      skin: { tone: 1.75, stubble: 1.25, relief: 2.1, sun: 0.7, redness: 1.1, lips: 0.3 },
+      hair: { ...HAIR, grey: 0.03, brows: 1.35 },
+      eyes: { ...EYES, red: 0.5 },
+    },
+  },
+  {
+    id: 'rugged',
+    name: 'Mid forties',
+    note: 'Broad jaw, heavy brow, lined',
+    build: {
+      jawWidth: 1.7,
+      faceWidth: 0.7,
+      chinWidth: 1.1,
+      browRidge: 1.5,
+      browHeight: -0.9,
+      eyeHeight: -0.3,
+      lipFullness: -1,
+      noseLength: 0.7,
+      noseWidth: 0.6,
+      noseBridge: 0.5,
+    },
+    age: { lines: [0.7, 0.8, 0.8, 0.85], sculpt: 1.1, dark: 1 },
+    recipe: {
+      skin: { tone: 1.9, stubble: 1.6, relief: 2.6, sun: 1, redness: 1.2, lips: 0.22 },
+      hair: { ...HAIR, grey: 0.1, brows: 1.6 },
+      eyes: { ...EYES, red: 0.55 },
+    },
+  },
+  {
+    id: 'veteran',
+    name: 'Early fifties',
+    note: 'Greying, cropped hair, deep lines',
+    build: {
+      jawWidth: 1,
+      faceWidth: -0.3,
+      faceLength: 0.6,
+      browRidge: 1.4,
+      browHeight: -0.9,
+      eyeHeight: -0.5,
+      lipFullness: -1.4,
+      noseLength: 1.1,
+      noseWidth: 0.5,
+    },
+    age: { lines: [1, 1, 1.05, 1.1], sculpt: 1.4, dark: 1.15 },
+    recipe: {
+      skin: {
+        tone: 1.7,
+        stubble: 1.4,
+        relief: 3,
+        sun: 1,
+        redness: 1.25,
+        lips: 0.15,
+        freckles: 0.7,
+      },
+      hair: { ...HAIR, style: 'crop', grey: 0.42, brows: 1.4 },
+      eyes: { ...EYES, red: 0.6 },
+    },
+  },
+  {
+    id: 'young',
+    name: 'The first one',
+    note: 'As he was',
+    build: {},
+    age: { lines: [0, 0, 0, 0], sculpt: 0, dark: 0 },
+    recipe: { skin: { tone: 1.7 }, hair: HAIR, eyes: EYES },
+  },
+];
+
+const bump = (x, y, sx, sy) => Math.exp(-((x / sx) ** 2) - (y / sy) ** 2);
+/** Distance to a line of points, and which side of it, + is outwards. */
+function toLine(x, y, line) {
+  let best = [99, 0, 0];
+  for (let i = 0; i < line.length - 1; i++) {
+    const [[ax, ay], [bx, by]] = [line[i], line[i + 1]];
+    const [ux, uy] = [bx - ax, by - ay];
+    const t = Math.min(1, Math.max(0, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy)));
+    const [dx, dy] = [x - ax - ux * t, y - ay - uy * t];
+    const d = Math.hypot(dx, dy);
+    if (d < best[0]) best = [d, Math.sign(dx * -uy + dy * ux) || 1, (i + t) / (line.length - 1)];
+  }
+  return best;
+}
+const FOLD = [
+  [1.75, 158.5],
+  [2.6, 157],
+  [3.15, 155.3],
+  [3.4, 153.6],
+];
+const TROUGH = [
+  [1.5, 161.1],
+  [2.4, 160.2],
+  [3.4, 159.75],
+  [4.5, 160],
+];
+const MOUTH = [
+  [2.75, 154.2],
+  [3, 152.4],
+];
+const ends = (t) => Math.sin(Math.PI * Math.min(1, Math.max(0, t * 0.9 + 0.06))) ** 0.5;
+
+/** How far time moves the skin at a point of the resting face, outwards (cm), and down. */
+function time(x, y, z) {
+  if (z < 0) return [0, 0];
+  let [out, down] = [0, 0];
+  const [f, fs, ft] = toLine(x, y, FOLD);
+  out += ends(ft) * (-0.13 * bump(f, 0, 0.2, 1) + (fs > 0 ? 0.16 * bump(f - 0.6, 0, 0.55, 1) : 0));
+  const [e, es, et] = toLine(x, y, TROUGH);
+  out += ends(et) * (-0.1 * bump(e, 0, 0.22, 1) + (es > 0 ? 0.12 * bump(e - 0.45, 0, 0.32, 1) : 0));
+  const [m, , mt] = toLine(x, y, MOUTH);
+  out -= ends(mt) * 0.08 * bump(m, 0, 0.18, 1);
+  out += 0.22 * bump(x - 4.7, y - 151.6, 1.1, 1.1); // jowl
+  out -= 0.32 * bump(x - 5.3, y - 156, 1.2, 1.9); // cheek
+  out -= 0.22 * bump(x - 6.4, y - 167.5, 1, 1.8); // temple
+  out += 0.13 * bump(x - 3, y - 165.2, 2.4, 0.7); // brow
+  out += 0.05 * bump(x - 4.3, y - 164.1, 1.1, 0.4); // the lid's hood
+  down += 0.07 * bump(x - 4.2, y - 164.8, 1.8, 0.9);
+  down += 0.14 * bump(x - 4, y - 153.5, 1.8, 2);
+  return [out, down];
+}
+
+/** Makes a person able to age. Call it once, before the first picture. Returns set(age). */
+export function aging(human, { THREE, T }) {
+  const { head } = human;
+  const { pos, re } = head.d;
+  const n = head.n;
+  // The normals of the resting head.
+  head.cur.set(pos);
+  head.normals();
+  const move = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = i * 3;
+    const [out, down] = time(Math.abs(pos[k]), pos[k + 1], pos[k + 2]);
+    // The lids' edges stay on the eyes.
+    const free = Math.min(1, Math.max(0, (re[i] - 5) / 22));
+    for (let c = 0; c < 3; c++) move[k + c] = head.nrm[k + c] * out * free;
+    move[k + 1] -= down * free;
+  }
+  const dark = T.uniform(0);
+  const m = human.headPart.mesh.material;
+  const p = T.attribute('rp', 'vec3').toVarying();
+  const own = m.colorNode;
+  m.colorNode = T.Fn(() => {
+    const c = own.toVar();
+    const x = T.abs(p.x);
+    const spot = (cx, cy, sx, sy) =>
+      T.exp(x.sub(cx).div(sx).pow(2).add(p.y.sub(cy).div(sy).pow(2)).negate());
+    const front = T.smoothstep(4, 8, p.z);
+    const eye = spot(2.6, 160.7, 1.5, 0.75)
+      .add(spot(1.55, 162, 0.5, 0.9).mul(0.8))
+      .add(spot(3.4, 163.9, 1.6, 0.5).mul(0.5))
+      .min(1)
+      .mul(front)
+      .mul(dark);
+    c.assign(T.vec4(c.rgb.mul(T.mix(T.vec3(1), T.vec3(0.62, 0.47, 0.5), eye.mul(0.75))), 1));
+    return c;
+  })();
+  m.needsUpdate = true;
+  const lines = [0, 0, 0, 0];
+  const w = human.u.wrinkle.value;
+  w.set = (...v) =>
+    THREE.Vector4.prototype.set.apply(
+      w,
+      v.map((q, i) => Math.max(q, 0) * 0.75 + lines[i]),
+    );
+  return (age) => {
+    age.lines.forEach((v, i) => {
+      lines[i] = v;
+    });
+    dark.value = age.dark;
+    head.extra = age.sculpt ? move.map((q) => q * age.sculpt) : null;
+  };
+}
+
+/** His recipe, with the bones of his face set. */
+export function recipeOf(man, lab, base) {
+  const M = lab.measures;
+  let coef = { ...base.coef };
+  for (const [k, sd] of Object.entries(man.build))
+    coef = M.set(k, M.get(k, coef) + sd * M.sd(k), coef);
+  return { ...base, ...man.recipe, scale: { height: 173 }, coef };
+}

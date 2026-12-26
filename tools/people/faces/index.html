@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Runner faces</title>
-<meta name="claude:search" content="A live 3D man's face lit like a red alarm corridor. Click ready expressions such as determined, straining or grim, then adjust brows, eyes, mouth and jaw with sliders, turn him, and make him run. Also known as a facial expression picker, face rig or character expression viewer.">
+<meta name="claude:search" content="A live 3D man's face lit like a red alarm corridor. Choose his age, click ready expressions such as determined, straining or grim, then adjust brows, eyes, mouth and jaw, each side by itself, and where he looks. Copy the face as text. Also known as a facial expression picker, face rig or character expression viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js"}}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&display=swap">
@@ -19,16 +19,32 @@ button,input{font:inherit;color:inherit}button{background:var(--well);border:0;b
 .row{display:grid;grid-template-columns:1fr auto;padding-top:6px}.row input{grid-column:1/-1}output{color:var(--soft);font-variant-numeric:tabular-nums}
 h3{font-size:16px;font-weight:600;margin:16px 0 0;color:var(--hot)}
 input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:32px;margin:0;background:none;cursor:pointer;touch-action:pan-y}input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--hot) var(--p,0%),#5a3239 var(--p,0%))}input::-moz-range-track{height:4px;border-radius:4px;background:#5a3239}input::-moz-range-progress{height:4px;background:var(--hot)}input::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:24px;margin-top:-10px;border-radius:4px;background:var(--ink)}input::-moz-range-thumb{width:14px;height:24px;border:0;border-radius:4px;background:var(--ink)}
-.pair{display:flex;gap:8px;margin-top:14px}.pair button{flex:1}small{display:block;color:var(--soft);font-size:13px;margin-top:22px}small a{color:inherit}
+p{margin:6px 0;color:var(--soft)}select,textarea{width:100%;background:var(--well);border:0;border-radius:6px;min-height:44px;padding:8px 12px;color:var(--ink);font:inherit}textarea{font-size:16px;line-height:1.3;resize:vertical}select{grid-column:1/-1;margin:4px 0}button:disabled{opacity:.45;cursor:default}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;grid-column:1/-1}#sides{display:flex;justify-content:space-between;position:sticky;top:70px;background:var(--bg);padding:4px 0;z-index:1}#sides[hidden]{display:none}
+#pad{position:relative;display:block;width:100%;height:150px;margin-top:10px;border-radius:6px;background:linear-gradient(#5a3239,#5a3239) 50% 50%/1px 100% no-repeat,linear-gradient(#5a3239,#5a3239) 50% 50%/100% 1px no-repeat,var(--well);touch-action:none;cursor:crosshair}#pad i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;background:var(--ink);border:7px solid var(--hot)}
+.pair{display:flex;gap:8px;margin-top:14px}.pair button{padding:0 8px}.pair button{flex:1}small{display:block;color:var(--soft);font-size:13px;margin-top:22px}small a{color:inherit}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr)}#name{font-size:26px;left:14px;top:10px}#tools{left:8px;right:8px;bottom:8px;gap:4px;flex-wrap:nowrap}#tools button{flex:auto;padding:0 6px;font-size:14px}#state{left:14px;bottom:auto;top:44px}#panel{padding:0 14px 28px}}
 </style></head>
 <body><main>
-<section id="stage" aria-label="The runner's face"><img id="still" src="stills/determined.jpg" alt=""><canvas id="view" tabindex="0" hidden aria-label="Live 3D face. Drag to turn him, scroll or pinch to zoom."></canvas>
+<section id="stage" aria-label="The runner's face"><img id="still" src="stills/scared-focused.jpg" alt=""><canvas id="view" tabindex="0" hidden aria-label="Live 3D face. Drag to turn him, scroll or pinch to zoom."></canvas>
 <h1 id="name">Determined</h1><p id="state" role="status">These are pictures while the live face loads.</p>
-<div id="tools" hidden><button type="button" id="run" aria-pressed="false">Running</button><button type="button" id="look" aria-pressed="true">Looks at you</button><button type="button" id="light" aria-pressed="true">Alarm light</button><button type="button" id="front">Front</button></div></section>
-<section id="panel"><div id="tabs" hidden><button type="button" id="to-pick" aria-pressed="true">Pick a face</button><button type="button" id="to-tune" aria-pressed="false">Adjust it</button></div>
-<div id="pick"><h2>Faces made for this scene</h2><div class="grid" id="made"></div>
+<div id="tools" hidden><button type="button" id="run" aria-pressed="false">Running</button><button type="button" id="light" aria-pressed="true">Alarm light</button><button type="button" id="front">Front</button></div></section>
+<section id="panel"><div id="tabs"><button type="button" id="to-man" aria-pressed="true">The man</button><button type="button" id="to-pick" aria-pressed="false">Faces</button><button type="button" id="to-tune" aria-pressed="false" disabled>Adjust</button></div>
+<div id="man"><h2>Who is he?</h2><div class="grid" id="men"></div></div>
+<div id="pick" hidden><h2>Faces made for this scene</h2><div class="grid" id="made"></div>
 <h2>The six that came with the software</h2><div class="grid" id="ready"></div></div>
-<div id="tune" hidden><div id="sliders"></div><div class="pair"><button type="button" id="undo">Undo my changes</button><button type="button" id="copy">Copy this face</button></div></div>
+<div id="tune" hidden>
+<div class="pair"><button type="button" id="back" disabled>Undo</button><button type="button" id="over">Start over</button></div>
+<h3>Whole face</h3><div id="whole"></div>
+<div class="row"><label for="other">Mix in another face</label><output id="other-out" for="other-k"></output><select id="other"></select><input type="range" id="other-k" min="0" max="1" step="0.01" value="0" aria-label="How much of the other face"></div>
+<h3>Where he looks</h3><div class="pair" id="gaze"><button type="button" id="look-you">At you</button><button type="button" id="look-ahead">Ahead</button><button type="button" id="look-pad">I choose</button></div>
+<button type="button" id="pad" aria-label="Where his eyes look. Drag, or use the arrow keys."><i></i></button>
+<h3>His head</h3><div id="head"></div>
+<div class="pair"><button type="button" id="apart" aria-pressed="false">Move left and right separately</button></div>
+<p id="sides" hidden><span>Left of the picture</span><span>Right of the picture</span></p>
+<div id="sliders"></div>
+<h3>Send me this face</h3><p>Copy this and paste it in the chat. It holds the man and every setting. Paste one here to load it.</p>
+<textarea id="code" rows="4" spellcheck="false" aria-label="This face as text"></textarea>
+<div class="pair"><button type="button" id="copy">Copy this face</button><button type="button" id="load">Load from the box</button></div></div>
 <small>The person is made with Human Lab (Apache 2.0) and Meta's MHR body model. <a href="data/CREDITS.txt">Credits</a> and <a href="data/MHR-LICENSE.txt">licence</a>.</small></section>
 </main><script type="module" src="page.js"></script></body></html>
