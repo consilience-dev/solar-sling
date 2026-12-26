@@ -3,6 +3,7 @@ import './attack.css';
 import { WebGLRenderer } from 'three';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
+import { lineAt } from './lines';
 import { render as renderSound, Sound } from './sound';
 
 /** The attack on the home ship, live: a film that can be stopped, wound back and looked at from anywhere. */
@@ -25,6 +26,7 @@ const query = new URLSearchParams(location.search);
 $('panel').innerHTML = `
   <p id="wait" role="status">Building the ships…</p>
   <div id="bar" hidden>
+    <p id="said" aria-live="off"><b id="who"></b><span id="says"></span></p>
     <div class="time">
       <button id="play" type="button" aria-label="Pause">Pause</button>
       <input id="seek" type="range" min="0" max="${WHEN.end}" step="0.05" value="0" aria-label="Time" />
@@ -43,6 +45,7 @@ $('panel').innerHTML = `
         <button type="button" data-style="real" aria-pressed="false">Realistic blasts</button>
         <button type="button" data-style="film" aria-pressed="false">Movie fireballs</button>
       </span>
+      <button id="words" type="button" aria-pressed="true">Words</button>
       <button id="reset" type="button" hidden>Back to the film camera</button>
       <span id="speed"></span>
     </div>
@@ -103,6 +106,11 @@ async function start(): Promise<void> {
     $('sound').setAttribute('aria-pressed', String(on));
     $('sound').textContent = on ? 'Getting the sound ready…' : 'Turn sound on';
     void sound.turn(on).then(say);
+  });
+  let isWorded = true;
+  $('words').addEventListener('click', () => {
+    isWorded = !isWorded;
+    $('words').setAttribute('aria-pressed', String(isWorded));
   });
   $('play').addEventListener('click', () => play(!playing));
   seek.addEventListener('input', () => {
@@ -196,6 +204,9 @@ async function start(): Promise<void> {
       $('now').textContent = clockText(time);
       $('take').textContent =
         stage.mode.view === 'film' ? TAKES[Math.max(0, takeAt(time))]!.name : '';
+      const line = isWorded && stage.mode.view === 'film' ? lineAt(time) : undefined;
+      $('who').textContent = line?.who ?? '';
+      $('says').textContent = line?.says ?? '';
       const isFull = share === 1 ? '' : `, picture at ${Math.round(share * 100)}%`;
       $('speed').textContent = `${Math.round(1000 / mean)} pictures a second${isFull}`;
     }

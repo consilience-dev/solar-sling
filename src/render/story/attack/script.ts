@@ -8,31 +8,31 @@ export const WHEN = {
   /** The claw drops out of warp. */
   warp: 6,
   /** Its heart gathers fire for one short shot, a warning, which the shield stands. */
-  warnCharge: 13.2,
-  warn: 17.2,
-  warnEnd: 18.7,
+  warnCharge: 31.2,
+  warn: 35.2,
+  warnEnd: 36.7,
   /** Then for the shot that counts. */
-  charge: 23.6,
-  beam: 27.2,
+  charge: 45.6,
+  beam: 49.2,
   /** The shield opens where the beam meets it. The beam goes on through the hole while the rest still goes out. */
-  shieldFails: 28.35,
-  pierce: 28.6,
-  shieldGone: 30.1,
+  shieldFails: 50.35,
+  pierce: 50.6,
+  shieldGone: 52.1,
   /** It runs along the ship. */
-  sweep: 29.9,
-  sweepEnd: 33.9,
-  beamEnd: 34.2,
+  sweep: 51.9,
+  sweepEnd: 55.9,
+  beamEnd: 56.2,
   /** The ship holds together and burns. Something large goes off inside it: in the story, behind the man who runs. */
-  inner: 42.6,
+  inner: 64.6,
   /** Then the ship gives way behind the hangar, and in front of it. */
-  breakAft: 46,
-  breakFore: 47.2,
+  breakAft: 68,
+  breakFore: 69.2,
   /** Fuel sprays out. Then it and its oxygen meet. */
-  plume: 50,
-  blast: 51.5,
+  plume: 72,
+  blast: 73.5,
   /** The last lamps. */
-  dark: 61.6,
-  end: 68,
+  dark: 83.6,
+  end: 90,
 } as const;
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -270,62 +270,82 @@ export const TAKES: readonly Take[] = [
     b: [v(2650, 700, 1960), v(608, 166, 511), 11],
   },
   {
-    ...{ from: 13, name: 'It takes aim', shake: 0.15 },
+    ...{ from: 15.6, name: 'The captain calls', shake: 0.08 },
+    a: [v(-13, 6.4, -9), v(0.4, 3.2, 3.4), 34],
+    b: [v(-7.4, 4.9, -0.6), v(0.5, 3.6, 4.6), 32],
+  },
+  {
+    ...{ from: 21.4, name: 'No answer', shake: 0.05 },
+    a: [v(430, 60, 470), v(570, 215, 560), 60],
+    b: [v(438, 70, 462), v(566, 205, 560), 57],
+  },
+  {
+    ...{ from: 23.6, name: 'It calls again', shake: 0.1 },
+    a: [v(-9, 5.2, -30), v(60, 21, 66), 40],
+    b: [v(-7.6, 4.6, -27), v(60, 23, 66), 37],
+  },
+  {
+    ...{ from: 28.2, name: 'Still nothing', shake: 0.05 },
+    a: [v(760, 262, 640), v(80, 20, 70), 26],
+    b: [v(748, 258, 634), v(80, 20, 70), 24],
+  },
+  {
+    ...{ from: 31, name: 'It takes aim', shake: 0.15 },
     a: [v(-92, -7, -118), v(170, 2, 178), 48],
     b: [v(-58, -5, -84), v(205, 62, 208), 31],
   },
   {
-    ...{ from: 17, name: 'A warning shot', shake: 0.5 },
+    ...{ from: 35, name: 'A warning shot', shake: 0.5 },
     a: [v(-30, 7, -35), v(3, 3.6, -1), 36],
     b: [v(-28, 7, -32), v(2, 3, 1), 35],
   },
   {
-    ...{ from: 20.4, name: 'The shield holds', shake: 0.15 },
+    ...{ from: 38.4, name: 'The shield holds', shake: 0.15 },
     a: [v(-31, -3, -27), v(8, 6, 6), 44],
     b: [v(-28, -3.5, -31), v(8, 7, 6), 44],
   },
   {
-    ...{ from: 23.8, name: 'It charges again', shake: 0.12 },
+    ...{ from: 45.8, name: 'It charges again', shake: 0.12 },
     a: [v(240, 60, 330), v(545, 215, 545), 58],
     b: [v(300, 80, 360), v(550, 200, 550), 50],
   },
   {
-    ...{ from: 27, name: 'The shield breaks', shake: 0.7 },
+    ...{ from: 49, name: 'The shield breaks', shake: 0.7 },
     a: [v(-29, 8, -31), v(1.5, 3, 0.5), 37],
     b: [v(-23, 7.5, -22), v(1, 2, 3.5), 36],
   },
   {
-    ...{ from: 29.6, name: 'The laser cuts through', shake: 1 },
+    ...{ from: 51.6, name: 'The laser cuts through', shake: 1 },
     a: [v(-17, 7.5, 0), v(-1, 0.4, 4), 44],
     b: [v(-16, 7, -20), v(-0.5, 0.3, -5), 46],
   },
   {
-    ...{ from: 33.7, name: 'It holds together', shake: 0.3 },
+    ...{ from: 55.7, name: 'It holds together', shake: 0.3 },
     a: [v(-22, 10, -26), v(0, 0.4, -2), 42],
     b: [v(-28, 7, -20), v(0, 0.6, -1), 42],
   },
   {
-    ...{ from: 37.3, name: 'The crew', shake: 0.1 },
+    ...{ from: 59.3, name: 'The crew', shake: 0.1 },
     a: [v(-8.2, 2.6, -11.6), v(-1.6, 0.5, -3.6), 40],
     b: [v(-8.8, 2.9, -8.6), v(-1.4, 0.4, -2), 40],
   },
   {
-    ...{ from: 41.9, name: 'It still holds', shake: 0.4 },
+    ...{ from: 63.9, name: 'It still holds', shake: 0.4 },
     a: [v(-29, 7, -19), v(0, 0.6, -1), 42],
     b: [v(-31, 6, -15), v(0, 0.8, 0), 42],
   },
   {
-    ...{ from: 45.7, name: 'It breaks apart', shake: 0.6 },
+    ...{ from: 67.7, name: 'It breaks apart', shake: 0.6 },
     a: [v(-27, 10, -14), v(-1, 0.6, 1), 42],
     b: [v(-33, 9, -14), v(-1, 0.8, 2), 42],
   },
   {
-    ...{ from: 50.8, name: 'The fuel goes up', shake: 1.2 },
+    ...{ from: 72.8, name: 'The fuel goes up', shake: 1.2 },
     a: [v(-44, 13, -36), v(0, 1, 3), 40],
     b: [v(-58, 15, -46), v(0, 2, 0), 42],
   },
   {
-    ...{ from: 57.1, name: 'What is left', shake: 0.15 },
+    ...{ from: 79.1, name: 'What is left', shake: 0.15 },
     a: [v(-20, 7, -48), v(4, 0, -14), 44],
     b: [v(-24, 9, -56), v(4, 4, -12), 44],
   },

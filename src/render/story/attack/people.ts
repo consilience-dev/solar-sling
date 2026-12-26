@@ -7,6 +7,7 @@ import {
   Matrix4,
   MeshStandardMaterial,
   Quaternion,
+  SphereGeometry,
   Vector3,
 } from 'three';
 import type { Rng } from '@/contracts/core-api';
@@ -26,6 +27,15 @@ const TUNING = {
   scale: 0.1,
   uniforms: 6,
   suits: 2,
+  /** One is hurt: the cut across the chest, how wide it is, and how far its blood has soaked the cloth, in metres. */
+  cutFrom: [-0.1, 0.33, 0.12],
+  cutTo: [0.03, 0.17, 0.12],
+  cutWide: 0.014,
+  soaked: 0.045,
+  /** Drops round them: how many, how large in metres, and how far they have spread. */
+  drops: 34,
+  drop: [0.008, 0.032],
+  apart: 0.5,
   /** How many leave through the cut, how many as the ship breaks, and how many are near at the end. */
   cut: 26,
   broken: 14,
@@ -50,6 +60,8 @@ const HAIR: readonly Tone[] = [
 ];
 const WHITE: Tone = [0.55, 0.55, 0.53];
 const VISOR: Tone = [0.02, 0.022, 0.03];
+const BLOOD: Tone = [0.26, 0.008, 0.008];
+const FLESH: Tone = [0.5, 0.03, 0.02];
 
 /** A limb: thick at one end and thinner at the other. */
 export interface Bone {
@@ -249,11 +261,15 @@ export interface Drifter {
   axis: Vector3;
   spin: number;
   body: number;
+  /** The one who is hurt. */
+  isHurt: boolean;
   /** Stands where it is told, whatever the ship did. */
   isPlaced: boolean;
 }
 /** When those near the camera are where the picture wants them. */
-const PASS = 39.6;
+const PASS = WHEN.sweepEnd + 5.7;
+/** The body with the wound comes after all the others. */
+const HURT = TUNING.uniforms + TUNING.suits;
 export function drifters(): Drifter[] {
   const rng = makeRng(derive(0, 'attack-people'));
   const list: Drifter[] = [];
@@ -264,6 +280,7 @@ export function drifters(): Drifter[] {
     go: Vector3,
     spin: number,
     isPlaced = false,
+    isHurt = false,
   ) =>
     list.push({
       ...{ at, from, until, go, spin: spin * rng.range(0.4, 1) * (rng.float() < 0.5 ? -1 : 1) },
@@ -271,8 +288,8 @@ export function drifters(): Drifter[] {
         new Euler(rng.range(0, 6.3), rng.range(0, 6.3), rng.range(0, 6.3)),
       ),
       axis: v(rng.normal(), rng.normal(), rng.normal()).normalize(),
-      isPlaced,
-      body: list.length % (TUNING.uniforms + TUNING.suits),
+      ...{ isPlaced, isHurt },
+      body: isHurt ? HURT : list.length % HURT,
     });
   const jitter = (k: number) => v(rng.normal() * k, rng.normal() * k, rng.normal() * k);
   // Out of the cut with the last of the air.
@@ -320,6 +337,19 @@ export function drifters(): Drifter[] {
     const from = WHEN.sweepEnd + 0.6 + rng.float();
     add(at.addScaledVector(go, from - PASS), from, WHEN.blast, go, 0.7, true);
   }
+  // One of them is hurt, and turns slowly, facing us, in a cloud of their own blood.
+  {
+    const at = seen('The crew', 0.5, 1.25, -0.3, 0.06);
+    const go = v(-0.05, 0.03, 0.045);
+    const from = WHEN.sweepEnd + 0.6;
+    add(at.clone().addScaledVector(go, from - PASS), from, WHEN.blast, go, 0.1, true, true);
+    const one = list[list.length - 1]!;
+    const eye = seen('The crew', 0.5, 0, 0, 0);
+    one.way
+      .setFromRotationMatrix(new Matrix4().lookAt(eye, at, v(0.5, 0.8, 0.2).normalize()))
+      .multiply(new Quaternion().setFromEuler(new Euler(-0.5, 0.45, 1.15)));
+    one.axis.copy(v(0.3, 1, 0.2).normalize());
+  }
   // Those among the wreckage at the end, long after they left the ship.
   for (let i = 0; i < TUNING.left; i++) {
     const at = seen(
@@ -334,6 +364,25 @@ export function drifters(): Drifter[] {
   return list;
 }
 
+/** Lays a wound across the chest of a body: open flesh, and the blood that has soaked in round it. */
+export function wounded(g: BufferGeometry): BufferGeometry {
+  const { cutFrom, cutTo, cutWide, soaked } = TUNING;
+  const line: Bone = {
+    ...{ a: v(cutFrom[0]!, cutFrom[1]!, cutFrom[2]!), b: v(cutTo[0]!, cutTo[1]!, cutTo[2]!) },
+    ...{ ra: 0, rb: 0, tone: BLOOD },
+  };
+  const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    if (z < 0) continue;
+    const ragged = 1 + 0.35 * Math.sin(x * 61 + y * 47);
+    const d = outside(line, x, y, line.a.z);
+    if (d < cutWide * ragged) c.setXYZ(i, ...FLESH);
+    else if (d < soaked * ragged) c.setXYZ(i, ...BLOOD);
+  }
+  return g;
+}
+
 export interface People {
   group: Group;
   triangles: number;
@@ -345,8 +394,9 @@ export function people(): People {
   const group = new Group();
   const cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.02 });
   let triangles = 0;
-  const kinds = Array.from({ length: TUNING.uniforms + TUNING.suits }, (_, i) => {
-    const body = skinOf(pose(rng, i >= TUNING.uniforms));
+  const kinds = Array.from({ length: HURT + 1 }, (_, i) => {
+    const skin = skinOf(pose(rng, i >= TUNING.uniforms && i < HURT));
+    const body = i === HURT ? wounded(skin) : skin;
     const own = all.filter((d) => d.body === i);
     const mesh = new InstancedMesh(body, cloth, own.length);
     mesh.frustumCulled = false;
@@ -355,8 +405,25 @@ export function people(): People {
     triangles += (body.index!.count / 3) * own.length;
     return { mesh, own };
   });
+  // Drops of blood are round without weight. They hang about the one who lost them, and slowly part.
+  const hurt = all.find((d) => d.isHurt)!;
+  const red = new MeshStandardMaterial({ roughness: 0.12, metalness: 0 });
+  red.color.setRGB(...BLOOD);
+  const blood = new InstancedMesh(new SphereGeometry(1, 10, 8), red, TUNING.drops);
+  blood.frustumCulled = false;
+  group.add(blood);
+  const drops = Array.from({ length: TUNING.drops }, () => {
+    const [least, most] = TUNING.drop as [number, number];
+    const far = rng.float() ** 1.5;
+    return {
+      at: v(rng.normal(), rng.normal() * 0.7, rng.normal() + 0.6).multiplyScalar(far),
+      size: least + (most - least) * rng.float() ** 3,
+      seed: rng.range(0, 6),
+    };
+  });
   const [m, ship, q, p] = [new Matrix4(), new Matrix4(), new Quaternion(), new Vector3()];
   const size = v(TUNING.scale, TUNING.scale, TUNING.scale);
+  const chest = new Vector3();
   return {
     ...{ group, triangles },
     update(t) {
@@ -376,6 +443,22 @@ export function people(): People {
         mesh.visible = n > 0;
         mesh.instanceMatrix.needsUpdate = true;
       }
+      blood.visible = t >= hurt.from && t <= hurt.until;
+      if (!blood.visible) return;
+      const age = t - hurt.from;
+      q.setFromAxisAngle(hurt.axis, hurt.spin * age).multiply(hurt.way);
+      drops.forEach((d, i) => {
+        // They wobble as they go.
+        const wide = 1 + 0.16 * Math.sin(age * 5 + d.seed);
+        const far = TUNING.apart * TUNING.scale * (0.6 + age * 0.09);
+        p.copy(hurt.at)
+          .addScaledVector(hurt.go, age)
+          .addScaledVector(chest.set(0, 0.24, 0.16).applyQuaternion(q), TUNING.scale)
+          .addScaledVector(chest.copy(d.at).applyQuaternion(q), far);
+        const r = d.size * TUNING.scale;
+        blood.setMatrixAt(i, m.compose(p, q, chest.set(r * wide, r / wide, r)));
+      });
+      blood.instanceMatrix.needsUpdate = true;
     },
   };
 }

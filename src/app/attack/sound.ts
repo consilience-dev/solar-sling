@@ -14,6 +14,8 @@ const TUNING = {
   drive: 2.2,
   beam: 0.19,
   hit: 0.6,
+  radio: 0.16,
+  lock: 0.035,
   blast: 1.25,
   hum: 0.035,
   /** The shield's glass: how many shards ring, and for how long they go on breaking, in seconds. */
@@ -32,41 +34,49 @@ const TUNING = {
 
 /** The halls going one after another as the beam runs: when, and how hard. */
 const HALLS = [
-  [29.9, 0.54],
-  [30.25, 0.5],
-  [30.62, 0.44],
-  [30.87, 0.64],
-  [31.18, 0.43],
-  [31.55, 0.6],
-  [31.83, 0.3],
-  [32.07, 0.4],
-  [32.35, 0.46],
-  [32.6, 0.57],
-  [32.98, 0.6],
-  [33.44, 0.41],
-  [33.79, 0.36],
+  [51.9, 0.54],
+  [52.25, 0.5],
+  [52.62, 0.44],
+  [52.87, 0.64],
+  [53.18, 0.43],
+  [53.55, 0.6],
+  [53.83, 0.3],
+  [54.07, 0.4],
+  [54.35, 0.46],
+  [54.6, 0.57],
+  [54.98, 0.6],
+  [55.44, 0.41],
+  [55.79, 0.36],
 ] as const;
 /** The hull's long falling groans: when, how loud, and how high in hertz. The last of them are over the wreck. */
 const GROANS = [
-  [34.9, 0.41, 78.1],
-  [36.41, 0.41, 67.1],
-  [37.62, 0.3, 54.6],
-  [39.53, 0.3, 83.7],
-  [40.87, 0.27, 74.7],
-  [42.59, 0.46, 70.9],
-  [44.4, 0.29, 84.1],
-  [46.2, 0.9, 78.6],
-  [47.1, 0.7, 57.6],
-  [47.4, 0.9, 61.8],
-  [48.3, 0.7, 80.7],
-  [54.9, 0.34, 78.1],
-  [56.5, 0.36, 67.1],
-  [57.8, 0.32, 54.6],
-  [59.7, 0.32, 83.7],
-  [61.1, 0.3, 70.9],
-  [62.9, 0.28, 61.8],
-  [64.4, 0.22, 54.6],
+  [56.9, 0.41, 78.1],
+  [58.41, 0.41, 67.1],
+  [59.62, 0.3, 54.6],
+  [61.53, 0.3, 83.7],
+  [62.87, 0.27, 74.7],
+  [64.59, 0.46, 70.9],
+  [66.4, 0.29, 84.1],
+  [68.2, 0.9, 78.6],
+  [69.1, 0.7, 57.6],
+  [69.4, 0.9, 61.8],
+  [70.3, 0.7, 80.7],
+  [76.9, 0.34, 78.1],
+  [78.5, 0.36, 67.1],
+  [79.8, 0.32, 54.6],
+  [81.7, 0.32, 83.7],
+  [83.1, 0.3, 70.9],
+  [84.9, 0.28, 61.8],
+  [86.4, 0.22, 54.6],
 ] as const;
+
+/** The radio left open after each of the captain's calls: when, and for how long. */
+const CHANNEL = [
+  [21.2, 2.5],
+  [28.8, 1.4],
+] as const;
+/** The double buzz as the claw takes aim, in seconds after it starts to gather fire. */
+const LOCK = [0, 0.9, 1.6, 2.1] as const;
 
 type Ramp = readonly (readonly [number, number])[];
 
@@ -186,6 +196,42 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
   const open = c.createGain();
   open.connect(out);
   open.connect(hall);
+
+  // Stand-ins until the recorded ones come: the open channel after each call, and the warning that we are aimed at.
+  for (const [at, long] of CHANNEL)
+    hiss(
+      out,
+      at,
+      'bandpass',
+      [
+        [0, 1500],
+        [long, 1300],
+      ],
+      [
+        [0, 0.0005],
+        [0.05, TUNING.radio],
+        [long - 0.1, TUNING.radio],
+        [long, 0.0005],
+      ],
+      1.6,
+    );
+  for (const after of LOCK)
+    for (const beat of [0, 0.13])
+      tone(
+        out,
+        WHEN.warnCharge + after + beat,
+        'square',
+        [
+          [0, 233],
+          [0.09, 233],
+        ],
+        [
+          [0, 0.001],
+          [0.008, TUNING.lock],
+          [0.08, TUNING.lock],
+          [0.09, 0.0005],
+        ],
+      );
 
   // The heart gathers fire, then the beam, felt more than heard.
   const shots = [

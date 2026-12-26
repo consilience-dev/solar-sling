@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { derive, makeRng } from '@/core/prng';
-import { drifters, pose, skinOf } from './people';
+import { drifters, pose, skinOf, wounded } from './people';
 import { WHEN } from './script';
 
 describe('a body', () => {
@@ -41,5 +41,18 @@ describe('the crew', () => {
     const all = drifters();
     for (const d of all) expect(d.from).toBeGreaterThan(WHEN.pierce);
     expect(all.filter((d) => d.until > WHEN.end).length).toBeGreaterThan(5);
+  });
+
+  it('has one who is hurt, with red on the front of the body only', () => {
+    expect(drifters().filter((d) => d.isHurt).length).toBe(1);
+    const g = wounded(skinOf(pose(makeRng(derive(0, 'body')), false)));
+    const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
+    let red = 0;
+    for (let i = 0; i < c.count; i++) {
+      if (c.getX(i) < 0.25 || c.getY(i) > 0.035) continue;
+      red++;
+      expect(p.getZ(i)).toBeGreaterThanOrEqual(0);
+    }
+    expect(red).toBeGreaterThan(20);
   });
 });
