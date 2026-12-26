@@ -8,11 +8,11 @@ export const TUNING = {
   /** From one recording into the next (s). */
   blend: 0.3,
   /** Two steps of running (s), as the boots in the sound. */
-  stride: 0.5,
+  stride: 0.47,
   /** The first boot (s). */
   boot: 0.16,
   /** The blast in the sound (s). He ducks after it. */
-  blast: 44.2,
+  blast: 44.4,
 };
 const D = TUNING.door;
 
@@ -26,33 +26,73 @@ export const SEGMENTS = [
   { t: 5.4, clip: '81_10', from: 1.15, faces: 0, blend: 0.45 },
   { t: 7.05, clip: '82_17', from: 5.3, faces: 0, blend: 0.5 },
   { t: 10.7, clip: '81_10', from: 3.4, faces: 0, blend: 0.8, rate: 0.28 },
-  // A runner who brakes, turns round and runs back the way he came, from where he begins to turn. He stands here, so
-  // until its second `still` he pushes himself off instead, at this speed (cm/s). `heads` is when it runs where he goes.
+  // Only his back and arms are from this runner, who brakes, turns round and runs back: his feet and his way are TURNS.
   {
-    ...{ t: 39.93, clip: '139_12', from: 3.24, rate: 1.25, blend: 0.3, still: 3.9 },
-    ...{ travels: Math.PI, heads: [4.25, 4.65], pushes: 150 },
+    t: 39.93,
+    clip: '139_12',
+    from: 3.24,
+    rate: 1.25,
+    blend: 0.3,
+    travels: Math.PI,
+    heads: [4.25, 4.65],
   },
-  { t: 41, run: true, travels: Math.PI, blend: 0.3 },
+  { t: 40.62, run: true, travels: Math.PI, blend: 0.35, lands: { r: 40.72 } },
   // The blast behind him: a runner who ducks under something without stopping.
   { t: 44.35, clip: '127_29', from: 0.05, travels: Math.PI, blend: 0.2 },
-  { t: 45.9, run: true, travels: Math.PI, blend: 0.25 },
+  { t: 46.1, run: true, travels: Math.PI, blend: 0.25 },
 ];
 /** While he is at the door he is held in front of it from, to (s). */
 export const HELD = [5.5, 39.95];
-/** How far from the door his hips have to stay before and after that (cm), eased in and out over that long (s). */
-export const CLEAR = [
-  { until: 5.45, by: 14, over: 0.5 },
-  { from: 39.95, by: 24, over: 0.35 },
-];
+/** How far from the door his hips have to stay before that (cm), eased out over that long (s). */
+export const COMES = { until: 5.45, by: 14, over: 0.5 };
+/**
+ * He turns from the door with one big step and is running. `yaw` is when he turns round, `goes` when his hips gather
+ * their way. His left foot leaves the floor and lands, that far behind where he stood and to his side (cm); his right one
+ * turns on its ball, at most `twist` behind his hips (radians), and pushes him off until it leaves for his first stride.
+ */
+export const TURNS = {
+  yaw: [39.9, 40.52],
+  goes: [39.9, 41.3],
+  left: { leaves: 39.97, lands: 40.27, x: 3, z: -58, up: 22, until: 40.6 },
+  right: { until: 40.4, twist: 1 },
+  /** His hips over the floor in the middle of it (cm), and how long his legs take to go from this into the sprint (s). */
+  ...{ hip: 82, over: 0.13 },
+};
 export const RUNS = ['143_01', '141_03'];
-/** He runs for a life: every swing of his legs and arms goes this much further than in the recordings. */
-export const DRIVE = { legs: 1.3, arms: 2 };
+/** He runs for a life: every swing of his arms goes this much further than in the recordings. */
+export const DRIVE = { arms: 2 };
+/**
+ * His legs in a sprint, as measured on sprinters at full speed: one leg from one landing to the next. The recorded
+ * runners only jog: their knees hardly come up. Each row is how far into the cycle it is, then degrees: his thigh forward
+ * of straight down, the bend of his knee, and how far his heel is tipped up over the ball of his foot.
+ * `down` is the part of the cycle that the foot is on the floor, `speed` in cm/s, `hip` its height at mid-stance and how
+ * far it rises in flight (cm), `apart` each foot from his middle (cm).
+ */
+export const SPRINT = {
+  cycle: [
+    [0, 32, 22, 4],
+    [0.07, 19, 32, 5],
+    [0.13, 6, 35, 14],
+    [0.21, -9, 28, 32],
+    [0.29, -23, 25, 56],
+    [0.36, -24, 58, 88],
+    [0.42, -8, 100, 104],
+    [0.5, 18, 122, 98],
+    [0.58, 45, 120, 72],
+    [0.66, 66, 102, 38],
+    [0.73, 74, 82, 12],
+    [0.8, 68, 54, -6],
+    [0.88, 49, 26, -8],
+    [0.94, 39, 18, -4],
+  ],
+  ...{ down: 0.29, speed: 630, hip: [86.5, 3.5], apart: 6 },
+};
 /**
  * The recorded runners keep their arms low and behind them. He pumps: his upper arm, which swings between `was`
  * (degrees, forward of straight down), swings between `now`, and his wrist stays this near to and far from his shoulder
  * (cm), so that his elbows stay bent, and `aside` of his middle, so that his hands do not cross his face.
  */
-export const PUMP = { was: [-100, -14], now: [-76, 32], folds: [31, 40], aside: 15 };
+export const PUMP = { was: [-100, -14], now: [-100, 34], folds: [30, 38], aside: 15 };
 /** At the door he stands on both feet, as in this recording between two of its seconds, there and back, and `nearer` (cm). */
 export const STANDS = { clip: '19_08', from: 1.2, to: 9, over: 0.5, nearer: 12 };
 
@@ -110,7 +150,7 @@ export const HANDS = {
     { t: 25.45, at: flat(-19, 154), over: 0.4 },
     { t: 28, at: flat(-18, 149), over: 1.2 },
     // This one pushes him off.
-    { t: 40.2, at: null, over: 0.25 },
+    { t: 40.13, at: null, over: 0.34 },
   ],
 };
 
@@ -138,8 +178,8 @@ export const CARRIAGE = [
   { t: 40.35, lean: 0.2, over: 0.4 },
   { t: 41.1, lean: 0.36, bow: 0.08, over: 0.6 },
   // He flinches from the blast without going all the way down.
-  { t: 44.75, upright: 0.3, lean: 0.05, over: 0.35 },
-  { t: 46, lean: 0.36, bow: 0.08, over: 0.5 },
+  { t: 44.95, upright: 0.3, lean: 0.05, over: 0.35 },
+  { t: 46.2, lean: 0.36, bow: 0.08, over: 0.5 },
 ];
 /** What he looks at from `t` on: her window, ahead, or back over his shoulder. */
 export const LOOKS = [

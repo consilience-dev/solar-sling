@@ -42,10 +42,11 @@ The result is `out/people/<id>.png`.
 - **`scene/him.js`**: builds the man that the faces page shows. **`scene/scene.js`**: plays him, with the lamps and the camera. `play(t)` goes to any moment.
 - **`scene/index.html`, `scene/page.js`**: the page. Put `scene/` and `faces/` in one folder, with `js`, `data` and `real` as for the faces page, and three files that are not in the repository: `mix.mp3`, `lines.json` (his words and sounds with their times, as `voice/line.py` writes them) and `env.json` (`impact`: loudness of the hits, 50 a second). **The recordings are the owner's and stay out of this repository.**
 
-`motion/` bakes his body from recorded movement, so that no limb is posed by hand:
+`motion/` bakes his body from recorded movement, except for his legs in the sprint and in the turn from the door, which follow the numbers in `stage.mjs`:
 
 - **`motion/stage.mjs`**: the scene as data: which recording plays when, where each hand is on the door, every hit, how he stands and what he looks at.
 - **`motion/build.mjs`**: lays the recordings one after another, plants the feet, puts the hands on the door with the elbows hanging as they should, and reports the sharpest jumps. `node motion/build.mjs HUMANLAB/site CLIPS him.json body.json`, then `node motion/pack.mjs body.json scene/moves.bin`. `him.json` holds his bone offsets, pose and leg measures, read from the running page (`lab.human.rig.d.offs`, `lab.human.p` and the fields of `lab.human.motion` that `build.mjs` names).
+- **`motion/sprint.mjs`**: one leg through a cycle of a sprint, from the angles in `stage.mjs`. The recorded runners only jog, with their knees low.
 - **`motion/bvh.mjs`, `motion/clip.mjs`**: read a recording and fit his skeleton to it.
 
 The recordings are clips of the CMU motion capture database, free to use in products, but not to be resold as recordings: they stay out of this repository. Wherever he moves like this, credit: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."

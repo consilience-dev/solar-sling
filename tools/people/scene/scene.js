@@ -31,7 +31,7 @@ const TUNING = {
   hair: 0.3,
   /** The alarm lamp's round (s), and how dark it gets between. */
   alarm: { every: 1.85, dark: 0.22 },
-  blast: { at: 44.2, fades: 0.5, embers: 2.6 },
+  blast: { at: 44.4, fades: 0.5, embers: 2.6 },
 };
 const FACE = [
   // from; distance (cm), side and height (radians), lens (degrees). `cut` jumps, otherwise it drifts there.

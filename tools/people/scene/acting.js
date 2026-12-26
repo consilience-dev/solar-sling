@@ -21,6 +21,11 @@ const GRIEVES = {
   ...{ innerBrowRaiser: 1.45, browLowerer: 1, cheekRaiser: 0.5, lidTightener: 0.3 },
   ...{ lipCornerDepressor: 0.75, chinRaiser: 0.45 },
 };
+/** He sees what is going to happen to her: the grief, with his mouth open and his cheeks drawn up. */
+const DREADS = {
+  ...{ innerBrowRaiser: 1.45, browLowerer: 0.9, cheekRaiser: 0.65, lidTightener: 0.25 },
+  ...{ nasolabialFurrow: 0.4, lipStretcher: 0.4, lipCornerDepressor: 0.65, jawDrop: 0.2 },
+};
 /** Pain that he cannot keep off his face. */
 const HURTS = {
   ...{ browLowerer: 1.4, innerBrowRaiser: 1.4, cheekRaiser: 1, lidTightener: 0.7 },
@@ -112,27 +117,19 @@ export const BEATS = [
     eyes: [0, -0.7],
     ease: 0.5,
   },
-  // Her voice. The eyes come first, then the head.
+  // "Hey, look at me." The eyes come first, then the head. Seeing her in there only makes it worse.
   {
     at: 12.62,
-    face: { innerBrowRaiser: 0.7, upperLidRaiser: 0.7, jawDrop: 0.06 },
+    face: { ...DREADS, jawDrop: 0.12, cheekRaiser: 0.35 },
     head: { bend: 0.26 },
     eyes: [0, 0.1],
-    ease: 0.12,
+    ease: 0.2,
   },
-  {
-    at: 13.2,
-    face: { innerBrowRaiser: 1.35, outerBrowRaiser: 0.3, upperLidRaiser: 0.6, jawDrop: 0.12 },
-    head: { bend: 0.02 },
-    ease: 0.5,
-  },
+  { at: 13.2, face: DREADS, head: { bend: 0.03, lean: 0.03 }, ease: 0.5 },
   {
     at: 14.3,
-    face: {
-      ...{ innerBrowRaiser: 1.4, browLowerer: 0.4, lipCornerPuller: 0.42, cheekRaiser: 0.4 },
-      ...{ upperLidRaiser: 0.4, jawDrop: 0.07 },
-    },
-    head: { bend: 0.02, lean: 0.07 },
+    face: { ...DREADS, browLowerer: 1.05, lipCornerDepressor: 0.8, chinRaiser: 0.35 },
+    head: { bend: 0.05, lean: 0.07 },
     ease: 0.5,
   },
   // He bargains, fast, looking for a way.
@@ -345,13 +342,13 @@ export const BEATS = [
   { at: 41.7, ...RUNS, ease: 0.7 },
   // The blast, behind him.
   {
-    at: 44.3,
+    at: 44.5,
     face: { ...RUNS.face, eyesClosed: 1, browLowerer: 1.4, cheekRaiser: 1, lipStretcher: 0.9 },
     head: { bend: 0.16, lean: -0.08 },
     ease: 0.08,
   },
-  { at: 45.1, ...RUNS, face: { ...RUNS.face, upperLidRaiser: 0.5 }, ease: 0.25 },
-  { at: 46.2, ...RUNS, ease: 0.8 },
+  { at: 45.3, ...RUNS, face: { ...RUNS.face, upperLidRaiser: 0.5 }, ease: 0.25 },
+  { at: 46.4, ...RUNS, ease: 0.8 },
   // "You're going to be okay", and later "I love you": hardly more than his brows and a breath.
   { at: 52.6, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.25, chinRaiser: 0.35 }, ease: 1.2 },
   { at: 56.2, ...RUNS, ease: 1.2 },
