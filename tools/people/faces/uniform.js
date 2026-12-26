@@ -4,22 +4,29 @@
  * uniform(lab) adds it to the wardrobe before anyone wears it; collar(human) puts the collar round the neck afterwards.
  */
 const TUNING = {
-  navy: '#1b2747',
-  sage: '#7c8169',
-  grey: '#3b3a42',
-  pipe: '#66646a',
+  navy: '#192034',
+  sage: '#5a5d50',
+  grey: '#2c2b31',
+  pipe: '#54535a',
   orange: '#f07a12',
-  collar: { foot: 147.6, high: 6.6, gap: [0.05, 0.42], off: [1.15, 0.95], thick: 0.28, cord: 0.3 },
+  collar: { foot: 146.7, high: 7.4, gap: [0.05, 0.42], off: [1.15, 0.95], thick: 0.28, cord: 0.3 },
 };
 
 function badge(THREE) {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
-  const [top, left, mid, right] = [[128, 18], [40, 226], [128, 176], [216, 226]];
+  // The three facets of person.ts's badge.
+  const [top, left, mid, right] = [
+    [128, 14],
+    [40, 236],
+    [138, 158],
+    [232, 214],
+  ];
   for (const [points, color] of [
     [[top, left, mid], '#e2e0da'],
-    [[top, mid, right], '#a3a09c'],
+    [[top, mid, right], '#8f8d8c'],
+    [[left, [140, 192], right, mid], '#b3b0ac'],
   ]) {
     g.fillStyle = color;
     g.beginPath();
@@ -27,11 +34,13 @@ function badge(THREE) {
     g.fill();
   }
   g.strokeStyle = TUNING.orange;
-  g.lineWidth = 9;
-  g.lineJoin = 'round';
+  g.lineWidth = 11;
+  g.lineCap = 'round';
   g.beginPath();
-  for (const p of [top, left, mid, right]) g.lineTo(...p);
-  g.closePath();
+  for (const [x, y] of [top, left, right]) {
+    g.moveTo(...mid);
+    g.lineTo(mid[0] + (x - mid[0]) * 0.82, mid[1] + (y - mid[1]) * 0.82);
+  }
   g.stroke();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -41,17 +50,37 @@ function badge(THREE) {
 }
 
 export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
-  const { abs, attribute, cross, dot, float, fract, max, min, mix, normalView, normalize, sin, smoothstep, texture, vec2, vec3, vec4 } = T;
+  const {
+    abs,
+    attribute,
+    cross,
+    dot,
+    float,
+    max,
+    min,
+    mix,
+    normalView,
+    normalize,
+    sin,
+    smoothstep,
+    texture,
+    vec2,
+    vec3,
+    vec4,
+  } = T;
   const sign = badge(THREE);
   const col = (c) => vec3(...new THREE.Color(c).toArray());
   const line = (d, w) => T.exp(d.div(w).pow(2).negate());
 
-  const make = (paint) => (stage, bones, _d, X, u) => {
+  const make = (paint) => (_stage, bones, _d, X, u) => {
     const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide });
     const own = attribute('rp', 'vec3');
     const da = attribute('da', 'vec4');
     // The hem swings a little, as Human Lab's shirts do.
-    m.positionNode = skinNode(bones, paint === tunic ? u.sway.mul(0.5).mul(smoothstep(4.5, 0, da.z.mul(8))) : null);
+    m.positionNode = skinNode(
+      bones,
+      paint === tunic ? u.sway.mul(0.5).mul(smoothstep(4.5, 0, da.z.mul(8))) : null,
+    );
     const p = own.toVarying();
     const n = attribute('rn', 'vec3').toVarying();
     const a = da.toVarying();
@@ -60,7 +89,11 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     const inside = (d) => smoothstep(px, px.negate(), d);
     const w = abs(n).pow(4);
     const twill = (q) => texture(X.denim, q.div(1.3)).b;
-    const weave = twill(p.zy).mul(w.x).add(twill(p.xz).mul(w.y)).add(twill(p.xy).mul(w.z)).div(w.x.add(w.y).add(w.z));
+    const weave = twill(p.zy)
+      .mul(w.x)
+      .add(twill(p.xz).mul(w.y))
+      .add(twill(p.xy).mul(w.z))
+      .div(w.x.add(w.y).add(w.z));
     const { color, bump, shine } = paint({ p, n, a, seam, px, inside });
     const worn = texture(X.noise, p.xy.mul(0.04).add(p.z.mul(0.03))).r.sub(0.5);
     const lit = T.faceDirection.mul(0.24).add(0.76).mul(a.w.mul(0.45).add(0.55));
@@ -84,13 +117,27 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     const [y, z] = [p.y, p.z];
     const front = smoothstep(-0.1, 0.25, n.z);
     // Along the arm from the shoulder, as Human Lab's wear.js has it: the elbow is near 26, the wrist near 51.
-    const s1 = ax.sub(17.59).mul(0.6702).add(y.sub(141.94).mul(-0.741)).add(z.add(3.22).mul(0.0534));
-    const s2 = ax.sub(34.79).mul(0.7081).add(y.sub(122.92).mul(-0.4285)).add(z.add(1.85).mul(0.5613)).add(25.66);
+    const s1 = ax
+      .sub(17.59)
+      .mul(0.6702)
+      .add(y.sub(141.94).mul(-0.741))
+      .add(z.add(3.22).mul(0.0534));
+    const s2 = ax
+      .sub(34.79)
+      .mul(0.7081)
+      .add(y.sub(122.92).mul(-0.4285))
+      .add(z.add(1.85).mul(0.5613))
+      .add(25.66);
     const s = mix(s1, s2, smoothstep(23, 28, s1));
     const cuff = a.y.mul(8);
     const neck = a.x.mul(8);
     const hem = a.z.mul(8);
-    const arm = smoothstep(17, 18.5, ax.add(max(float(0), float(134).sub(y)).mul(0.12)));
+    // The hips are as wide as the shoulders, but far below the arm's line.
+    const above = ax.sub(17.59).mul(0.741).add(y.sub(141.94).mul(0.6702));
+    const arm = max(
+      smoothstep(23, 24, ax),
+      smoothstep(17, 18.5, ax).mul(smoothstep(-11, -10, above)),
+    );
     // How far round the sleeve: 1 on its outside.
     const nx = n.x.mul(T.sign(p.x));
     const outer = nx.mul(0.74).add(n.y.mul(0.67));
@@ -100,20 +147,35 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     const strip = s.mul(0.032).add(-0.1).sub(outer).mul(5);
     const sageD = mix(yokeIn, strip, arm);
     const sage = inside(sageD);
-    const side = max(float(11).add(smoothstep(104, 122, y).mul(2.6)).sub(ax), y.sub(124)).toVar();
+    const side = max(
+      float(11)
+        .add(smoothstep(104, 122, y).mul(2.6))
+        .sub(ax),
+      y.sub(124),
+    ).toVar();
     const ribbed = inside(side).mul(arm.oneMinus());
-    const rib = sin(y.add(ax.mul(0.35)).mul(4.1)).mul(0.5).add(0.5);
+    const rib = sin(y.add(ax.mul(0.35)).mul(4.1))
+      .mul(0.5)
+      .add(0.5);
     // The closing: from the left of the collar over the chest, down to the right hip.
-    const path = mix(float(-4.6), float(7.2), smoothstep(114, 139, y)).sub(smoothstep(114, 88, y).mul(1.5));
+    const path = mix(float(-4.6), float(7.2), smoothstep(114, 139, y)).sub(
+      smoothstep(114, 88, y).mul(1.5),
+    );
     const close = abs(p.x.sub(path)).mul(0.8);
     const flap = close.sub(0.34);
     const tab = (at, r, turn) => {
       const q = p.xy.sub(vec2(...at));
       const [c, k] = [Math.cos(turn), Math.sin(turn)];
-      return max(abs(q.x.mul(c).add(q.y.mul(k))).sub(r[0]), abs(q.y.mul(c).sub(q.x.mul(k))).sub(r[1]));
+      return max(
+        abs(q.x.mul(c).add(q.y.mul(k))).sub(r[0]),
+        abs(q.y.mul(c).sub(q.x.mul(k))).sub(r[1]),
+      );
     };
     const band = abs(hem.sub(4.6)).sub(1.5);
-    const tabs = min(tab([6.8, 135.4], [0.6, 1.4], 0.6), max(band.sub(0.1), abs(ax.sub(8.6)).sub(0.5)));
+    const tabs = min(
+      tab([6.8, 135.4], [0.6, 1.4], 0.6),
+      max(band.sub(0.1), abs(ax.sub(8.6)).sub(0.5)),
+    );
     const cuffD = cuff.sub(5.2);
     const cuffLine = abs(cuff.sub(5.6)).sub(0.22);
 
@@ -131,22 +193,33 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     c = mix(c, col(TUNING.orange), inside(tabs).mul(front));
     const e = p.xy.sub(vec2(10.2, 127.2)).div(7).add(0.5);
     const b = texture(sign, e).level(0);
-    const on = b.a.mul(T.step(0, e.x)).mul(T.step(e.x, 1)).mul(T.step(0, e.y)).mul(T.step(e.y, 1)).mul(front);
+    const on = b.a
+      .mul(T.step(0, e.x))
+      .mul(T.step(e.x, 1))
+      .mul(T.step(0, e.y))
+      .mul(T.step(e.y, 1))
+      .mul(front);
     c = mix(c, b.rgb.mul(0.8), on);
     c = c.mul(line(seam, 0.09).mul(0.3).oneMinus());
 
     const raised = (d, w) => smoothstep(w, -w, d);
-    const bump = rib.mul(ribbed).mul(0.1)
+    const bump = rib
+      .mul(ribbed)
+      .mul(0.1)
       .add(raised(sageD, 0.12).mul(0.06))
       .add(raised(flap, 0.12).mul(front).mul(0.09))
       .add(raised(band, 0.12).mul(0.08))
       .add(raised(cuffD, 0.12).mul(arm).mul(0.07))
       .add(on.mul(0.09))
       .sub(line(side, 0.1).mul(arm.oneMinus()).mul(0.06));
-    return { color: c, bump: bump.mul(smoothstep(0.35, 0.08, px)), shine: on.mul(0.8).add(inside(tabs).mul(front).mul(0.5)) };
+    return {
+      color: c,
+      bump: bump.mul(smoothstep(0.35, 0.08, px)),
+      shine: on.mul(0.8).add(inside(tabs).mul(front).mul(0.5)),
+    };
   }
 
-  function trousers({ p, n, a, seam, px, inside }) {
+  function trousers({ p, n, seam, px, inside }) {
     const ax = abs(p.x);
     const nx = n.x.mul(T.sign(p.x));
     const front = smoothstep(0.1, 0.4, n.z);
@@ -161,7 +234,11 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
     c = mix(c, col(TUNING.grey), inside(low));
     c = mix(c, col(TUNING.pipe), inside(abs(low).sub(0.25)));
     c = mix(c, col(TUNING.sage).mul(0.8), inside(stripe).mul(smoothstep(29, 31, p.y)));
-    const bump = rib.mul(pad).mul(0.1).add(smoothstep(0.12, -0.12, low).mul(0.07)).add(smoothstep(0.1, -0.1, stripe).mul(0.04));
+    const bump = rib
+      .mul(pad)
+      .mul(0.1)
+      .add(smoothstep(0.12, -0.12, low).mul(0.07))
+      .add(smoothstep(0.1, -0.1, stripe).mul(0.04));
     return { color: c, bump: bump.mul(smoothstep(0.35, 0.08, px)), shine: float(0) };
   }
 
@@ -172,7 +249,7 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }) {
 /** The standing collar. It is cut to this neck and held by the bones at the neck's foot, so the head turns inside it. */
 export function collar(human, { THREE, skinNode }) {
   const K = TUNING.collar;
-  const { base, d } = human.head;
+  const { base } = human.head;
   const { si, sw } = human.headPart.mesh.geometry.attributes;
   const neck = [];
   for (let i = 0; i < human.head.n; i++) {
@@ -180,7 +257,6 @@ export function collar(human, { THREE, skinNode }) {
     // The jaw hangs in front of the neck at the same height. It is further out than a neck can be.
     if (y > 145 && y < 153 && Math.hypot(x, z - 1.2) < 7.6) neck.push([x, y, z, i]);
   }
-  void d;
   const mid = neck.reduce((q, [, , z]) => q + z, 0) / neck.length;
   const [N, R] = [120, 10];
   const turn = (v) => Math.atan2(v[0], v[2] - mid);
@@ -190,31 +266,42 @@ export function collar(human, { THREE, skinNode }) {
     let [sum, all] = [0, 0];
     for (const v of neck) {
       if (Math.abs(v[1] - 151.2) > 1.8) continue;
-      const e = Math.exp(-(((Math.atan2(Math.sin(turn(v) - t), Math.cos(turn(v) - t))) / 0.22) ** 2));
+      const e = Math.exp(-((Math.atan2(Math.sin(turn(v) - t), Math.cos(turn(v) - t)) / 0.22) ** 2));
       sum += e * Math.hypot(v[0], v[2] - mid);
       all += e;
     }
     return all ? sum / all : 6;
   });
   const radius = (t) => {
-    const k = (((t / (Math.PI * 2)) % 1) + 1) % 1 * 72;
+    const k = ((((t / (Math.PI * 2)) % 1) + 1) % 1) * 72;
     const i = Math.floor(k);
     return ring[i % 72] + (ring[(i + 1) % 72] - ring[i % 72]) * (k - i);
   };
   const at = (t, h, out = 0) => {
     const front = Math.cos(t);
     const r = radius(t) + K.off[0] + (K.off[1] - K.off[0]) * h + 1.3 * (1 - h) ** 3 + out;
-    return new THREE.Vector3(r * Math.sin(t), K.foot - 1.7 * front - 0.6 + h * (K.high - 1.1 * front), mid + r * front - 0.5 * h);
+    return new THREE.Vector3(
+      r * Math.sin(t),
+      K.foot - 2.1 * front - 0.6 + h * (K.high - 1.1 * front),
+      mid + r * front - 0.5 * h,
+    );
   };
   const gap = (h) => K.gap[0] + (K.gap[1] - K.gap[0]) * h ** 1.5;
   const hold = (points) => {
     const foot = neck.filter((v) => v[1] < 150);
-    const [I, W] = [new Uint16Array((points.length / 3) * 4), new Float32Array((points.length / 3) * 4)];
+    const [I, W] = [
+      new Uint16Array((points.length / 3) * 4),
+      new Float32Array((points.length / 3) * 4),
+    ];
     for (let p = 0; p < points.length / 3; p++) {
       const sums = new Map();
       for (const v of foot) {
         const e = Math.exp(-((v[0] - points[p * 3]) ** 2 + (v[2] - points[p * 3 + 2]) ** 2) / 8);
-        for (let c = 0; c < 4; c++) sums.set(si.getComponent(v[3], c), (sums.get(si.getComponent(v[3], c)) ?? 0) + e * sw.getComponent(v[3], c));
+        for (let c = 0; c < 4; c++)
+          sums.set(
+            si.getComponent(v[3], c),
+            (sums.get(si.getComponent(v[3], c)) ?? 0) + e * sw.getComponent(v[3], c),
+          );
       }
       const best = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 4);
       const all = best.reduce((q, [, w]) => q + w, 0) || 1;
@@ -263,4 +350,10 @@ export function collar(human, { THREE, skinNode }) {
 }
 
 /** What to put in a recipe. */
-export const WORN = { top: 'uniform', bottom: 'uniform', feet: 'trainers', shoe: '#1c1d22', accent: '#3b3a42' };
+export const WORN = {
+  top: 'uniform',
+  bottom: 'uniform',
+  feet: 'trainers',
+  shoe: '#1c1d22',
+  accent: '#2c2b31',
+};

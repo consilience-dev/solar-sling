@@ -1,4 +1,5 @@
 import { FACES, MAN, MOVES, READY } from './faces.js';
+import { collar, uniform, WORN } from './uniform.js';
 
 const TUNING = {
   /** How quickly one face turns into the next. */
@@ -23,7 +24,10 @@ let live = null;
 
 /** Chin down at 100%, in radians. */
 const CHIN = 0.4;
-const base = (f) => ({ ...(f.mood ? emotions?.[f.mood].face : f.face), chin: (f.chin ?? 0) / CHIN });
+const base = (f) => ({
+  ...(f.mood ? emotions?.[f.mood].face : f.face),
+  chin: (f.chin ?? 0) / CHIN,
+});
 const changed = () => strength !== 1 || JSON.stringify(mix) !== JSON.stringify(base(pick));
 
 function card(f) {
@@ -85,13 +89,29 @@ function build() {
   $('made').append(...FACES.map(card));
   $('ready').append(...READY.map(card));
   const s = $('sliders');
-  s.append(slider('all', 'Whole expression', 1.4, () => strength, (v) => (strength = v)));
+  s.append(
+    slider(
+      'all',
+      'Whole expression',
+      1.4,
+      () => strength,
+      (v) => (strength = v),
+    ),
+  );
   for (const [title, moves] of MOVES) {
     const h = document.createElement('h3');
     h.textContent = title;
     s.append(h);
     for (const [label, k] of Object.entries(moves))
-      s.append(slider(`m-${k}`, label, 1, () => mix[k] ?? 0, (v) => (mix[k] = v)));
+      s.append(
+        slider(
+          `m-${k}`,
+          label,
+          1,
+          () => mix[k] ?? 0,
+          (v) => (mix[k] = v),
+        ),
+      );
   }
   for (const id of ['pick', 'tune'])
     $(`to-${id}`).onclick = () => {
@@ -103,7 +123,9 @@ function build() {
     };
   $('undo').onclick = () => choose(pick);
   $('copy').onclick = async () => {
-    const on = names.filter((k) => mix[k] > 0.005).map((k) => `${k} ${(mix[k] * strength).toFixed(2)}`);
+    const on = names
+      .filter((k) => mix[k] > 0.005)
+      .map((k) => `${k} ${(mix[k] * strength).toFixed(2)}`);
     const text = `Face: ${$('name').textContent}. ${on.join(', ')}`;
     try {
       await navigator.clipboard.writeText(text);
@@ -128,7 +150,8 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
     ...{ env: 'alarm', envI: 0.55, bg: ['#3a1015', '#14060a'], floor: '#23262d', exp: 1.05 },
   };
   const s = new THREE.Scene();
-  const flat = (color) => new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), side: THREE.DoubleSide });
+  const flat = (color) =>
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), side: THREE.DoubleSide });
   s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), flat([0.3, 0.07, 0.06])));
   for (const [w, h, at, c] of [
     [16, 12, [0, 2, -40], [22, 7, 2]],
@@ -145,7 +168,10 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
   const plain = stage.scene.backgroundNode;
   const aspect = T.uniform(1);
   // Keeps the picture's shape whatever shape the window has.
-  const at = T.screenUV.sub(0.5).mul(T.vec2(T.min(1, aspect.div(16 / 9)), T.min(1, T.float(16 / 9).div(aspect)))).add(0.5);
+  const at = T.screenUV
+    .sub(0.5)
+    .mul(T.vec2(T.min(1, aspect.div(16 / 9)), T.min(1, T.float(16 / 9).div(aspect))))
+    .add(0.5);
   const hall = T.vec4(T.texture(picture, at).rgb.mul(0.5), 1);
   return (on) => {
     aspect.value = stage.camera.aspect;
@@ -158,9 +184,11 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
 }
 
 async function start(saved) {
-  const [{ HumanLab }, { CameraRig }, { EMOTIONS, expand }, { LIGHTS, THREE, T }] = await Promise.all(
-    ['api', 'controls', 'face', 'gfx'].map((f) => import(`./js/${f}.js`)),
+  const [{ HumanLab }, { CameraRig }, { EMOTIONS, expand }, gfx, wardrobe] = await Promise.all(
+    ['api', 'controls', 'face', 'gfx', 'wardrobe'].map((f) => import(`./js/${f}.js`)),
   );
+  const { LIGHTS, THREE, T } = gfx;
+  uniform({ ...gfx, ...wardrobe });
   emotions = EMOTIONS;
   const bow = { head_bend: 0 };
   EMOTIONS.neutral.posture = bow;
@@ -169,10 +197,13 @@ async function start(saved) {
   const lab = await HumanLab.create({
     ...{ canvas, base: './data/', world: false, hairQuality: coarse ? 0.55 : 1 },
     webgl: new URLSearchParams(location.search).get('b') === 'gl',
-    onProgress: (f) => ($('state').textContent = `Loading the live face, ${Math.round(f * 100)}%. The pictures work already.`),
+    onProgress: (f) =>
+      ($('state').textContent =
+        `Loading the live face, ${Math.round(f * 100)}%. The pictures work already.`),
   });
-  lab.load(MAN);
+  lab.load({ ...MAN, clothes: WORN });
   await lab.ready;
+  collar(lab.human, gfx);
   const { human, stage } = lab;
   const m = human.motion;
   m.ground = () => 0;
@@ -186,7 +217,8 @@ async function start(saved) {
     rig.yaw += m.yaw;
   };
   const is = (id) => $(id).getAttribute('aria-pressed') === 'true';
-  for (const id of ['run', 'look', 'light']) $(id).onclick = () => $(id).setAttribute('aria-pressed', !is(id));
+  for (const id of ['run', 'look', 'light'])
+    $(id).onclick = () => $(id).setAttribute('aria-pressed', !is(id));
   $('front').onclick = front;
 
   let scale = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
@@ -224,7 +256,10 @@ async function start(saved) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) human.face.auto = false;
   live = lab;
   const kept = ALL.find((f) => f.id === saved?.id);
-  choose(kept ?? pick, kept ? { mix: saved.mix ?? undefined, strength: saved.strength } : undefined);
+  choose(
+    kept ?? pick,
+    kept ? { mix: saved.mix ?? undefined, strength: saved.strength } : undefined,
+  );
   canvas.hidden = false;
   fit();
   front();
@@ -267,7 +302,8 @@ const boot = (d) => {
   window.claude?.hot?.snapshot?.(state);
   start(saved).catch((e) => {
     console.error(e);
-    $('state').textContent = 'The live face could not start in this browser. The pictures still work.';
+    $('state').textContent =
+      'The live face could not start in this browser. The pictures still work.';
   });
 };
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});

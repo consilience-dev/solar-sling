@@ -4,13 +4,19 @@
  */
 import { Actions } from '@lab/actions.js';
 import { HumanLab } from '@lab/api.js';
-import { Stage, T, THREE } from '@lab/gfx.js';
+import { EMOTIONS, expand } from '@lab/face.js';
+import { Stage, skinNode, T, THREE } from '@lab/gfx.js';
 import { Human } from '@lab/human.js';
 import { DEFAULT, Measures } from '@lab/recipe.js';
+import { BOTTOM, TOP } from '@lab/wardrobe.js';
 import { derive, makeRng } from '@/core/prng';
 import { corridor } from '@/render/story/study/corridor';
-import { LAMPS, VIEWS } from '@/render/story/study/crew-view';
+import { LAMPS as CREW_LAMPS, VIEWS } from '@/render/story/study/crew-view';
+import { passage } from '@/render/story/study/passage';
+import { RUN_VIEWS, runLamps } from '@/render/story/study/run-view';
 import { CAST } from './cast.mjs';
+import { FACES } from './faces/faces.js';
+import { collar, uniform } from './faces/uniform.js';
 
 const CM = 100;
 const DATA = '/lab/data/';
@@ -44,7 +50,19 @@ async function guest(stage, who) {
   l.hairQ = 1;
   l.load({ ...DEFAULT, ...who.recipe });
   await l.ready;
+  if (who.recipe.clothes.top === 'uniform') collar(l.human, { THREE, skinNode });
+  const face = FACES.find((f) => f.id === who.face);
+  l.human.face.user.set(expand(face.face));
+  l.human.face.auto = false;
   return l;
+}
+
+/** This set's walls, lamps and camera. */
+function place() {
+  if (!(id in RUN_VIEWS))
+    return { view: VIEWS[id], lamps: CREW_LAMPS, hall: corridor(makeRng(derive(0, 'story-crew'))) };
+  const { hall, beacons } = passage(makeRng(derive(0, 'story-passage')), 'alarm');
+  return { view: RUN_VIEWS[id], lamps: runLamps(beacons), hall };
 }
 
 /** Runs up to the place where the picture is taken. Done twice: the first run tells how far it gets. */
@@ -121,7 +139,8 @@ function surroundings(stage) {
 }
 
 async function main() {
-  const view = VIEWS[id];
+  const { view, lamps: LAMPS, hall } = place();
+  uniform({ THREE, T, skinNode, TOP, BOTTOM });
   const stage = new Stage(document.getElementById('c'), { webgl: true });
   await stage.init();
   stage.resize(W, H, 1);
@@ -138,7 +157,8 @@ async function main() {
   const people = [];
   for (const who of CAST) {
     const l = await guest(stage, who);
-    l.setEmotion(who.mood);
+    // Everyone's neutral mood carries the head as this face wants it.
+    EMOTIONS.neutral.posture = { head_bend: FACES.find((f) => f.id === who.face).chin };
     run(l, who);
     people.push(l);
     window.__say?.(`${who.recipe.name}: head at ${l.human.headM.elements[13].toFixed(1)}`);
@@ -147,7 +167,6 @@ async function main() {
   const dark = new THREE.MeshBasicNodeMaterial();
   const paper = T.uniform(0);
   dark.colorNode = T.vec4(T.vec3(paper), 1);
-  const hall = corridor(makeRng(derive(0, 'story-crew')));
   hall.scale.setScalar(CM);
   hall.updateMatrixWorld(true);
   const stand = new THREE.Group();

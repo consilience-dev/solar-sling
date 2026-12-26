@@ -28,7 +28,7 @@ Each ship is code, so all of them together are about 0.1 MB. Pick one with `wars
 | `gunship` | heavy blocks round one engine                                        | `story-form-gunship` |
 | `slab`    | the battleship: one long hull with a tower, over open decks          | `story-form-slab`    |
 
-Add `-back` to a shot's id for the view from behind. `home-ship.ts` holds the round polished ship with the ring. Three angular ships with a ring are in `warship.ts` at commit `9debcbb`. `passage.ts` is the inside (`story-passage`, `story-passage-alarm`), and `corridor.ts` its first version. `armour.ts` holds the plates, decks, windows and small houses that hulls are covered with.
+Add `-back` to a shot's id for the view from behind. `home-ship.ts` holds the round polished ship with the ring. Three angular ships with a ring are in `warship.ts` at commit `9debcbb`. `passage.ts` is the inside (`story-passage`, `story-passage-alarm`), and `corridor.ts` its first version. `run.shot.ts` and `run-view.ts` are the crew running through it (`story-run`, `story-run-face`). `armour.ts` holds the plates, decks, windows and small houses that hulls are covered with.
 
 The enemy and escape shots draw the new ship too, but their pictures were made before it.
 

@@ -4,7 +4,13 @@ import type { Lamp } from './develop';
 
 /** Where the camera stands and what lights the passage. The people of tools/people are drawn by the same lamps. */
 export const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-const spot = (at: Vector3, to: Vector3, color: Color, size: number, angle: number): Lamp => ({
+export const spot = (
+  at: Vector3,
+  to: Vector3,
+  color: Color,
+  size: number,
+  angle: number,
+): Lamp => ({
   ...{ kind: 'spot', at, to, color, size, angle },
 });
 export interface View {

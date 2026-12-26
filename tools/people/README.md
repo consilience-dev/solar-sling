@@ -1,20 +1,26 @@
 # tools/people
 
-Puts people from [Human Lab](https://github.com/ndr3svt/humanLab) into the story stills `story-crew` and `story-crew-face`. It is a trial of better people. Nothing of it is in the game, and none of Human Lab's files are in this repository.
+Puts people from [Human Lab](https://github.com/ndr3svt/humanLab) into the story stills `story-run` and `story-run-face` (the six-sided passage), and `story-crew` and `story-crew-face` (the first one). It is a trial of better people. Nothing of it is in the game, and none of Human Lab's files are in this repository.
 
 ```sh
 git clone https://github.com/ndr3svt/humanlab ../ndr3svt/humanlab
 git -C ../ndr3svt/humanlab checkout ee8888e       # the version this was made with
 mkdir -p out/people/three && (cd out/people/three && npm pack three@0.187.0 && tar xzf three-0.187.0.tgz)
-node tools/people/draw.mjs --scale 0.25 --rounds 1                       # a draft, under a minute
-node tools/people/draw.mjs --id story-crew-face --rounds 3               # full size, some minutes
+node tools/people/draw.mjs --id story-run --scale 0.25 --rounds 1        # a draft, about a minute
+node tools/people/draw.mjs --id story-run-face --scale 0.75 --rounds 2   # a clean picture, some minutes
 ```
 
 The result is `out/people/<id>.png`.
 
-- **`cast.mjs`**: who runs, where, and in what mood. A recipe is Human Lab's own format, so one from its editor can be pasted in.
+- **`cast.mjs`**: who runs, where, and with which face. A recipe is Human Lab's own format, so one from its editor can be pasted in.
 - **`page.mjs`**: draws the people once for every lamp of the still, with the passage as a black shape that hides them and takes light away. It saves their light, how far away they are, and their shape.
 - **`draw.mjs`**: runs that page, then draws the still with `?people`. `guests.ts` in the study folder places them and lets them throw shadows.
+
+## Faces and the uniform
+
+- **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, and PG found it silly.
+- **`faces/uniform.js`**: the uniform. The tunic and trousers are painted on Human Lab's sweater and chinos in the cloth's rest space. The collar is a mesh cut to the neck.
+- **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage).
 
 ## What to know
 
