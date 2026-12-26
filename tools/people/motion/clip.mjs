@@ -43,10 +43,13 @@ const unwrap = (list) => {
 };
 const flipped = (m) => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
 
+/** These subjects were recorded at 60 frames a second, whatever the files say: at 120 they would take 5.5 steps a second. */
+const HALF = /14[123]_\d+\.bvh$/;
+
 /** Returns { n, frames: [{ p, x, z, yaw, con }] }. `Retarget` is Human Lab's, `d` its unpacked rig. */
 export function clip(file, Retarget, d) {
   const b = parse(readFileSync(file, 'utf8'));
-  const step = b.fps / FPS;
+  const step = (HALF.test(file) ? b.fps / 2 : b.fps) / FPS;
   const rest = b.at(0);
   const still = Object.fromEntries(Object.entries(rest.rot).map(([k, m]) => [k, flipped(m)]));
   const span = (a, c) => Math.hypot(...rest.pos[a].map((v, i) => v - rest.pos[c][i]));

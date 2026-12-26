@@ -8,7 +8,7 @@ import { Line } from './talk.js';
 /** Plays the sealed door: only him, his face or all of him, to the recordings. */
 const TUNING = {
   /** He sees her through the glass from, to (s). */
-  sees: [5.3, 40.95],
+  sees: [5.3, 40.35],
   /** Where she is when he looks through the glass, and what he looks at while he runs (cm). */
   her: [0, 158, 620],
   /** Eyes away from what he looks at (radians). */
@@ -19,13 +19,17 @@ const TUNING = {
   tick: 1 / 48,
   /** Warm-up, so that the stride and the hair have settled (s). */
   before: 1.2,
-  pant: 0.67,
+  pant: 0.5,
+  /** From here on his breath is what is heard (s). His mouth stays open for it, and opens further with each gasp. */
+  gasps: { from: 40.6, open: 0.09, jaw: 0.4, stretch: 0.45, lip: 0.35, falls: 0.16 },
   breath: { jaw: 0.13, nose: 0.55 },
+  /** What a breath does to his back and head (radians). */
+  heave: { back: 0.06, head: 0.05 },
   tremble: { chinRaiser: 0.3, lipCornerDepressor: 0.2, innerBrowRaiser: 0.12, lidTightener: 0.12 },
   shake: { hand: 0.35, hit: 7, turn: 0.012 },
   /** The alarm lamp's round (s), and how dark it gets between. */
   alarm: { every: 1.85, dark: 0.22 },
-  blast: { at: 44.32, fades: 0.5, embers: 2.6 },
+  blast: { at: 44.2, fades: 0.5, embers: 2.6 },
 };
 const FACE = [
   // from; distance (cm), side and height (radians), lens (degrees). `cut` jumps, otherwise it drifts there.
@@ -39,7 +43,7 @@ const FACE = [
   { t: 28.5, d: 56, yaw: 0.16, pitch: 0, fov: 24 },
   { t: 35, d: 50, yaw: 0.15, pitch: 0, fov: 24 },
   { t: 40.2, d: 58, yaw: 0.15, pitch: 0, fov: 24 },
-  { t: 40.9, d: 86, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
+  { t: 40.55, d: 86, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
   { t: 54, d: 74, yaw: -0.16, pitch: 0, fov: 24 },
   { t: 67, d: 60, yaw: -0.12, pitch: 0, fov: 24 },
 ];
@@ -58,6 +62,8 @@ const SIDE = [
   { t: 41.35, d: 460, yaw: -1.5, pitch: 0.02, fov: 28, cut: true },
 ];
 const VIEWS = { face: FACE, body: WHOLE, side: SIDE };
+
+const NOWHERE = { yaw: 0, pitch: 0, zoom: 1 };
 
 const smooth = (x) => {
   const q = Math.min(1, Math.max(0, x));
@@ -79,15 +85,23 @@ const tuneOf = (list, t) => {
   return out;
 };
 /** How full his lungs are, 0 to about 1.2. */
-export function breath(t) {
+export function breath(t, heard) {
+  const { from, falls } = TUNING.gasps;
+  if (t >= from) {
+    // Each gasp comes at once and goes slowly, so that every one of them can be seen.
+    let gasp = 0;
+    for (let i = Math.floor(t * 25); i >= 0 && t - i / 25 < falls * 4; i--)
+      gasp = Math.max(gasp, (heard[i] ?? 0) * Math.exp(-(t - i / 25) / falls));
+    const body = 0.35 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / TUNING.pant));
+    return Math.min(1.25, Math.max(gasp, body));
+  }
   for (const [from, full, out, deep] of BREATHS)
     if (t >= from && t < out)
       return (
         deep *
         (t < full ? smooth((t - from) / (full - from)) : 1 - smooth((t - full) / (out - full)))
       );
-  if (t < BREATHS.at(-1)[2]) return 0;
-  return 0.75 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / TUNING.pant));
+  return 0;
 }
 
 export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: file }) {
@@ -196,6 +210,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
       'jawDrop',
       'nostrilDilator',
       'lipPressor',
+      'lipStretcher',
       'upperLipRaiser',
       ...Object.keys(TUNING.tremble),
     ].map((k) => [k, at(k)]),
@@ -204,6 +219,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
   const cam = { off: null, cut: -1, jolt: 0 };
   let view = 'face';
   let whole = false;
+  let turn = { ...NOWHERE };
   let now = 0;
   const hitAt = (t) => Math.min(1, (env.impact[Math.floor(t * 50)] ?? 0) / 0.2);
   const talking = (t) =>
@@ -219,10 +235,14 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     const add = (k, v) => {
       for (const i of PART[k]) face.extra[i] += v;
     };
-    const air = breath(t);
+    const air = breath(t, env.breath);
     const quiet = 1 - talking(t);
-    add('jawDrop', air * TUNING.breath.jaw * quiet);
-    add('upperLipRaiser', air * 0.12 * quiet);
+    const { gasps, heave } = TUNING;
+    const gasping = smooth((t - gasps.from) / 0.4);
+    const jaw = TUNING.breath.jaw + (gasps.jaw - TUNING.breath.jaw) * gasping;
+    add('jawDrop', (air * jaw + gasping * gasps.open) * quiet);
+    add('upperLipRaiser', air * (0.12 + (gasps.lip - 0.12) * gasping) * quiet);
+    add('lipStretcher', air * gasps.stretch * gasping * quiet);
     add('nostrilDilator', air * TUNING.breath.nose);
     let shiver = 0;
     for (const [from, long, much] of TREMBLE)
@@ -241,11 +261,12 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     if (p.blink && face.bt < 0) face.nextBlink = 0;
     cry.set(p.tears.well, p.tears.right, p.tears.left);
 
-    const head = { ...p.head, bend: p.head.bend + gulp * 0.05 - air * 0.03 };
+    const head = { ...p.head, bend: p.head.bend + gulp * 0.05 - air * heave.head };
     for (const q in head) {
       bow[`head_${q}`] = head[q] * 0.6;
       bow[`neck_${q}`] = head[q] * 0.4;
     }
+    for (const i of [1, 2]) bow[`spine_bend${i}`] = -air * heave.back;
     const [from, to] = TUNING.sees;
     const [x, , z] = move.at(t, spare);
     lab.lookAt(t > from && t < to ? TUNING.her : [x, 156, z + (t > to ? -700 : 700)]);
@@ -299,33 +320,34 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     );
     const near = s.d / 100;
     const n = (f, q) => Math.sin(t * f + q) * 0.6 + Math.sin(t * f * 2.3 + q * 1.7) * 0.4;
-    const { hand, hit, turn } = TUNING.shake;
+    const { hand, hit, turn: roll } = TUNING.shake;
     const j = cam.jolt * hit * near;
     const camera = stage.camera;
-    const a = heading + s.yaw;
+    const a = heading + s.yaw + turn.yaw;
     const narrow = Math.max(1, (whole ? 0.75 : 1.05) / camera.aspect);
-    const d = s.d * narrow;
+    const d = s.d * narrow * turn.zoom;
+    const pitch = s.pitch + turn.pitch;
     camera.fov = s.fov;
     camera.position.set(
       mid.x +
-        Math.sin(a) * Math.cos(s.pitch) * d +
+        Math.sin(a) * Math.cos(pitch) * d +
         hand * near * n(1.1, 1) +
         j * 0.35 * Math.sin(t * 83),
       Math.max(
         6,
-        mid.y + Math.sin(s.pitch) * d + hand * near * n(0.9, 3) + j * 0.35 * Math.sin(t * 97 + 1),
+        mid.y + Math.sin(pitch) * d + hand * near * n(0.9, 3) + j * 0.35 * Math.sin(t * 97 + 1),
       ),
-      mid.z + Math.cos(a) * Math.cos(s.pitch) * d,
+      mid.z + Math.cos(a) * Math.cos(pitch) * d,
     );
     camera.lookAt(mid);
-    camera.rotateZ(turn * n(0.7, 2) + cam.jolt * 0.02 * Math.sin(t * 71));
+    camera.rotateZ(roll * n(0.7, 2) + cam.jolt * 0.02 * Math.sin(t * 71));
     camera.rotateX(cam.jolt * 0.012 * Math.sin(t * 89));
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     const y = whole ? 88 : mid.y;
     stage.focus(Math.round(m.pos.x), Math.round(y), Math.round(m.pos.z), whole ? 130 : 46);
     set.visible = whole;
-    door.visible = view === 'side';
+    door.visible = view === 'side' && Math.abs(turn.yaw) < 0.4;
     frame.visible = t > 3 && t < 47;
     floor.position.z = m.pos.z;
     strips.position.z = Math.round(m.pos.z / 200) * 200;
@@ -359,6 +381,17 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     play(t) {
       if (t < now - 0.02 || t > now + 0.5) jump(t);
       else to(t);
+    },
+    /** Moves the camera round him: { yaw, pitch } in radians, and `zoom` as a share of its distance. */
+    get turn() {
+      return { ...turn };
+    },
+    set turn(to) {
+      turn = { ...NOWHERE, ...to };
+    },
+    /** Draws the same moment again after the camera was moved. */
+    again() {
+      look(now, 0);
     },
     /** 'face', 'body' or 'side'. */
     set view(name) {

@@ -1,25 +1,26 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The sealed door</title>
-<meta name="claude:search" content="A one minute acting test: one digital man in alarm light performs a scene to a recorded soundtrack. Play, pause and seek; switch between his whole body and his face.">
+<meta name="claude:search" content="A one minute acting test: one digital man in alarm light performs a scene to a recorded soundtrack. Play it from any side, slowly or frame by frame.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js"}}</script>
 <style>
 :root{color-scheme:dark;--bg:#14090b;--well:#341a20;--ink:#fbeee9;--soft:#d3aca6;--hot:#ff5a3c;--onhot:#1d0705}
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}[hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
-#stage{position:relative;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#state{position:absolute;inset:auto 16px 16px;text-align:center;color:var(--soft);margin:0}
-footer{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
-button{font:inherit;color:inherit;background:var(--well);border:0;border-radius:6px;min-height:44px;padding:0 16px;cursor:pointer}
-button[aria-pressed=true],#play{background:var(--hot);color:var(--onhot)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #fff;outline-offset:2px}
-#seek{flex:1 1 180px;min-width:120px;accent-color:var(--hot);min-height:44px}#time{font-variant-numeric:tabular-nums;min-width:3.2em}
-small{flex-basis:100%;color:var(--soft)}
+#stage{position:relative;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#state{position:absolute;inset:auto 16px 16px;text-align:center;color:var(--ink);margin:0;pointer-events:none;text-shadow:0 1px 4px #000}
+#now{position:absolute;left:20px;top:14px;margin:0;font-size:34px;font-weight:600;line-height:1.1;text-shadow:0 1px 6px #000,0 0 2px #000;pointer-events:none;font-variant-numeric:tabular-nums}#now span+span{font-size:.62em;font-weight:500;margin-left:.5em}
+footer{padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row i{flex:1}
+button{font:inherit;color:inherit;background:var(--well);border:0;border-radius:6px;min-height:40px;padding:0 12px;cursor:pointer}
+button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--hot)}#play{min-width:76px}#play{background:var(--hot);color:var(--onhot);font-weight:600}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#seek{display:block;flex:1;margin:0;height:28px;accent-color:var(--hot)}
+small{color:var(--soft)}
 </style></head><body>
-<div id="stage"><canvas id="view" hidden></canvas><p id="state" role="status">Loading him...</p></div>
+<div id="stage"><canvas id="view" hidden></canvas><p id="now"><span id="time">0:00</span><span id="which">Whole body</span></p><p id="state" role="status">Loading him...</p></div>
 <footer>
-<button id="play" type="button" disabled>Play</button>
-<input id="seek" type="range" min="0" max="67.4" step="0.1" value="0" aria-label="Time" disabled><span id="time">0:00</span>
-<button id="body" type="button" aria-pressed="true" disabled>Whole body</button><button id="side" type="button" aria-pressed="false" disabled>From the side</button><button id="face" type="button" aria-pressed="false" disabled>Face</button>
+<div class="row"><input id="seek" type="range" min="0" max="67.4" step="0.01" value="0" aria-label="Time" disabled></div>
+<div class="row"><button id="play" type="button" title="Space" disabled>Play</button><button id="again" type="button" title="R" disabled>Back 3 s</button><button id="less" type="button" title="Left arrow" aria-label="One frame back" disabled>&#x2039; Frame</button><button id="more" type="button" title="Right arrow" aria-label="One frame on" disabled>Frame &#x203a;</button><button id="half" type="button" title="H" aria-pressed="false" disabled>Half speed</button><i></i><button id="body" type="button" title="1" aria-pressed="true" disabled>Whole body</button><button id="side" type="button" title="2" aria-pressed="false" disabled>Side</button><button id="face" type="button" title="3" aria-pressed="false" disabled>Face</button></div>
 <small>Skin and lips: "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, triplegangers.com, changed. Body: Human Lab and Meta MHR, Apache 2.0. Movement: recordings from mocap.cs.cmu.edu, created with funding from NSF EIA-0196217, changed.</small>
 </footer>
 <script type="module" src="page.js"></script></body></html>

@@ -16,6 +16,12 @@ const RUNS = {
   },
   head: { bend: 0.04 },
 };
+/** He cries out loud while he runs: brows up in the middle, cheeks up, the corners of an open mouth pulled out and down. */
+const SOBS = {
+  ...{ browLowerer: 0.9, innerBrowRaiser: 1.5, cheekRaiser: 0.95, lidTightener: 0.5 },
+  ...{ nasolabialFurrow: 0.7, noseWrinkler: 0.3, lipStretcher: 0.55, lipCornerDepressor: 0.75 },
+  ...{ lowerLipDepressor: 0.35, chinRaiser: 0.45, nostrilDilator: 0.9 },
+};
 /** Desperate about the door, never angry with her: his brows go up in the middle and together. */
 const PLEADS = {
   ...{ innerBrowRaiser: 1.5, outerBrowRaiser: 0.2, browLowerer: 0.45, upperLidRaiser: 0.7 },
@@ -335,36 +341,40 @@ export const BEATS = [
   },
   // He tears himself away. It hurts, and that stays.
   {
-    at: 40.45,
+    at: 40.1,
     face: {
       ...{ innerBrowRaiser: 1.5, browLowerer: 0.7, cheekRaiser: 0.5, lidTightener: 0.45 },
       ...{ lipCornerDepressor: 0.7, chinRaiser: 0.6, lipStretcher: 0.3 },
     },
     head: { bend: 0.06 },
-    ease: 0.3,
+    ease: 0.2,
   },
   { at: 41.7, ...RUNS, ease: 0.7 },
   // The blast, behind him.
   {
-    at: 44.36,
+    at: 44.3,
     face: { ...RUNS.face, eyesClosed: 1, browLowerer: 1.4, cheekRaiser: 1, lipStretcher: 0.9 },
     head: { bend: 0.16, lean: -0.08 },
     ease: 0.08,
   },
-  { at: 44.95, ...RUNS, face: { ...RUNS.face, upperLidRaiser: 0.5 }, ease: 0.25 },
+  { at: 45.1, ...RUNS, face: { ...RUNS.face, upperLidRaiser: 0.5 }, ease: 0.25 },
   { at: 46.2, ...RUNS, ease: 0.8 },
   // "You're going to be okay", and later "I love you": hardly more than his brows and a breath.
   { at: 52.6, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.25, chinRaiser: 0.35 }, ease: 1.2 },
   { at: 56.2, ...RUNS, ease: 1.2 },
   { at: 58.8, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.3, chinRaiser: 0.45 }, ease: 1 },
-  // The radio goes dead.
+  // The radio goes dead, and he breaks: he sobs and gasps for air, and runs on.
   {
-    at: 61.7,
-    ...RUNS,
-    face: { ...RUNS.face, innerBrowRaiser: 1.3, upperLidRaiser: 0.35 },
-    ease: 0.4,
+    at: 61.45,
+    face: { ...RUNS.face, innerBrowRaiser: 1.45, upperLidRaiser: 0.6, lipPressor: 0 },
+    head: { bend: -0.02 },
+    ease: 0.25,
   },
-  { at: 63.4, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.2, lipPressor: 0.4 }, ease: 1 },
+  { at: 62, face: SOBS, head: { bend: 0.1, lean: 0.05 }, ease: 0.3 },
+  { at: 62.9, face: { ...SOBS, eyesClosed: 0.6 }, head: { bend: 0.14, lean: -0.04 }, ease: 0.2 },
+  { at: 63.5, face: SOBS, head: { bend: 0.03, lean: 0.03 }, ease: 0.3 },
+  { at: 64.85, face: { ...SOBS, eyesClosed: 0.5 }, head: { bend: 0.12, lean: -0.05 }, ease: 0.2 },
+  { at: 65.6, face: { ...SOBS, cheekRaiser: 0.6 }, head: { bend: 0.03 }, ease: 0.5 },
 ];
 
 export const TEARS = [
@@ -396,7 +406,8 @@ export const TREMBLE = [
   [35, 4.6, 0.9],
   [40.3, 2.4, 0.9],
   [51.9, 5, 0.35],
-  [58.4, 6, 0.5],
+  [58.4, 3, 0.5],
+  [61.6, 4.6, 1],
 ];
 export const SWALLOW = [12.9, 23.7, 33.2, 37.2, 51.1];
 
@@ -426,6 +437,5 @@ export const BREATHS = [
   [35.6, 36.1, 37, 0.6],
   [37.3, 37.8, 38.8, 0.7],
   [39.4, 39.7, 40.4, 1],
-  [40.4, 40.65, 41.2, 1.1],
-  [44.4, 44.6, 45.3, 1.2],
+  [40.2, 40.5, 41, 1.1],
 ];

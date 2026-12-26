@@ -9,10 +9,18 @@ import * as S from './stage.mjs';
 const TUNING = {
   /** The run is one of these many steps when it is laid out. */
   phases: 40,
+  /** Two steps of a run take from, to this many frames. */
+  cycle: [18, 27],
+  /** and take him at least this far (cm). */
+  far: 180,
+  /** How much of the arm as it was a frame ago is kept while the hand holds its place. */
+  steady: 0.5,
   /** Elbow: how far out from the body and down it hangs when a hand is on the door (cm). */
   elbow: { out: 9, down: 20 },
   /** How softly the door stops him (cm). */
   soft: 5,
+  /** Of a lean, this share is taken back at the hips when he runs. */
+  along: 0.7,
   walks: 10,
   iterations: 14,
   smooth: 0.9,
@@ -71,14 +79,30 @@ const apart = (a, b) => {
   return sum;
 };
 
+const index = new Rig(d).P;
+/** Which way each thigh's bend swings his foot forward. */
+const forward = Object.fromEntries(
+  ['l', 'r'].map((s) => {
+    const rig = new Rig(d);
+    const p = new Float32Array(204);
+    const z = (v) => {
+      p[rig.P[`${s}_upleg_rz`]] = v;
+      rig.fk(p);
+      return rig.t[rig.J[`${s}_foot`] * 3 + 2];
+    };
+    return [s, Math.sign(z(0.3) - z(0))];
+  }),
+);
 /** One cycle of a recorded run that ends as it began, from left foot forward, in TUNING.phases steps. */
 function cycle(name) {
   const c = clipOf(name);
   let best = null;
-  for (let i = 1; i < c.n - 18; i++)
-    for (let j = i + 17; j < Math.min(c.n - 1, i + 27); j++) {
+  for (let i = 1; i < c.n - TUNING.cycle[0] - 1; i++)
+    for (let j = i + TUNING.cycle[0]; j < Math.min(c.n - 1, i + 27); j++) {
       const [a, b] = [c.frames[i].p, c.frames[j].p];
       const [a2, b2] = [c.frames[i - 1].p, c.frames[j - 1].p];
+      const [u, v] = [c.frames[i], c.frames[j]];
+      if (Math.hypot(v.x - u.x, v.z - u.z) < TUNING.far) continue;
       const e =
         apart(a, b) +
         4 *
@@ -99,13 +123,31 @@ function cycle(name) {
     const p = q.p.map((v, a) => v - (c.frames[j].p[a] - c.frames[i].p[a]) * (u - 0.5));
     return { p, lean: wrap(q.yaw - way), con: q.con };
   });
-  const lead = list.map(({ p }) => p[index.l_upleg_ry] - p[index.r_upleg_ry]);
+  const lead = list.map(
+    ({ p }) => forward.l * p[index.l_upleg_rz] - forward.r * p[index.r_upleg_rz],
+  );
   const start = lead.indexOf(Math.max(...lead));
   console.log('run', name, 'frames', i, j, 'gap', best.e.toFixed(3), 'cm', speed.toFixed(0));
   return { list: list.map((_, k) => list[(k + start) % n]), way: speed };
 }
-const index = new Rig(d).P;
+
 const runs = S.RUNS.map(cycle);
+const ARMS = new Set([...ARM('l')[0], ...ARM('r')[0]].map((n) => index[n]));
+/** Everything from the hips down. */
+const LEGS = new Set(
+  Object.entries(index).flatMap(([n, i]) =>
+    /^root_t[xyz]|^root_r|_(upleg|knee|lowleg|foot|ball)_/.test(n) ? [i] : [],
+  ),
+);
+for (const { list } of runs) {
+  const mean = list[0].p.map((_, i) => list.reduce((a, q) => a + q.p[i], 0) / list.length);
+  for (const q of list)
+    q.p = q.p.map((v, i) => {
+      const drive =
+        LEGS.has(i) && i > index.root_rz ? S.DRIVE.legs : ARMS.has(i) ? S.DRIVE.arms : 1;
+      return mean[i] + (v - mean[i]) * drive;
+    });
+}
 /** The run at a phase: the three recorded runs in a slowly changing mixture. */
 function running(phase, t) {
   const w = runs.map((_, k) => 0.35 + 0.3 * Math.sin(t * (0.9 + k * 0.23) + k * 2.1));
@@ -120,7 +162,7 @@ function running(phase, t) {
   const lean = at.reduce((a, q, r) => a + q.lean * w[r], 0) / sum;
   const way = runs.reduce((a, q, r) => a + q.way * w[r], 0) / sum;
   const most = w.indexOf(Math.max(...w));
-  return { p, lean, con: at[most].con, speed: way / S.TUNING.stride };
+  return { p, lean, con: at[most].con, speed: (way * S.DRIVE.legs) / S.TUNING.stride };
 }
 /** The phase of the run that looks most like a pose. */
 function like(p, t) {
@@ -168,8 +210,8 @@ segments.forEach((s, i) => {
   s.turn =
     s.travels === undefined
       ? s.faces - pose(c, first).yaw
-      : s.travels - heading(c, first, Math.min(c.n - 1, first + 0.8 * FPS));
-  if (s.clip === '104_54') s.turn = s.travels - heading(c, 1.2 * FPS, c.n - 1);
+      : s.travels - heading(c, first, Math.min(c.n - 1, first + 0.8 * s.rate * FPS));
+  if (s.clip === '143_03') s.turn = s.travels - heading(c, 2.4 * FPS, c.n - 1);
 });
 const sample = (s, t) => {
   if (s.run) {
@@ -229,18 +271,38 @@ gauss(off, 9).forEach((o, k) => {
   track[k].z -= o[1];
 });
 
+// At the door he stands as in another recording, with both feet on the floor.
+{
+  const { clip: name, from, to, over, nearer } = S.STANDS;
+  const c = clipOf(name);
+  const long = to - from;
+  const mid = pose(c, ((from + to) / 2) * FPS).yaw;
+  const [a, b] = S.HELD;
+  track.forEach((q, k) => {
+    const t = k / FPS;
+    const w = smooth((t - a) / over + 0.5) * (1 - smooth((t - b) / (over / 2) + 0.5));
+    if (!w) return;
+    const u = ((t - a + 60) / long) % 2;
+    const s = pose(c, (from + (u < 1 ? u : 2 - u) * long) * FPS);
+    q.p = q.p.map((v, i) => (LEGS.has(i) ? v + (s.p[i] - v) * w : v));
+    q.yaw += wrap(wrap(s.yaw - mid) - q.yaw) * w;
+    q.z += nearer * w;
+    if (w > 0.5) q.con = s.con;
+  });
+}
+/** 0 far below 0, x far above it, round between. */
+const soften = (x) => (x > 30 ? x : Math.log(1 + Math.exp(x)));
 const [come, leave] = S.CLEAR;
 track.forEach((q, k) => {
   const t = k / FPS;
+  const [near, far] = [
+    S.STANDS.nearer + 5 * TUNING.soft,
+    smooth((t - come.until + come.over) / come.over),
+  ];
   let clear = null;
-  if (t < come.until) clear = come.by * (1 - smooth((t - come.until + come.over) / come.over));
-  if (t > leave.from) clear = leave.by * smooth((t - leave.from) / leave.over);
-  if (clear !== null)
-    q.z = -clear - TUNING.soft * Math.log(1 + Math.exp((-q.z - clear) / TUNING.soft));
-  if (clear !== null && t < come.until)
-    q.z += TUNING.soft * Math.LN2 * smooth((t - come.until + come.over) / come.over);
-  if (clear !== null && t > leave.from)
-    q.z += TUNING.soft * Math.LN2 * (1 - smooth((t - leave.from) / leave.over));
+  if (t < come.until) clear = come.by - (come.by + near) * far;
+  if (t > leave.from) clear = -near + (leave.by + near) * smooth((t - leave.from) / leave.over);
+  if (clear !== null) q.z = -clear - TUNING.soft * soften((-q.z - clear) / TUNING.soft);
 });
 
 // His own body from here on.
@@ -327,14 +389,9 @@ const look = (t, q) => {
 };
 /** How he holds his back when he runs. */
 const level = running(0, 0).p;
-/** Where his arms are on average while he pleads. */
-const pleading = clipOf('19_08').frames.slice(30, 200);
-const quiet = pleading[0].p.map(
-  (_, i) => pleading.reduce((a, f) => a + f.p[i], 0) / pleading.length,
-);
+const kept = { l: null, r: null };
 const memory = { l: null, r: null };
 const reached = [];
-const lost = [];
 const p = Float32Array.from(him.p);
 const frames = track.map((q, k) => {
   const t = k / FPS;
@@ -344,8 +401,10 @@ const frames = track.map((q, k) => {
   const upright = carried('upright', t);
   for (const n of ['spine_bend0', 'spine_bend1', 'spine_bend2', 'spine_bend3', 'root_rx'])
     if (P[n] !== undefined) p[P[n]] += (level[P[n]] - p[P[n]]) * upright;
-  const calm = carried('calm', t);
-  for (let i = P.r_clavicle_rx; i <= P.l_wrist_rz; i++) p[i] += (quiet[i] - p[i]) * calm;
+  // Leaning forward, he brings his legs along.
+  p[P.root_rx] += carried('lean', t);
+  if (t < S.HELD[0] || t > S.HELD[1])
+    for (const s of 'lr') p[P[`${s}_upleg_rz`]] += forward[s] * carried('lean', t) * TUNING.along;
   p[P.spine_bend0] += carried('bow', t) * 0.5;
   p[P.spine_bend1] += carried('bow', t) * 0.5;
   m.pos.x = q.x;
@@ -359,15 +418,7 @@ const frames = track.map((q, k) => {
   if (k === 0) for (let i = 0; i < 60; i++) m.lookAt(dt, p.slice(), {});
   m.lookAt(dt, p, {});
   rig.fk(p);
-  const before = p.slice();
   m.solveFeet(dt, p, q.con);
-  if (p.some(Number.isNaN)) {
-    // Human Lab's feet give up on a rare pose, and would never recover. Such frames stay as recorded.
-    lost.push(t);
-    p.set(before);
-    Object.assign(m, { feet: { l: m.foot(), r: m.foot() }, dropY: 0, groundY: 0 });
-    m.pos.y = m.thick;
-  }
   rig.fk(p);
   for (const s of ['l', 'r']) {
     const { q: now, was, k: into } = key(S.HANDS[s], t);
@@ -397,6 +448,14 @@ const frames = track.map((q, k) => {
     const wanted = blendHand(HANDS[a.hand], HANDS[b.hand], into);
     memory[s] = memory[s] ? blendHand(memory[s], wanted, 0.45) : wanted;
     const weight = now.at ? (was.at ? 1 : into) : was.at ? 1 - into : 0;
+    const arm = ARM(s)[0].map((n) => P[n]);
+    if (weight < 1) kept[s] = null;
+    if (kept[s]) {
+      arm.forEach((i, n) => {
+        p[i] += (kept[s][n] - p[i]) * TUNING.steady;
+      });
+      rig.fk(p);
+    }
     if (weight > 0 || passes) {
       const local = m.toLocal(goal.pos);
       const [c, si] = [Math.cos(m.yaw), Math.sin(m.yaw)];
@@ -432,6 +491,7 @@ const frames = track.map((q, k) => {
         TUNING.iterations,
       );
       rig.fk(p);
+      if (weight === 1) kept[s] = arm.map((i) => p[i]);
       if (weight === 1 && k % 6 === 0)
         reached.push([t, s, Math.hypot(...m.J(`${s}_wrist`).map((v, i) => v - local[i]))]);
     }
@@ -460,7 +520,6 @@ console.log(
     .join(', '),
 );
 
-console.log('feet as recorded at', lost.length, 'frames, from', lost[0]);
 if (frames.some((f) => [...f.p, ...f.pos].some(Number.isNaN)))
   throw new Error('A pose is not a number.');
 const poses = gauss(
