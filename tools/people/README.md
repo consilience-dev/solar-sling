@@ -53,17 +53,18 @@ The recordings are clips of the CMU motion capture database, free to use in prod
 
 ## The set round the sealed door
 
-`set/` is the ship round that scene: the hallway, the door that seals, the room whose wall is torn open, and her window beyond it. It takes the man of `scene/` as he is and changes nothing of his.
+`set/` is the ship round that scene: a wide hallway, the door that seals, the great hall of many floors that the laser cuts open to space, and her window across the gap. It takes the man of `scene/` as he is and changes nothing of his.
 
 ```sh
-python tools/people/set/bake.py OUT               # bpy, numpy; about 7 minutes on 4 cores; --fast is a draft, --only room one part
+python tools/people/set/bake.py OUT               # bpy, numpy; about 30 minutes on 4 cores; --fast is a draft in 10, --only room one part
 ```
 
-- **`parts.py`, `shapes.py`**: the shapes, in centimetres, made by code alone. **`bake.py`** has Blender trace the light once for each group of lamps, for every point, and packs it in `hall.bin`, `end.bin`, `room.bin`, `hull.bin` and `loose.bin`. These are not in the repository: `bake.py` makes them.
+- **`parts.py`, `forms.py`**: the tools and paints that shapes are made with. **`shapes.py`** is the hallway and the door, **`wreck.py`** the hall: `Cliff` is one side of the cut, with every floor and room in it, `before()` what filled the gap until then, `things()` and `chips()` what flies. All in centimetres, made by code alone. **`bake.py`** has Blender trace the light once for each group of lamps, for every point, and packs it in `hall.bin`, `end.bin`, `room.bin`, `before.bin` and `loose.bin`. Each number is stored as its step from the one before, and the file is gzipped; `pieces.js` undoes both. These are not in the repository: `bake.py` makes them.
 - **`look.js`**: what it is painted with. The groups of light are mixed live, so the alarm beats, the lamps die and the sun comes in at no cost. Floors and walls mirror the lamps by calculation.
 - **`set.js`**: `build()` returns the set and `play(t, eye, him, way)`, which puts everything where it is at second `t`: the blast, all that flies, the doors, the displays, the ice. **`film.js`** is the list of camera cuts.
 - **`play.js`**: joins the set and `scene/scene.js`. **`index.html`, `page.js`**: the page. Lay `set/` in the folder of the scene's page, with the five files of `bake.py` in it, and `set/index.html` over the scene's own.
-- **Times** are in `TUNING` of `set.js` (the wall goes at 1.32 s, where the sound has its burst; the doors are shut at 2.82 s) and have to agree with the sound and with `scene/`.
+- **`crew.js`**: everybody else. They are the man's own body and uniform with other bones, under a hood that hides the face, so they cost little and need no faces. `WHO` lists who is there, when and where: change it to add people, or give an entry another body. It also has the wounds, the floating blood, and the spacesuit with the face plate that a drop bursts on. **Stand-ins** until the crew, the suits and the medic's outfit are designed.
+- **Times** are in `TUNING` of `set.js` (the laser passes the middle at 1.32 s, where the sound has its burst; the doors are shut at 2.82 s) and have to agree with the sound and with `scene/`.
 - **The door** stands at z = 47, as in `motion/stage.mjs`. No part of it may come past that, or his hands go into it.
 - **Not measured:** speed on a real graphics card. The page shows its frames a second and draws fewer dots when it is slow.
 

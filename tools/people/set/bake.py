@@ -4,6 +4,7 @@ Blender (pip install bpy) traces the light once for each group of lamps, at ever
 page then mixes the groups as it likes: an alarm that beats, lamps that die, the sun through the hole.
 """
 
+import gzip
 import json
 import os
 import sys
@@ -14,13 +15,15 @@ import bmesh
 import numpy as np
 
 import shapes
+import wreck
+from forms import fine
 from parts import PAINTS, Mesh, v
 
 args = sys.argv[1:]
 OUT = args[0]
 FAST = "--fast" in args
 ONLY = args[args.index("--only") + 1].split(",") if "--only" in args else None
-TUNING = {"rays": 48 if FAST else 256, "bounces": 6, "sky": 0.0}
+TUNING = {"rays": 48 if FAST else 128, "bounces": 6, "sky": 0.0}
 NAMES = list(PAINTS)
 
 
@@ -110,14 +113,17 @@ def sun(way, strength, wide=0.02):
     return lambda on: setattr(d, "energy", strength if on else 0)
 
 
-def bake(targets, groups):
+def bake(targets, groups, soft=None):
     """Light per corner of each target, for each group. A group is a list of (switch, strength)."""
     got = {t.name: [] for t in targets}
     for t in targets:
         a = t.data.color_attributes.new("light", "FLOAT_COLOR", "CORNER")
         t.data.color_attributes.active_color = a
     bpy.context.view_layer.update()
+    rays = bpy.context.scene.cycles.samples
     for g, switches in enumerate(groups):
+        # Melted edges are many thousands of small lamps: they are slow, and their light is soft.
+        bpy.context.scene.cycles.samples = min(rays, 48) if soft == g else rays
         for q, all_ in enumerate(groups):
             for s, k in all_:
                 if callable(s):
@@ -204,6 +210,13 @@ class File:
         return self.at - len(raw)
 
     def mesh(self, name, p, **more):
+        # Points in the order they are used, and each number as its step from the last: that packs far smaller.
+        order = np.argsort(np.unique(p["index"], return_index=True)[1])
+        where = np.empty_like(order)
+        where[order] = np.arange(len(order))
+        used = np.unique(p["index"])[order]
+        p = {k: (where[np.searchsorted(np.unique(a), a)] if k == "index" else a[used]) for k, a in p.items()}
+        step = lambda a: np.diff(a, axis=0, prepend=np.zeros_like(a[:1]))
         lo, hi = p["pos"].min(0), p["pos"].max(0)
         span = np.maximum(hi - lo, 1e-3)
         most = float(max(1e-6, np.percentile(p["light"], 99.97)))
@@ -220,8 +233,8 @@ class File:
         small = n < 65536
         self.head[name] = {
             **{"points": n, "corners": len(p["index"]), "lo": lo.tolist(), "span": span.tolist(), "most": most, "wide": not small},
-            **{"pos": self.put(q), "nor": self.put(nr), "paint": self.put(c), "light": self.put(l)},
-            **{"index": self.put(p["index"].astype(np.uint16 if small else np.uint32))},
+            **{"pos": self.put(step(q)), "nor": self.put(step(nr)), "paint": self.put(step(c)), "light": self.put(step(l))},
+            **{"index": self.put(step(p["index"].astype(np.uint16 if small else np.uint32)))},
             **more,
         }
         print(f"{name}: {n} points, {len(p['index']) // 3} faces, light up to {most:.2f}", flush=True)
@@ -239,9 +252,7 @@ class File:
         head = json.dumps(self.head).encode()
         head += b" " * (-(len(head) + 1) % 4) + b"\n"
         with open(path, "wb") as f:
-            f.write(head)
-            for r in self.parts:
-                f.write(r)
+            f.write(gzip.compress(head + b"".join(self.parts), 6, mtime=0))
         print(path, os.path.getsize(path) // 1024, "KB")
 
 
@@ -272,7 +283,7 @@ def hall():
     build("rest", keep(allm, False), 0)
     build("rest2", keep(alld, False), 0)
     sw = {k: lamp("l_" + k, x) for k, x in alll.items()}
-    got = bake([a, b], [[(sw["strip"], 6)], [(sw["lamp"], 6)], [(sw["beacon"], 60)], [(sw["sky"], 2), (sw["screen"], 1.0)]])
+    got = bake([a, b], [[(sw["strip"], 6)], [(sw["lamp"], 6)], [(sw["beacon"], 60)], [(sw["screen"], 1.5)]])
     f.mesh("hall", pack(a, got["hall"]))
     f.mesh("deck", pack(b, got["deck"]))
     for k, x in alll.items():
@@ -290,23 +301,16 @@ def outside(src, z0, z1):
     return m
 
 
-def signs(way, z):
-    """The lit sign over a window, and the two displays beside the door."""
-    m = Mesh()
-    n = v(0, 0, way)
-    m.face([v(x, y, z) for x, y in ((-52, 199), (52, 199), (52, 221), (-52, 221))], "light", n)
-    return m
-
-
 def sides(way, z):
+    """The two displays beside the door."""
     m = Mesh()
     for s in (-1, 1):
-        m.face([v(s * x, y, z) for x, y in ((127, 92), (151, 92), (147, 176), (127, 176))], "light", v(0, 0, way))
+        m.face([v(s * x, y, z) for x, y in ((219, 118), (252, 118), (252, 184), (219, 184))], "light", v(0, 0, way))
     return m
 
 
 def end():
-    """The last bay with the bulkhead, and his door: groups strip, lamp (white over the door), sign, glass."""
+    """The last bay with the bulkhead, and his door: groups strip, lamp (white over the door), displays, glass."""
     clear()
     f = File()
     B, D = shapes.BAY, shapes.DOOR
@@ -320,13 +324,12 @@ def end():
     shapes.way_through(m, D, D + 14)
     for s in (-1, 1):
         # The displays stand in thick housings beside the door.
-        line = [v(s * x, y, D) for x, y in ((124, 86), (155, 86), (150, 182), (124, 182))]
+        line = [v(s * x, y, D) for x, y in ((215, 113), (256, 113), (256, 189), (215, 189))]
         m.slab(line, (0, 0, -1), 4, "dark", 1)
     glass = Mesh()
     glass.face(shapes.octagon(*shapes.PANE[:3], shapes.PANE[3], D + 1), "light", v(0, 0, -1))
     d = Mesh()
     shapes.door(d, lights, D, -1)
-    shapes.sign_backs(d, D, -1)
     back = only(d, D + 9, D + 99)
     d = only(d, D - 99, D + 9)
     build("back", back, 0)
@@ -334,8 +337,8 @@ def end():
     build("rest", rest, 0)
     build("rest2", rdeck, 0)
     both = {k: lamp("l_" + k, join(lights[k], rl[k])) for k in lights}
-    si, sd, gl = lamp("sign", signs(-1, D + 0.9)), lamp("sides", sides(-1, D - 4.3)), lamp("glass", glass)
-    got = bake([a, b, c], [[(both["strip"], 6)], [(both["lamp"], 6)], [(si, 6), (sd, 4)], [(gl, 2)]])
+    sd, gl = lamp("sides", sides(-1, D - 4.3)), lamp("glass", glass)
+    got = bake([a, b, c], [[(both["strip"], 6)], [(both["lamp"], 6)], [(sd, 6)], [(gl, 2)]])
     for k in ("end", "enddeck", "door"):
         f.mesh(k, pack(bpy.data.objects[k], got[k]))
     for k in ("strip", "lamp"):
@@ -350,88 +353,86 @@ def join(a, b):
     return m
 
 
-# From the hole towards the sun.
-SUN = (-0.80, 0.34, 0.42)
+# From the open hall towards the sun, as in look.js.
+SUN = (-0.62, 0.64, 0.46)
+
+
+def inked(src, paint):
+    m = Mesh()
+    for f, p in zip(src.faces, src.paints):
+        if p == paint:
+            m.face([src.points[i] for i in f], "light")
+    return m
+
+
+# Bays of the hallway behind her door.
+DEEP = 7
 
 
 def room():
-    """The room: groups lamp (before), sun with the sky, red, her window."""
+    """The great hall, sliced open: groups molten edges, sun with the sky, red, the lamps that still burn and her side."""
     clear()
     f = File()
-    m, lights = shapes.room()
-    hers, hl = shapes.her_side()
-    d2 = Mesh()
+    (his, l1, r1), (hers, l2, r2) = wreck.cliffs()
+    # Behind her door the hallway goes on, and there it is still light.
+    beyond, deck, hl = shapes.hallway(shapes.FAR + shapes.THICK + DEEP * shapes.BAY, DEEP, lambda k: np.random.default_rng(40 + k))
+    beyond.add(deck)
+    z = shapes.FAR + shapes.THICK + DEEP * shapes.BAY + 20
+    shapes.door(beyond, {}, z - 8, -1)
+    beyond.face([(-300, 0, z), (300, 0, z), (300, 420, z), (-300, 420, z)], "wall", (0, 0, -1))
+    d1, d2 = Mesh(), Mesh()
     shapes.door(d2, {}, shapes.FAR + shapes.THICK, 1)
-    # His door is only there for the light: it is in end.bin.
-    d1 = Mesh()
+    # The front of his door is only there for the light: it is in end.bin.
     shapes.door(d1, {}, shapes.DOOR, -1)
-    shapes.sign_backs(d1, shapes.DOOR, -1)
-    shapes.sign_backs(d2, shapes.FAR + shapes.THICK, 1)
     back, front = only(d1, shapes.DOOR + 9, 1e3), only(d1, 0, shapes.DOOR + 9)
-    a, b, c = build("room", m, 13 if FAST else 6.5), build("hers", hers, 14), build("herdoor", d2, 6)
-    h = build("hisback", back, 6)
+    obs = [build("his", his, 0), build("hers", hers, 0), build("beyond", fine(beyond, 30), 0)]
+    obs += [build("herdoor", d2, 9), build("hisback", back, 9)]
     build("hisdoor", front, 0)
-    si = lamp("signs", join(signs(1, shapes.DOOR + 17), signs(-1, shapes.FAR + shapes.THICK - 17)))
-    lm, rd, he = lamp("lamp", lights["lamp"]), lamp("red", lights["red"]), lamp("her", hl["her"])
+    hot = lamp("hot", join(inked(his, "molten"), inked(hers, "molten")))
+    lm, rd = lamp("lamps", join(l1, l2)), lamp("red", join(r1, r2))
+    he = lamp("her", join(hl["lamp"], hl["screen"]))
     s = sun(SUN, 9.0)
-    sky = Mesh()
-    sky.face([v(-420, y, z) for z, y in ((60, -160), (680, -160), (680, 460), (60, 460))], "light", (1, 0, 0))
-    # The planet and the stars as a dim board outside the hole. It must not stand in the sun's way.
-    sk = lamp("sky", sky)
-    bpy.data.objects["sky"].visible_shadow = False
-    got = bake([a, b, c, h], [[(lm, 7)], [(s, 1), (sk, 0.35)], [(rd, 40), (si, 14)], [(he, 9)]])
-    for k in ("room", "hers", "herdoor", "hisback"):
-        f.mesh(k, pack(bpy.data.objects[k], got[k]))
-    for k, x in (("room_lamp", lights["lamp"]), ("room_red", lights["red"]), ("room_her", hl["her"])):
-        f.glow(k, x)
+    world = bpy.context.scene.world.node_tree.nodes["Background"]
+    world.inputs[0].default_value = (1, 1, 1, 1)
+    got = bake(obs, [[(hot, 3)], [(s, 1), (world.inputs[1], 0.06)], [(rd, 30)], [(lm, 7), (he, 6)]], soft=0)
+    for o in obs:
+        f.mesh(o.name, pack(o, got[o.name]))
+    f.glow("room_lamp", join(l1, l2))
+    f.glow("room_red", join(r1, r2))
+    f.glow("room_her", join(hl["lamp"], hl["screen"]))
     f.save(f"{OUT}/room.bin")
 
 
-def hull():
+def before():
+    """What filled the hall until the laser came."""
     clear()
     f = File()
-    m, lights = shapes.hull()
-    a = build("hull", m, 40)
-    s = sun(SUN, 9.0)
-    li = lamp("ports", lights["ports"])
-    glowing = Mesh()
-    glowing.face([v(-262, y, z) for z, y in ((200, 40), (540, 40), (540, 250), (200, 250))], "light", (-1, 0, 0))
-    gl = lamp("inside", glowing)
-    bpy.context.scene.world.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
-    sky = bpy.context.scene.world.node_tree.nodes["Background"].inputs[1]
-    got = bake([a], [[(s, 1), (sky, 0.03)], [(li, 4)], [(gl, 3)]])
-    f.mesh("hull", pack(a, got["hull"]))
-    f.glow("hull_ports", lights["ports"])
-    f.save(f"{OUT}/hull.bin")
+    m, lamps = wreck.before()
+    a = build("before", m, 0)
+    got = bake([a], [[(lamp("lamps", lamps), 6)]])
+    f.mesh("before", pack(a, got["before"]))
+    f.glow("before_lamp", lamps)
+    f.save(f"{OUT}/before.bin")
 
 
 def loose():
     """All that flies: each with the light of an even sky above and below, and where it stood."""
     clear()
     f = File()
-    bpy.context.scene.world.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
-    w = bpy.context.scene.world.node_tree.nodes["Background"].inputs[1]
-    rng = np.random.default_rng(5)
-    list_ = [(n, m, at, li) for n, m, at, li in shapes.things()]
-    list_ += [("shard", m, at, 1.0) for m, at in shapes.shards(rng)]
-    seen = {}
-    obs = []
-    for i, (n, m, at, li) in enumerate(list_):
-        key = "suit" if n == "suit" else f"{n}{i}"
-        if key in seen:
-            continue
-        seen[key] = 1
-        o = build(key, m, 0)
-        o.location = (i * 10.0, 0, 0)
-        obs.append(o)
-    old = TUNING["rays"]
+    world = bpy.context.scene.world.node_tree.nodes["Background"]
+    world.inputs[0].default_value = (1, 1, 1, 1)
+    all_ = wreck.things() + [("chip", m, v(0, 0, 0), 1.0) for m in wreck.chips()]
+    names, obs, where = {}, [], []
+    for name, m, at, light in all_:
+        if id(m) not in names:
+            names[id(m)] = f"{name}_{len(names)}"
+            o = build(names[id(m)], m, 0)
+            o.location = (len(obs) * 12.0, 0, 0)
+            obs.append(o)
+        if name != "chip":
+            where.append({"kind": name.rstrip("0123456789"), "mesh": names[id(m)], "at": [round(float(x), 2) for x in at], "light": light})
     bpy.context.scene.cycles.samples = 32 if FAST else 200
-    got = bake(obs, [[(w, 1)]])
-    TUNING["rays"] = old
-    where = []
-    for i, (n, m, at, li) in enumerate(list_):
-        key = "suit" if n == "suit" else f"{n}{i}"
-        where.append({"kind": n, "mesh": key, "at": [round(float(x), 2) for x in at], "light": li})
+    got = bake(obs, [[(world.inputs[1], 1)]])
     for o in obs:
         f.mesh(o.name, pack(o, got[o.name]))
     f.head["things"] = where
@@ -439,7 +440,7 @@ def loose():
 
 
 os.makedirs(OUT, exist_ok=True)
-for job in (hall, end, room, hull, loose):
+for job in (hall, end, room, before, loose):
     if not ONLY or job.__name__ in ONLY:
         t = time.time()
         print(job.__name__, flush=True)

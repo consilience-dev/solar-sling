@@ -3,9 +3,11 @@ export const TUNING = {
   door: 47,
   bay: 240,
   /** Towards the sun, as in bake.py. */
-  sun: [-0.8, 0.34, 0.42],
-  /** The planet: its middle and size (cm), as seen from the hole. */
-  planet: { at: [-14800, -14600, 5200], size: 13200 },
+  sun: [-0.62, 0.64, 0.46],
+  /** The planet: its middle and size (cm), as seen from the open hall. */
+  planet: { at: [-23000, -11500, 5200], size: 13800 },
+  /** How bright melted metal is at its hottest. */
+  melted: 7,
   far: 40000,
   haze: 3000,
   mirrors: 5,
@@ -47,7 +49,7 @@ export function look({ THREE, T }) {
   const spot = () => uniform(new THREE.Vector3(0, -9999, 0));
   /** Everything that changes from moment to moment. */
   const u = {
-    ...{ strip: colour(), lamp: colour(), beacon: colour(), sky: colour() },
+    ...{ strip: colour(), lamp: colour(), beacon: colour() },
     ...{ sign: colour(), glass: colour(), open: colour() },
     ...{ roomLamp: colour(), sun: colour(), red: colour(), her: colour() },
     ...{ haze: colour(), burst: colour(), burstAt: spot(), him: spot() },
@@ -56,6 +58,7 @@ export function look({ THREE, T }) {
       frost: uniform(0),
       breath: uniform(0),
       scorch: uniform(0),
+      heat: uniform(0),
       time: uniform(0),
     },
   };
@@ -143,8 +146,8 @@ export function look({ THREE, T }) {
       const q = p.xy.add(r.xy.mul(t)).toVar();
       const s = vec2(abs(q.x), q.y);
       const d = min(
-        segment(s, vec2(150, 118), vec2(90, 238)),
-        segment(s, vec2(0, 238), vec2(82, 238)),
+        segment(s, vec2(262, 166), vec2(182, 388)),
+        segment(s, vec2(32, 388), vec2(178, 388)),
       );
       const w = t.mul(spread).add(2).toVar();
       // No frame stands in the door's own wall.
@@ -154,7 +157,7 @@ export function look({ THREE, T }) {
         .mul(exp(d.mul(d).div(w.mul(w)).negate()));
       sum.addAssign(u.strip.mul(line).mul(there));
     }
-    // The wall with the door: the sign, the window, or the open doorway.
+    // The wall with the door: the displays, the window, or the open doorway.
     const t = float(D).sub(p.z).div(rz);
     const q = p.xy.add(r.xy.mul(t));
     const w = max(t, 0).mul(spread).add(1);
@@ -162,16 +165,16 @@ export function look({ THREE, T }) {
     sum.addAssign(
       u.sign
         .mul(0.5)
-        .mul(box(q, [-52, 199], [52, 221], w))
+        .mul(box(vec2(abs(q.x), q.y), [219, 118], [252, 184], w))
         .mul(on),
     );
     sum.addAssign(
       u.glass
         .mul(0.35)
-        .mul(box(q, [-56, 106], [56, 194], w))
+        .mul(box(q, [-92, 100], [92, 210], w))
         .mul(on),
     );
-    sum.addAssign(u.open.mul(box(q, [-104, 0], [104, 226], w)).mul(on));
+    sum.addAssign(u.open.mul(box(q, [-190, 0], [190, 300], w)).mul(on));
     return sum;
   });
 
@@ -206,7 +209,7 @@ export function look({ THREE, T }) {
     return mix(c, u.haze, exp(far.div(-TUNING.haze)).oneMinus());
   };
 
-  /** Everything on his side. `deck` mirrors more and carries his shadow; `end` is what is lit by the sign. */
+  /** Everything on his side. `deck` mirrors more and carries his shadow; `end` is what is lit by the displays. */
   const hall = (most, { deck = false, end = false } = {}) =>
     plain(
       Fn(() => {
@@ -215,7 +218,7 @@ export function look({ THREE, T }) {
         const p = positionWorld.toVar();
         const l = b.light.toVar();
         const third = end ? u.sign.mul(l.z) : u.beacon.mul(l.z).mul(sweep(p));
-        const fourth = end ? u.glass.add(u.open.mul(2)).mul(l.w) : u.sky.mul(l.w);
+        const fourth = end ? u.glass.add(u.open.mul(2)).mul(l.w) : u.strip.mul(l.w).mul(0.6);
         const light = u.strip
           .mul(l.x)
           .add(u.lamp.mul(l.y))
@@ -286,43 +289,81 @@ export function look({ THREE, T }) {
     u.sun
       .mul(l)
       .mul(mix(vec3(1.25, 1.7, 2.6), vec3(1.05, 0.98, 0.88), smoothstep(0.02, 1.1, l).sqrt()));
-  /** The room without air and what is behind her window. */
-  const room = (most) =>
+  /** The colour of metal by its heat, 0 to 1: dull red, orange, nearly white. */
+  const glowing = (h) =>
+    vec3(1, 0.13, 0.015)
+      .mul(smoothstep(0.02, 0.45, h))
+      .add(vec3(0.5, 0.42, 0.06).mul(smoothstep(0.3, 0.8, h)))
+      .add(vec3(0.3, 0.5, 0.45).mul(smoothstep(0.65, 1, h)))
+      .mul(h.mul(h));
+  /** Plates, scratches and dents on whatever is large and flat. Returns how dark the joints are, and the plate's shade. */
+  const plates = (p, n) => {
+    const a = abs(n);
+    const q = T.select(a.y.greaterThan(0.6), p.xz, T.select(a.z.greaterThan(0.6), p.xy, p.zy));
+    const row = floor(q.y.div(107));
+    const g = vec2(q.x.div(143).add(row.mul(0.37)), q.y.div(107)).toVar();
+    const e = min(fract(g), fract(g).oneMinus()).mul(vec2(143, 107));
+    const shade = texture(noise, floor(g).mul(vec2(0.171, 0.137))).g;
+    const away = length(positionWorld.sub(cameraPosition));
+    // Far off, a joint is thinner than a dot of the picture.
+    const line = mix(smoothstep(0.25, 0.9, min(e.x, e.y)), float(1), smoothstep(900, 3000, away));
+    return { line, shade };
+  };
+  /** The hall that was sliced open, and what is behind her window. Its light: melted metal, sun, red, lamps. */
+  const room = (most, { was = false, home = false } = {}) =>
     plain(
       Fn(() => {
         const b = baked(most);
-        const n = normalize(b.facing).toVar();
         const p = positionWorld.toVar();
         const l = b.light.toVar();
-        const light = u.roomLamp
-          .mul(l.x)
-          .add(day(l.y))
-          .add(u.red.mul(l.z))
-          .add(u.her.mul(l.w))
+        const small = wear(p, b.facing, 47).toVar();
+        const grain = wear(p, b.facing, 233).toVar();
+        const n = normalize(
+          b.facing.add(vec3(small.g, small.r, grain.g).sub(0.5).mul(0.22)),
+        ).toVar();
+        const { line, shade } = plates(p, b.facing);
+        // Before the laser the whole hall was bright.
+        const light = (
+          was
+            ? u.roomLamp.mul(l.x)
+            : u.roomLamp
+                .mul(l.y.mul(0.9).add(l.w.mul(0.8)).add(0.25))
+                .add(glowing(u.heat).mul(l.x).mul(1.6))
+                .add(day(l.y))
+                .add(u.red.mul(l.z))
+                .add(u.her.mul(l.w).mul(home ? 2.4 : 1))
+        )
           .add(burst(p, n))
           .toVar();
-        const grain = wear(p, n, 190);
-        const small = wear(p, n, 47);
-        const rough = b.rough.mul(grain.r.mul(0.6).add(0.7)).toVar();
-        // Black where it burnt: round the hole, in tongues.
-        const hole = vec2(p.z.sub(368).div(1.25), p.y.sub(145)).toVar();
-        const away = length(vec3(hole, p.x.add(260).mul(0.9)));
-        const burnt = smoothstep(260, 105, away.add(grain.r.mul(150)).sub(small.g.mul(30))).mul(
-          u.scorch,
-        );
+        const rough = b.rough.mul(grain.r.mul(0.7).add(0.62)).add(small.b.mul(0.12)).toVar();
+        // Soot in tongues, more of it the nearer to the cut.
+        const out = min(abs(p.z.sub(81)), abs(p.z.sub(1320)));
+        const burnt = smoothstep(
+          0.25,
+          1.05,
+          grain.r.mul(0.6).add(small.r.mul(0.3)).add(small.g.mul(0.15)),
+        )
+          .mul(smoothstep(260, 0, out).mul(0.8).add(0.2))
+          .mul(u.scorch)
+          .mul(was ? 0 : 1.1)
+          .clamp(0, 0.85);
+        const solid = b.metal.max(0).toVar();
         const ink = b.ink
-          .mul(grain.r.mul(0.3).add(0.85))
-          .mul(small.g.mul(0.18).add(0.91))
-          .mul(burnt.mul(0.86).oneMinus())
+          .mul(grain.r.mul(0.42).add(0.76))
+          .mul(small.g.mul(0.34).add(0.83))
+          .mul(shade.mul(0.3).add(0.85))
+          .mul(line.mul(0.65).add(0.35))
+          .mul(small.b.mul(0.35).add(1))
+          .mul(burnt.oneMinus())
           .toVar();
         const v = normalize(cameraPosition.sub(p)).toVar();
         const r = reflect(v.negate(), n).toVar();
-        const f0 = mix(vec3(0.045), ink, b.metal);
+        const f0 = mix(vec3(0.045), ink, solid);
         const f = f0.add(
           vec3(1)
             .sub(f0)
             .mul(pow(dot(n, v).clamp(0, 1).oneMinus(), 5))
-            .mul(rough.oneMinus()),
+            .mul(rough.oneMinus().max(0)),
         );
         const shine = light.mul(0.6).toVar();
         const glint = pow(
@@ -330,71 +371,28 @@ export function look({ THREE, T }) {
           float(2).div(rough.mul(rough).mul(rough).add(0.002)),
         ).mul(3);
         shine.addAssign(u.sun.mul(l.y).mul(glint).mul(3));
-        // Her window, mirrored in the floor and the walls.
-        const t = float(600).sub(p.z).div(max(r.z, 0.01));
-        const q = p.xy.add(r.xy.mul(t));
-        shine.addAssign(
-          u.her
-            .mul(2.2)
-            .mul(box(q, [-56, 106], [56, 194], t.mul(rough).mul(rough).add(2)))
-            .mul(r.z.greaterThan(0).select(1, 0)),
-        );
-        return ink.mul(light).mul(b.metal.mul(0.7).oneMinus()).add(shine.mul(f));
+        const c = ink.mul(light).mul(solid.mul(0.7).oneMinus()).add(shine.mul(f)).toVar();
+        // Metal that is still melted. Each place cools in its own time.
+        const melt = b.metal.lessThan(-0.7).select(1, 0);
+        const h = u.heat.mul(small.r.mul(0.7).add(grain.g.mul(0.8)).add(0.2)).clamp(0, 1);
+        return c.add(glowing(h).mul(melt).mul(TUNING.melted));
       })(),
-    );
-
-  /** Fine joints between the hull's plates, and rows of rivets beside them. */
-  const seams = (p) => {
-    const q = vec2(p.z.add(floor(p.y.div(74)).mul(41)).div(118), p.y.div(74));
-    const e = min(fract(q), fract(q).oneMinus()).mul(vec2(118, 74));
-    const joint = smoothstep(0.5, 1.3, min(e.x, e.y));
-    const rivet = length(vec2(fract(p.z.div(9)).sub(0.5).mul(9), e.y.sub(5)));
-    return joint
-      .mul(0.75)
-      .add(0.25)
-      .mul(smoothstep(0.7, 1.2, rivet).mul(0.4).add(0.6));
-  };
-  /** The outside of the ship: sun, its own small lamps, and what shines out of the hole. */
-  const hull = (most) =>
-    plain(
-      Fn(() => {
-        const b = baked(most);
-        const n = normalize(b.facing).toVar();
-        const p = positionWorld.toVar();
-        const l = b.light.toVar();
-        const grain = wear(p, n, 520);
-        const small = wear(p, n, 90);
-        const light = u.sun
-          .mul(l.x)
-          .mul(0.2)
-          .add(vec3(0.5, 0.72, 1).mul(l.y))
-          .add(u.red.mul(l.z).mul(2))
-          .toVar();
-        const away = length(vec2(p.z.sub(368).div(1.3), p.y.sub(145)));
-        const burnt = smoothstep(420, 130, away.add(grain.r.mul(240)).sub(small.g.mul(50))).mul(
-          u.scorch,
-        );
-        const ink = b.ink
-          .mul(grain.r.mul(0.45).add(0.72))
-          .mul(small.g.mul(0.2).add(0.9))
-          .mul(burnt.mul(0.85).oneMinus())
-          .mul(seams(p));
-        const v = normalize(cameraPosition.sub(p));
-        const h = normalize(v.add(S));
-        const glint = pow(dot(n, h).clamp(0, 1), 40).mul(0.5);
-        return ink.mul(light).add(u.sun.mul(l.x).mul(glint).mul(0.05));
-      })(),
-      { side: THREE.DoubleSide },
     );
 
   /** Things that fly: `glow.x` is how open to the sky a point is. */
   const lit = uniform(new THREE.Color(1, 1, 1));
-  const loose = (most) =>
+  const loose = (most, { many = false } = {}) =>
     plain(
       Fn(() => {
         const b = baked(most);
-        const n = normalize(T.modelWorldMatrix.mul(vec4(b.facing, 0)).xyz).toVar();
         const p = positionWorld;
+        // Of the many small scraps each turns by itself, so their direction is read off the picture.
+        const own = many
+          ? normalize(T.cross(T.dFdx(p), T.dFdy(p)))
+          : normalize(T.modelWorldMatrix.mul(vec4(b.facing, 0)).xyz);
+        const q = T.positionGeometry;
+        const mark = texture(noise, q.xy.add(q.z.mul(vec2(0.7, 0.4))).div(37)).toVar();
+        const n = normalize(own.add(vec3(mark.g, mark.r, mark.g).sub(0.5).mul(0.25))).toVar();
         const open = b.light.x.toVar();
         const sunny = dot(n, S).max(0);
         const light = lit
@@ -408,12 +406,20 @@ export function look({ THREE, T }) {
           )
           .add(u.red.mul(open).mul(0.12))
           .add(burst(p, n));
+        const ink = b.ink.mul(mark.r.mul(0.35).add(0.8)).mul(mark.g.mul(0.3).add(0.85));
+        const melt = b.metal.lessThan(-0.7).select(1, 0);
+        const bright = b.metal.lessThan(-0.3).select(1, 0).sub(melt);
+        const hot = u.heat.mul(mark.r.add(0.4)).clamp(0, 1);
         const v = normalize(cameraPosition.sub(p));
         const h = normalize(v.add(S));
         const glint = pow(dot(n, h).clamp(0, 1), float(3).div(b.rough.mul(b.rough))).mul(
           b.rough.oneMinus(),
         );
-        return b.ink.mul(light).add(u.sun.mul(glint).mul(open).mul(0.7));
+        return ink
+          .mul(light)
+          .add(u.sun.mul(glint).mul(open).mul(0.7))
+          .add(glowing(hot).mul(melt).mul(TUNING.melted))
+          .add(vec3(0.5, 0.75, 1).mul(bright).mul(0.5));
       })(),
       { side: THREE.DoubleSide },
     );
@@ -429,30 +435,30 @@ export function look({ THREE, T }) {
       const p = positionLocal.toVar();
       const ax = float(w).sub(abs(p.x));
       const ay = min(p.y.sub(y0), float(y1).sub(p.y));
-      const corner = ax.add(ay).sub(14).mul(Math.SQRT1_2);
+      const corner = ax.add(ay).sub(18).mul(Math.SQRT1_2);
       const edge = min(min(ax, ay), corner).toVar();
       const a = texture(noise, p.xy.div(61)).toVar();
       const b = texture(noise, p.xy.div(17).add(a.rg.mul(0.35))).toVar();
       const c = texture(noise, vec2(p.x.add(p.y), p.y.sub(p.x)).div(9).add(a.g.mul(0.5))).toVar();
-      const reach = u.frost.mul(15).mul(a.r.mul(1.7).add(0.1));
+      const reach = u.frost.mul(9).mul(a.r.mul(1.7).add(0.1));
       const ice = smoothstep(reach.add(0.01), reach.mul(0.25), edge).mul(u.frost.min(1)).toVar();
       const crystal = pow(b.g.mul(0.6).add(c.g.mul(0.6)), 2.2)
         .mul(1.9)
         .add(b.b.mul(0.35))
         .clamp(0, 1);
-      const solid = ice.mul(mix(crystal, float(1), ice.mul(0.55))).toVar();
+      const solid = ice.mul(mix(crystal, float(1), ice.mul(0.25))).toVar();
       const v = normalize(cameraPosition.sub(positionWorld));
       const edgeOn = pow(abs(v.z).oneMinus(), 5);
       // His breath: a soft patch before his mouth.
       const mist = breathes
-        ? smoothstep(15, 0, length(p.xy.sub(vec2(0, 150)).mul(vec2(1, 1.25))))
+        ? smoothstep(15, 0, length(p.xy.sub(vec2(0, 153)).mul(vec2(1, 1.25))))
             .mul(u.breath)
             .mul(b.r.mul(0.4).add(0.6))
             .mul(0.3)
         : float(0);
-      const shown = solid.mul(0.86).add(mist).add(edgeOn.mul(0.2)).add(0.004).clamp(0, 0.94);
+      const shown = solid.mul(0.7).add(mist).add(edgeOn.mul(0.2)).add(0.004).clamp(0, 0.94);
       const light = u.sun
-        .mul(0.5)
+        .mul(0.13)
         .add(u.red.mul(0.05))
         .add(u.strip.mul(0.03))
         .add(u.her.mul(0.05))
@@ -605,9 +611,11 @@ export function look({ THREE, T }) {
     plain(
       Fn(() => {
         const p = positionLocal;
-        const s = fract(p.z.div(62)).toVar();
-        const y = p.y.sub(139).div(72).toVar();
-        const id = floor(p.z.div(62));
+        // Three screens to a bay.
+        const q = fract(p.z.div(TUNING.bay)).mul(TUNING.bay).sub(29).div(60.67).toVar();
+        const s = fract(q).toVar();
+        const y = p.y.sub(175).div(52).toVar();
+        const id = floor(p.z.div(TUNING.bay)).mul(3).add(floor(q));
         const line = (x, w) => smoothstep(w, w * 0.4, abs(x));
         const grid = max(
           line(fract(s.mul(9)).sub(0.5), 0.05),
@@ -645,5 +653,66 @@ export function look({ THREE, T }) {
       })(),
       { side: THREE.DoubleSide },
     );
-  return { T, u, lit, readouts, hall, room, hull, loose, glass, screen, plain, heavens, puffs };
+  /** Cloth: it takes the sun on whichever side looks to it, and lets a little through. */
+  const fabric = (ink) =>
+    plain(
+      Fn(() => {
+        const p = positionWorld;
+        const n = normalize(T.cross(T.dFdx(p), T.dFdy(p))).toVar();
+        const v = cameraPosition.sub(p);
+        const face = n.mul(dot(n, v).greaterThan(0).select(1, -1)).toVar();
+        const s = dot(face, S);
+        const thread = texture(noise, T.uv().mul(vec2(3, 9)))
+          .g.mul(0.3)
+          .add(0.85);
+        return vec3(...ink)
+          .mul(thread)
+          .mul(
+            u.sun
+              .mul(max(s, 0).mul(2).add(max(s.negate(), 0).mul(0.5)))
+              .add(vec3(0.05, 0.07, 0.11).mul(u.scorch))
+              .add(u.roomLamp.mul(0.8))
+              .add(u.red.mul(0.1))
+              .add(burst(p, face)),
+          );
+      })(),
+      { side: THREE.DoubleSide },
+    );
+  /** The laser: a white-hot shaft in a deep red glow. Its quad is one wide, and `reach` times its core. */
+  const beam = (on, reach) => {
+    const m = new THREE.MeshBasicNodeMaterial({
+      ...{ transparent: true, depthWrite: false, side: THREE.DoubleSide },
+      blending: THREE.AdditiveBlending,
+    });
+    const x = abs(T.uv().x.sub(0.5)).mul(2 * reach);
+    const ripple = texture(noise, vec2(T.uv().x, T.uv().y.mul(6).sub(u.time.mul(9)))).g;
+    m.colorNode = vec3(26, 17, 12)
+      .mul(smoothstep(1.05, 0.75, x.add(ripple.mul(0.25))))
+      .add(
+        vec3(2.2, 0.22, 0.08)
+          .mul(exp(x.mul(-0.75)))
+          .mul(4),
+      )
+      .mul(smoothstep(reach, reach * 0.6, x))
+      .mul(on);
+    return m;
+  };
+  return {
+    ...{
+      T,
+      u,
+      lit,
+      readouts,
+      hall,
+      room,
+      loose,
+      glass,
+      screen,
+      plain,
+      heavens,
+      puffs,
+      fabric,
+      beam,
+    },
+  };
 }

@@ -1,40 +1,55 @@
 import { TUNING as LOOK, look } from './look.js';
-import { pieces } from './pieces.js';
+import { pieces, slices } from './pieces.js';
 
-/** The hallway, the sealed door and the room without air, at any second of the scene. Centimetres; he runs towards +z. */
+/** The hallway, the sealed door and the great hall that the laser sliced open, at any second. Centimetres; he runs towards +z. */
 export const TUNING = {
-  /** The wall is torn open; both doors have slammed; the air is gone (s). */
+  /** The laser passes the middle of the hall; the air is gone (s). It moves this fast along the ship (cm/s). */
   breach: 1.32,
+  empty: 3.3,
+  laser: {
+    speed: -4200,
+    from: 0.2,
+    till: 3.2,
+    wide: 210,
+    reach: 6,
+    high: 9000,
+    z: 700,
+    lean: [0.22, 0.1],
+  },
   /** From when each door falls, and how long it takes (s). */
   his: [2.42, 0.4],
   hers: [2.2, 0.4],
-  empty: 2.95,
   /** A pipe bursts in the hallway behind him (s), this far behind where he is then (cm). */
   blast: 44.4,
-  behind: 420,
-  raised: 236,
+  raised: 312,
   alarm: { every: 1.85, dark: 0.3 },
+  /** Melted edges cool by this share (s), first fast and then slowly. */
+  cools: [3.5, 26],
   /** Ice on the glass: from, to (s). */
   ice: [3.6, 26],
   /** This many repeats of the hallway stand round the camera. */
   repeats: 7,
-  /** The hole: its middle (cm) and how wide things spread in it. */
-  hole: [-262, 145, 368],
-  spread: [0, 62, 105],
-  /** What flies is slow in the end (cm/s). */
-  drift: 26,
+  /** The middle of the open hall (cm). */
+  middle: [0, 150, 700],
+  /** What stays is slow in the end (cm/s). This share of all things stays. */
+  drift: 14,
+  stays: 0.4,
   /** What floats comes no nearer to the camera than this, or it is not drawn (cm). */
   clear: 260,
+  scraps: 640,
+  /** The long walls of the hall are drawn in this many parts. */
+  slices: 14,
 };
 const D = LOOK.door;
 const SPAN = LOOK.bay * 3;
-const FAR = 600;
+const FAR = 1320;
 const THICK = 34;
 const smooth = (x) => {
   const q = Math.min(1, Math.max(0, x));
   return q * q * (3 - 2 * q);
 };
 const clamp = (x) => Math.min(1, Math.max(0, x));
+const PUFFS = 230;
 /** The same number for the same thing every time. */
 const chance = (i, k) => {
   const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
@@ -61,69 +76,121 @@ function drawn(THREE, w, h, draw) {
 }
 const FACE = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
 
-function noAir(g) {
-  g.fillStyle = '#160202';
-  g.fillRect(0, 0, 1040, 220);
-  g.fillStyle = '#fff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = `800 190px ${FACE}`;
-  g.fillText('NO AIR', 520, 120);
-  for (const x of [84, 956]) {
-    g.lineWidth = 17;
-    g.lineJoin = 'round';
-    g.strokeStyle = '#fff';
+/** What the glass itself says, in thin light letters. Pressure in kilopascals. */
+function notice(g, kpa, shut, on) {
+  const [w, h] = [1440, 190];
+  const ink = kpa > 60 ? '#a9d8ef' : '#ffb27a';
+  g.fillStyle = g.strokeStyle = ink;
+  g.textBaseline = 'alphabetic';
+  g.lineWidth = 3;
+  g.globalAlpha = 0.55;
+  g.beginPath();
+  g.moveTo(0, h - 8);
+  g.lineTo(w, h - 8);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.textAlign = 'left';
+  g.font = `500 62px ${FACE}`;
+  g.fillText(kpa > 60 ? 'Main hall' : 'No life support beyond this door', 0, 74);
+  g.globalAlpha = 0.72;
+  g.font = `400 44px ${FACE}`;
+  g.fillText(shut ? 'Door sealed.  Decks 1 to 9 open to space' : 'Door open', 0, 146);
+  g.textAlign = 'right';
+  g.fillText('kPa', w, 146);
+  g.globalAlpha = on ? 1 : 0.6;
+  g.font = `500 84px ${FACE}`;
+  g.fillText(kpa.toFixed(1), w - 96, 146);
+  g.globalAlpha = 1;
+}
+/** The ship from above, and which of its crossings are open. */
+function plan(g, cut, on) {
+  g.fillStyle = '#04060a';
+  g.fillRect(0, 0, 320, 640);
+  const hullOf = (pts) => {
     g.beginPath();
-    g.moveTo(x, 36);
-    g.lineTo(x + 66, 178);
-    g.lineTo(x - 66, 178);
+    for (const [x, y] of pts) g.lineTo(x, y);
     g.closePath();
     g.stroke();
-    g.font = `800 96px ${FACE}`;
-    g.fillText('!', x, 132);
+  };
+  g.lineWidth = 5;
+  g.strokeStyle = '#7fb4cf';
+  g.globalAlpha = 0.9;
+  hullOf([
+    [160, 24],
+    [196, 90],
+    [204, 560],
+    [186, 612],
+    [134, 612],
+    [116, 560],
+    [124, 90],
+  ]);
+  hullOf([
+    [62, 150],
+    [88, 200],
+    [94, 470],
+    [52, 470],
+    [44, 200],
+  ]);
+  hullOf([
+    [258, 230],
+    [282, 280],
+    [286, 540],
+    [230, 540],
+    [232, 280],
+  ]);
+  for (let i = 0; i < 9; i++) {
+    const y = 210 + i * 34;
+    const gone = cut * 9 > i;
+    g.strokeStyle = gone ? '#ff4a2c' : '#7fb4cf';
+    g.globalAlpha = gone && !on ? 0.35 : 0.9;
+    g.lineWidth = 7;
+    for (const [a, b] of gone
+      ? [
+          [96, 142],
+          [178, 228],
+        ]
+      : [[96, 228]]) {
+      g.beginPath();
+      g.moveTo(a, y);
+      g.lineTo(b, y);
+      g.stroke();
+    }
   }
-}
-/** The air in the room as a bar that runs empty. */
-function gauge(g, share, on) {
-  const ink = share > 0.6 ? '#bfe8ff' : '#ff3b24';
-  g.fillStyle = '#060204';
-  g.fillRect(0, 0, 240, 840);
-  g.fillStyle = g.strokeStyle = ink;
-  g.textAlign = 'center';
-  g.font = `800 92px ${FACE}`;
-  g.fillText('AIR', 120, 104);
-  g.lineWidth = 9;
-  g.strokeRect(48, 142, 144, 500);
-  const n = 10;
-  for (let i = 0; i < n; i++) {
-    g.globalAlpha = (i + 0.5) / n < share ? 1 : 0.1;
-    g.fillRect(64, 626 - (i + 1) * 47, 112, 38);
+  if (cut > 0) {
+    g.globalAlpha = 0.95;
+    g.strokeStyle = '#ff4a2c';
+    g.lineWidth = 9;
+    g.beginPath();
+    g.moveTo(166, 196);
+    g.lineTo(152, 196 + 300 * cut);
+    g.stroke();
   }
-  g.globalAlpha = on ? 1 : 0.18;
-  g.font = `800 104px ${FACE}`;
-  g.fillText(`${Math.round(share * 100)}%`, 120, 770);
   g.globalAlpha = 1;
 }
-/** A lock, open or shut. */
+/** The state of the door. */
 function lock(g, shut, on) {
-  const ink = shut ? '#ff3b24' : '#bfe8ff';
-  g.fillStyle = '#060204';
-  g.fillRect(0, 0, 240, 840);
+  const ink = shut ? '#ff5a38' : '#9fd6f0';
+  g.fillStyle = '#04060a';
+  g.fillRect(0, 0, 320, 640);
   g.fillStyle = g.strokeStyle = ink;
-  g.globalAlpha = on ? 1 : 0.45;
-  g.lineWidth = 24;
+  g.globalAlpha = on ? 1 : 0.5;
+  g.lineWidth = 16;
   g.beginPath();
-  const y = shut ? 0 : -46;
-  g.moveTo(74, 372);
-  g.lineTo(74, 290 + y);
-  g.arc(120, 290 + y, 46, Math.PI, 0);
-  g.lineTo(166, shut ? 372 : 290);
+  const y = shut ? 0 : -34;
+  g.moveTo(122, 270);
+  g.lineTo(122, 206 + y);
+  g.arc(160, 206 + y, 38, Math.PI, 0);
+  g.lineTo(198, shut ? 270 : 210);
   g.stroke();
-  g.fillRect(44, 362, 152, 128);
-  g.globalAlpha = 1;
+  g.fillRect(100, 262, 120, 96);
+  g.globalAlpha = 0.9;
   g.textAlign = 'center';
-  g.font = `800 58px ${FACE}`;
-  g.fillText(shut ? 'SEALED' : 'OPEN', 120, 610);
+  g.font = `500 46px ${FACE}`;
+  g.fillText(shut ? 'Sealed' : 'Open', 160, 440);
+  g.globalAlpha = 0.45;
+  g.font = `400 32px ${FACE}`;
+  g.fillText('Crossing 5', 160, 500);
+  g.globalAlpha = 1;
 }
 
 export async function build(gfx, { base = './set/' } = {}) {
@@ -131,9 +198,9 @@ export async function build(gfx, { base = './set/' } = {}) {
   const k = look(gfx);
   const { u } = k;
   const files = await Promise.all(
-    ['hall', 'end', 'room', 'hull', 'loose'].map((f) => pieces(`${base}${f}.bin`, THREE)),
+    ['hall', 'end', 'room', 'before', 'loose'].map((f) => pieces(`${base}${f}.bin`, THREE)),
   );
-  const [hallway, end, room, hull, loose] = files;
+  const [hallway, end, room, before, loose] = files;
   const group = new THREE.Group();
   const show = (g, m, into = group) => {
     const mesh = new THREE.Mesh(g, m);
@@ -173,15 +240,14 @@ export async function build(gfx, { base = './set/' } = {}) {
   group.add(last);
   // The hallway goes on into its own haze.
   const cap = show(
-    new THREE.PlaneGeometry(360, 300).translate(0, 128, 0),
+    new THREE.PlaneGeometry(700, 520).translate(0, 205, 0),
     k.plain(u.haze, { side: THREE.DoubleSide }),
   );
 
-  // The displays beside the door, and the signs over the windows.
-  const air = drawn(THREE, 240, 840, gauge);
-  const key = drawn(THREE, 240, 840, lock);
-  const sign = drawn(THREE, 1040, 220, noAir);
-  sign.show('once');
+  // The displays beside the door, and the notice in its glass.
+  const map = drawn(THREE, 320, 640, plan);
+  const key = drawn(THREE, 320, 640, lock);
+  const words = drawn(THREE, 1440, 190, notice);
   const quad = (pts) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
@@ -191,137 +257,120 @@ export async function build(gfx, { base = './set/' } = {}) {
   };
   const both = { side: THREE.DoubleSide };
   // Seen from the hallway, +x is on the left.
-  for (const [map, s] of [
+  for (const [shown, s] of [
     [key.map, 1],
-    [air.map, -1],
+    [map.map, -1],
   ]) {
-    const m = 139.5 * s;
+    const m = 235.5 * s;
     const z = D - 4.6;
     const pts = [
-      [m + 11.5, 90, z],
-      [m - 11.5, 90, z],
-      [m - 11.5, 178, z],
-      [m + 11.5, 178, z],
+      [m + 16.5, 118, z],
+      [m - 16.5, 118, z],
+      [m - 16.5, 184, z],
+      [m + 16.5, 184, z],
     ];
-    show(quad(pts), k.screen(map, white.mul(1.7), both), last);
+    show(quad(pts), k.screen(shown, white.mul(1.25), both), last);
   }
-  const signOn = T.uniform(new THREE.Color(1, 0, 0));
-  const signs = k.screen(sign.map, signOn, both);
-  const plates = (z0, z1) => {
-    // `z0` looks down the hallway, `z1` the other way.
-    const g = new THREE.Group();
-    for (const [z, s] of [
-      [z0, 1],
-      [z1, -1],
-    ])
-      show(
-        quad([
-          [52 * s, 199, z],
-          [-52 * s, 199, z],
-          [-52 * s, 221, z],
-          [52 * s, 221, z],
-        ]),
-        signs,
-        g,
-      );
-    return g;
-  };
 
   // His door and hers, each with its glass.
   const his = new THREE.Group();
   const doorSkin = k.hall(most(end, 'door'), { end: true });
   show(of(end, 'door'), doorSkin, his);
   show(of(room, 'hisback'), k.room(most(room, 'hisback')), his);
-  his.add(plates(D + 1.2, D + 16.9));
   const pane = (z, breathes) => {
-    const g = new THREE.PlaneGeometry(112, 88);
-    g.translate(0, 150, 0);
-    const m = new THREE.Mesh(g, k.glass(56, 106, 194, breathes));
+    const g = new THREE.PlaneGeometry(184, 110);
+    g.translate(0, 155, 0);
+    const m = new THREE.Mesh(g, k.glass(92, 100, 210, breathes));
     m.position.z = z;
     m.renderOrder = 6;
     return m;
   };
   his.add(pane(D + 9, true));
+  const shine = T.uniform(new THREE.Color(1, 1, 1));
+  const inGlass = {
+    ...both,
+    ...{ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending },
+  };
+  const line = show(
+    quad([
+      [80, 188.5, D + 8.6],
+      [-80, 188.5, D + 8.6],
+      [-80, 209 - 0.4, D + 8.6],
+      [80, 209 - 0.4, D + 8.6],
+    ]),
+    k.screen(words.map, shine, inGlass),
+    his,
+  );
+  line.renderOrder = 7;
   const hers = new THREE.Group();
   show(of(room, 'herdoor'), k.room(most(room, 'herdoor')), hers);
-  hers.add(plates(FAR + THICK - 16.9, FAR + THICK - 1.2), pane(FAR + THICK - 9, false));
-  const roomSkin = k.room(most(room, 'room'));
-  // The door's face to the room takes the room's light.
+  hers.add(pane(FAR + THICK - 9, false));
   const chamber = new THREE.Group();
-  show(of(room, 'room'), roomSkin, chamber);
-  show(of(room, 'hers'), k.room(most(room, 'hers')), chamber);
-  show(of(room, 'room_lamp'), bright(u.roomLamp, 6), chamber);
-  show(of(room, 'room_red'), bright(u.red, 30), chamber);
-  show(of(room, 'room_her'), bright(u.her, 5), chamber);
+  for (const n of ['his', 'hers']) {
+    const skin = k.room(most(room, n));
+    for (const g of slices(of(room, n), TUNING.slices, THREE)) show(g, skin, chamber);
+  }
+  show(of(room, 'beyond'), k.room(most(room, 'beyond'), { home: true }), chamber);
+  show(of(room, 'room_lamp'), bright(T.vec3(1, 0.78, 0.5), 1.5), chamber);
+  show(of(room, 'room_red'), bright(u.red, 26), chamber);
+  show(of(room, 'room_her'), bright(u.her, 3), chamber);
   chamber.add(hers);
-  group.add(chamber, his);
-  const side = new THREE.Group();
-  show(of(hull, 'hull'), k.hull(most(hull, 'hull')), side);
-  show(of(hull, 'hull_ports'), k.plain(T.vec3(1.6, 2.2, 3)), side);
-  group.add(side);
-  // Over the empty lockers.
-  const suits = drawn(THREE, 640, 110, (g) => {
-    g.fillStyle = '#0a0d12';
-    g.fillRect(0, 0, 640, 110);
-    g.fillStyle = '#ffffff';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = `800 84px ${FACE}`;
-    g.fillText('SPACE SUITS', 320, 60);
-  });
-  suits.show('once');
-  const board = [
-    [211, 244, 190],
-    [211, 244, 330],
-    [211, 268, 330],
-    [211, 268, 190],
-  ];
-  show(quad(board), k.screen(suits.map, T.vec3(0.9, 0.97, 1.1), both), chamber);
+  // The bridge and the roof, until they are gone.
+  const whole = new THREE.Group();
+  show(of(before, 'before'), k.room(most(before, 'before'), { was: true }), whole);
+  show(of(before, 'before_lamp'), bright(u.roomLamp, 6), whole);
+  group.add(chamber, his, whole);
+  // The laser: three quads across one another, so that it is round from everywhere.
+  const on = T.uniform(0);
+  const { wide, reach, high, z: beamZ, lean } = TUNING.laser;
+  const shaft = show(new THREE.PlaneGeometry(wide * 2 * reach, high), k.beam(on, reach));
+  shaft.renderOrder = 4;
   const sky = k.heavens();
   group.add(sky);
 
   // Everything that is not bolted down.
   const skins = new Map();
-  const [hx, hy, hz] = TUNING.hole;
+  const [hx, hy, hz] = TUNING.middle;
   const flying = loose.head.things.map((d, i) => {
     if (!skins.has(d.mesh)) skins.set(d.mesh, k.loose(most(loose, d.mesh)));
     const mesh = show(of(loose, d.mesh), skins.get(d.mesh));
     const at = new THREE.Vector3(...d.at);
     const c = (n) => chance(i + 1, n) * 2 - 1;
-    const shard = d.kind === 'shard';
-    const aim = new THREE.Vector3(hx, hy + c(1) * TUNING.spread[1], hz + c(2) * TUNING.spread[2]);
-    if (shard) aim.copy(at);
-    const far = at.distanceTo(aim);
-    const out = new THREE.Vector3(
-      -1,
-      c(3) * 0.35 + (shard ? (at.y - hy) / 260 : 0.05),
-      c(4) * 0.4 + (shard ? (at.z - hz) / 320 : 0),
-    ).normalize();
-    const spin = new THREE.Vector3(c(5), c(6), c(7)).normalize();
-    const starts = shard ? 0 : 0.03 + far * 0.0007 + chance(i, 8) * 0.16;
-    const takes = shard ? 0 : (0.3 + far * 0.0009) / Math.sqrt(d.light);
-    const fast = shard ? 900 + 900 * chance(i, 9) : (2.1 * far) / Math.max(takes, 0.2);
+    const piece = ['chunk', 'splinter', 'beam', 'cloth'].includes(d.kind);
+    // The air goes where the roof was, and some of it down where the floor was.
+    const down = chance(i, 12) < 0.22 ? -1 : 1;
+    const out = new THREE.Vector3(-0.35 + c(3) * 0.55, down * (0.8 + 0.3 * c(4)), c(5) * 0.16);
+    const stays = chance(i, 13) < TUNING.stays;
     return {
-      ...{ mesh, at, aim, out, spin, starts, takes, shard, kind: d.kind },
-      fast: Math.min(1500, fast),
-      turns: (1.2 + 3 * chance(i, 10)) * (shard ? 1.6 : 1),
-      slow: TUNING.drift * (0.5 + chance(i, 11)),
+      ...{ mesh, at, piece, stays, kind: d.kind, out: out.normalize() },
+      spin: new THREE.Vector3(c(6), c(7), c(8)).normalize(),
+      starts: piece ? 0.02 + 0.1 * chance(i, 9) : 0.05 + 0.4 * chance(i, 9) * (2 / d.light),
+      gains: piece ? 0.12 : 0.5 / d.light,
+      fast: (piece ? 900 : 1250) * (0.5 + 0.8 * chance(i, 10)),
+      // How far it gets before nothing pulls at it any more.
+      stops: stays ? 420 + 1100 * chance(i, 14) : 90000,
+      turns: (0.8 + 2.6 * chance(i, 11)) * (piece ? 0.8 : 1),
+      slow: stays ? TUNING.drift * (0.3 + chance(i, 15)) : 0,
     };
   });
-  // One suit does not get far: it hangs outside the hole, turning, for the whole scene.
-  const hangs = flying.find((f) => f.kind === 'suit');
-  Object.assign(hangs, {
-    slow: 1.2,
-    stops: 440,
-    out: new THREE.Vector3(-258, 91, 352).normalize(),
-    turns: 1.1,
-  });
-  hangs.aim.set(hx, hy + 14, hz + 20);
 
-  const mist = k.puffs(150, false);
+  const mist = k.puffs(PUFFS, false);
   const dust = k.puffs(260, true);
   group.add(mist.mesh, dust.mesh);
-  const cable = strap(THREE, k, group);
+  const cloths = CLOTHS.map((c) => cloth(THREE, k, group, c));
+  // Hundreds of small scraps that hang in the hall and catch the sun.
+  const scrapKinds = Object.keys(loose.geometries).filter((n) => n.startsWith('chip_'));
+  const scraps = scrapKinds.map((n) => {
+    const m = new THREE.InstancedMesh(
+      of(loose, n),
+      k.loose(most(loose, n), { many: true }),
+      Math.round(TUNING.scraps / scrapKinds.length),
+    );
+    m.frustumCulled = false;
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    group.add(m);
+    return m;
+  });
 
   const o = new THREE.Object3D();
   const p = new THREE.Vector3();
@@ -331,65 +380,102 @@ export async function build(gfx, { base = './set/' } = {}) {
   function throwAll(t, eye) {
     const since = t - TUNING.breach;
     for (const f of flying) {
-      const s = since - f.starts;
-      const { mesh } = f;
-      mesh.position.copy(f.at);
-      let turned = 0;
-      if (s > 0) {
-        const share = f.takes ? clamp(s / f.takes) : 1;
-        mesh.position.lerp(f.aim, share ** 2.1);
-        // It lifts off the floor first.
-        mesh.position.y += Math.sin(Math.PI * share) * 26 * (f.shard ? 0 : 1);
-        const free = Math.max(0, s - f.takes);
-        const stops = f.stops ?? f.fast * 1.7;
-        const flown = stops * (1 - Math.exp((-free * f.fast) / stops)) + f.slow * free;
-        mesh.position.addScaledVector(f.out, flown);
-        turned = f.turns * (0.35 * share ** 2 + 1.6 * (1 - Math.exp(-free / 1.6)) + 0.1 * free);
-      }
-      // Nothing drifts through the camera.
-      mesh.visible = since < 6 || mesh.position.distanceTo(eye) > TUNING.clear;
-      mesh.quaternion.setFromAxisAngle(f.spin, turned);
+      const s = Math.max(0, since - f.starts);
+      const { mesh, gains } = f;
+      // It gathers speed, then it either flies off or is left behind, slowly turning.
+      const pushed = f.fast * (s - gains * (1 - Math.exp(-s / gains)));
+      const far = f.stops * (1 - Math.exp(-pushed / f.stops)) + f.slow * s;
+      mesh.position.copy(f.at).addScaledVector(f.out, far);
+      // The walls of the hall hold it in.
+      const z = (mesh.position.z - hz) / 430;
+      mesh.position.z =
+        hz +
+        430 *
+          (Math.abs(z) < 0.7
+            ? z
+            : Math.sign(z) * (0.7 + 0.3 * Math.tanh((Math.abs(z) - 0.7) / 0.3)));
+      mesh.quaternion.setFromAxisAngle(
+        f.spin,
+        f.turns * (1.7 * (1 - Math.exp(-s / 1.3)) + 0.07 * s),
+      );
+      mesh.visible =
+        (since > 0 || !f.piece) &&
+        far < 26000 &&
+        mesh.position.distanceTo(eye) > TUNING.clear * (f.piece ? 1.5 : 0.5);
     }
+    // The scraps burst out with the rest, and most stay.
+    const go = Math.max(0, since - 0.05);
+    scraps.forEach((m, k2) => {
+      m.visible = since > 0;
+      if (!m.visible) return;
+      for (let i = 0; i < m.count; i++) {
+        const c = (n) => chance(i + 900 + k2 * 400, n);
+        const near = i % 3 === 0;
+        const spread = 1 - Math.exp(-go * (0.8 + c(1)));
+        p.set(
+          (c(2) - 0.5) * (near ? 1700 : 7000) + (c(5) - 0.6) * 9 * go,
+          150 + (c(3) - 0.5) * (near ? 1100 : 3400) * spread + (c(6) - 0.4) * 9 * go,
+          190 + 1040 * c(4),
+        );
+        q.set(c(7) - 0.5, c(8) - 0.5, c(9) - 0.5).normalize();
+        o.position.copy(p);
+        o.quaternion.setFromAxisAngle(q, c(10) * 6 + go * (0.15 + 0.9 * c(11)) + 5 * spread);
+        const size = 0.25 + 2.4 * c(12) ** 5;
+        o.scale.setScalar(p.distanceTo(eye) < 130 ? 0 : size);
+        o.updateMatrix();
+        m.setMatrixAt(i, o.matrix);
+      }
+      m.instanceMatrix.needsUpdate = true;
+    });
   }
 
-  /** The air itself: white where it thins, rushing to the hole. */
+  /** Fire along the laser's way, then the air itself: white where it thins, rushing out. */
   function blow(t, eye) {
     const since = t - TUNING.breach;
-    const windy = since > 0 && since < 2.6;
+    const windy = since > -0.7 && since < 3;
     mist.mesh.visible = dust.mesh.visible = windy;
     if (windy) {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < PUFFS; i++) {
         const c = (n) => chance(i + 31, n);
-        const s = since - c(1) * (i < 26 ? 0.14 : 1.25);
-        const life = i < 26 ? 0.3 + 0.35 * c(2) : 0.55 + 0.45 * c(2);
+        const fire = i < 90;
+        const hall = !fire && i % 5 === 0;
+        const x = fire ? 2300 - 5200 * c(1) : (c(1) - 0.5) * 2600;
+        const s = fire ? since - x / TUNING.laser.speed - 0.12 * c(11) : since - 0.1 - c(11) * 1.3;
+        const life = fire ? 0.5 + 0.8 * c(2) : 0.8 + 0.7 * c(2);
         const share = s / life;
         if (share < 0 || share > 1) {
           mist.mesh.setMatrixAt(i, none);
           continue;
         }
-        // The first ones are the fire of the blast, which has nothing to burn a moment later.
-        const fire = i < 26;
-        p.set(-240 + 480 * c(3), 20 + 250 * c(4), i % 3 ? 90 + 480 * c(5) : -500 * c(5));
-        if (fire) p.set(hx + 30, hy + 160 * (c(4) - 0.5), hz + 220 * (c(5) - 0.5));
-        q.set(hx - 60, hy + 130 * (c(6) - 0.5), hz + 220 * (c(7) - 0.5));
-        const way = share ** 1.8;
-        p.lerp(q, fire ? way * 0.4 : way);
-        if (fire) p.x += 190 * Math.sin(Math.PI * Math.min(1, share * 1.4)) * c(8) - 420 * way;
-        else p.x -= Math.max(0, share - 0.75) * 1500;
+        const up = c(3) < 0.78 ? 1 : -1;
+        if (fire) {
+          const side = c(4) < 0.5 ? 110 + 160 * c(5) : 1290 - 160 * c(5);
+          p.set(x, -500 + 1500 * c(6), side);
+          p.x -= 500 * share * c(7);
+          p.y += up * 700 * share * share + 120 * share;
+          p.z += (hz - side) * 0.55 * share;
+        } else if (hall) {
+          p.set(-200 + 400 * c(4), 30 + 330 * c(5), -500 * c(6) + 1000 * share ** 1.6);
+        } else {
+          p.set(x, 80 + 260 * (c(4) - 0.5), 150 + 1100 * c(5));
+          p.x -= 900 * share ** 2 * c(6);
+          p.y += up * 1700 * share ** 2;
+        }
         o.position.copy(p);
         o.lookAt(eye);
         o.rotateZ(c(9) * 6 + share * 1.5);
-        o.scale.setScalar((fire ? 90 : 120) * (0.5 + c(10)) * (0.5 + share));
+        o.scale.setScalar((fire ? 170 : hall ? 120 : 260) * (0.5 + c(10)) * (0.55 + 1.3 * share));
         o.updateMatrix();
         mist.mesh.setMatrixAt(i, o.matrix);
-        const a = Math.sin(Math.PI * share) ** 0.8;
-        const heat = fire ? Math.max(0, 1 - share * 1.7) : 0;
+        const a = Math.sin(Math.PI * share ** 0.6) ** 0.9;
+        const heat = fire ? Math.max(0, 1 - share * 1.5) : 0;
+        const near = Math.min(1, Math.max(0, (p.distanceTo(eye) - 160) / 300));
         mist.tint.setXYZW(
           i,
-          0.4 + 6 * heat,
-          0.46 + 2.1 * heat,
-          0.54 + 0.35 * heat,
-          a * (fire ? 0.6 : 0.2),
+          0.3 + 8 * heat ** 2,
+          0.34 + 2.6 * heat ** 2,
+          0.4 + 0.45 * heat ** 2,
+          near * a * (fire ? 0.62 : 0.13),
         );
       }
       mist.mesh.instanceMatrix.needsUpdate = mist.tint.needsUpdate = true;
@@ -411,7 +497,7 @@ export async function build(gfx, { base = './set/' } = {}) {
         // The doors cut it off.
         const shut = smooth((TUNING.his[0] + TUNING.his[1] - t) / 0.12);
         const z = -1500 + 1500 * c(2) + 900 * share;
-        p.set(-110 + 220 * c(3), 12 + 225 * c(4), Math.min(z, 60));
+        p.set(-210 + 420 * c(3), 12 + 370 * c(4), Math.min(z, 60));
         q.copy(p).add({ x: 0, y: 0, z: 60 + 90 * c(5) });
         a = Math.sin(Math.PI * share) * 0.32 * shut * smooth(wind / 0.2);
         if (z > 60) a = 0;
@@ -493,30 +579,29 @@ export async function build(gfx, { base = './set/' } = {}) {
     u.strip.value.setRGB(1.0, 0.075, 0.045).multiplyScalar(1.1 * (0.62 + 0.38 * beat) * dip);
     u.lamp.value.setRGB(1, 0.87, 0.76).multiplyScalar(0.62 * dip);
     u.beacon.value.setRGB(1, 0.09, 0.035).multiplyScalar(1.5);
-    u.sky.value.setRGB(0.3, 0.48, 0.85).multiplyScalar(0.22);
     u.haze.value.setRGB(0.06, 0.009, 0.007).multiplyScalar(0.7 + 0.3 * beat);
     u.spin.value = (2 * Math.PI * t) / (every * 2);
     u.time.value = t;
     const down = 1 - fall(t, TUNING.his) / TUNING.raised;
-    const blink = 0.62 + 0.38 * (Math.sin((2 * Math.PI * t) / 0.925) > -0.2 ? 1 : 0);
-    signOn.value.setRGB(1, 0.075, 0.035).multiplyScalar(3.6 * blink);
-    u.sign.value.setRGB(1, 0.075, 0.035).multiplyScalar(2.2 * blink * smooth(down * 1.4 - 0.4));
-    // The room: its lamps die, and the sun comes in.
+    u.sign.value.setRGB(1, 0.32, 0.2).multiplyScalar(0.5);
+    // The hall: its lamps die, and the sun comes in.
     const lamps = !open
       ? 1
       : gone < 0.7
         ? (Math.sin(gone * 60) > 0.2 ? 0.7 : 0.08) * (1 - gone / 0.7)
         : 0;
-    u.roomLamp.value.setRGB(1, 0.98, 0.94).multiplyScalar(0.85 * lamps);
-    u.sun.value.setRGB(1, 0.94, 0.86).multiplyScalar(open ? 1.25 : 0);
-    u.red.value.setRGB(1, 0.06, 0.03).multiplyScalar(open ? 0.55 * (0.25 + 0.75 * beat) : 0);
-    u.her.value.setRGB(1, 0.86, 0.66).multiplyScalar(0.8);
+    u.roomLamp.value.setRGB(1, 0.96, 0.9).multiplyScalar(0.8 * lamps);
+    u.sun.value.setRGB(1, 0.94, 0.86).multiplyScalar(1.25 * smooth(gone / 0.35));
+    u.red.value.setRGB(1, 0.06, 0.03).multiplyScalar(open ? 0.55 * (0.3 + 0.7 * beat) : 0);
+    u.her.value.setRGB(1, 0.72, 0.43).multiplyScalar(2.6);
     u.open.value
       .setRGB(1, 0.98, 0.94)
       .multiplyScalar(0.75 * lamps * (1 - down))
       .addScalar(open ? 0.12 * (1 - down) : 0);
-    u.glass.value.setRGB(0.62, 0.74, 1).multiplyScalar(0.34 * down);
+    u.glass.value.setRGB(0.62, 0.74, 1).multiplyScalar(0.3 * down);
     u.scorch.value = open ? 1 : 0;
+    const [c0, c1] = TUNING.cools;
+    u.heat.value = open ? 0.55 * Math.exp(-gone / c0) + 0.45 * Math.exp(-gone / c1) : 0;
     k.lit.value
       .setRGB(1, 0.98, 0.94)
       .multiplyScalar(0.55 * lamps)
@@ -526,24 +611,40 @@ export async function build(gfx, { base = './set/' } = {}) {
     u.breath.value =
       t > 5.6 && t < 41 && eye.z < him.z ? 0.35 + 0.65 * Math.max(0, Math.sin(t * 2.1)) ** 2 : 0;
     u.him.value.copy(him);
-    if (open && gone < 1) {
-      u.burst.value.setRGB(1, 0.6, 0.3).multiplyScalar(10 * flash);
-      u.burstAt.value.set(hx + 60, hy, hz);
+    const { speed, from, till } = TUNING.laser;
+    const shines = t > from && t < till ? 1 : 0;
+    on.value = shines * (0.9 + 0.1 * Math.sin(t * 90));
+    shaft.visible = shines > 0;
+    const bx = speed * gone;
+    shaft.position.set(bx, 200, beamZ);
+    // It leans, and turns its flat side to the camera.
+    o.position.copy(shaft.position);
+    q.set(lean[0], 1, lean[1]).normalize();
+    p.copy(eye).sub(shaft.position);
+    p.addScaledVector(q, -p.dot(q)).normalize();
+    o.matrix.makeBasis(q.clone().cross(p), q, p);
+    shaft.quaternion.setFromRotationMatrix(o.matrix);
+    if (shines) {
+      u.burst.value.setRGB(1, 0.42, 0.2).multiplyScalar(26);
+      u.burstAt.value.set(bx, 300, beamZ);
     } else {
-      u.burst.value.setRGB(1, 0.55, 0.22).multiplyScalar(4.5 * bang);
-      u.burstAt.value.set(150, 175, play.blastZ);
+      u.burst.value.setRGB(1, 0.55, 0.22).multiplyScalar(4.5 * bang + 0 * flash);
+      u.burstAt.value.set(180, 210, play.blastZ);
     }
 
     his.position.y = fall(t, TUNING.his);
     hers.position.y = fall(t, TUNING.hers);
-    const left = open ? clamp(1 - gone / (TUNING.empty - TUNING.breach)) ** 1.5 : 1;
-    const on = Math.sin((2 * Math.PI * t) / 0.925) > -0.2;
-    const share = Math.round(left * 100) / 100;
-    air.show(`${share}${on || share > 0}`, share, on || share > 0);
-    key.show(`${down > 0.95}${on}`, down > 0.95, on);
+    const left = open ? clamp(1 - gone / (TUNING.empty - TUNING.breach)) ** 2.5 : 1;
+    const on2 = Math.sin((2 * Math.PI * t) / 1.85) > -0.5;
+    const kpa = Math.round(left * 1013) / 10;
+    words.show(`${kpa}${on2}${down > 0.95}`, kpa, down > 0.95, on2);
+    // Letters in glass are seen from his side, and faintly from behind.
+    shine.value.setScalar(eye.z < D ? 0.85 : 0.35);
+    const sliced = Math.round(clamp((gone + 0.4) / 1.6) * 9) / 9;
+    map.show(`${sliced}${on2}`, sliced, on2);
+    key.show(`${down > 0.95}${on2}`, down > 0.95, on2);
 
     // The hallway follows the camera.
-    const inside = Math.abs(eye.x) < 180 && eye.z < D + 10;
     const top = D - LOOK.bay;
     const nearest = Math.round((eye.z + SPAN / 2 - top) / SPAN);
     stretches.forEach((g, i) => {
@@ -554,74 +655,97 @@ export async function build(gfx, { base = './set/' } = {}) {
     const reach = (TUNING.repeats - 1.5) * SPAN;
     last.visible = eye.z > -reach || way < 0;
     cap.position.z = eye.z + way * reach;
-    cap.visible = cap.position.z < top && Math.abs(eye.x) < 700;
-    side.visible = !inside && eye.x < -255;
+    cap.visible = cap.position.z < top;
+    whole.visible = gone < 0.03;
     chamber.visible = his.visible = eye.z > -reach;
     sky.position.copy(eye);
     throwAll(t, eye);
     blow(t, eye);
-    cable.play(t, open ? gone : 0);
+    for (const c of cloths) c.play(t, Math.max(0, gone));
   }
   play.blastZ = -1900;
 
   return { group, play, shake, look: k };
 }
 
-/** A strap on the lockers that points at the hole once the air has pulled it, and then hangs there without weight. */
-function strap(THREE, k, group) {
-  const parts = 26;
-  const g = new THREE.BufferGeometry();
-  const at = new Float32Array(parts * 2 * 3);
-  g.setAttribute('position', new THREE.BufferAttribute(at, 3).setUsage(THREE.DynamicDrawUsage));
-  const index = [];
-  for (let i = 0; i < parts - 1; i++)
-    index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-  g.setIndex(index);
-  const { T } = { T: k.T };
-  const m = k.plain(
-    k.u.sun
-      .mul(T.vec3(0.5, 0.13, 0.02))
-      .add(k.u.roomLamp.mul(T.vec3(0.4, 0.1, 0.02)))
-      .add(k.u.red.mul(0.02)),
-    {
-      side: THREE.DoubleSide,
-    },
-  );
-  const mesh = new THREE.Mesh(g, m);
+/**
+ * Pieces of cloth that are caught by one edge. Before the laser they hang; then the air pulls them out, and without
+ * weight they sway there for good. `at` is where they are caught, `flies` where they point, `wide` and `long` in cm.
+ */
+const CLOTHS = [
+  { at: [205, 330, 104], flies: [-0.86, 0.02, 0.42], wide: 15, long: 330, ink: [0.5, 0.13, 0.02] },
+  { at: [-246, 312, 112], flies: [-0.5, 0.7, 0.45], wide: 34, long: 260, ink: [0.3, 0.32, 0.34] },
+  {
+    at: [470, 760, 1240],
+    flies: [-0.62, -0.35, -0.6],
+    wide: 190,
+    long: 520,
+    ink: [0.42, 0.11, 0.02],
+  },
+  {
+    at: [-620, 380, 1230],
+    flies: [-0.7, 0.5, -0.45],
+    wide: 120,
+    long: 400,
+    ink: [0.33, 0.35, 0.37],
+  },
+  {
+    at: [-760, 900, 190],
+    flies: [-0.55, 0.35, 0.7],
+    wide: 170,
+    long: 560,
+    ink: [0.05, 0.075, 0.13],
+  },
+];
+function cloth(THREE, k, group, { at, flies, wide, long, ink }) {
+  const [na, nb] = [Math.max(3, Math.round(wide / 12)), 34];
+  const g = new THREE.PlaneGeometry(1, 1, na, nb);
+  const pos = g.attributes.position.setUsage(THREE.DynamicDrawUsage);
+  const mesh = new THREE.Mesh(g, k.fabric(ink));
   mesh.frustumCulled = false;
   group.add(mesh);
+  const way = new THREE.Vector3(...flies).normalize();
+  const side = new THREE.Vector3(1, 0, 0);
+  const out = way
+    .clone()
+    .cross(new THREE.Vector3(0, 1, 0))
+    .normalize();
+  const lift = out.clone().cross(way);
+  const q = at[0] * 0.37 + at[1];
   return {
     play(t, gone) {
-      const pull = smooth(gone / 0.4);
-      for (let i = 0; i < parts; i++) {
-        const s = i / (parts - 1);
-        // Before: it hangs. After: it floats out towards the hole and sways.
-        const hang = [214, 208 - 150 * s, 212 + 5 * Math.sin(s * 9)];
-        const sway = Math.sin(t * 0.55 + s * 4) * 15 * s + Math.sin(t * 0.83 + s * 7) * 6 * s;
-        const wild =
-          Math.sin(t * 31 + s * 9) * 16 * s * Math.exp(-Math.max(0, gone - 0.4) / 0.6) * pull;
-        const flies = [
-          214 - 185 * s ** 0.92,
-          208 - 34 * s + sway + wild,
-          212 + 74 * s + sway * 0.6 - wild,
-        ];
-        for (const [e, d] of [
-          [0, -2.2],
-          [1, 2.2],
-        ]) {
-          const twist = s * 5 + t * 0.12 * pull;
-          at.set(
-            [0, 1, 2].map(
-              (n) =>
-                hang[n] +
-                (flies[n] - hang[n]) * pull +
-                d * [0, Math.cos(twist), Math.sin(twist)][n],
-            ),
-            (i * 2 + e) * 3,
-          );
+      const pull = smooth(gone / 0.5);
+      const wild = pull * Math.exp(-Math.max(0, gone - 0.3) / 0.9);
+      for (let i = 0; i <= nb; i++) {
+        const s = i / nb;
+        // Along the cloth: big slow waves, and a hard flutter while the air rushes.
+        const w1 = Math.sin(t * 0.42 - s * 4.2 + q) * 0.13 * s;
+        const w2 = Math.sin(t * 0.71 - s * 7.5 + q * 2) * 0.05 * s;
+        const w3 = Math.sin(t * 34 - s * 17 + q) * 0.05 * s * wild;
+        const twist = (s * 1.9 * Math.sin(q) + Math.sin(t * 0.23 + q) * 0.7 * s) * pull;
+        for (let j = 0; j <= na; j++) {
+          const a = j / na - 0.5;
+          const x = a * wide * (1 - 0.35 * s * Math.sin(q * 3) ** 2);
+          const fold =
+            Math.sin(a * 9 + s * 5 + q + t * 0.3) * wide * 0.07 * (0.3 + s) +
+            Math.sin(a * 21 - s * 13 + t * 0.5) * wide * 0.018;
+          const n = (i * (na + 1) + j) * 3;
+          // The torn end is not straight.
+          const e = long * (s + (i === nb ? 0.05 * Math.sin(j * 5.1 + q) : 0));
+          for (let c = 0; c < 3; c++) {
+            const [sd, ot, lf, wy] = [side, out, lift, way].map((v) => v.getComponent(c));
+            const hang = at[c] + (c === 0 ? x : 0) - (c === 1 ? e : 0) + (c === 2 ? fold : 0);
+            const fly =
+              at[c] +
+              wy * e +
+              ot * (long * (w1 + w3) + fold * Math.cos(twist) + x * Math.sin(twist)) +
+              lf * (long * (w2 + w3 * 0.6) + x * Math.cos(twist) * 0.9 - fold * Math.sin(twist)) +
+              sd * x * 0.05;
+            pos.array[n + c] = hang + (fly - hang) * pull;
+          }
         }
       }
-      g.attributes.position.needsUpdate = true;
+      pos.needsUpdate = true;
     },
   };
 }

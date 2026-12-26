@@ -21,6 +21,18 @@ PAINTS = {
     "torn": ((0.105, 0.10, 0.098), 0.36, 0.85),
     "burnt": ((0.012, 0.010, 0.010), 0.80, 0.10),
     "hull": ((0.27, 0.29, 0.32), 0.42, 0.55),
+    "foil": ((0.55, 0.36, 0.12), 0.30, 0.90),
+    "lagging": ((0.36, 0.34, 0.30), 0.90, 0.00),
+    "paper": ((0.62, 0.60, 0.55), 0.85, 0.00),
+    "linen": ((0.40, 0.42, 0.44), 0.95, 0.00),
+    "navy": ((0.030, 0.045, 0.085), 0.95, 0.00),
+    "soil": ((0.045, 0.028, 0.018), 0.95, 0.00),
+    "leather": ((0.10, 0.050, 0.026), 0.50, 0.00),
+    "screen": ((0.008, 0.010, 0.014), 0.12, 0.00),
+    # What the laser melted: it glows as long as it is hot. Below 0 the last number marks a light.
+    "molten": ((1.0, 0.45, 0.16), 0.50, -1.0),
+    # A lamp or a lit window among the floors.
+    "lit": ((0.95, 0.80, 0.58), 0.50, -0.5),
 }
 
 
@@ -126,7 +138,7 @@ def turn(axis, angle):
 
 
 # The hallway's cross-section: six-sided.
-FLOOR, WAIST, WAIST_Y, TOP, TOP_Y = 120.0, 172.0, 108.0, 98.0, 255.0
+FLOOR, WAIST, WAIST_Y, TOP, TOP_Y = 235.0, 292.0, 150.0, 200.0, 410.0
 
 
 def on(wall, side, s, z):
