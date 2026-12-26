@@ -9,7 +9,16 @@ const TUNING = {
   grey: '#2c2b31',
   pipe: '#54535a',
   orange: '#f07a12',
-  collar: { foot: 146.7, high: 6.5, gap: [0.05, 0.42], off: [1.15, 1.25], thick: 0.28, cord: 0.3 },
+  /** `flare`: how far the foot stands out at the front and at the sides (cm). `drop`: how much lower the foot is in front.
+   *  `dip`: how much less high it is there, and how suddenly. `smooth`: how often the neck's outline is evened out.
+   *  `edge`, `sole`: lines to cut it to in place of all that, and `belly`: how far it is bowed out between them.
+   *  `shine`: how much light glances off the cloth.
+   *  `follow`: 0 when only the neck's foot moves it, 1 when its top goes with the neck beside it.
+   */
+  collar: {
+    ...{ foot: 146.7, high: 6.5, gap: [0.05, 0.42], off: [1.15, 1.25], thick: 0.28, cord: 0.3 },
+    ...{ flare: [1.3, 1.3], drop: 2.1, dip: [1.6, 1], smooth: 0, follow: 0, belly: 0, shine: 1 },
+  },
 };
 
 function badge(THREE) {
@@ -49,7 +58,10 @@ function badge(THREE) {
   return t;
 }
 
-/** `shades` changes some of the colours, by their names above. */
+/**
+ * `shades` changes some of the colours, by their names above. With `patch` the sage lies only on the shoulders, with round corners and
+ * two rows of stitches: { inner, low, slope (cm), round, stitch, sleeve (a colour), seam (cm along the arm) }.
+ */
 export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
   const {
     abs,
@@ -147,7 +159,13 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
     const yoke = float(133.5).sub(ax.sub(7).max(0).mul(0.3)).sub(y);
     const yokeIn = max(yoke, float(6.4).sub(ax));
     const strip = s.mul(0.032).add(-0.1).sub(outer).mul(5);
-    const sageD = mix(yokeIn, strip, arm);
+    const K = C.patch;
+    const cut = () => {
+      const down = float(K.low).sub(ax.sub(K.inner).max(0).mul(K.slope)).sub(y);
+      const q = vec2(float(K.inner).sub(ax), down).add(K.round);
+      return q.max(0).length().add(q.x.max(q.y).min(0)).sub(K.round);
+    };
+    const sageD = (K ? mix(cut(), float(-9), arm) : mix(yokeIn, strip, arm)).toVar();
     const sage = inside(sageD);
     const side = max(
       float(11)
@@ -185,14 +203,32 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
     c = mix(c, col(C.grey).mul(rib.mul(0.5).add(0.62)), ribbed);
     c = mix(c, col(C.grey), inside(float(27).sub(s)).mul(arm));
     c = mix(c, col(C.sage), sage);
-    c = mix(c, col(C.pipe), inside(abs(sageD).sub(0.16)).mul(0.9));
+    let rows = float(0);
+    if (K) {
+      const along = s.sub(K.seam);
+      c = mix(c, col(K.sleeve), inside(along.negate()).mul(sage));
+      const [edge, sleeve] = [sageD.negate(), abs(along)];
+      const thread = sin(p.x.add(p.y).add(p.z).mul(26)).mul(0.5).add(0.5).mul(0.6).add(0.4);
+      for (const at of K.stitch)
+        rows = rows.add(
+          line(edge.sub(at), 0.035)
+            .add(line(sleeve.sub(at), 0.035))
+            .mul(thread),
+        );
+      rows = rows
+        .mul(sage)
+        .mul(smoothstep(0.2, 0.06, px))
+        .min(1);
+      const joint = line(sageD, 0.07).add(line(along, 0.07).mul(sage));
+      c = c.mul(joint.min(1).mul(0.6).oneMinus()).mul(rows.mul(0.4).oneMinus());
+    } else c = mix(c, col(C.pipe), inside(abs(sageD).sub(0.16)).mul(0.9));
     c = mix(c, col(C.navy).mul(0.45), line(side, 0.12).mul(arm.oneMinus()));
-    c = mix(c, col(C.pipe), inside(flap).mul(front));
+    if (!K) c = mix(c, col(C.pipe), inside(flap).mul(front));
     c = mix(c, col(C.grey).mul(0.5), inside(band));
     c = mix(c, col(C.navy).mul(0.8), inside(cuffD).mul(arm));
     c = mix(c, col(C.orange), inside(cuffLine).mul(arm));
     c = mix(c, col(C.navy).mul(0.9), inside(neck.sub(2.2)));
-    c = mix(c, col(C.orange), inside(tabs).mul(front));
+    if (!K) c = mix(c, col(C.orange), inside(tabs).mul(front));
     const e = p.xy.sub(vec2(10.2, 127.2)).div(7).add(0.5);
     const b = texture(sign, e).level(0);
     const on = b.a
@@ -209,7 +245,12 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
       .mul(ribbed)
       .mul(0.1)
       .add(raised(sageD, 0.12).mul(0.06))
-      .add(raised(flap, 0.12).mul(front).mul(0.09))
+      .sub(rows.mul(0.04))
+      .add(
+        raised(flap, 0.12)
+          .mul(front)
+          .mul(K ? 0 : 0.09),
+      )
       .add(raised(band, 0.12).mul(0.08))
       .add(raised(cuffD, 0.12).mul(arm).mul(0.07))
       .add(on.mul(0.09))
@@ -217,7 +258,11 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
     return {
       color: c,
       bump: bump.mul(smoothstep(0.35, 0.08, px)),
-      shine: on.mul(0.8).add(inside(tabs).mul(front).mul(0.5)),
+      shine: on.mul(0.8).add(
+        inside(tabs)
+          .mul(front)
+          .mul(K ? 0 : 0.5),
+      ),
     };
   }
 
@@ -250,7 +295,7 @@ export function uniform({ THREE, T, skinNode, TOP, BOTTOM }, shades = {}) {
 
 /** The standing collar. Returns its meshes, to take away before another neck gets one. It is cut to this neck and held by the bones at the neck's foot, so the head turns inside it. */
 export function collar(human, { THREE, skinNode }, shades = {}) {
-  const K = TUNING.collar;
+  const K = { ...TUNING.collar, ...shades.collar };
   const { base } = human.head;
   const { si, sw } = human.headPart.mesh.geometry.attributes;
   const neck = [];
@@ -274,23 +319,42 @@ export function collar(human, { THREE, skinNode }, shades = {}) {
     }
     return all ? sum / all : 6;
   });
+  for (let n = 0; n < K.smooth; n++) {
+    const old = ring.slice();
+    for (let i = 0; i < 72; i++)
+      ring[i] = (old[(i + 71) % 72] + 2 * old[i] + old[(i + 1) % 72]) / 4;
+  }
   const radius = (t) => {
     const k = ((((t / (Math.PI * 2)) % 1) + 1) % 1) * 72;
     const i = Math.floor(k);
     return ring[i % 72] + (ring[(i + 1) % 72] - ring[i % 72]) * (k - i);
   };
+  // Or cut to a given line: the points of its edge and of its foot on one side, from the front to the back.
+  const line = (list) => new THREE.CatmullRomCurve3(list.map((v) => new THREE.Vector3(...v)));
+  const cut = K.edge && [line(K.sole), line(K.edge)];
   const at = (t, h, out = 0) => {
+    if (cut) {
+      const s = Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) / Math.PI;
+      const [a, b] = cut.map((c) => c.getPoint(s));
+      const p = a.lerp(b, h);
+      const away = new THREE.Vector3(p.x, 0, p.z - mid).normalize();
+      p.addScaledVector(away, out + K.belly * 4 * h * (1 - h));
+      if (Math.sin(t) < 0) p.x *= -1;
+      return p;
+    }
     const front = Math.cos(t);
-    const r = radius(t) + K.off[0] + (K.off[1] - K.off[0]) * h + 1.3 * (1 - h) ** 3 + out;
+    const dip = K.dip[0] * Math.sign(front) * Math.abs(front) ** K.dip[1];
+    const flare = K.flare[1] + (K.flare[0] - K.flare[1]) * Math.max(0, front);
+    const r = radius(t) + K.off[0] + (K.off[1] - K.off[0]) * h + flare * (1 - h) ** 3 + out;
     return new THREE.Vector3(
       r * Math.sin(t),
-      K.foot - 2.1 * front - 0.6 + h * (K.high - 1.6 * front),
+      K.foot - K.drop * front - 0.6 + h * (K.high - dip),
       mid + r * front - 0.5 * h,
     );
   };
-  const gap = (h) => K.gap[0] + (K.gap[1] - K.gap[0]) * h ** 1.5;
+  const gap = (h) => (cut ? 0.002 : K.gap[0] + (K.gap[1] - K.gap[0]) * h ** 1.5);
   const hold = (points) => {
-    const foot = neck.filter((v) => v[1] < 150);
+    const foot = neck.filter((v) => v[1] < 150 + 4 * K.follow);
     const [I, W] = [
       new Uint16Array((points.length / 3) * 4),
       new Float32Array((points.length / 3) * 4),
@@ -298,7 +362,10 @@ export function collar(human, { THREE, skinNode }, shades = {}) {
     for (let p = 0; p < points.length / 3; p++) {
       const sums = new Map();
       for (const v of foot) {
-        const e = Math.exp(-((v[0] - points[p * 3]) ** 2 + (v[2] - points[p * 3 + 2]) ** 2) / 8);
+        const e = Math.exp(
+          -((v[0] - points[p * 3]) ** 2 + (v[2] - points[p * 3 + 2]) ** 2) / 8 -
+            (K.follow * (v[1] - points[p * 3 + 1]) ** 2) / 6,
+        );
         for (let c = 0; c < 4; c++)
           sums.set(
             si.getComponent(v[3], c),
@@ -314,12 +381,15 @@ export function collar(human, { THREE, skinNode }, shades = {}) {
     }
     return [new THREE.BufferAttribute(I, 4), new THREE.BufferAttribute(W, 4)];
   };
-  const mesh = (g, color, roughness) => {
+  const mesh = (g, color, roughness, specularIntensity = 1) => {
     const [i, w] = hold(g.attributes.position.array);
     g.setAttribute('si', i);
     g.setAttribute('sw', w);
     g.deleteAttribute('uv');
-    const m = new THREE.MeshPhysicalNodeMaterial({ color, roughness, side: THREE.DoubleSide });
+    const m = new THREE.MeshPhysicalNodeMaterial({
+      ...{ color, roughness, specularIntensity },
+      side: THREE.DoubleSide,
+    });
     m.positionNode = skinNode(human.bones);
     const o = new THREE.Mesh(g, m);
     o.castShadow = o.receiveShadow = true;
@@ -349,7 +419,7 @@ export function collar(human, { THREE, skinNode }, shades = {}) {
   for (let j = 8; j >= 0; j--) edge.push(at(-gap(j / 8), j / 8));
   const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 260, K.cord, 10);
   return [
-    mesh(cloth, shades.navy ?? TUNING.navy, 0.7),
+    mesh(cloth, shades.navy ?? TUNING.navy, 0.7, K.shine),
     mesh(cord, shades.orange ?? TUNING.orange, 0.5),
   ];
 }

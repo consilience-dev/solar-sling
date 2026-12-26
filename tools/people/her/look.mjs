@@ -17,6 +17,7 @@ const { values: args, positionals } = parseArgs({
   options: {
     out: { type: 'string', default: 'out/people/her' },
     query: { type: 'string', default: '' },
+    drawn: { type: 'string', default: '/mnt/project-files/people-her/portrait' },
     lab: { type: 'string', default: join(ROOT, '../ndr3svt/humanlab') },
   },
 });
@@ -29,6 +30,7 @@ const PAGE = `<!DOCTYPE html><script type="importmap">${JSON.stringify({
   imports: { ...MAP, 'three/tsl': '/three/three.tsl.js' },
 })}</script><canvas></canvas><script type="module" src="/her/look.js"></script>`;
 const DIRS = [
+  ['/drawn/', resolve(args.drawn)],
   ['/faces/js/', join(resolve(args.lab), 'site/js')],
   ['/faces/data/', join(resolve(args.lab), 'site/data')],
   ['/faces/', join(HERE, '../faces')],

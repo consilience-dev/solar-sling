@@ -164,8 +164,9 @@ export function raised(T, n, xy, h) {
  * In a look 1 is as photographed: `tone` (how brown, as Human Lab counts it), `colour` (how uneven), `beard`, `lips` (0.3 is usual),
  * `pores`,
  * `shine`, and `under`, what the light keeps of red, green and blue.
+ * mark(i) gives point i of the head a number of its own, for paint on top. set.at has it as `mark`, with the place on the face.
  */
-export async function real(human, { THREE, T }) {
+export async function real(human, { THREE, T }, mark) {
   const load = async (name, colour) => {
     const t = await new THREE.TextureLoader().loadAsync(TUNING.folder + name);
     t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -192,15 +193,18 @@ export async function real(human, { THREE, T }) {
   for (let i = 0; i < human.head.n; i++) index.set(key(rest, i), i);
   const rp = geo.attributes.rp.array;
   // Both share one buffer, because a graphics card takes eight of them and Human Lab's head already uses eight.
-  const both = new Float32Array(rp.length * 2);
+  const wide = mark ? 7 : 6;
+  const both = new Float32Array((rp.length / 3) * wide);
   for (let i = 0; i < rp.length / 3; i++) {
-    both.set(rp.subarray(i * 3, i * 3 + 3), i * 6);
+    both.set(rp.subarray(i * 3, i * 3 + 3), i * wide);
     const k = index.get(key(rp, i));
-    if (k !== undefined) both.set(fit.subarray(k * 3, k * 3 + 3), i * 6 + 3);
+    if (k === undefined) continue;
+    both.set(fit.subarray(k * 3, k * 3 + 3), i * wide + 3);
+    if (mark) both[i * wide + 6] = mark(k);
   }
-  const buffer = new THREE.InterleavedBuffer(both, 6);
+  const buffer = new THREE.InterleavedBuffer(both, wide);
   geo.setAttribute('rp', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
-  geo.setAttribute('scan', new THREE.InterleavedBufferAttribute(buffer, 3, 3));
+  geo.setAttribute('scan', new THREE.InterleavedBufferAttribute(buffer, wide - 3, 3));
 
   const [melanin, colour, beard, pores, gloss, pink] = Array.from({ length: 6 }, () =>
     T.uniform(1),
@@ -208,7 +212,7 @@ export async function real(human, { THREE, T }) {
   const tint = T.uniform(new THREE.Vector3(1, 1, 1));
   const c3 = (c) => T.vec3(...c);
   const mat = human.headPart.mesh.material;
-  const at = T.attribute('scan', 'vec3').toVarying();
+  const at = T.attribute('scan', mark ? 'vec4' : 'vec3').toVarying();
   const xy = T.vec2(at.x, at.y.oneMinus());
   const p = T.attribute('rp', 'vec3').toVarying();
   const fld = T.attribute('fld', 'vec4').toVarying();
@@ -331,5 +335,6 @@ export async function real(human, { THREE, T }) {
   // The shape of his lips, for aging().
   const lips = await fetch(`${TUNING.folder}lips.bin`);
   set.mouth = lips.ok ? new Float32Array(await lips.arrayBuffer()) : null;
+  set.at = { p, fld, mark: at.w };
   return set;
 }

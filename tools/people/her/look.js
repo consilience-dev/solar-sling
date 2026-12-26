@@ -14,8 +14,10 @@ const TUNING = {
   focus: 30,
   centre: [0, 158, 6],
 };
+const BONES = ['neck', 'head'].flatMap((b) => ['twist', 'bend', 'lean'].map((k) => `${b}_${k}`));
+BONES.push('spine_bend0', 'spine_bend1');
 const q = new URLSearchParams(location.search);
-const { THREE } = gfx;
+const { THREE, LIGHTS } = gfx;
 
 async function start() {
   const canvas = document.querySelector('canvas');
@@ -25,19 +27,22 @@ async function start() {
     skin: !q.has('plain'),
     hair: !q.has('bald'),
     shape: !q.has('average'),
+    drawn: q.has('drawn') ? '/drawn/skin.png' : undefined,
   });
   const { human, stage } = lab;
+  // For painting the skin: without the hairs that would hide it.
+  if (q.has('bare')) for (const o of [human.faceHair.br, human.faceHair.la]) o.mesh.visible = false;
   const m = human.motion;
   m.ground = () => 0;
   m.bounds = () => {};
   human.face.auto = false;
-  const pose = { head_twist: 0, head_bend: 0, head_lean: 0 };
+  const pose = Object.fromEntries(BONES.map((k) => [k, 0]));
   EMOTIONS.neutral.posture = pose;
   const step = (n, dt = TUNING.tick) => {
     for (let i = 0; i < n; i++) lab.step(dt);
   };
   step(TUNING.warm);
-  /** tears: how full the eyes are, and how far a tear has run on her right and left. view: [yaw, pitch, distance, height, fov, roll]. head: { twist, bend, lean }. */
+  /** tears: how full the eyes are, and how far a tear has run on her right and left. view: [yaw, pitch, distance, height, fov, roll]. head: how far the bones in BONES are bent (radians). light: a name, or the light itself. */
   const shot = ({
     view,
     cam,
@@ -48,13 +53,18 @@ async function start() {
     head = {},
     look,
     tears,
+    clay,
     steps = 24,
   }) => {
     const [yaw, pitch, d, y = 160, fov = 22, roll = 0] = view;
-    if (light && stage.lightName !== light) stage.light(light);
+    if (light?.key) {
+      LIGHTS.own = light;
+      stage.light('own');
+    } else if (light && stage.lightName !== light) stage.light(light);
+    stage.clay.value = clay ? 1 : 0;
     lab.tears.set(...(tears ?? [0, 0, 0]));
     human.face.user.set(expand(expr));
-    for (const k in pose) pose[k] = head[k.slice(5)] ?? 0;
+    for (const k in pose) pose[k] = head[k] ?? 0;
     stage.resize(...size, scale);
     const c = stage.camera;
     // The camera of a fitted picture: how the resting head stands before it, and how long its lens is (picture widths).
@@ -110,7 +120,7 @@ async function start() {
   /** The resting head, for groom.py. */
   const head = () => {
     const { d, base, nrm } = human.head;
-    const list = { base, nrm, face: d.face, vmap: d.vmap, fld: d.fld };
+    const list = { base, nrm, face: d.face, vmap: d.vmap, fld: d.fld, uv: d.uv };
     return Object.fromEntries(Object.entries(list).map(([k, v]) => [k, Array.from(v)]));
   };
   window.her = { head, lab, human, stage, step, shot, THREE };

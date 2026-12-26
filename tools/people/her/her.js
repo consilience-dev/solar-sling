@@ -1,4 +1,4 @@
-/** Her: the partner of the man in faces/. Made on the same body and skin, with a head bent to PG's drawing of her. */
+/** Her: the partner of the man in faces/. Made on the same body and skin, with a head bent to the drawing of her. */
 import { brows } from '../faces/brows.js';
 import { eyes } from '../faces/eyes.js';
 import { DEFAULT } from '../faces/js/recipe.js';
@@ -6,16 +6,18 @@ import { mouth } from '../faces/mouth.js';
 import { real } from '../faces/real.js';
 import { tears } from '../faces/tears.js';
 import { collar, uniform, WORN } from '../faces/uniform.js';
+import { lidMark, TUNING as PAINT, paint, portrait } from './paint.js';
 
 const TUNING = {
   /** shape.bin holds this many steps for 1 cm. */
   fine: 4000,
   /** A strand whose tip is in front of this and below that hangs free (cm). */
   free: [2, 159],
-  /** The skin code keeps a man's lips dark. */
-  lips: 1.3,
+  /** Hairs in both brows, and how deep her skin folds when she moves it (a grown man's is 1). */
+  brows: 5200,
+  folds: 0.4,
 };
-/** The light in PG's drawing: a dim room, soft warm light on her face, and cold light from behind on both sides. */
+/** The light in the drawing: a dim room, soft warm light on her face, and cold light from behind on both sides. */
 const WINDOW = {
   key: [[110, 190, 230], 1.7, '#f6eeea'],
   rim: [[-210, 150, -120], 13, '#9dbcff'],
@@ -34,31 +36,31 @@ const LOOK = {
   coef: {
     0: -1.25,
     1: 0.75,
-    20: -1.851,
-    21: 0.368,
-    22: -1.61,
-    23: 0.236,
-    24: -1.306,
-    25: -0.999,
-    26: 0.91,
-    27: -0.174,
-    28: -0.392,
-    29: 0.591,
-    30: -0.524,
-    31: 1.56,
-    32: 1.114,
-    33: 0.215,
-    34: -0.504,
-    35: 0.186,
-    36: -0.353,
-    37: 0.106,
-    38: 1.233,
-    39: -0.692,
+    20: -2.4,
+    21: 0.3,
+    22: -0.206,
+    23: 0.223,
+    24: 0.054,
+    25: 0.303,
+    26: -0.247,
+    27: 0.454,
+    28: 0.012,
+    29: 0.997,
+    30: 0.929,
+    31: 0.878,
+    32: 0.83,
+    33: -0.124,
+    34: -0.451,
+    35: 1.604,
+    36: -0.118,
+    37: 0.427,
+    38: -0.473,
+    39: -0.219,
   },
-  scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -0.3 },
+  scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -1 },
   asym: 0.6,
-  eyes: { color: '#3b4c36', inner: '#5f5633', pupil: 0.34, ring: 0.8, red: 0.3 },
-  hair: { style: 'bald', color: '#140d0a', brows: 1, lashes: 1.35 },
+  eyes: { color: '#38211a', inner: '#57382a', pupil: 0.38, ring: 1, red: 0.2 },
+  hair: { style: 'bald', color: '#120c0a', brows: 1, lashes: 1.5 },
   skin: {
     tone: 3.1,
     redness: 1,
@@ -70,11 +72,68 @@ const LOOK = {
     lips: 0.5,
     sun: 0.2,
   },
-  surface: { tone: 3.1, beard: 0, lips: 0.24, pores: 0.6, shine: 0.7, colour: 0.8, soft: 0.6 },
-  brows: { thick: 1.18, dense: 1, arch: 0.05, messy: 0.15, up: -0.2, wide: 1.45 },
-  uniform: { sage: '#565c60', orange: '#dd7d1e' },
-  gaze: { lids: 0, size: 0.4 },
-  locks: { colour: ['#38241a', '#5e3f2a'], bright: [0.7, 1.35] },
+  surface: {
+    tone: 2.5,
+    beard: 0,
+    lips: 0.24,
+    pores: 0.9,
+    shine: 0.25,
+    colour: 0.45,
+    soft: 1,
+    under: [0.8, 0.77, 0.84],
+  },
+  brows: {
+    ...{ thick: 0.92, dense: 0.42, arch: 0, messy: 0.1, up: -0.04, wide: 1.1, line: PAINT.brow },
+    sides: [
+      { thick: 1, arch: 0, up: 0, tail: 1, seed: 3 },
+      { thick: 0.97, arch: 0.05, up: 0.03, tail: 1, seed: 8 },
+    ],
+  },
+  uniform: {
+    ...{ sage: '#6b6a60', orange: '#c2600f' },
+    patch: {
+      ...{ inner: 6.2, low: 147.2, slope: 0.45, round: 1.6, sleeve: '#4c4b41', seam: -3 },
+      stitch: [0.55, 0.85],
+    },
+    collar: {
+      shine: 0.15,
+      ...{ follow: 0.6, belly: 0.15, cord: 0.25 },
+      // Measured on the drawing (collar.py): its edge and its foot, from the front to the back.
+      edge: [
+        [0.09, 142.16, 8.87],
+        [0.43, 144.76, 8.83],
+        [0.99, 146.53, 8.67],
+        [1.86, 147.34, 8.39],
+        [2.9, 147.87, 7.82],
+        [3.79, 148.4, 7.11],
+        [4.64, 148.89, 6.11],
+        [5.27, 149.69, 4.38],
+        [5.55, 150.21, 2.89],
+        [5.23, 151.21, 1.36],
+        [3.77, 152.38, -0.53],
+        [1.82, 152.83, -1.96],
+        [0.0, 152.72, -2.43],
+      ],
+      sole: [
+        [0.09, 141.95, 8.87],
+        [1.48, 142.45, 8.37],
+        [3.53, 143.5, 6.45],
+        [5.4, 145.69, 3.09],
+        [6.41, 148.17, -0.35],
+        [5.14, 148.56, -3.19],
+        [2.17, 148.07, -5.2],
+        [0, 147.38, -6.12],
+      ],
+    },
+  },
+  /** What Human Lab's sliders don't reach: bones by their own names. */
+  bones: { scale_neck_length: 0.39 },
+  gaze: { lids: 0.04, size: 0.43 },
+  /** The light in her eyes: where from, its size (radians), and how much of the room they mirror. */
+  glint: { from: [0.12, 0.42, 0.9], size: 0.16, bright: 0.75, mirror: 0.3 },
+  /** The whites of her eyes, as light. */
+  white: [0.36, 0.31, 0.29],
+  locks: { colour: ['#2a1c17', '#4c3a32'], bright: [1.35, 1.6] },
 };
 
 /** Only the strands round her face hang free. */
@@ -97,14 +156,32 @@ function brown(hair, { THREE, T }) {
   return hair;
 }
 
-/** Builds her. `with` leaves parts out, for making them: { skin, hair, shape }. */
-export async function her(HumanLab, tools, { canvas, base = './data/', webgl = true, ...parts }) {
+/** Human Lab paints a window in every eye. Hers have one small soft light, and mirror the room less. */
+function glint(human, { T }) {
+  const { from, size, bright, mirror } = LOOK.glint;
+  for (const { mat } of human.eyes) {
+    const r = T.reflect(T.positionViewDirection.negate(), T.normalView);
+    const off = T.acos(T.dot(r, T.normalize(T.vec3(...from))).clamp(-1, 1));
+    mat.emissiveNode = T.vec3(1, 0.97, 0.94)
+      .mul(T.smoothstep(size, size * 0.4, off))
+      .mul(bright);
+    mat.clearcoatNode = mat.clearcoatNode.mul(mirror);
+    mat.needsUpdate = true;
+  }
+}
+
+/** Builds her. `with` leaves parts out, for making them: { skin, hair, shape }. `drawn` is the address of her drawn skin (see portrait.py), which isn't in this repository. */
+export async function her(
+  HumanLab,
+  tools,
+  { canvas, base = './data/', webgl = true, drawn, ...parts },
+) {
   const { THREE, T, strands } = tools;
   uniform(tools, LOOK.uniform);
   Object.assign(tools.LIGHTS, { window: WINDOW, soft: SOFT });
   const lab = await HumanLab.create({ canvas, base, world: false, webgl });
   const { human, stage } = lab;
-  const brow = brows(human, tools, strands);
+  const brow = brows(human, tools, strands, TUNING.brows);
   const gaze = eyes(human, tools);
   // His skin's code, with her own picture in place of his.
   class Pictures extends THREE.TextureLoader {
@@ -113,14 +190,23 @@ export async function her(HumanLab, tools, { canvas, base = './data/', webgl = t
     }
   }
   const surface =
-    parts.skin && (await real(human, { THREE: { ...THREE, TextureLoader: Pictures }, T }));
+    parts.skin &&
+    (await real(human, { THREE: { ...THREE, TextureLoader: Pictures }, T }, lidMark(human.head)));
   lab.tears = tears(human, tools);
   lab.tongue = mouth(human, { stage, T });
-  const mat = human.headPart.mesh.material;
-  const under = mat.colorNode;
-  const lip = T.smoothstep(0.1, 0.7, T.attribute('fld', 'vec4').z.toVarying());
-  mat.colorNode = T.Fn(() => T.vec4(under.rgb.mul(T.mix(1, TUNING.lips, lip)), 1))();
+  let picture = null;
+  if (surface && drawn) {
+    picture = await new THREE.TextureLoader().loadAsync(drawn);
+    Object.assign(picture, { colorSpace: THREE.SRGBColorSpace, anisotropy: 8, flipY: false });
+    portrait(human, tools, picture, surface.at);
+  } else if (surface) paint(human, tools, surface.at);
+  // Human Lab sets the depth of the folds anew for every frame.
+  const { value: folds } = human.u.wrinkle;
+  const deep = folds.set.bind(folds);
+  folds.set = (...v) => deep(...v.map((q) => q * TUNING.folds));
   gaze(LOOK.gaze);
+  glint(human, tools);
+  human.eu.scl.value.set(...LOOK.white);
   if (parts.hair) {
     // A copy of the module of its own, so that he can keep his haircut on the same page.
     const { prepare, locks } = await import('../faces/haircut.js?her');
@@ -144,12 +230,42 @@ export async function her(HumanLab, tools, { canvas, base = './data/', webgl = t
     clothes: { ...DEFAULT.clothes, ...WORN },
   });
   await lab.ready;
-  if (parts.shape) {
+  for (const [k, v] of Object.entries(LOOK.bones)) human.p[human.rig.P[k]] = v;
+  const bend = async () => {
     const bent = new Int16Array(await (await fetch(`${here}shape.bin`)).arrayBuffer());
     human.head.extra = Float32Array.from(bent, (v) => v / TUNING.fine);
-  }
+  };
+  if (parts.shape) await bend();
   if (surface) surface(LOOK.surface);
   human.setIdentity();
-  collar(human, tools, LOOK.uniform);
+  let round = collar(human, tools, LOOK.uniform);
+  /** For making her: takes only what changed anew, of { shape, hair, skin, look }. `look` is laid over LOOK. */
+  lab.fresh = async ({ shape, hair, skin: painted, look }) => {
+    if (look) for (const k in look) Object.assign(LOOK[k], look[k]);
+    if (shape) await bend();
+    if (hair && parts.hair) await (await import('../faces/haircut.js?her')).prepare(here);
+    if (painted && picture) {
+      picture.image = (
+        await new THREE.TextureLoader().loadAsync(`${drawn}?${Math.random()}`)
+      ).image;
+      picture.needsUpdate = true;
+    }
+    if (look) {
+      for (const [k, v] of Object.entries(LOOK.bones)) human.p[human.rig.P[k]] = v;
+      brow(LOOK.brows);
+      gaze(LOOK.gaze);
+      if (surface) surface(LOOK.surface);
+    }
+    // Hair takes the longest to put on, so not when only the skin is new.
+    if (shape || hair || look?.uniform || look?.bones) human.setIdentity(!hair);
+    if (shape || look?.uniform || look?.bones) {
+      for (const o of round) {
+        o.removeFromParent();
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+      round = collar(human, tools, LOOK.uniform);
+    }
+  };
   return lab;
 }

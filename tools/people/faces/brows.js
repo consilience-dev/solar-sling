@@ -38,8 +38,7 @@ const ramp = (a, b, x) => {
 const mix = (a, b, t) => a + (b - a) * t;
 
 /** Where a point of the resting face is in the brow: along it from 0 to 1, across it from -1 to 1, and how thick it is there. */
-export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1 } = {}) {
-  const { line } = TUNING;
+export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1, line = TUNING.line } = {}) {
   const a = Math.abs(x);
   const lift = arch * TUNING.arch * Math.exp(-(((a - 4.3) / 1.2) ** 2));
   let i = 0;
@@ -54,8 +53,8 @@ export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1 } = {}) {
   return { along, across, full };
 }
 
-/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy, up, wide }) to grow them again. */
-export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
+/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy, up, wide, line, sides }) to grow them again. */
+export function brows(human, { T }, { Ribbons, Roots, V, rng }, hairs = TUNING.hairs) {
   const { faceHair, head, stage, bones, hu } = human;
   const { d } = head;
   const n = d.pos.length / 3;
@@ -63,18 +62,18 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
   for (let i = 0; i < n; i++)
     if (d.pos[i * 3 + 2] > 3) hr[i * 4] = Math.abs(d.pos[i * 3 + 1] - 164.4) < 1.4 ? 255 : 0;
   const roots = new Roots({ ...d, hr }, 0);
-  const rb = new Ribbons(stage, bones, hu, TUNING.hairs, TUNING.steps, {
+  const rb = new Ribbons(stage, bones, hu, hairs, TUNING.steps, {
     ...{ dynamic: true, minPx: 0.32, shadow: false, taper: 0.85, alpha: 0.75 },
   });
   const grow = (look = {}) => {
     const R = rng(TUNING.seed);
     const list = [];
-    const count = TUNING.hairs * (look.dense ?? 1) * Math.min(1, look.thick ?? 1);
-    for (let tries = 0; list.length < count && tries < TUNING.hairs * 60; tries++) {
+    const count = hairs * (look.dense ?? 1) * Math.min(1, look.thick ?? 1);
+    for (let tries = 0; list.length < count && tries < hairs * 60; tries++) {
       const r = roots.pick(R);
       const p = roots.at(r, d.pos);
       const s = Math.sign(p[0]);
-      const side = TUNING.sides[s > 0 ? 1 : 0];
+      const side = (look.sides ?? TUNING.sides)[s > 0 ? 1 : 0];
       const {
         along: t,
         across: u,
@@ -84,6 +83,7 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
         arch: (look.arch ?? 0) + side.arch,
         up: side.up + (look.up ?? 0),
         tail: side.tail,
+        line: look.line,
       });
       const inside = t > -0.06 && t < 1.04 && Math.abs(u) < 2.2 ? TUNING.stray : 0;
       const patch =
