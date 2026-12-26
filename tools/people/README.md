@@ -21,14 +21,30 @@ The result is `out/people/<id>.png`.
 - **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, which reads as silly.
 - **`faces/men.js`**: who he is. Three older men and the first young one, with their build, hair, resting wrinkles and sculpted age. `rugged` is the default. The scene in `page.mjs` still draws the young man until one is chosen.
 - **`faces/uniform.js`**: the uniform. The tunic and trousers are painted on Human Lab's sweater and chinos in the cloth's rest space. The collar is a mesh cut to the neck.
-- **`faces/skin.js`**: pores, uneven colour, small marks and stubble, laid over Human Lab's skin. Both pictures are made when the page opens, nothing is downloaded.
-- **`faces/locks.js`**: his hair, medium length and a little wavy. Strands belong to locks that bend together. It replaces Human Lab's `swept` style. `haircut.js` below is better and takes its place.
-- **`faces/haircut.js`, `faces/haircut.bin`**: the haircut made in Blender. Same call as `locks.js`, after `await prepare('./')` once. It moves by Human Lab's hair physics, fits all the men's heads, and is black whatever the recipe says, except for grey.
+- **`faces/real.js`**: his skin and lips, from photographs of a real scanned man, turned as brown as he is. See "The skin" below.
+- **`faces/skin.js`**: the made-up skin that he keeps when the photographs are missing. Side by side with a scan it looked fake: its pores, dots of beard and flat lips were the reason, not the light or the shader.
+- **`faces/scan.js`, `faces/lights.js`**: the scanned man himself, to compare, and six lights to stand in.
+- **`faces/eyes.js`, `faces/brows.js`, `faces/tears.js`**: size, place and lids of the eyes; eyebrows hair by hair; water on the lids and tears down the cheeks.
+- **`faces/make.js`**: random people, part by part, and the shelf of saved ones.
+- **`faces/haircut.js`, `faces/haircut.bin`**: the haircut made in Blender. Call `await prepare('./')` once, then `locks()` in place of Human Lab's `swept` style. It moves by Human Lab's hair physics, fits all the men's heads, and is black whatever the recipe says, except for grey.
 - **`faces/mouth.js`**: makes the open mouth look right. Human Lab lets the light behind the head shine onto the inside of the mouth and keeps the teeth nearly black. Here only the front light reaches in, the teeth show, the lips are calmer, and the tongue can move.
 - **`faces/talk.js`**: speech. Turns the start and end of every sound in a recording into mouth shapes that blend with their neighbours. Lips close fully on m, b and p.
 - **`faces/lines.js`**: the test lines, with the brows, eyes and head acted word by word.
 - **`voice/line.py`**: speaks a line (Kokoro) and finds its sounds in the recording (PocketSphinx). A person's recording could take the voice's place. What it writes goes in `lines/` next to the page and is not in the repository.
-- **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage). "Copy this face" gives everything needed to rebuild a face: `{"v":2,"man","from","set","head","look","eyes"}`. `set` holds the movements by Human Lab's names, where `_L` is his own left, on the right of the picture.
+- **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, `real/` (see below), and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage). "Copy this face" gives everything needed to rebuild a face: `{"v":2,"man","from","set","head","look","eyes"}`. `set` holds the movements by Human Lab's names, where `_L` is his own left, on the right of the picture.
+
+## The skin
+
+`real/` next to the page holds `skin.jpg`, `relief.jpg`, `shine.jpg`, `fit.bin`, `scan.jpg` and `scan.bin`. They are not in this repository, because rule 13 of `CLAUDE.md` keeps downloaded art out.
+
+```sh
+python tools/people/skin/fit.py SCAN_FOLDER head.json real/     # numpy, scipy, pillow
+python tools/people/skin/maps.py SCAN_FOLDER head.json real/
+```
+
+- **Source.** "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, www.triplegangers.com, converted by Morgan McGuire and Guedis Cardenas. It may be used in a game that is sold, with that credit and a note that it was changed.
+- **How.** The scan was bent onto his head once, so each point of his head knows its place in the scan's pictures. Only the skin is used. The shape of his face stays his own.
+- **One man's skin.** Everybody from the face maker has the same skin in another shade.
 
 ## The haircut
 

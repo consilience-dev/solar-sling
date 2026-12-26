@@ -158,7 +158,7 @@ export class Line {
     m.lipFunneler *= 1 - lips;
     m.lowerLipDepressor *= 1 - bite;
     m.lipPressor = 0.14 * lips;
-    m.lipsToward = 0.12 * lips;
+    m.lipsToward = 0.2 * lips;
     const face = expand(m);
     for (const k of ['lipSuck_LB', 'lipSuck_RB']) face[EXPR.indexOf(k)] = 0.45 * bite;
 
@@ -183,7 +183,7 @@ export class Line {
       hit = Math.max(hit, h.k * Math.exp(-(((t - h.at) / TUNING.stress.wide) ** 2)));
     for (let k = 0; k < face.length; k++) face[k] += this.stress[k] * hit;
     // Whatever he acts, m, b and p still close the lips.
-    for (const k of OPEN) face[k] *= 1 - 0.85 * lips;
+    for (const k of OPEN) face[k] *= 1 - lips;
     const { idle } = TUNING;
     head.twist += idle.twist * (Math.sin(t * 1.3) + 0.6 * Math.sin(t * 2.9 + 1));
     head.lean += idle.lean * (Math.sin(t * 0.9 + 2) + 0.6 * Math.sin(t * 2.3));

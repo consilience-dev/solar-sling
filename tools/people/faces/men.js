@@ -2,7 +2,7 @@
  * The runner, older. Human Lab's people have no age, so time is added here: lines that stay when the face rests (its own
  * wrinkle map, never quite off), a sculpted face (bags, folds, hollows, a heavier brow), tired eyes, stubble and grey.
  */
-/** `swept` is drawn by locks.js. */
+/** `swept` is drawn by haircut.js. */
 const HAIR = { color: '#2b1d15', style: 'swept' };
 const EYES = { color: '#38220f', inner: '#4a2c14' };
 
@@ -21,19 +21,19 @@ export const MEN = [
       browHeight: -0.35,
       eyeHeight: 0.4,
       eyeWidth: 0.7,
-      lipFullness: 0.1,
+      lipFullness: -0.25,
       noseLength: 0.2,
       noseWidth: -0.2,
       noseBridge: 0.6,
     },
-    age: { lines: [0.05, 0.1, 0.1, 0.1], sculpt: 0.3, dark: 0.35, ears: 1 },
-    surface: { colour: 1, stubble: 1.15 },
-    photo: { melanin: 1.35 },
-    brows: { dense: 0.3 },
+    age: { lines: [0.05, 0.1, 0.1, 0.1], sculpt: 0.3, dark: 0.5, ears: 1, full: 0.6 },
+    asym: 1.8,
+    surface: { colour: 1 },
+    brows: { dense: 0.8, thick: 1.1 },
     recipe: {
-      skin: { tone: 2.8, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
+      skin: { tone: 3.4, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
       hair: { ...HAIR, color: '#0e0a08', brows: 1.3 },
-      eyes: { color: '#4a2a14', inner: '#6b3f1c', pupil: 0.33, ring: 0.7, red: 0.2 },
+      eyes: { color: '#3a2010', inner: '#54300f', pupil: 0.33, ring: 0.7, red: 0.2 },
     },
   },
   {
@@ -175,6 +175,10 @@ function time(x, y, z) {
   return [out, down];
 }
 
+/** Softness under the chin, that grows with `full`: how far out at a point of the resting face (cm). */
+const underChin = (x, y, z) =>
+  0.55 * bump(x, y - 149.2, 3.4, 1.5) * Math.min(1, Math.max(0, z / 4));
+
 /** Makes a person able to age. Call it once, before the first picture. Returns set(age). */
 export function aging(human, { THREE, T }) {
   const { head } = human;
@@ -191,6 +195,12 @@ export function aging(human, { THREE, T }) {
     const free = Math.min(1, Math.max(0, (re[i] - 5) / 22));
     for (let c = 0; c < 3; c++) move[k + c] = head.nrm[k + c] * out * free;
     move[k + 1] -= down * free;
+  }
+  const chin = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = i * 3;
+    const out = underChin(Math.abs(pos[k]), pos[k + 1], pos[k + 2]);
+    for (let c = 0; c < 3; c++) chin[k + c] = head.nrm[k + c] * out;
   }
   const dark = T.uniform(0);
   const m = human.headPart.mesh.material;
@@ -233,7 +243,9 @@ export function aging(human, { THREE, T }) {
       lines[i] = v;
     });
     dark.value = age.dark;
-    head.extra = move.map((q, i) => q * age.sculpt + ears[i] * (age.ears ?? 0));
+    head.extra = move.map(
+      (q, i) => q * age.sculpt + ears[i] * (age.ears ?? 0) + chin[i] * (age.full ?? 0),
+    );
   };
 }
 

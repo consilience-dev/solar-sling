@@ -1,14 +1,16 @@
 import { brows } from './brows.js';
 import { eyes as gaze } from './eyes.js';
 import { FACES, MOVES, READY } from './faces.js';
+import { locks, prepare } from './haircut.js';
 import { EMOTIONS, EXPR, expand } from './js/face.js';
+import { LOOKS, lights } from './lights.js';
 import { LINES } from './lines.js';
-import { locks } from './locks.js';
 import { AVERAGE, bonesOf, manOf, nameOf, PARTS, person, roll, Shelf, SKIN } from './make.js';
 import { aging, MEN, recipeOf } from './men.js';
 import { mouth } from './mouth.js';
 import { real } from './real.js';
-import { skin } from './skin.js';
+import { scanned } from './scan.js';
+import { skin, tintOf } from './skin.js';
 import { Line } from './talk.js';
 import { tears } from './tears.js';
 import { collar, uniform, WORN } from './uniform.js';
@@ -243,7 +245,7 @@ function remake(parts) {
   if (now.man !== 'made') {
     // A calm face in plain light shows him best.
     now = { ...now, ...fresh(ALL.find((f) => f.id === 'neutral')) };
-    press('light', false);
+    $('light').value = 'studio';
   }
   now.person = roll(now.person ?? AVERAGE, parts);
   now.man = 'made';
@@ -563,6 +565,8 @@ function build() {
     say('Loaded.');
   };
 }
+for (const [value, name] of Object.entries(LOOKS))
+  $('light').append(make('option', { value, textContent: name }));
 let quiet;
 function say(t) {
   $('state').textContent = t;
@@ -570,54 +574,39 @@ function say(t) {
   quiet = setTimeout(() => ($('state').textContent = ''), 6000);
 }
 
-/** The corridor's alarm: white work light in front, red lamp and fire behind. */
-function alarm(stage, THREE, T, LIGHTS, picture) {
-  LIGHTS.alarm = {
-    key: [[-170, 150, 230], 2.7, '#fff0e6'],
-    rim: [[190, 130, -170], 9, '#ff3a1c'],
-    ...{ env: 'alarm', envI: 0.55, bg: ['#3a1015', '#14060a'], floor: '#23262d', exp: 1.05 },
-  };
-  const s = new THREE.Scene();
-  const flat = (color) =>
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), side: THREE.DoubleSide });
-  s.add(new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), flat([0.3, 0.07, 0.06])));
-  for (const [w, h, at, c] of [
-    [16, 12, [0, 2, -40], [22, 7, 2]],
-    [9, 7, [-22, 14, 24], [11, 10.5, 10]],
-    [3, 16, [26, 8, 6], [14, 1.6, 0.8]],
-    [12, 9, [-34, 6, -12], [1.5, 3, 7]],
-  ]) {
-    const lamp = new THREE.Mesh(new THREE.PlaneGeometry(w, h), flat(c));
-    lamp.position.set(...at);
-    lamp.lookAt(0, 0, 0);
-    s.add(lamp);
-  }
-  stage.envs.alarm = stage.pmrem.fromScene(s, 0.02).texture;
-  const plain = stage.scene.backgroundNode;
-  const aspect = T.uniform(1);
-  // Keeps the picture's shape whatever shape the window has.
-  const at = T.screenUV
-    .sub(0.5)
-    .mul(T.vec2(T.min(1, aspect.div(16 / 9)), T.min(1, T.float(16 / 9).div(aspect))))
-    .add(0.5);
-  const hall = T.vec4(T.texture(picture, at).rgb.mul(0.5), 1);
-  let shown = null;
-  return (on) => {
-    aspect.value = stage.camera.aspect;
-    if (shown === on && stage.lightName === (on ? 'alarm' : 'studio')) return;
-    shown = on;
-    stage.light(on ? 'alarm' : 'studio');
-    stage.scene.backgroundNode = on ? hall : plain;
-    stage.scene.background = null;
-    stage.pipe.needsUpdate = true;
+/** Remembers Human Lab's own skin. Calling it puts that back, for a graphics card that can't draw ours. */
+function simpler(human) {
+  const mat = human.headPart.mesh.material;
+  const { colorNode, roughnessNode, normalNode } = mat;
+  const { spec } = mat.hl;
+  return () => {
+    Object.assign(mat, { colorNode, roughnessNode, normalNode });
+    mat.hl.spec = spec;
+    mat.needsUpdate = true;
   };
 }
+/** What the graphics card complained about. The first complaint is shown, to be copied, and gives him the simpler skin. */
+const trouble = { list: [], help: null };
+const complain = (text) => {
+  if (trouble.list.length > 5) return;
+  trouble.list.push(text);
+  $('trouble').hidden = false;
+  $('trouble-text').value = [navigator.userAgent, ...trouble.list].join('\n').slice(0, 4000);
+  trouble.help?.();
+  trouble.help = null;
+};
+const tell = console.error;
+console.error = (...a) => {
+  tell(...a);
+  const text = a.map((x) => x?.message ?? String(x)).join(' ');
+  if (/THREE|GPU|WebGL|shader|pipeline/i.test(text)) complain(text);
+};
 
 async function start() {
   const [{ HumanLab }, { CameraRig }, { DEFAULT }, gfx, wardrobe, strands] = await Promise.all(
     ['api', 'controls', 'recipe', 'gfx', 'wardrobe', 'hair'].map((f) => import(`./js/${f}.js`)),
   );
-  const { LIGHTS, THREE, T } = gfx;
+  const { THREE, T } = gfx;
   uniform({ ...gfx, ...wardrobe });
   /** Everyone's neutral mood carries the head as the sliders say. */
   const bow = {
@@ -639,8 +628,8 @@ async function start() {
         `Loading the live face, ${Math.round(f * 100)}%. The pictures work already.`),
   });
   const { human, stage } = lab;
-  const age = aging(human, gfx);
   // Human Lab builds his hair again whenever his head changes.
+  await prepare('./');
   const theirs = human.setHair.bind(human);
   human.setHair = (cfg) => {
     if (human.hairCfg.style !== 'swept') return theirs(cfg);
@@ -654,12 +643,20 @@ async function start() {
   };
   const brow = brows(human, gfx, strands);
   const look = gaze(human, gfx);
-  const carved = { normal: human.headPart.mesh.material.normalNode };
-  const surface = skin(human, gfx, strands);
-  const photo = await real(human, gfx, carved);
-  window.photo = photo;
+  const simple = simpler(human);
+  const photo = await real(human, gfx);
+  const surface = photo ?? skin(human, gfx, strands);
+  const age = aging(human, gfx);
   const cry = tears(human, gfx);
   const tongue = mouth(human, { stage, T });
+  const dress = (man) => surface(photo ? photoOf(man) : man.surface);
+  const photoOf = ({ surface: s, recipe }) => ({
+    tone: recipe.skin.tone,
+    lips: recipe.skin.lips,
+    beard: s.stubble,
+    under: tintOf(s.under),
+    ...{ colour: s.colour, pores: s.pores, shine: s.shine, soft: s.soft },
+  });
   let neck = [];
   let bones = null;
   const change = async () => {
@@ -670,8 +667,7 @@ async function start() {
       // Only his skin is new, which needs no building.
       lab.load({ ...lab.recipe(), skin: { ...lab.recipe().skin, ...man.recipe.skin } });
       cry.fresh();
-      surface(man.surface);
-      photo(man.photo);
+      dress(man);
       return;
     }
     age(man.age);
@@ -680,8 +676,7 @@ async function start() {
     lab.load({ ...recipeOf(man, lab, DEFAULT), clothes: WORN, light: stage.lightName });
     cry.fresh();
     await lab.ready;
-    surface(man.surface);
-    photo(man.photo);
+    dress(man);
     human.setIdentity();
     for (const o of neck) {
       o.removeFromParent();
@@ -716,7 +711,8 @@ async function start() {
   m.bounds = () => {};
   const picture = await new THREE.TextureLoader().loadAsync('stills/hall.jpg');
   picture.colorSpace = THREE.SRGBColorSpace;
-  const light = alarm(stage, THREE, T, LIGHTS, picture);
+  const light = lights(stage, gfx, picture);
+  const other = scanned(human, stage, gfx);
   const rig = new CameraRig(stage, human, canvas);
   const front = () => {
     near(false);
@@ -727,7 +723,20 @@ async function start() {
     Object.assign(rig, shot, { mode: on ? 'eyes' : 'portrait', go: null });
     rig.yaw += m.yaw;
   };
-  for (const id of ['run', 'light']) $(id).onclick = () => press(id, !pressed(id));
+  $('run').onclick = () => press('run', !pressed('run'));
+  $('scanned').onclick = async () => {
+    press('scanned', !pressed('scanned'));
+    if (pressed('scanned')) $('state').textContent = 'Fetching the scanned man...';
+    try {
+      await other.show(pressed('scanned'));
+      say(pressed('scanned') ? 'The real man whose skin he has. He is one still shape.' : '');
+    } catch (e) {
+      console.error(e);
+      press('scanned', false);
+      other.show(false);
+      say('The scanned man is not here.');
+    }
+  };
   $('front').onclick = front;
 
   let scale = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
@@ -808,7 +817,8 @@ async function start() {
     }
     was = { x: m.pos.x, z: m.pos.z };
     rig.update(dt);
-    light(pressed('light'));
+    light($('light').value);
+    other.follow();
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) face.auto = false;
   const shoot = () => {
@@ -819,6 +829,11 @@ async function start() {
     c.getContext('2d').drawImage(canvas, ...at);
     return c.toDataURL('image/jpeg', 0.8);
   };
+  trouble.help = simple;
+  if (trouble.list.length) complain('It was there before he was drawn.');
+  stage.renderer.backend.device?.addEventListener?.('uncapturederror', (e) =>
+    complain(e.error.message),
+  );
   live = { become, near, picture: shoot };
   refresh();
   canvas.hidden = false;

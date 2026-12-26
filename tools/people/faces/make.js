@@ -1,4 +1,4 @@
-import { KINDS, UNDERTONES } from './skin.js';
+import { UNDERTONES } from './skin.js';
 
 /**
  * Random people, very different from one another. A person is a flat list of numbers and names, so that it can be saved,
@@ -8,15 +8,14 @@ const TUNING = {
   /** Shapes of the face are drawn round the average one: how far they spread, and where they stop (standard deviations). */
   spread: 1.45,
   most: 2.5,
-  /** How many are shaved, grey, and have clear skin. */
+  /** How many are shaved, and how many are grey. */
   shaved: 0.25,
   grey: 0.2,
-  clear: 0.4,
   /** A swap of one part must be seen: a new number is at least this far from the old one (share of the range). */
   apart: 0.12,
 };
 const EYES = {
-  'dark brown': ['#4a2a14', '#6b3f1c'],
+  'dark brown': ['#3a2010', '#54300f'],
   'very dark brown': ['#2c1a0d', '#3d2411'],
   brown: ['#6b4a26', '#7a5229'],
   hazel: ['#5d5a34', '#7a5a2c'],
@@ -45,24 +44,18 @@ export const PARTS = {
   colour: [
     'Skin colour',
     {
-      tone: from(0.5, 5.2, 2.8, { ratio: true }),
+      tone: from(0.5, 5.2, 3.4, { ratio: true }),
       sun: from(0, 1, 0.3),
     },
   ],
   skin: [
     'Skin detail',
     {
-      kind: one(KINDS, 'fine'),
       undertone: one(UNDERTONES, 'neutral'),
       pores: from(0.2, 2.4, 1),
-      grain: from(0.6, 1.7, 1),
-      lumps: from(0.2, 3, 1),
       patches: from(0.1, 2, 1),
-      redness: from(0.4, 1.8, 0.9),
       shine: from(0.2, 2, 1),
-      dull: from(0, 2, 1),
       soft: from(0.5, 2.6, 1),
-      freckles: from(0, 1.2, 0.1, { none: TUNING.clear }),
     },
   ],
   beard: ['Beard shadow', { beard: from(0.2, 1.7, 1.15, { none: TUNING.shaved }) }],
@@ -76,7 +69,8 @@ export const PARTS = {
       chinWidth: shape(),
       chinOut: shape(0.9),
       foreheadHeight: shape(),
-      uneven: from(0.4, 2, 1),
+      chinSoft: from(0, 1.5, 0.6),
+      uneven: from(0.8, 2, 1.8),
     },
   ],
   eyes: [
@@ -101,8 +95,8 @@ export const PARTS = {
     {
       browHeight: shape(-0.35),
       browRidge: shape(0.7),
-      browThick: from(0.5, 1.4, 1),
-      browDense: from(0.35, 1, 1),
+      browThick: from(0.5, 1.4, 1.1),
+      browDense: from(0.35, 1, 0.8),
       browArch: from(-0.5, 1, 0),
       browHairs: from(0.6, 1.6, 1.3),
     },
@@ -120,7 +114,7 @@ export const PARTS = {
     'Mouth',
     {
       mouthWidth: shape(),
-      lipFullness: shape(0.1),
+      lipFullness: shape(-0.25),
       lipOut: shape(),
       lipColour: from(0.1, 0.8, 0.3),
     },
@@ -140,7 +134,7 @@ export const PARTS = {
   ],
   age: [
     'Age and tiredness',
-    { age: from(0, 1, 0.1, { often: 'low' }), tired: from(0, 1.1, 0.35, { often: 'low' }) },
+    { age: from(0, 1, 0.1, { often: 'low' }), tired: from(0, 1.1, 0.5, { often: 'low' }) },
   ],
 };
 const SPEC = Object.assign({}, ...Object.values(PARTS).map(([, s]) => s));
@@ -210,21 +204,19 @@ export function manOf(p) {
       sculpt: 0.2 + 1.2 * p.age,
       dark: p.tired,
       ears: p.earForward,
+      full: p.chinSoft,
     },
     surface: {
       colour: p.patches,
       stubble: p.beard,
-      ...{ kind: p.kind, under: p.undertone, pores: p.pores, grain: p.grain },
-      ...{ lumps: p.lumps, dull: p.dull },
-      shine: p.shine,
-      soft: p.soft,
-      brows: p.browThick,
+      ...{ under: p.undertone, pores: p.pores, shine: p.shine },
+      ...{ soft: p.soft, brows: p.browThick },
     },
     eyes: { out: p.eyesOut, lids: p.lids, size: p.iris },
     brows: { thick: p.browThick, dense: p.browDense, arch: p.browArch },
     recipe: {
       skin: {
-        ...{ tone: p.tone, redness: p.redness, sun: p.sun, freckles: p.freckles },
+        ...{ tone: p.tone, sun: p.sun },
         ...{ lips: p.lipColour, oil: 1, relief: 1 + 1.6 * p.age },
       },
       hair: {
