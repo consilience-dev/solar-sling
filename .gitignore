@@ -19,3 +19,4 @@ out/
 
 # Inspiration images are private references and never enter this public repo.
 docs/plan/reference/
+__pycache__/
