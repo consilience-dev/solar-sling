@@ -11,6 +11,8 @@ const TUNING = {
   ...{ depth: 8, step: 0.25, wide: 0.75, narrow: 0.6 },
   /** Around the corners the lining opens gently, over this many points of the rim. */
   corner: 9,
+  /** The front teeth are laid in a flatter curve up to here, as a distance from the middle squared (cm²). */
+  front: 4,
 };
 
 /** The first `low` points of the rim, from corner to corner, are the lower lip. */
@@ -25,7 +27,7 @@ export function sides(n, low) {
   return s;
 }
 
-/** look: { up, out } moves the upper teeth (cm); { low } the lower ones; wide stretches both rows; light is what is left of the light on them, lining on the skin behind them. */
+/** look: { up, out } moves the upper teeth (cm); { low } the lower ones; wide stretches both rows, flat takes that much of the bend out of them (1/cm); light is what is left of the light on them, lining on the skin behind them. */
 export function teeth(human, { T }, look) {
   const { mouth, head } = human;
   const fit = mouth.fit.bind(mouth);
@@ -38,6 +40,14 @@ export function teeth(human, { T }, look) {
     mouth.sx *= look.wide;
   };
   mouth.fit();
+  for (const { geometry } of [...mouth.up, ...mouth.lo]) {
+    const { position } = geometry.attributes;
+    for (let i = 0; i < position.count; i++)
+      position.setZ(
+        i,
+        position.getZ(i) + look.flat * Math.min(position.getX(i) ** 2, TUNING.front),
+      );
+  }
   const { material: enamel } = mouth.up[0];
   enamel.colorNode = T.vec4(enamel.colorNode.rgb.mul(T.vec3(...look.light)), 1);
   enamel.clearcoatNode = enamel.clearcoatNode.mul(look.light[0]);
