@@ -68,7 +68,10 @@ export function boat(seed = 0): Group {
       s(4.8, 1.2, 1.0, 0.8),
     ]),
   );
-  add(sleek([s(-0.2, 0.8, 1.98, 0), s(0.2, 0.95, 2.1, 0), s(3.0, 0.9, 2.05, 0), s(4.2, 0.5, 1.6, 0)]), orange);
+  add(
+    sleek([s(-0.2, 0.8, 1.98, 0), s(0.2, 0.95, 2.1, 0), s(3.0, 0.9, 2.05, 0), s(4.2, 0.5, 1.6, 0)]),
+    orange,
+  );
   busy(back, 240, 0.15, (p) => (Math.abs(p.y - 0.12) < 0.35 ? 0 : 0.8));
   // Glass and its frame.
   const cab = [
@@ -114,17 +117,31 @@ export function boat(seed = 0): Group {
   // Two in the cabin, helmets on, lit by their instruments.
   const suit = patch(new MeshStandardMaterial({ color: '#23262d', roughness: 0.7 }));
   const helmet = patch(new MeshStandardMaterial({ color: '#d9d6cc', roughness: 0.3 }));
-  const visor = patch(new MeshStandardMaterial({ color: '#0b0d12', roughness: 0.05, metalness: 0.8 }));
+  const visor = patch(
+    new MeshStandardMaterial({ color: '#0b0d12', roughness: 0.05, metalness: 0.8 }),
+  );
   for (const [x, z] of [
     [-0.42, -2.9],
     [0.42, -2.5],
   ] as const) {
     add(new CapsuleGeometry(0.25, 0.35, 6, 20).scale(1.15, 1, 0.8).translate(x, 0.5, z), suit);
     add(new SphereGeometry(0.21, 32, 24).translate(x, 1.02, z), helmet);
-    add(new SphereGeometry(0.185, 32, 24).scale(0.92, 0.72, 1).translate(x, 1.02, z - 0.055), visor);
-    add(new CylinderGeometry(0.33, 0.36, 1.1, 4, 1).rotateY(Math.PI / 4).scale(1, 1, 0.3).translate(x, 0.65, z + 0.33), dark);
+    add(
+      new SphereGeometry(0.185, 32, 24).scale(0.92, 0.72, 1).translate(x, 1.02, z - 0.055),
+      visor,
+    );
+    add(
+      new CylinderGeometry(0.33, 0.36, 1.1, 4, 1)
+        .rotateY(Math.PI / 4)
+        .scale(1, 1, 0.3)
+        .translate(x, 0.65, z + 0.33),
+      dark,
+    );
   }
-  const panel = new Mesh(new PlaneGeometry(1.5, 0.35), new MeshBasicMaterial({ color: new Color(0.16, 0.55, 0.8), side: DoubleSide }));
+  const panel = new Mesh(
+    new PlaneGeometry(1.5, 0.35),
+    new MeshBasicMaterial({ color: new Color(0.16, 0.55, 0.8), side: DoubleSide }),
+  );
   panel.position.set(0, 0.42, -3.75);
   panel.rotation.x = 0.7;
   panel.userData.isLight = true;
@@ -132,18 +149,31 @@ export function boat(seed = 0): Group {
   // Arms with two engines each, one over the other.
   for (const side of [-1, 1]) {
     add(
-      loft([s(0.8, 0.16, 0.9, 0.9, 0.5, 0.7), s(1.2, 0.24, 1.25, 1.25, 0.5, 0.7), s(4.2, 0.24, 1.2, 1.2, 0.5, 0.7), s(4.7, 0.16, 0.8, 0.8, 0.5, 0.7)])
+      loft([
+        s(0.8, 0.16, 0.9, 0.9, 0.5, 0.7),
+        s(1.2, 0.24, 1.25, 1.25, 0.5, 0.7),
+        s(4.2, 0.24, 1.2, 1.2, 0.5, 0.7),
+        s(4.7, 0.16, 0.8, 0.8, 0.5, 0.7),
+      ])
         .rotateZ(Math.PI / 2)
         .translate(side * 2.3, 0.1, 0),
       dark,
     );
     for (const up of [-1, 1]) {
       const pod = add(
-        sleek([s(0.2, 0.28, 0.28, 0.28, 0.6, 0.5), s(0.5, 0.48, 0.48, 0.48, 0.6, 0.5), s(2.0, 0.62, 0.62, 0.62, 0.6, 0.5), s(3.9, 0.6, 0.6, 0.6, 0.6, 0.5), s(4.3, 0.46, 0.46, 0.46, 0.6, 0.5)]).translate(side * 3.1, up * 0.75, 0),
+        sleek([
+          s(0.2, 0.28, 0.28, 0.28, 0.6, 0.5),
+          s(0.5, 0.48, 0.48, 0.48, 0.6, 0.5),
+          s(2.0, 0.62, 0.62, 0.62, 0.6, 0.5),
+          s(3.9, 0.6, 0.6, 0.6, 0.6, 0.5),
+          s(4.3, 0.46, 0.46, 0.46, 0.6, 0.5),
+        ]).translate(side * 3.1, up * 0.75, 0),
         up > 0 ? pale : small,
       );
       busy(pod, 70, 0.11);
-      const mouth = new CylinderGeometry(0.3, 0.3, 0.04, 24).rotateX(Math.PI / 2).translate(side * 3.1, up * 0.75, 0.19);
+      const mouth = new CylinderGeometry(0.3, 0.3, 0.04, 24)
+        .rotateX(Math.PI / 2)
+        .translate(side * 3.1, up * 0.75, 0.19);
       add(mouth, visor);
     }
   }
@@ -151,23 +181,53 @@ export function boat(seed = 0): Group {
     const m = plating({ ...plain, color: '#33363c', cell: 0.2 });
     m.side = DoubleSide;
     add(
-      new LatheGeometry([[0.3, -0.8], [0.44, -0.3], [0.5, 0.05], [0.45, 0.05], [0.38, -0.3], [0.2, -0.8]].map(([a, b]) => new Vector2(a, b)), 32)
-        .rotateX(Math.PI / 2).toNonIndexed().translate(x, y, z - 0.1),
+      new LatheGeometry(
+        [
+          [0.3, -0.8],
+          [0.44, -0.3],
+          [0.5, 0.05],
+          [0.45, 0.05],
+          [0.38, -0.3],
+          [0.2, -0.8],
+        ].map(([a, b]) => new Vector2(a, b)),
+        32,
+      )
+        .rotateX(Math.PI / 2)
+        .toNonIndexed()
+        .translate(x, y, z - 0.1),
       m,
     );
-    const hot = new Mesh(new CylinderGeometry(0.36, 0.36, 0.05, 24).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(4, 9, 16) }));
+    const hot = new Mesh(
+      new CylinderGeometry(0.36, 0.36, 0.05, 24).rotateX(Math.PI / 2),
+      new MeshBasicMaterial({ color: new Color(4, 9, 16) }),
+    );
     hot.position.set(x, y, z - 0.35);
     hot.userData.isLight = true;
     ship.add(hot);
   }
   // Runners to land on, folded; lamps in the nose; the sign and a number.
   for (const side of [-1, 1]) {
-    add(loft([s(-3, 0.1, 0.1, 0.1), s(3.4, 0.12, 0.12, 0.12)]).translate(side * 1.15, -1.42, 0), dark);
-    const lamp = new Mesh(new SphereGeometry(0.11, 16, 12), new MeshBasicMaterial({ color: new Color(12, 11, 9) }));
+    add(
+      loft([s(-3, 0.1, 0.1, 0.1), s(3.4, 0.12, 0.12, 0.12)]).translate(side * 1.15, -1.42, 0),
+      dark,
+    );
+    const lamp = new Mesh(
+      new SphereGeometry(0.11, 16, 12),
+      new MeshBasicMaterial({ color: new Color(12, 11, 9) }),
+    );
     lamp.position.set(side * 0.5, -0.32, -6.52);
     lamp.userData.isLight = true;
     ship.add(lamp);
-    const sign = new Mesh(new PlaneGeometry(0.95, 0.95), patch(new MeshStandardMaterial({ map: emblem('#22252b', '#c04a18'), transparent: true, roughness: 0.6 })));
+    const sign = new Mesh(
+      new PlaneGeometry(0.95, 0.95),
+      patch(
+        new MeshStandardMaterial({
+          map: emblem('#22252b', '#c04a18'),
+          transparent: true,
+          roughness: 0.6,
+        }),
+      ),
+    );
     sign.position.set(side * 1.905, 0.75, 1.7);
     sign.rotation.y = (side * Math.PI) / 2;
     sign.rotation.order = 'YXZ';

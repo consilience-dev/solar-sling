@@ -1,10 +1,10 @@
 import {
-  BufferGeometry as Geometry,
   type BufferGeometry,
   CanvasTexture,
   CatmullRomCurve3,
   DoubleSide,
   Float32BufferAttribute,
+  BufferGeometry as Geometry,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -16,6 +16,7 @@ import { patch } from './develop';
 import { type Field, join, limb, noise, type P3, skin } from './flesh';
 import { DREAD, head, type Mood } from './head';
 
+type Limb = readonly [P3, P3, P3, P3];
 /** One of the crew, 1.75 m tall, in the ship's suit. z is ahead. The left of the body is +x. */
 export interface Pose {
   hip: P3;
@@ -25,30 +26,50 @@ export interface Pose {
   head: P3;
   turn: P3;
   /** Of the left and right: shoulder, elbow, wrist, knuckles; hip, knee, ankle, toes. */
-  arms: readonly [readonly P3[], readonly P3[]];
-  legs: readonly [readonly P3[], readonly P3[]];
+  arms: readonly [Limb, Limb];
+  legs: readonly [Limb, Limb];
 }
 
 const STRIDE: Pose = {
   hip: [0, 0.94, 0],
   chest: [0.015, 1.25, 0.075],
   neck: [0, 1.455, 0.125],
-  head: [0.0, 1.635, 0.195],
+  head: [0.0, 1.618, 0.19],
   turn: [0.06, -0.22, 0.05],
   arms: [
-    [[0.192, 1.4, 0.125], [0.292, 1.14, 0.15], [0.205, 1.2, 0.36], [0.18, 1.245, 0.425]],
-    [[-0.198, 1.4, 0.05], [-0.315, 1.165, -0.13], [-0.265, 0.97, 0.05], [-0.26, 0.925, 0.115]],
+    [
+      [0.192, 1.4, 0.125],
+      [0.292, 1.14, 0.15],
+      [0.205, 1.2, 0.36],
+      [0.18, 1.245, 0.425],
+    ],
+    [
+      [-0.198, 1.4, 0.05],
+      [-0.315, 1.165, -0.13],
+      [-0.265, 0.97, 0.05],
+      [-0.26, 0.925, 0.115],
+    ],
   ],
   legs: [
-    [[0.088, 0.9, -0.02], [0.095, 0.5, -0.12], [0.1, 0.24, -0.46], [0.1, 0.1, -0.41]],
-    [[-0.088, 0.9, 0.03], [-0.1, 0.72, 0.42], [-0.095, 0.31, 0.34], [-0.095, 0.25, 0.49]],
+    [
+      [0.088, 0.9, -0.02],
+      [0.095, 0.5, -0.12],
+      [0.1, 0.24, -0.46],
+      [0.1, 0.1, -0.41],
+    ],
+    [
+      [-0.088, 0.9, 0.03],
+      [-0.1, 0.72, 0.42],
+      [-0.095, 0.31, 0.34],
+      [-0.095, 0.25, 0.49],
+    ],
   ],
 };
 export const RUN2 = STRIDE;
 /** The same a step later, with left and right changed: the right arm is ahead, and the badge can be seen. */
 export const RUN: Pose = (() => {
   const m = (p: P3): P3 => [-p[0], p[1], p[2]];
-  const all = (l: readonly P3[]) => l.map(m);
+  const all = (l: Limb) => l.map(m) as unknown as Limb;
   return {
     ...{ hip: m(STRIDE.hip), chest: m(STRIDE.chest), neck: m(STRIDE.neck), head: m(STRIDE.head) },
     turn: [0.02, -0.12, -0.05],
@@ -57,15 +78,30 @@ export const RUN: Pose = (() => {
   };
 })();
 
-const mix = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mix = (a: P3, b: P3, t: number): P3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
 const add = (a: P3, b: P3): P3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 /** An egg that lies along a line and is wider than it is deep. */
 const slab = (a: P3, b: P3, wide: number, deep: number, wide2: number, deep2: number): Field => {
   const l = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const [uy, uz] = [(b[1] - a[1]) / l, (b[2] - a[2]) / l];
   return (x, y, z) => {
-    const t = Math.min(1, Math.max(0, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1]) + (z - a[2]) * (b[2] - a[2])) / (l * l)));
-    const [px, py, pz] = [x - a[0] - (b[0] - a[0]) * t, y - a[1] - (b[1] - a[1]) * t, z - a[2] - (b[2] - a[2]) * t];
+    const t = Math.min(
+      1,
+      Math.max(
+        0,
+        ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1]) + (z - a[2]) * (b[2] - a[2])) /
+          (l * l),
+      ),
+    );
+    const [px, py, pz] = [
+      x - a[0] - (b[0] - a[0]) * t,
+      y - a[1] - (b[1] - a[1]) * t,
+      z - a[2] - (b[2] - a[2]) * t,
+    ];
     const [w, d] = [wide + (wide2 - wide) * t, deep + (deep2 - deep) * t];
     // Ahead and up, seen from the line.
     const [ahead, along] = [pz * uy - py * uz, py * uy + pz * uz];
@@ -90,22 +126,55 @@ const folds = (at: P3, along: P3, reach: number, deep: number, seed: number): Fi
 
 function body(p: Pose): Field {
   const parts: [Field, number][] = [
-    [slab(add(p.hip, [0, -0.02, -0.005]), add(p.hip, [0, 0.1, 0.012]), 0.158, 0.11, 0.136, 0.094), 0],
-    [slab(mix(p.hip, p.chest, 0.25), add(p.chest, [0, -0.02, 0]), 0.132, 0.094, 0.166, 0.114), 0.06],
-    [slab(add(p.chest, [0, -0.02, 0.004]), add(p.chest, [0, 0.085, 0.018]), 0.168, 0.116, 0.166, 0.098), 0.05],
+    [
+      slab(add(p.hip, [0, -0.02, -0.005]), add(p.hip, [0, 0.1, 0.012]), 0.158, 0.11, 0.136, 0.094),
+      0,
+    ],
+    [
+      slab(mix(p.hip, p.chest, 0.25), add(p.chest, [0, -0.02, 0]), 0.132, 0.094, 0.166, 0.114),
+      0.06,
+    ],
+    [
+      slab(
+        add(p.chest, [0, -0.02, 0.004]),
+        add(p.chest, [0, 0.085, 0.018]),
+        0.168,
+        0.116,
+        0.166,
+        0.098,
+      ),
+      0.05,
+    ],
     [limb(add(p.neck, [0, -0.035, -0.015]), add(p.neck, [0, 0.03, 0.006]), 0.074, 0.06), 0.07],
   ];
   const wrinkle: Field[] = [folds(mix(p.hip, p.chest, 0.36), [0, 1, 0.1], 0.13, 0.0042, 3)];
-  for (const [i, [s, e, w, k]] of (p.arms as readonly (readonly [P3, P3, P3, P3])[]).entries()) {
+  for (const [i, [s, e, w, k]] of p.arms.entries()) {
     parts.push([limb(mix(p.neck, s, 0.35), s, 0.054, 0.062), 0.05]);
-    parts.push([limb(s, mix(s, e, 0.4), 0.066, 0.057), 0.04], [limb(mix(s, e, 0.4), e, 0.057, 0.0445), 0.03]);
-    parts.push([limb(e, mix(e, w, 0.32), 0.0445, 0.047), 0.014], [limb(mix(e, w, 0.32), w, 0.047, 0.0335), 0.02]);
-    wrinkle.push(folds(e, mix(s, e, -1).map((c, j) => e[j]! - s[j]! + 0 * c) as unknown as P3, 0.075, 0.0052, i * 7));
+    parts.push(
+      [limb(s, mix(s, e, 0.4), 0.066, 0.057), 0.04],
+      [limb(mix(s, e, 0.4), e, 0.057, 0.0445), 0.03],
+    );
+    parts.push(
+      [limb(e, mix(e, w, 0.32), 0.0445, 0.047), 0.014],
+      [limb(mix(e, w, 0.32), w, 0.047, 0.0335), 0.02],
+    );
+    wrinkle.push(
+      folds(
+        e,
+        mix(s, e, -1).map((c, j) => e[j]! - s[j]! + 0 * c) as unknown as P3,
+        0.075,
+        0.0052,
+        i * 7,
+      ),
+    );
     wrinkle.push(folds(mix(s, p.chest, 0.15), [0.6, 1, 0], 0.085, 0.0042, 20 + i));
     void k;
   }
-  for (const [i, [h, k, a]] of (p.legs as readonly (readonly [P3, P3, P3, P3])[]).entries()) {
-    parts.push([limb(h, mix(h, k, 0.35), 0.094, 0.084), 0.05], [limb(mix(h, k, 0.35), k, 0.084, 0.058), 0.04]);
+  for (const [i, [h, k, a]] of p.legs.entries()) {
+    parts.push(
+      [limb(h, mix(h, k, 0.35), 0.094, 0.084), 0.05],
+      [limb(mix(h, k, 0.35), k, 0.084, 0.058), 0.04],
+    );
     const calf = mix(k, a, 0.3);
     parts.push([limb(k, calf, 0.056, 0.058), 0.03], [limb(calf, a, 0.058, 0.041), 0.03]);
     wrinkle.push(folds(k, add(k, h.map((c) => -c) as unknown as P3), 0.1, 0.006, 40 + i * 3));
@@ -113,7 +182,8 @@ function body(p: Pose): Field {
   }
   return (x, y, z) => {
     let d = parts[0]![0](x, y, z);
-    for (let i = 1; i < parts.length; i++) d = join(d, parts[i]![0](x, y, z), parts[i]![1] || 0.001);
+    for (let i = 1; i < parts.length; i++)
+      d = join(d, parts[i]![0](x, y, z), parts[i]![1] || 0.001);
     if (Math.abs(d) > 0.03) return d;
     for (const w of wrinkle) d -= w(x, y, z);
     // Cloth is never quite smooth.
@@ -136,7 +206,9 @@ function fist([, e, w, k]: readonly [P3, P3, P3, P3], side: number): Field {
   const run = new Vector3(k[0] - w[0], k[1] - w[1], k[2] - w[2]);
   const long = run.length();
   run.normalize();
-  const inward = new Vector3(-side, -0.25, -0.1).addScaledVector(run, side * run.x + 0.25 * run.y + 0.1 * run.z).normalize();
+  const inward = new Vector3(-side, -0.25, -0.1)
+    .addScaledVector(run, side * run.x + 0.25 * run.y + 0.1 * run.z)
+    .normalize();
   const down = new Vector3().crossVectors(run, inward).multiplyScalar(side).normalize();
   const at = (r: number, i: number, d: number): P3 => [
     w[0] + run.x * r + inward.x * i + down.x * d,
@@ -156,8 +228,14 @@ function fist([, e, w, k]: readonly [P3, P3, P3, P3], side: number): Field {
     parts.push([limb(at(l + 0.02, 0.022, d), at(l + 0.0, 0.041, d), r, r), 0.003]);
     parts.push([limb(at(l + 0.0, 0.041, d), at(l - 0.018, 0.028, d), r, r * 0.9), 0.003]);
   }
-  parts.push([limb(at(0.022, 0.012, -0.03), at(long - 0.012, 0.036, -0.036), 0.0125, 0.0105), 0.014]);
-  parts.push([limb(at(long - 0.012, 0.036, -0.036), at(long + 0.012, 0.047, -0.014), 0.0105, 0.0085), 0.005]);
+  parts.push([
+    limb(at(0.022, 0.012, -0.03), at(long - 0.012, 0.036, -0.036), 0.0125, 0.0105),
+    0.014,
+  ]);
+  parts.push([
+    limb(at(long - 0.012, 0.036, -0.036), at(long + 0.012, 0.047, -0.014), 0.0105, 0.0085),
+    0.005,
+  ]);
   return (x, y, z) => parts.reduce((d, [f, s]) => join(d, f(x, y, z), s || 0.001), 1);
 }
 
@@ -166,7 +244,12 @@ function badge(): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d')!;
-  const [top, left, right, mid] = [[128, 14], [40, 236], [232, 214], [138, 158]] as const;
+  const [top, left, right, mid] = [
+    [128, 14],
+    [40, 236],
+    [232, 214],
+    [138, 158],
+  ] as const;
   const facet = (q: readonly (readonly [number, number])[], ink: string) => {
     g.fillStyle = ink;
     g.beginPath();
@@ -201,20 +284,29 @@ function suitMaterial(p: Pose): MeshStandardMaterial {
   const lean = Math.atan2(p.chest[2] - p.hip[2], p.chest[1] - p.hip[1]);
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
-      ...{ uSign: { value: badge() }, uChest: { value: new Vector3(...p.chest) }, uLean: { value: lean } },
+      ...{
+        uSign: { value: badge() },
+        uChest: { value: new Vector3(...p.chest) },
+        uLean: { value: lean },
+      },
       uHip: { value: new Vector3(...p.hip) },
-      uLimb: { value: [...p.arms, ...p.legs].flatMap((l) => l.slice(0, 3).map((q) => new Vector3(...q))) },
+      uLimb: {
+        value: [...p.arms, ...p.legs].flatMap((l) => l.slice(0, 3).map((q) => new Vector3(...q))),
+      },
     });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vOwn; varying vec3 vOut;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = position; vOut = normal;');
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvOwn = position; vOut = normal;',
+      );
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
         varying vec3 vOwn; varying vec3 vOut; uniform mat3 normalMatrix; uniform sampler2D uSign; uniform vec3 uChest, uHip; uniform float uLean; uniform vec3 uLimb[12];
         float px; vec3 gBump; float gRough;
-        const vec3 NAVY = vec3(0.022, 0.036, 0.075), SAGE = vec3(0.205, 0.225, 0.165), GREY = vec3(0.050, 0.047, 0.055), PIPE = vec3(0.13, 0.125, 0.12), ORANGE = vec3(0.85, 0.26, 0.02);
+        const vec3 NAVY = vec3(0.014, 0.021, 0.046), SAGE = vec3(0.205, 0.225, 0.165), GREY = vec3(0.050, 0.047, 0.055), PIPE = vec3(0.13, 0.125, 0.12), ORANGE = vec3(0.85, 0.26, 0.02);
         float in_(float d) { return smoothstep(px, -px, d); }
         float seam(float d, float w) { return smoothstep(w + px, w, abs(d)); }
         float slab(vec2 p, vec2 r) { vec2 q = abs(p) - r; return max(q.x, q.y); }
@@ -242,7 +334,7 @@ function suitMaterial(p: Pose): MeshStandardMaterial {
           if (part == 1 && b.x > 0.86) { tone = GREY * 0.8; tone *= 1.0 - 0.6 * seam((b.x - 0.87) * 0.25, 0.0012); }
         } else if (vOwn.y > uHip.y - 0.03 && (who < 2 || b.x < 0.13)) {
           float sideCut = ax - (0.105 + 0.03 * smoothstep(-0.05, 0.10, cy) + 0.02 * smoothstep(-0.16, -0.3, cy));
-          float side = in_(sideCut) * step(cy, 0.075);
+          float side = in_(-sideCut) * step(cy, 0.075);
           if (side > 0.0) { tone = mix(tone, GREY, side); ribs(cy + 0.35 * ax, 0.0165, side, vec3(0.0, 1.0, 0.0)); }
           tone = mix(tone, NAVY * 0.35, seam(sideCut, 0.001) * step(cy, 0.075));
           tone = mix(tone, SAGE, in_(-yoke) * smoothstep(0.052, 0.054, ax + 0.0));
@@ -271,7 +363,10 @@ function suitMaterial(p: Pose): MeshStandardMaterial {
         }
         diffuseColor.rgb = tone * (0.92 + 0.16 * sin(vOwn.x * 31.0 + vOwn.y * 17.0) * sin(vOwn.z * 23.0 - vOwn.y * 29.0));`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gRough;')
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = gRough;',
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `{ float k = smoothstep(0.0011, 0.0003, px); vec3 r = vOwn * 2300.0;
@@ -293,14 +388,18 @@ function collar(all: Group, p: Pose) {
     patch(new MeshStandardMaterial({ color: '#1a2440', roughness: 0.66, side: DoubleSide })),
     patch(new MeshStandardMaterial({ color: '#e8820f', roughness: 0.5 })),
   ];
-  const high = 0.058;
+  const high = 0.078;
   const at = (turn: number, t: number, out = 0) => {
     // Lower in front than behind.
     const front = Math.cos(turn);
-    const r = 0.074 - 0.008 * t + out;
-    return new Vector3(r * Math.sin(turn), -0.012 - 0.020 * front + t * (high - 0.010 * front), r * 0.98 * front + 0.004 - 0.012 * t);
+    const r = 0.079 - 0.013 * t + out;
+    return new Vector3(
+      r * Math.sin(turn),
+      -0.022 - 0.012 * front + t * (high + 0.024 - 0.016 * front),
+      r * 1.02 * front + 0.012 - 0.008 * t,
+    );
   };
-  const gap = (t: number) => 0.10 + 0.34 * t ** 1.4;
+  const gap = (t: number) => 0.03 + 0.38 * t ** 1.5;
   const [n, rows] = [96, 10];
   const points: number[] = [];
   const index: number[] = [];
@@ -325,7 +424,10 @@ function collar(all: Group, p: Pose) {
   for (let i = 1; i < 40; i++) line.push(at(gap(1) + (i / 40) * (Math.PI * 2 - 2 * gap(1)), 1));
   for (let j = 8; j >= 0; j--) line.push(at(-gap(j / 8), j / 8));
   const c = new Group();
-  c.add(new Mesh(g, navy), new Mesh(new TubeGeometry(new CatmullRomCurve3(line), 260, 0.0046, 10), orange));
+  c.add(
+    new Mesh(g, navy),
+    new Mesh(new TubeGeometry(new CatmullRomCurve3(line), 260, 0.0046, 10), orange),
+  );
   c.position.set(...p.neck);
   c.rotation.x = 0.2;
   all.add(c);
@@ -347,21 +449,29 @@ export function person(p: Pose, fine = 0.0042, near = true, mood: Mood = DREAD):
   // Open at the neck, where the collar stands.
   const [low, high] = box([p.hip, p.neck, ...p.arms.flat(), ...p.legs.flat()], 0.17);
   const top = add(p.neck, [0, 0.006, 0.004]);
-  put(skin((x, y, z) => {
-    const cut = (y - top[1]) * 0.96 - (z - top[2]) * 0.2;
-    let d = Math.max(cloth(x, y, z), cut);
-    for (const [, e, w] of p.arms as readonly (readonly [P3, P3, P3, P3])[]) d = Math.max(d, end(x, y, z, e, w, 0));
-    return d;
-  }, low, high, fine), suit);
+  put(
+    skin(
+      (x, y, z) => {
+        const cut = (y - top[1]) * 0.96 - (z - top[2]) * 0.2;
+        let d = Math.max(cloth(x, y, z), cut);
+        for (const [, e, w] of p.arms) d = Math.max(d, end(x, y, z, e, w, 0));
+        return d;
+      },
+      low,
+      high,
+      fine,
+    ),
+    suit,
+  );
   collar(all, p);
   for (const [i, l] of p.legs.entries()) {
     const [a, b] = box([l[2]!, l[3]!, mix(l[2]!, l[1]!, 0.35)], 0.085);
     void i;
-    put(skin(boot(l as readonly [P3, P3, P3, P3]), a, b, fine), dark);
+    put(skin(boot(l), a, b, fine), dark);
   }
   for (const [i, l] of p.arms.entries()) {
     const [a, b] = box([l[2]!, l[3]!], 0.085);
-    put(skin(fist(l as readonly [P3, P3, P3, P3], i === 0 ? 1 : -1), a, b, near ? 0.0016 : 0.004), own);
+    put(skin(fist(l, i === 0 ? 1 : -1), a, b, near ? 0.0016 : 0.004), own);
   }
   const h = head(near ? 'partner' : 'other', mood, near);
   h.position.set(...p.head);
@@ -369,7 +479,14 @@ export function person(p: Pose, fine = 0.0042, near = true, mood: Mood = DREAD):
   all.add(h);
   return all;
 }
-const end: (x: number, y: number, z: number, e: P3, w: P3, more: number) => number = (x, y, z, e, w, more) => {
+const end: (x: number, y: number, z: number, e: P3, w: P3, more: number) => number = (
+  x,
+  y,
+  z,
+  e,
+  w,
+  more,
+) => {
   const [a, b, c] = [w[0] - e[0], w[1] - e[1], w[2] - e[2]];
   const l = Math.hypot(a, b, c);
   // Only near the wrist itself, so that the cut does not run through the rest of the body.

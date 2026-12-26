@@ -69,7 +69,11 @@ export function enemyShip(): Group {
       if (full > 0.12) ship.add(clutter(g, bits, rng, Math.round(170 * full), 3.2 * full + 0.8));
       // Its core shows between the shells and along the inner side.
       add(
-        onArc(loft([z(-0.52 * long, w * 0.55, h * 0.45), z(0.52 * long, w * 0.55, h * 0.45)]), a, r - h * 0.42),
+        onArc(
+          loft([z(-0.52 * long, w * 0.55, h * 0.45), z(0.52 * long, w * 0.55, h * 0.45)]),
+          a,
+          r - h * 0.42,
+        ),
         inner,
       );
       if (full > 0.15) {
@@ -77,9 +81,16 @@ export function enemyShip(): Group {
         const gills = 5;
         for (let k = 0; k < gills; k++) {
           if (rng.float() < 0.35) continue;
-          const slit = loft([z(-0.3, w * 0.05, 0), z(0.3, w * 0.05, 0)].map((q) => ({ ...q, t: h * rng.range(0.05, 0.16), b: h * rng.range(0.05, 0.2) })));
+          const slit = loft(
+            [z(-0.3, w * 0.05, 0), z(0.3, w * 0.05, 0)].map((q) => ({
+              ...q,
+              t: h * rng.range(0.05, 0.16),
+              b: h * rng.range(0.05, 0.2),
+            })),
+          );
           slit.scale(1, 1, 3.2).translate(0, 0, ((k + 0.5) / gills - 0.5) * long * 0.9);
-          for (const face of [-1, 1]) add(onArc(slit.clone().translate(face * w * 0.53, 0, 0), a, r - h * 0.66), fire);
+          for (const face of [-1, 1])
+            add(onArc(slit.clone().translate(face * w * 0.53, 0, 0), a, r - h * 0.66), fire);
         }
       }
       // Spines on the outside, swept back, and teeth on the inside.
@@ -87,7 +98,15 @@ export function enemyShip(): Group {
         const l = (46 + 60 * rng.float()) * (0.35 + full);
         const spine = loft([
           { z: 0, w: 5 * full + 1.5, t: 15 * full + 2, b: 15 * full + 2, cut: 0.6, slope: 0.4 },
-          { z: l * 0.5, w: 3.4 * full + 0.8, t: 7 * full + 1, b: 9 * full + 1, cut: 0.6, slope: 0.4, y: l * 0.05 },
+          {
+            z: l * 0.5,
+            w: 3.4 * full + 0.8,
+            t: 7 * full + 1,
+            b: 9 * full + 1,
+            cut: 0.6,
+            slope: 0.4,
+            y: l * 0.05,
+          },
           { z: l, w: 0.3, t: 0.4, b: 0.4, y: l * 0.2 },
         ]).applyMatrix4(new Matrix4().makeRotationX(-0.95));
         add(onArc(side > 0 ? spine : flip(spine), a, r + h * 0.75));
@@ -134,7 +153,10 @@ export function enemyShip(): Group {
       .translate(0, r - 20, 0),
     inner,
   );
-  const heart = new Mesh(new SphereGeometry(16, 40, 24), new MeshBasicMaterial({ color: new Color(16, 3.2, 1.0) }));
+  const heart = new Mesh(
+    new SphereGeometry(16, 40, 24),
+    new MeshBasicMaterial({ color: new Color(16, 3.2, 1.0) }),
+  );
   heart.userData.isLight = true;
   ship.add(heart);
   for (let i = 0; i < 5; i++) {
@@ -157,7 +179,10 @@ function flip(g: BufferGeometry): BufferGeometry {
   g.scale(1, 1, -1);
   const at = g.getAttribute('position');
   for (let i = 0; i < at.count; i += 3) {
-    const [a, b] = [new Vector3().fromBufferAttribute(at, i + 1), new Vector3().fromBufferAttribute(at, i + 2)];
+    const [a, b] = [
+      new Vector3().fromBufferAttribute(at, i + 1),
+      new Vector3().fromBufferAttribute(at, i + 2),
+    ];
     at.setXYZ(i + 1, b.x, b.y, b.z);
     at.setXYZ(i + 2, a.x, a.y, a.z);
   }

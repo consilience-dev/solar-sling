@@ -4,7 +4,10 @@ import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 export type Field = (x: number, y: number, z: number) => number;
 export type P3 = readonly [number, number, number];
 
-export const ball = ([a, b, c]: P3, r: number): Field => (x, y, z) => Math.hypot(x - a, y - b, z - c) - r;
+export const ball =
+  ([a, b, c]: P3, r: number): Field =>
+  (x, y, z) =>
+    Math.hypot(x - a, y - b, z - c) - r;
 export const egg = ([a, b, c]: P3, [p, q, s]: P3): Field => {
   return (x, y, z) => {
     const [u, v, w] = [x - a, y - b, z - c];
@@ -24,18 +27,23 @@ export const limb = (a: P3, b: P3, r1: number, r2: number): Field => {
   };
 };
 /** The same on both sides, with no crease where they meet. */
-export const both = (f: Field): Field => (x, y, z) => f(Math.sqrt(x * x + 1.6e-5), y, z);
+export const both =
+  (f: Field): Field =>
+  (x, y, z) =>
+    f(Math.sqrt(x * x + 1.6e-5), y, z);
 export const join = (a: number, b: number, k: number) => {
   const h = Math.max(k - Math.abs(a - b), 0) / k;
   return Math.min(a, b) - h * h * k * 0.25;
 };
 export const carve = (a: number, b: number, k: number) => -join(-a, b, k);
 /** Many shapes in one, each with its own softness. */
-export const blend = (parts: readonly (readonly [Field, number])[]): Field => (x, y, z) => {
-  let d = parts[0]![0](x, y, z);
-  for (let i = 1; i < parts.length; i++) d = join(d, parts[i]![0](x, y, z), parts[i]![1]);
-  return d;
-};
+export const blend =
+  (parts: readonly (readonly [Field, number])[]): Field =>
+  (x, y, z) => {
+    let d = parts[0]![0](x, y, z);
+    for (let i = 1; i < parts.length; i++) d = join(d, parts[i]![0](x, y, z), parts[i]![1]);
+    return d;
+  };
 
 const hash = (x: number, y: number, z: number) => {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177);
@@ -57,7 +65,11 @@ export const noise: Field = (x, y, z) => {
 const BLOCK = 8;
 /** The skin where the field is zero, in cells of `step`, between two corners. */
 export function skin(f: Field, low: P3, high: P3, step: number): BufferGeometry {
-  const n = [0, 1, 2].map((i) => Math.ceil((high[i]! - low[i]!) / step / BLOCK) * BLOCK + 1) as [number, number, number];
+  const n = [0, 1, 2].map((i) => Math.ceil((high[i]! - low[i]!) / step / BLOCK) * BLOCK + 1) as [
+    number,
+    number,
+    number,
+  ];
   const [nx, ny, nz] = n;
   const grid = new Float32Array(nx * ny * nz).fill(1);
   const live: P3[] = [];
@@ -71,7 +83,8 @@ export function skin(f: Field, low: P3, high: P3, step: number): BufferGeometry 
           if (c < 0)
             for (let c2 = 0; c2 <= BLOCK; c2++)
               for (let b = 0; b <= BLOCK; b++)
-                for (let a = 0; a <= BLOCK; a++) if (grid[at(i + a, j + b, k + c2)] === 1) grid[at(i + a, j + b, k + c2)] = -1;
+                for (let a = 0; a <= BLOCK; a++)
+                  if (grid[at(i + a, j + b, k + c2)] === 1) grid[at(i + a, j + b, k + c2)] = -1;
           continue;
         }
         live.push([i, j, k]);
@@ -79,7 +92,11 @@ export function skin(f: Field, low: P3, high: P3, step: number): BufferGeometry 
           for (let b = 0; b <= BLOCK; b++)
             for (let a = 0; a <= BLOCK; a++) {
               const q = at(i + a, j + b, k + c2);
-              grid[q] = f(low[0] + (i + a) * step, low[1] + (j + b) * step, low[2] + (k + c2) * step);
+              grid[q] = f(
+                low[0] + (i + a) * step,
+                low[1] + (j + b) * step,
+                low[2] + (k + c2) * step,
+              );
             }
       }
   const names = new Map<number, number>();
@@ -110,7 +127,11 @@ export function skin(f: Field, low: P3, high: P3, step: number): BufferGeometry 
             m++;
           }
           names.set(at(i, j, k), p.length / 3);
-          p.push(low[0] + (i + x / m) * step, low[1] + (j + y / m) * step, low[2] + (k + z / m) * step);
+          p.push(
+            low[0] + (i + x / m) * step,
+            low[1] + (j + y / m) * step,
+            low[2] + (k + z / m) * step,
+          );
         }
   const steps = [1, nx, nx * ny] as const;
   for (const q of names.keys())
@@ -131,7 +152,11 @@ export function skin(f: Field, low: P3, high: P3, step: number): BufferGeometry 
   const d = new Vector3();
   for (let i = 0; i < p.length; i += 3) {
     const [x, y, z] = [p[i]!, p[i + 1]!, p[i + 2]!];
-    d.set(f(x + e, y, z) - f(x - e, y, z), f(x, y + e, z) - f(x, y - e, z), f(x, y, z + e) - f(x, y, z - e)).normalize();
+    d.set(
+      f(x + e, y, z) - f(x - e, y, z),
+      f(x, y + e, z) - f(x, y - e, z),
+      f(x, y, z + e) - f(x, y, z - e),
+    ).normalize();
     normal.set([d.x, d.y, d.z], i);
   }
   g.setAttribute('normal', new Float32BufferAttribute(normal, 3));

@@ -1,5 +1,5 @@
 /**
- * npm run shots -- [--filter <substr>] [--only <id,id>] [--scale <0.25..1>] [--out <dir>]
+ * npm run shots -- [--filter <substr>] [--only <id,id>] [--scale <0.25..1>] [--out <dir>] [--timeout <seconds>]
  * Renders each named shot in headless Chrome, saves PNGs and report.json, exits 1 on any failure.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,6 @@ import { PNG } from 'pngjs';
 import { buildAndServe, launch, watchErrors } from './browser.mjs';
 import { judge, measure } from './shot-metrics.mjs';
 
-const TIMEOUT_MS = 60_000;
 const DEFAULT_SIZE = { width: 1280, height: 720 };
 
 const { values: args } = parseArgs({
@@ -18,10 +17,13 @@ const { values: args } = parseArgs({
     only: { type: 'string', default: '' },
     scale: { type: 'string', default: '1' },
     out: { type: 'string', default: 'out/shots' },
+    timeout: { type: 'string', default: '60' },
   },
 });
 /** Exactly these, by id. */
 const only = args.only ? new Set(args.only.split(',')) : null;
+/** Studies that are drawn many times over need minutes. */
+const TIMEOUT_MS = Number(args.timeout) * 1000;
 const scale = Number(args.scale);
 if (!(scale >= 0.25 && scale <= 1)) {
   console.error('--scale must be between 0.25 and 1');

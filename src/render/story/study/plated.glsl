@@ -1,5 +1,5 @@
-uniform float uFine, uCell, uWindows, uWear; uniform vec3 uTrim, uGlow; uniform vec4 uTorn[8]; uniform vec3 uStripe;
-varying vec3 vShip; varying vec3 vFace;
+uniform float uFine, uCell, uWindows, uWear; uniform vec3 uTrim, uGlow; uniform vec4 uTorn[8]; uniform vec3 uStripe, uVisor; uniform vec4 uDoor; uniform float uNeat;
+varying vec3 vShip; varying vec3 vFace; varying vec2 vWrap;
 float ph(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float pn3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
   #define PH(o) ph((i + o).xy + (i + o).z * vec2(37.1, 17.7))

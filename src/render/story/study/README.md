@@ -1,0 +1,23 @@
+# The story: people and ships (a study)
+
+3D models and stills for the story scene: the crew's ship is attacked, and the boats flee into the asteroids. Nothing here is in the game yet. Every model is built by code, so these files are the models.
+
+| File                                               | Holds                                                          |
+| -------------------------------------------------- | -------------------------------------------------------------- |
+| `home-ship.ts` | the crew's ship, 400 m, with damage that can be placed. `detail` draws it lighter for a distance |
+| `enemy-ship.ts`                                    | the claw, about 6 km                                           |
+| `boat.ts`                                          | the escape ship, 14 m, with two seats                          |
+| `person.ts`                                        | PG's character: poses, body, uniform                           |
+| `head.ts`                                          | his head. `Mood` holds the expression: `CALM`, `DREAD`, `FURY` |
+| `corridor.ts`                                      | the passage inside the ship                                    |
+| `hull.ts`, `plated.glsl`, `scatter.ts`, `flesh.ts` | what the models are made of                                    |
+| `develop.ts`, `kit.glsl`                           | how a still is lit, and fire, shield, beam, planet             |
+| `story.shot.ts`, `crew.shot.ts`, `person.shot.ts`  | the scenes, and plain views to judge the person by             |
+
+Draw one again: `npm run shots -- --only story-escape --timeout 900`. Ids: `story-home-ship`, `story-enemy-ship`, `story-escape`, `story-crew`, `story-crew-face`; the home ship at rest: `story-ship-front`, `story-ship-back`. Drafts: add `--scale 0.5`.
+
+## For the game
+
+- A still is the mean of up to 81 frames, each with one lamp moved a little. Live, the light of rooms and hulls has to be baked, and what moves needs one shadow map.
+- Fire and haze march through noise at every pixel. Live they need baked noise and half resolution (see the look study's method sheets).
+- The head has several hundred thousand triangles, mostly hair, and no bones. A mood is a new mesh. To move, the moods become blend shapes on one mesh, and the curls become cards or a few solid locks.

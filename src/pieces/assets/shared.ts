@@ -138,6 +138,7 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/momentum/stand-in.ts': 'hands the shared sky the state that it reads',
   'render/run/': 'keeps the views of a run and changes between them',
   'render/rehearse.ts': 'draws once out of sight, so that nothing stutters in play',
+  'render/story/study/': 'stills and models for a story opening, not in the game',
   'render/transit/camera.ts': 'camera of the 2D map',
   'render/transit/index.ts': 'puts the 2D map in place',
   'render/transit/interpolate.ts': 'where things are between two steps',

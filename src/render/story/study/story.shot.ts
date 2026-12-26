@@ -13,11 +13,21 @@ import { sparks, wreckage } from './scatter';
 
 const SIZE = { width: 2560, height: 1440 } as const;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-const glsl = (p: Vector3) => `vec3(${p.toArray().map((x) => x.toFixed(4)).join(', ')})`;
+const glsl = (p: Vector3) =>
+  `vec3(${p
+    .toArray()
+    .map((x) => x.toFixed(4))
+    .join(', ')})`;
 const sky = (r: number, g: number, b: number, below = 1): Lamp => ({
   kind: 'sky',
   color: (w, c) => c.setRGB(r, g, b).multiplyScalar(w.y < 0 ? below : 1),
 });
+
+/** Two long soft lamps for a polished hull to mirror: a cool one above, a warm one low and behind. */
+const STUDIO = `vec3 lamps(vec3 d) {
+  float top = smoothstep(0.30, 0.62, d.y) * smoothstep(1.0, 0.80, d.y) * smoothstep(0.35, -0.35, d.x);
+  float low = smoothstep(0.22, 0.05, abs(d.y - 0.05)) * smoothstep(0.55, 0.95, d.z);
+  return vec3(1.5, 1.75, 2.2) * top + vec3(2.6, 1.0, 0.35) * low + vec3(0.05, 0.06, 0.10); }`;
 
 const home: ShotDef = {
   id: 'story-home-ship',
@@ -55,6 +65,7 @@ const home: ShotDef = {
         sky(0.04, 0.065, 0.14, 4),
       ],
       uniforms: { uSun: { value: sun } },
+      studio: STUDIO,
       back: `uniform vec3 uSun; vec3 back(vec3 o, vec3 d) { vec3 c = farSky(d); vec4 p = planet(o, d, vec3(300.0, -900.0, 500.0), 690.0, uSun); return c * (1.0 - p.a) + p.rgb; }`,
       front: `vec4 front(vec3 o, vec3 d, float z) {
         vec4 c = vec4(0.0);
@@ -66,7 +77,10 @@ const home: ShotDef = {
         c.rgb += flare(o, d, z, vec3(-5.4, 0.9, 11.4), 3.2, vec3(1.5, 0.55, 0.15)) * 0.35 + flare(o, d, z, vec3(-6.7, 4.4, -5.9), 2.4, vec3(1.5, 0.55, 0.15)) * 0.3;
         c.rgb += shield(o, d, z, vec3(0.0, 0.0, -1.0), vec3(10.5, 9.5, 25.0), vec3(-0.62, 0.62, 0.55), 1.15, 0.42);
         return c + vec4(fire, 0.0);
-      }`.replace('claw(o, d, z)', 'beam(o, d, z, vec3(560.0, 175.0, 560.0), vec3(1.0, 6.3, 16.0), 0.22, vec3(2.2, 0.22, 0.08))'),
+      }`.replace(
+        'claw(o, d, z)',
+        'beam(o, d, z, vec3(560.0, 175.0, 560.0), vec3(1.0, 6.3, 16.0), 0.22, vec3(2.2, 0.22, 0.08))',
+      ),
     });
   },
 };
@@ -120,7 +134,7 @@ const STONE: RockLook = {
   ...{ metal: 0.05, rough: 0.92, broken: 0.85, craters: 160 },
 };
 
-const escape: ShotDef = {
+const away: ShotDef = {
   id: 'story-escape',
   ...SIZE,
   async setup(s) {
@@ -129,7 +143,8 @@ const escape: ShotDef = {
     camera.position.set(-8.6, 0.6, -12.5);
     camera.lookAt(-1.2, 2.6, 0);
     camera.updateMatrixWorld();
-    const see = (x: number, y: number, far: number) => v(x * far, y * far, -far).applyMatrix4(camera.matrixWorld);
+    const see = (x: number, y: number, far: number) =>
+      v(x * far, y * far, -far).applyMatrix4(camera.matrixWorld);
     const place = (o: Object3D, p: Vector3, x: number, y: number, z: number, k = 1) => {
       o.position.copy(p);
       o.rotation.set(x, y, z, 'YXZ');
@@ -138,12 +153,17 @@ const escape: ShotDef = {
       return o;
     };
     place(boat(), v(0.4, -0.6, 0), 0.03, -0.12, 0.26);
-    place(boat(1), see(-0.40, 0.17, 52), 0.1, -0.35, -0.3);
+    place(boat(1), see(-0.4, 0.17, 52), 0.1, -0.35, -0.3);
     place(boat(2), see(0.52, 0.27, 74), 0.1, 0.25, 0.5);
-    const lost = see(-0.70, 0.06, 88);
+    const lost = see(-0.7, 0.06, 88);
     // The ship breaks in two at the hangar.
     const wreck = see(0.14, 0.15, 400);
-    const torn: [number, number, number, number][] = [[0, 0, 4.4, 5.2], [-5.5, 2.5, -5.5, 2.2], [3.5, 1.5, -14, 1.6], [0, 2, 13, 2.2]];
+    const torn: [number, number, number, number][] = [
+      [0, 0, 4.4, 5.2],
+      [-5.5, 2.5, -5.5, 2.2],
+      [3.5, 1.5, -14, 1.6],
+      [0, 2, 13, 2.2],
+    ];
     place(homeShip({ torn }, 0.05), wreck, 0.25, 0.95, 0.3, 8.5);
     const claw = enemyShip();
     place(claw, see(-0.42, 0.24, 2600), 0.1, 3.75, 0.2, 3.3);
@@ -168,14 +188,24 @@ const escape: ShotDef = {
       for (let i = 0; i < 46; i++) {
         const far = rng.range(30, 210);
         const x = rng.range(-0.95, 0.95);
-        place(r.clone(), see(x, rng.normal() * 0.13 - 0.17, far), i, i * 2, i * 3, 0.35 / rng.range(0.09, 1));
+        place(
+          r.clone(),
+          see(x, rng.normal() * 0.13 - 0.17, far),
+          i,
+          i * 2,
+          i * 3,
+          0.35 / rng.range(0.09, 1),
+        );
       }
     }
     const fire = wreck.clone().normalize();
     const jets = NOZZLES.map((n) => {
       const m = scene.children[0]!;
       m.updateMatrixWorld();
-      return [v(...n).applyMatrix4(m.matrixWorld), v(n[0], n[1], n[2] + 6).applyMatrix4(m.matrixWorld)] as const;
+      return [
+        v(...n).applyMatrix4(m.matrixWorld),
+        v(n[0], n[1], n[2] + 6).applyMatrix4(m.matrixWorld),
+      ] as const;
     });
     await develop(s, {
       ...{ scene, camera, middle: v(0, 0, 0), reach: 11, samples: 64 },
@@ -205,4 +235,33 @@ const escape: ShotDef = {
     });
   },
 };
-export default [home, enemy, escape];
+/** The home ship whole and at rest, from two sides, to judge its shape without fire in the way. */
+const calm = (id: string, from: Vector3): ShotDef => ({
+  id,
+  ...SIZE,
+  async setup(s) {
+    const scene = new Scene();
+    scene.add(solid(homeShip()));
+    const camera = new PerspectiveCamera(34, 16 / 9, 0.5, 9000);
+    camera.position.copy(from);
+    camera.lookAt(0, 0, -1);
+    const sun = v(-0.95, 0.75, 0.12).normalize();
+    await develop(s, {
+      ...{ scene, camera, middle: v(0, 0, 0), reach: 24, samples: 64, studio: STUDIO },
+      lamps: [
+        { kind: 'sun', from: sun, spread: 0.01, color: new Color(4.6, 4.2, 3.7) },
+        sky(0.04, 0.065, 0.14, 4),
+      ],
+      uniforms: { uSun: { value: sun } },
+      back: `uniform vec3 uSun; vec3 back(vec3 o, vec3 d) { vec3 c = farSky(d); vec4 p = planet(o, d, vec3(300.0, -900.0, 500.0), 690.0, uSun); return c * (1.0 - p.a) + p.rgb; }`,
+    });
+  },
+});
+
+export default [
+  home,
+  calm('story-ship-front', v(-34, 9, -36)),
+  calm('story-ship-back', v(-32, 16, 38)),
+  enemy,
+  away,
+];

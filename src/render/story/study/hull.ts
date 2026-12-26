@@ -6,12 +6,13 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   Quaternion,
   Vector3,
   Vector4,
 } from 'three';
-import type { Rng } from '@/core/prng';
+import type { Rng } from '@/contracts/core-api';
 import { patch } from './develop';
 import plated from './plated.glsl?raw';
 
@@ -34,26 +35,47 @@ export interface Paint {
   trim?: string;
   /** Places where the hull is torn open: middle and radius. */
   torn?: [number, number, number, number][];
+  /** 0 to 1: a hull that is kept clean, its plates alike and under a clear coat. */
+  neat?: number;
+  /** Plates follow the hull round its curves, by its `uv`, in place of being cut along the three axes. */
+  wrapped?: boolean;
+  /** A rounded opening through both sides, with a lit edge: its middle (z, y), half its length and height. */
+  door?: [number, number, number, number];
+  /** A band of dark glass with lights behind it: its height, half its thickness, and how far back it reaches. */
+  visor?: [number, number, number];
 }
 
 export function plating(p: Paint): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({
-    ...{ color: p.color, roughness: p.rough ?? 0.55, metalness: p.metal ?? 0.35 },
-  });
+  const look = { color: p.color, roughness: p.rough ?? 0.55, metalness: p.metal ?? 0.35 };
+  const m = p.neat
+    ? new MeshPhysicalMaterial({ ...look, clearcoat: p.neat, clearcoatRoughness: 0.06 })
+    : new MeshStandardMaterial(look);
+  if (p.wrapped) m.defines = { ...m.defines, WRAPPED: '' };
   const torn = Array.from({ length: 8 }, (_, i) => new Vector4(...(p.torn?.[i] ?? [0, 0, 0, 0])));
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
-      ...{ uFine: { value: p.fine ?? 0.48 }, uCell: { value: p.cell }, uWindows: { value: p.windows ?? 0 } },
+      ...{
+        uFine: { value: p.fine ?? 0.48 },
+        uCell: { value: p.cell },
+        uWindows: { value: p.windows ?? 0 },
+      },
       ...{ uWear: { value: p.wear ?? 0.5 }, uTrim: { value: new Color(p.trim ?? '#b4552a') } },
       uGlow: { value: p.windowColor ?? new Color(3.2, 2.3, 1.3) },
       uStripe: { value: new Vector3(...(p.stripe ?? [0, 0, 0])) },
       uTorn: { value: torn },
+      uNeat: { value: p.neat ?? 0 },
+      uDoor: { value: new Vector4(...(p.door ?? [0, 0, 0, 0])) },
+      uVisor: { value: new Vector3(...(p.visor ?? [0, 0, 0])) },
     });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vShip; varying vec3 vFace;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vShip; varying vec3 vFace; varying vec2 vWrap;',
+      )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vWrap = uv;
         #ifdef USE_INSTANCING
           vShip = (instanceMatrix * vec4(position, 1.0)).xyz; vFace = normalize(mat3(instanceMatrix) * normal);
         #else
@@ -73,6 +95,15 @@ export function plating(p: Paint): MeshStandardMaterial {
         if (fa.x > max(fa.y, fa.z)) { at = vShip.zy; gU = vec3(0,0,1); gV = vec3(0,1,0); }
         else if (fa.y > fa.z) { at = vShip.zx; gU = vec3(0,0,1); gV = vec3(1,0,0); }
         else { at = vShip.xy; gU = vec3(1,0,0); gV = vec3(0,1,0); }
+        #ifdef WRAPPED
+          at = vWrap;
+          { vec3 px = dFdx(vShip), py = dFdy(vShip); vec2 ax = dFdx(at), ay = dFdy(at); float turn = ax.x * ay.y - ax.y * ay.x;
+            gU = normalize((px * ay.y - py * ax.y) * sign(turn) + 1e-9); gV = normalize((py * ax.x - px * ay.x) * sign(turn) + 1e-9); }
+        #endif
+        float gDoor = 9.0;
+        if (uDoor.z > 0.0 && fa.x > 0.5) { vec2 q = abs(vShip.zy - uDoor.xy) - uDoor.zw + 0.45; gDoor = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.45; }
+        if (gDoor < 0.0) discard;
+        float gVisor = uVisor.y > 0.0 && vShip.z < uVisor.z ? smoothstep(gPix, -gPix, abs(vShip.y - uVisor.x) - uVisor.y) : 0.0;
         vec4 big = plates(at, vec2(uCell * 2.6, uCell));
         vec4 fine = plates(at + 3.3, vec2(uCell * 0.62, uCell * 0.27));
         bool hasFine = ph(vec2(big.z, 1.3)) < uFine;
@@ -80,23 +111,27 @@ export function plating(p: Paint): MeshStandardMaterial {
         float wBig = uCell * 0.014, wFine = uCell * 0.007;
         float line = max((1.0 - smoothstep(wBig, wBig + gPix, eBig)) * min(1.0, 2.0 * wBig / gPix), 0.7 * (1.0 - smoothstep(wFine, wFine + gPix, eFine)) * min(1.0, 2.0 * wFine / gPix));
         float tone = 0.80 + 0.30 * ph(vec2(big.z, 5.0)) + (hasFine ? 0.16 * (ph(vec2(fine.z, 8.0)) - 0.5) : 0.0);
-        if (ph(vec2(big.z, 11.0)) > 0.93) tone *= 0.45;
+        tone = mix(tone, 0.94 + 0.08 * ph(vec2(big.z, 5.0)), uNeat);
+        if (ph(vec2(big.z, 11.0)) > 0.93) tone *= mix(0.45, 0.72, uNeat);
         float dirt = pf(vShip * vec3(1.6, 1.6, 0.45) / uCell);
         float grime = pf(vShip * 5.0 / uCell);
         diffuseColor.rgb *= tone;
-        float inStripe = step(abs(vShip.y - uStripe.x), uStripe.y) * uStripe.z * step(0.5, fa.x + fa.y * 0.0) * step(0.36, grime);
+        float inStripe = step(abs(vShip.y - uStripe.x), uStripe.y) * uStripe.z * step(0.5, fa.x + fa.y * 0.0) * step(0.36, grime + uNeat);
         diffuseColor.rgb = mix(diffuseColor.rgb, uTrim * tone, inStripe);
         diffuseColor.rgb *= mix(1.0, 0.35 + 1.05 * dirt, uWear);
         float chip = smoothstep(uCell * 0.10, 0.0, eBig) * smoothstep(0.55, 0.72, grime) * uWear;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42), 0.55 * chip);
         diffuseColor.rgb *= 1.0 - 0.78 * line;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, smoothstep(0.17 + gPix, 0.17, gDoor));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), gVisor);
         float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
         diffuseColor.rgb *= 1.0 - 0.93 * soot;`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) + 0.4 * soot, 0.12, 1.0);`,
+        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) * (1.0 - 0.8 * uNeat) + 0.4 * soot, 0.12, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.08, gVisor);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -116,6 +151,8 @@ export function plating(p: Paint): MeshStandardMaterial {
           float soft = gPix / cell.x; float pane = smoothstep(0.24 - soft, 0.24 + soft, e.x) * smoothstep(0.34 - soft * 0.5, 0.34 + soft * 0.5, e.y);
           totalEmissiveRadiance += uGlow * deck * band * on * pane * (0.35 + 1.1 * ph(id + 7.0)) * (1.0 - soot);
         }
+        totalEmissiveRadiance += uGlow * 1.6 * smoothstep(0.05 + gPix, 0.05, gDoor);
+        totalEmissiveRadiance += uGlow * gVisor * smoothstep(0.55, 0.25, abs(vShip.y - uVisor.x) / max(uVisor.y, 1e-4)) * smoothstep(0.06, 0.12, abs(fract(at.y * 2.2) - 0.5)) * 1.1;
         // Torn metal still glows at its edge.
         float ember = (1.0 - smoothstep(0.62, 0.80, gTorn)) * (0.3 + 0.9 * grime);
         totalEmissiveRadiance += vec3(5.0, 0.95, 0.10) * ember * ember * 1.6;`,
@@ -173,7 +210,12 @@ export function loft(sections: readonly Section[]): BufferGeometry {
 }
 
 /** The same hull drawn smoothly: its corners rounded, its sections joined by curves. For what is seen close by. */
-export function sleek(sections: readonly Section[], soft = 3.2, along = 40, around = 72): BufferGeometry {
+export function sleek(
+  sections: readonly Section[],
+  soft = 3.2,
+  along = 40,
+  around = 72,
+): BufferGeometry {
   const mid = (k: number, f: (q: Section) => number) => {
     const i = Math.min(sections.length - 2, Math.floor(k));
     const t = k - i;
@@ -184,7 +226,10 @@ export function sleek(sections: readonly Section[], soft = 3.2, along = 40, arou
     return Math.min(Math.max(y, Math.min(b, c)), Math.max(b, c));
   };
   const p: number[] = [];
+  const wrap: number[] = [];
   const index: number[] = [];
+  // The girth that plates are measured by, the same from nose to tail, so that their rows run on.
+  const girth = Math.max(...sections.map((q) => (q.w + (q.t + q.b) / 2) / 2));
   const ring = (k: number, shrink: number) => {
     const [w, t, b, z, x, y, slope] = [
       mid(k, (q) => q.w) * shrink,
@@ -196,8 +241,9 @@ export function sleek(sections: readonly Section[], soft = 3.2, along = 40, arou
       mid(k, (q) => q.slope ?? 0.7),
     ];
     const [half, middle] = [((t + b) / 2) * shrink, (t - b) / 2];
-    for (let i = 0; i < around; i++) {
+    for (let i = 0; i <= around; i++) {
       const a = (i / around) * Math.PI * 2;
+      wrap.push(z, a * girth);
       const [c, s] = [Math.cos(a), Math.sin(a)];
       const px = Math.sign(c) * Math.abs(c) ** (2 / soft);
       const py = Math.sign(s) * Math.abs(s) ** (2 / soft);
@@ -209,16 +255,29 @@ export function sleek(sections: readonly Section[], soft = 3.2, along = 40, arou
   for (const c of cap) ring(0, c);
   for (let j = 0; j <= along; j++) ring((j / along) * last, 1);
   for (const c of [...cap].reverse()) ring(last, c);
-  const rows = p.length / 3 / around;
+  const wide = around + 1;
+  const rows = p.length / 3 / wide;
   for (let j = 0; j + 1 < rows; j++)
     for (let i = 0; i < around; i++) {
-      const [a, b] = [j * around + i, j * around + ((i + 1) % around)];
-      index.push(a, b, a + around, b, b + around, a + around);
+      const a = j * wide + i;
+      index.push(a, a + 1, a + wide, a + 1, a + 1 + wide, a + wide);
     }
   const g = new BufferGeometry();
   g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(wrap, 2));
   g.setIndex(index);
   g.computeVertexNormals();
+  // Where the skin closes on itself, both edges face the same way.
+  const n = g.getAttribute('normal');
+  for (let j = 0; j < rows; j++) {
+    const [a, b] = [j * wide, j * wide + around];
+    const sum = new Vector3()
+      .fromBufferAttribute(n, a)
+      .add(new Vector3().fromBufferAttribute(n, b));
+    sum.normalize();
+    n.setXYZ(a, sum.x, sum.y, sum.z);
+    n.setXYZ(b, sum.x, sum.y, sum.z);
+  }
   return g.toNonIndexed();
 }
 
@@ -252,7 +311,8 @@ export function clutter(
     a.fromBufferAttribute(at, i);
     b.fromBufferAttribute(at, i + 1).sub(a);
     c.fromBufferAttribute(at, i + 2).sub(a);
-    areas.push((sum += b.cross(c).length()));
+    sum += b.cross(c).length();
+    areas.push(sum);
   }
   const mesh = new InstancedMesh(block(), m, many);
   const [n, x, z, p] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
@@ -261,7 +321,12 @@ export function clutter(
   let made = 0;
   for (let tries = 0; tries < many * 6 && made < many; tries++) {
     const pick = rng.float() * sum;
-    const i = 3 * Math.max(0, areas.findIndex((v) => v >= pick));
+    const i =
+      3 *
+      Math.max(
+        0,
+        areas.findIndex((v) => v >= pick),
+      );
     a.fromBufferAttribute(at, i);
     b.fromBufferAttribute(at, i + 1).sub(a);
     c.fromBufferAttribute(at, i + 2).sub(a);

@@ -59,6 +59,8 @@ export interface Still {
   bloom?: number;
   /** Strength of the reflected sky. */
   mirrors?: number;
+  /** GLSL: `vec3 lamps(vec3 way)`. Large soft lamps that are seen only in what shines, as in a photographer's studio. */
+  studio?: string;
 }
 
 /** Shared by all materials of a still: no mirror image from the lamps that stand for the sky. */
@@ -140,7 +142,7 @@ export async function develop(s: ShotContext, still: Still): Promise<void> {
   renderer.setRenderTarget(behind);
   renderer.render(sky.scene, flat);
   const round = quad(
-    `${HEAD}${still.back}\nvoid main() { float a = vAt.x * 3.14159265, b = vAt.y * 1.5707963; vec3 d = vec3(cos(b) * cos(a), sin(b), cos(b) * sin(a)); outColor = vec4(min(back(uEye, d), 30.0), 1.0); }`,
+    `${HEAD}${still.back}\n${still.studio ?? 'vec3 lamps(vec3 d) { return vec3(0.0); }'}\nvoid main() { float a = vAt.x * 3.14159265, b = vAt.y * 1.5707963; vec3 d = vec3(cos(b) * cos(a), sin(b), cos(b) * sin(a)); outColor = vec4(min(back(uEye, d) + lamps(d), 30.0), 1.0); }`,
     own,
   );
   const around = new WebGLRenderTarget(512, 256, { type: HalfFloatType });

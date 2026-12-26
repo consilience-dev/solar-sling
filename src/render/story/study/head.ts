@@ -1,8 +1,8 @@
 import {
-  BufferGeometry as Geometry,
   type BufferGeometry,
   Color,
   Float32BufferAttribute,
+  BufferGeometry as Geometry,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -10,7 +10,8 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
-import { derive, makeRng, type Rng } from '@/core/prng';
+import type { Rng } from '@/contracts/core-api';
+import { derive, makeRng } from '@/core/prng';
 import { patch } from './develop';
 import { ball, blend, both, carve, egg, type Field, join, limb, noise, skin } from './flesh';
 
@@ -37,16 +38,49 @@ export interface Mood {
   look: Vector3;
 }
 export const CALM: Mood = {
-  ...{ inner: 0, outer: 0, knit: 0, open: 1, press: 0, mouth: 0, corner: 0, wide: 0, furrow: 0, fold: 0.2 },
+  ...{
+    inner: 0,
+    outer: 0,
+    knit: 0,
+    open: 1,
+    press: 0,
+    mouth: 0,
+    corner: 0,
+    wide: 0,
+    furrow: 0,
+    fold: 0.2,
+  },
   look: new Vector3(0, 0, 1),
 };
 /** What he looks like at the window in PG's picture: the brows drawn up in the middle, the lips parted. */
 export const DREAD: Mood = {
-  ...{ inner: 4.6, outer: -2.2, knit: 3.2, open: 1.12, press: 0.25, mouth: 4.2, corner: -1.6, wide: 0.6, furrow: 1, fold: 0.7 },
+  ...{
+    inner: 5.4,
+    outer: -2.6,
+    knit: 3.4,
+    open: 1.04,
+    press: 0.3,
+    mouth: 4.4,
+    corner: -3.0,
+    wide: -1.6,
+    furrow: 1,
+    fold: 0.7,
+  },
   look: new Vector3(0, 0, 1),
 };
 export const FURY: Mood = {
-  ...{ inner: -4.2, outer: 2.4, knit: 4.0, open: 0.86, press: 0.6, mouth: 6.0, corner: -1.2, wide: 1.5, furrow: 0.35, fold: 1 },
+  ...{
+    inner: -4.2,
+    outer: 2.4,
+    knit: 4.0,
+    open: 0.86,
+    press: 0.6,
+    mouth: 6.0,
+    corner: -1.2,
+    wide: 1.5,
+    furrow: 0.35,
+    fold: 1,
+  },
   look: new Vector3(0, 0, 1),
 };
 const EYE = { x: 0.0325, y: -0.002, z: 0.0715, r: 0.0132, half: 0.0163 } as const;
@@ -57,15 +91,15 @@ const flesh = blend([
   [egg([0, 0.044, 0.032], [0.0595, 0.046, 0.0525]), 0.025],
   [egg([0, -0.03, 0.026], [0.056, 0.076, 0.055]), 0.03],
   // The corner of the jaw, and its edge to the chin.
-  [both(limb([0.0585, -0.02, -0.012], [0.0525, -0.066, 0.0], 0.0095, 0.0095)), 0.03],
-  [both(limb([0.0515, -0.068, 0.002], [0.019, -0.1095, 0.0635], 0.0098, 0.0098)), 0.026],
+  [both(limb([0.0585, -0.02, -0.012], [0.049, -0.066, 0.0], 0.0095, 0.0095)), 0.03],
+  [both(limb([0.048, -0.068, 0.002], [0.019, -0.1095, 0.0635], 0.0098, 0.0098)), 0.026],
   [egg([0, -0.1085, 0.0705], [0.0205, 0.0125, 0.0125]), 0.018],
   [both(egg([0.0455, -0.026, 0.052], [0.0175, 0.0105, 0.0205])), 0.028],
-  [both(egg([0.0385, -0.055, 0.043], [0.0185, 0.034, 0.0235])), 0.034],
+  [both(egg([0.0362, -0.053, 0.043], [0.0185, 0.034, 0.0235])), 0.034],
   [egg([0, -0.069, 0.0685], [0.0285, 0.0225, 0.0205]), 0.02],
 ]);
 const nose = (x: number, y: number, z: number, d: number) => {
-  let n = limb([0, 0.012, 0.0865], [0, -0.037, 0.1085], 0.0068, 0.0070)(x, y, z);
+  let n = limb([0, 0.012, 0.0865], [0, -0.037, 0.1085], 0.0068, 0.007)(x, y, z);
   n = join(n, egg([0, -0.0435, 0.1075], [0.0088, 0.0074, 0.0092])(x, y, z), 0.009);
   n = join(n, both(egg([0.0125, -0.0465, 0.0945], [0.0068, 0.0064, 0.0098]))(x, y, z), 0.0095);
   return join(d, n, 0.013);
@@ -89,7 +123,10 @@ const lids = (m: Mood, x: number): [number, number, number] => {
 /** The middle of the brow at `t`, from its inner end 0 to its outer end 1: x and y. */
 const brow = (m: Mood, t: number): [number, number] => {
   const x = 0.0125 - 0.0008 * m.knit + (0.0415 + 0.0006 * m.knit) * t;
-  const own = 0.0138 + 0.0062 * Math.sin(Math.min(1, t / 0.7) * Math.PI * 0.5) - 0.0125 * Math.max(0, t - 0.68);
+  const own =
+    0.0138 +
+    0.0062 * Math.sin(Math.min(1, t / 0.7) * Math.PI * 0.5) -
+    0.0125 * Math.max(0, t - 0.68);
   const pull = 0.001 * (m.inner * (1 - t) ** 1.7 + m.outer * t ** 1.3 * (1 - 0.3 * t));
   return [x, own + pull];
 };
@@ -108,17 +145,41 @@ function shape(m: Mood): Shape {
     const [x, y] = brow(m, t);
     return [x, y - 0.0015, 0] as const;
   });
-  const upper = both(limb([0.0048, MOUTH + 0.0062, 0.0892], [wide - 0.001, end + 0.0005, 0.0755], 0.0036, 0.0011));
-  const lower = both(limb([0.0, MOUTH - 0.0062, 0.0873], [wide - 0.003, end - 0.0014, 0.0752], 0.0050, 0.0014));
+  const upper = both(
+    limb([0.0048, MOUTH + 0.0062, 0.0892], [wide - 0.001, end + 0.0005, 0.0755], 0.0036, 0.0011),
+  );
+  const lower = both(
+    limb([0.0, MOUTH - 0.0062, 0.0873], [wide - 0.003, end - 0.0014, 0.0752], 0.005, 0.0014),
+  );
   const face: Field = (x, y0, z) => {
     const s = Math.sqrt(x * x + 4e-6);
     // The jaw swings down with the mouth, and takes all below it along.
-    const down = Math.min(1, Math.max(0, (MOUTH - y0) / 0.014 + 0.35)) * Math.min(1, Math.max(0, (z + 0.02) / 0.05));
+    const down =
+      Math.min(1, Math.max(0, (MOUTH - y0) / 0.014 + 0.35)) *
+      Math.min(1, Math.max(0, (z + 0.02) / 0.05));
     const y = y0 + drop * 1.15 * down;
     let d = flesh(x, y, z);
     if (z > 0.015 && y0 < 0.085 && y0 > -0.14) {
-      d = join(d, limb([ridge[0]![0], ridge[0]![1], 0.0835], [ridge[1]![0], ridge[1]![1], 0.0765], 0.0068, 0.0066)(s, y0, z), 0.012);
-      d = join(d, limb([ridge[1]![0], ridge[1]![1], 0.0765], [ridge[2]![0], ridge[2]![1], 0.0585], 0.0066, 0.0055)(s, y0, z), 0.012);
+      d = join(
+        d,
+        limb(
+          [ridge[0]![0], ridge[0]![1], 0.0835],
+          [ridge[1]![0], ridge[1]![1], 0.0765],
+          0.0068,
+          0.0066,
+        )(s, y0, z),
+        0.012,
+      );
+      d = join(
+        d,
+        limb(
+          [ridge[1]![0], ridge[1]![1], 0.0765],
+          [ridge[2]![0], ridge[2]![1], 0.0585],
+          0.0066,
+          0.0055,
+        )(s, y0, z),
+        0.012,
+      );
       d = carve(d, egg([0.0325, -0.001, 0.0975], [0.0215, 0.0118, 0.0185])(s, y0, z), 0.012);
       d = carve(d, ball([0.0172, 0.0035, 0.0925], 0.0066)(s, y0, z), 0.009);
       d = nose(x, y0, z, d);
@@ -129,7 +190,16 @@ function shape(m: Mood): Shape {
       const lid = Math.max(y0 > top + 0.0022 ? join(orb, fold, 0.0015) : orb, -gap);
       d = join(d, lid, 0.0038);
       // The bag under the eye, pressed up when the eye narrows.
-      d = join(d, limb([0.021, -0.0098 + lift, 0.0815], [0.043, -0.0088 + lift, 0.0735], 0.0014, 0.0010)(s, y0, z), 0.008);
+      d = join(
+        d,
+        limb(
+          [0.021, -0.0098 + lift, 0.0815],
+          [0.043, -0.0088 + lift, 0.0735],
+          0.0014,
+          0.001,
+        )(s, y0, z),
+        0.008,
+      );
       d = Math.max(d, -Math.max(gap, EYE.z - z, ball([EYE.x, EYE.y, EYE.z], 0.03)(s, y0, z)));
       d = join(d, upper(x, y0, z), 0.0042);
       d = join(d, lower(x, y, z), 0.005);
@@ -140,26 +210,60 @@ function shape(m: Mood): Shape {
       const open = Math.max(y0 - hi, lo - y0, (s - wide + 0.002) * 0.7, 0.066 - z);
       d = carve(d, open, 0.0014);
       d = carve(d, both(egg([0.0072, -0.0528, 0.0985], [0.0042, 0.0032, 0.006]))(x, y0, z), 0.0018);
-      d = carve(d, limb([0, -0.0555, 0.0965], [0, -0.0605, 0.0955], 0.0012, 0.0018)(x, y0, z), 0.005);
-      d = carve(d, limb([0.0195, -0.045, 0.0925], [0.0345, -0.069 + m.corner * 0.0008, 0.0795], 0.0008 + 0.0011 * m.fold, 0.0004)(s, y0, z), 0.007);
+      d = carve(
+        d,
+        limb([0, -0.0555, 0.0965], [0, -0.0605, 0.0955], 0.0012, 0.0018)(x, y0, z),
+        0.005,
+      );
+      d = carve(
+        d,
+        limb(
+          [0.0195, -0.045, 0.0925],
+          [0.0345, -0.069 + m.corner * 0.0008, 0.0795],
+          0.0008 + 0.0011 * m.fold,
+          0.0004,
+        )(s, y0, z),
+        0.007,
+      );
       d = carve(d, egg([0, -0.0865, 0.0935], [0.0145, 0.0042, 0.0075])(x, y, z), 0.009);
       d = carve(d, limb([0, -0.107, 0.0865], [0, -0.113, 0.0855], 0.0008, 0.0008)(x, y, z), 0.006);
       if (y0 > 0.004 && m.furrow > 0) {
         // Lines across the forehead, highest where the brow goes up, and two upright ones between the brows.
         const arch = 0.004 * Math.exp(-((s / 0.02) ** 2)) * Math.sign(m.inner);
-        const over = Math.exp(-(((y0 - 0.047) / 0.013) ** 2)) * Math.exp(-((s / 0.034) ** 4)) * Math.max(0, m.inner) * 0.2;
-        d += 0.0011 * over * Math.max(0, Math.cos(((y0 - arch + 0.0012 * noise(x * 90, 1, 2)) / 0.0092) * Math.PI * 2)) ** 5;
-        const pinch = Math.exp(-(((y0 - 0.018 - 0.0005 * m.inner) / 0.0105) ** 2)) * Math.min(1, m.knit / 4);
+        const over =
+          Math.exp(-(((y0 - 0.047) / 0.013) ** 2)) *
+          Math.exp(-((s / 0.034) ** 4)) *
+          Math.max(0, m.inner) *
+          0.2;
+        d +=
+          0.0011 *
+          over *
+          Math.max(
+            0,
+            Math.cos(((y0 - arch + 0.0012 * noise(x * 90, 1, 2)) / 0.0092) * Math.PI * 2),
+          ) **
+            5;
+        const pinch =
+          Math.exp(-(((y0 - 0.018 - 0.0005 * m.inner) / 0.0105) ** 2)) * Math.min(1, m.knit / 4);
         d += 0.0021 * pinch * Math.exp(-(((s - 0.0056 - 0.1 * (y0 - 0.018)) / 0.0013) ** 2));
         d -= 0.0014 * pinch * Math.exp(-(((s - 0.0098) / 0.0024) ** 2));
       }
     }
     if (s > 0.055 && y0 > -0.06 && y0 < 0.04) {
-      const [u, v, w] = [s - 0.0762 - (-0.008 - z) * 0.32, y0 + 0.012 - (z + 0.008) * 0.25, z + 0.008];
+      const [u, v, w] = [
+        s - 0.0738 - (-0.008 - z) * 0.32,
+        y0 + 0.012 - (z + 0.008) * 0.25,
+        z + 0.008,
+      ];
       const k = Math.hypot(v / (v > 0 ? 0.0245 : 0.0245), w / (0.0142 + v * 0.12));
       const in2 = Math.hypot((v + 0.002) / 0.0115, (w - 0.0035) / 0.0072);
       const leaf = Math.max(
-        Math.abs(u) - 0.0016 - 0.0036 * Math.exp(-(((k - 0.88) / 0.1) ** 2)) - 0.0026 * Math.exp(-(((k - 0.52) / 0.11) ** 2)) * Math.min(1, Math.max(0, (0.004 - w) * 160)),
+        Math.abs(u) -
+          0.0016 -
+          0.0036 * Math.exp(-(((k - 0.88) / 0.1) ** 2)) -
+          0.0026 *
+            Math.exp(-(((k - 0.52) / 0.11) ** 2)) *
+            Math.min(1, Math.max(0, (0.004 - w) * 160)),
         (k - 1) * 0.0142,
       );
       d = join(d, leaf - 0.0011, 0.005);
@@ -178,7 +282,12 @@ const GLSL_LIDS = `
 /** Where the long hair ends at the sides, and where the cropped hair does. */
 const crown = (x: number, z: number) => {
   const t = Math.min(1, Math.max(0, (0.055 - z) / 0.035));
-  return 0.0655 - 0.6 * Math.max(0, Math.abs(x) - 0.03) ** 1.5 + (0.062 - 0.0655) * t * t * (3 - 2 * t) - 0.035 * Math.min(1, Math.max(0, (-0.05 - z) / 0.05));
+  return (
+    0.0655 -
+    0.6 * Math.max(0, Math.abs(x) - 0.03) ** 1.5 +
+    (0.062 - 0.0655) * t * t * (3 - 2 * t) -
+    0.035 * Math.min(1, Math.max(0, (-0.05 - z) / 0.05))
+  );
 };
 
 /** Skin through which some light goes, red farthest; with a day's beard, and hair cropped short at the sides. */
@@ -187,7 +296,9 @@ function skinMaterial(m0: Mood): MeshStandardMaterial {
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
       ...{ uOpen: { value: m0.open }, uPress: { value: m0.press }, uInner: { value: m0.inner } },
-      uMouth: { value: new Vector3(m0.mouth * 0.001, 0.0262 + m0.wide * 0.001, MOUTH + m0.corner * 0.001) },
+      uMouth: {
+        value: new Vector3(m0.mouth * 0.001, 0.0262 + m0.wide * 0.001, MOUTH + m0.corner * 0.001),
+      },
     });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
@@ -240,13 +351,16 @@ function skinMaterial(m0: Mood): MeshStandardMaterial {
         float lip = smoothstep(0.0010, -0.0004, vOwn.y - up) * smoothstep(-0.0010, 0.0006, yy - down) * smoothstep(1.02, 0.93, u) * step(0.066, vOwn.z);
         tone = mix(tone, mix(vec3(0.30, 0.105, 0.075), vec3(0.42, 0.16, 0.12), step(vOwn.y, mid)) * (0.85 + 0.3 * sn(vec3(vOwn.x * 1300.0, vOwn.y * 150.0, 1.0))), lip * 0.85);
         // The hollow of the mouth.
-        tone = mix(tone, vec3(0.05, 0.012, 0.010), smoothstep(0.0815, 0.0780, vOwn.z) * smoothstep(0.98, 0.85, u) * smoothstep(0.0045, 0.002, abs(yy - mid + 0.0)) * step(0.0, vOwn.z - 0.05));
+        tone = mix(tone, vec3(0.05, 0.012, 0.010), smoothstep(0.0880, 0.0845, vOwn.z) * smoothstep(0.98, 0.85, u) * smoothstep(0.0045, 0.002, abs(yy - mid + 0.0)) * step(0.0, vOwn.z - 0.05));
         // The dark edge of the lids.
         float gap = lidGap(vOwn); float edge = step(0.07, vOwn.z);
         tone *= 1.0 - 0.88 * smoothstep(0.0016, 0.0004, gap) * edge * step(${EYE.y.toFixed(4)}, vOwn.y) - 0.40 * smoothstep(0.0012, 0.0002, gap) * edge * step(vOwn.y, ${EYE.y.toFixed(4)});
         diffuseColor.rgb = tone;`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + 0.12 * (sn(vOwn * 900.0) - 0.5) + 0.12 * beard + 0.3 * crop, 0.34, lip * 0.7);')
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor + 0.12 * (sn(vOwn * 900.0) - 0.5) + 0.12 * beard + 0.3 * crop, 0.34, lip * 0.7);',
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `{ float e = 0.00025; float a = pores(vOwn); float k = smoothstep(0.0012, 0.0002, length(fwidth(vOwn)));
@@ -257,7 +371,9 @@ function skinMaterial(m0: Mood): MeshStandardMaterial {
 }
 
 /** Threads as thin three-sided tubes, all in one. */
-function threads(lines: readonly { points: Vector3[]; r: number; shade: number }[]): BufferGeometry {
+function threads(
+  lines: readonly { points: Vector3[]; r: number; shade: number }[],
+): BufferGeometry {
   const p: number[] = [];
   const n: number[] = [];
   const c: number[] = [];
@@ -266,7 +382,10 @@ function threads(lines: readonly { points: Vector3[]; r: number; shade: number }
   for (const { points, r, shade } of lines) {
     const base = p.length / 3;
     points.forEach((q, i) => {
-      run.copy(points[Math.min(i + 1, points.length - 1)]!).sub(points[Math.max(i - 1, 0)]!).normalize();
+      run
+        .copy(points[Math.min(i + 1, points.length - 1)]!)
+        .sub(points[Math.max(i - 1, 0)]!)
+        .normalize();
       a.set(0.3, 0.2, 0.93).cross(run).normalize();
       b.crossVectors(run, a);
       const thin = r * (1 - 0.75 * (i / (points.length - 1)) ** 3);
@@ -296,7 +415,9 @@ function threads(lines: readonly { points: Vector3[]; r: number; shade: number }
 const slope = (f: Field, p: Vector3, out: Vector3) => {
   const e = 0.0008;
   const d = f(p.x, p.y, p.z);
-  return out.set(f(p.x + e, p.y, p.z) - d, f(p.x, p.y + e, p.z) - d, f(p.x, p.y, p.z + e) - d).normalize();
+  return out
+    .set(f(p.x + e, p.y, p.z) - d, f(p.x, p.y + e, p.z) - d, f(p.x, p.y, p.z + e) - d)
+    .normalize();
 };
 type Line = { points: Vector3[]; r: number; shade: number };
 
@@ -305,7 +426,9 @@ function curls(rng: Rng, locks: number): BufferGeometry {
   const lines: Line[] = [];
   const [n, a, b, flow] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   for (let tries = 0, made = 0; tries < locks * 30 && made < locks; tries++) {
-    const p = new Vector3(rng.normal(), rng.normal(), rng.normal()).normalize().multiplyScalar(0.11);
+    const p = new Vector3(rng.normal(), rng.normal(), rng.normal())
+      .normalize()
+      .multiplyScalar(0.11);
     p.y += 0.04;
     for (let i = 0; i < 5; i++) p.addScaledVector(slope(flesh, p, n), -flesh(p.x, p.y, p.z));
     if (p.y < crown(p.x, p.z) + 0.002) continue;
@@ -320,7 +443,10 @@ function curls(rng: Rng, locks: number): BufferGeometry {
     const big = rng.range(0.0085, 0.0145);
     const turn = rng.range(1.15, 1.75) * Math.PI * (rng.float() < 0.5 ? 1 : -1);
     const reach = rng.range(0.012, 0.026) + 0.006 * front;
-    const lift = rng.range(0.001, 0.011) * (1 - 0.6 * Math.min(1, Math.max(0, (Math.abs(p.x) - 0.045) / 0.02))) + 0.004 * front;
+    const lift =
+      rng.range(0.001, 0.011) *
+        (1 - 0.6 * Math.min(1, Math.max(0, (Math.abs(p.x) - 0.045) / 0.02))) +
+      0.004 * front;
     const side = rng.range(-0.6, 0.6);
     const shade = rng.range(0.6, 1.35);
     const wide = rng.range(0.0036, 0.0058);
@@ -341,7 +467,10 @@ function curls(rng: Rng, locks: number): BufferGeometry {
         const t = i / 16;
         // Full in the middle, drawn to a point at the end.
         const full = Math.min(1, 0.55 + t * 2) * (1 - 0.85 * t ** 3);
-        const c = q.clone().addScaledVector(b, u * full + stray * t).addScaledVector(n, v * full + stray * t);
+        const c = q
+          .clone()
+          .addScaledVector(b, u * full + stray * t)
+          .addScaledVector(n, v * full + stray * t);
         const d = flesh(c.x, c.y, c.z);
         return d < 0.001 ? c.addScaledVector(n, 0.001 - d) : c;
       });
@@ -378,11 +507,23 @@ function brows(rng: Rng, m: Mood, face: Field): BufferGeometry {
       const x = EYE.x + u * EYE.half;
       const [y] = lids(m, x);
       const r = EYE.r + 0.0016;
-      const p = new Vector3(side * x, y, EYE.z + Math.sqrt(Math.max(0, r * r - (x - EYE.x) ** 2 - (y - EYE.y) ** 2)));
+      const p = new Vector3(
+        side * x,
+        y,
+        EYE.z + Math.sqrt(Math.max(0, r * r - (x - EYE.x) ** 2 - (y - EYE.y) ** 2)),
+      );
       const long = 0.0042 * rng.range(0.7, 1.1);
       const points = Array.from({ length: 4 }, (_, k) => {
         const t = k / 3;
-        return p.clone().add(new Vector3(side * u * 0.5 * t * long, long * 0.6 * t * t, long * 0.8 * (t - 0.35 * t * t)));
+        return p
+          .clone()
+          .add(
+            new Vector3(
+              side * u * 0.5 * t * long,
+              long * 0.6 * t * t,
+              long * 0.8 * (t - 0.35 * t * t),
+            ),
+          );
       });
       lines.push({ points, r: 0.0002, shade: 0.3 });
     }
@@ -400,7 +541,10 @@ function eyeMaterial(m0: Mood): MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nvarying vec3 vOwn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOwn = normalize(position);');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vOwn; uniform vec3 uLook; uniform float uOpen; float eh(float x) { return fract(sin(x * 91.7) * 4375.5); }')
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vOwn; uniform vec3 uLook; uniform float uOpen; float eh(float x) { return fract(sin(x * 91.7) * 4375.5); }',
+      )
       .replace(
         '#include <color_fragment>',
         `vec3 w = normalize(vOwn); float a = acos(clamp(dot(w, uLook), -1.0, 1.0));
@@ -423,15 +567,18 @@ function eyeMaterial(m0: Mood): MeshStandardMaterial {
 /** Two rows of teeth, seen only when the mouth is open. */
 function teeth(m: Mood): Group {
   const g = new Group();
-  const white = patch(new MeshStandardMaterial({ color: '#cfc4b2', roughness: 0.25 }));
+  const white = patch(new MeshStandardMaterial({ color: '#8d8271', roughness: 0.4 }));
   for (const [up, y] of [
-    [1, MOUTH - 0.0012],
-    [-1, MOUTH - 0.0068 - m.mouth * 0.00125],
+    [1, MOUTH + 0.0014],
+    [-1, MOUTH - 0.0098 - m.mouth * 0.00125],
   ] as const)
     for (let i = -5; i <= 5; i++) {
       const k = i * (up > 0 ? 0.165 : 0.14);
       const size = up > 0 ? [0.0043, 0.0036, 0.0034, 0.0032, 0.0035, 0.0035][Math.abs(i)]! : 0.003;
-      const tooth = new Mesh(new SphereGeometry(1, 16, 12).scale(size, up > 0 ? 0.0052 : 0.0045, 0.0026), white);
+      const tooth = new Mesh(
+        new SphereGeometry(1, 16, 12).scale(size, up > 0 ? 0.0052 : 0.0045, 0.0026),
+        white,
+      );
       tooth.position.set(0.0255 * Math.sin(k), y, 0.0555 + 0.0245 * Math.cos(k));
       tooth.rotation.y = k;
       g.add(tooth);
@@ -444,16 +591,27 @@ export function head(seed: string, m: Mood, near = true): Group {
   const g = new Group();
   const rng = makeRng(derive(0, seed));
   const { whole, face } = shape(m);
-  g.add(new Mesh(skin(whole, [-0.1, -0.225, -0.135], [0.1, 0.135, 0.13], near ? 0.00125 : 0.003), skinMaterial(m)));
+  g.add(
+    new Mesh(
+      skin(whole, [-0.1, -0.225, -0.135], [0.1, 0.135, 0.13], near ? 0.00125 : 0.003),
+      skinMaterial(m),
+    ),
+  );
   // The mass of the hair under the curls.
   const bed = skin(
-    (x, y, z) => Math.max(flesh(x, y, z) - 0.007 - 0.004 * noise(x * 90, y * 90, z * 90), (crown(x, z) + 0.004 + 0.002 * noise(x * 120, 0, z * 120) - y) * 0.8),
+    (x, y, z) =>
+      Math.max(
+        flesh(x, y, z) - 0.007 - 0.004 * noise(x * 90, y * 90, z * 90),
+        (crown(x, z) + 0.004 + 0.002 * noise(x * 120, 0, z * 120) - y) * 0.8,
+      ),
     [-0.1, -0.02, -0.14],
     [0.1, 0.15, 0.11],
     near ? 0.002 : 0.004,
   );
   const under = patch(new MeshStandardMaterial({ color: '#080605', roughness: 0.8 }));
-  const strand = patch(new MeshStandardMaterial({ color: new Color('#3a2a22'), roughness: 0.36, vertexColors: true }));
+  const strand = patch(
+    new MeshStandardMaterial({ color: new Color('#3a2a22'), roughness: 0.36, vertexColors: true }),
+  );
   g.add(new Mesh(bed, under), new Mesh(curls(rng, near ? 460 : 220), strand));
   if (near) g.add(new Mesh(brows(rng, m, face), strand), teeth(m));
   for (const side of [-1, 1]) {

@@ -50,4 +50,11 @@ const stand = (id: string, eye: [number, number, number]): ShotDef => ({
     });
   },
 });
-export default [stand('story-body-front', [0.5, 1.2, 3.7]), stand('story-body-side', [-3.4, 1.2, 1.6]), bust('story-head-front', [0.02, 0, 0.95]), bust('story-head-side', [-0.72, 0.03, 0.62]), bust('story-head-dread', [0.12, -0.02, 0.94], DREAD), bust('story-head-fury', [-0.25, 0.02, 0.9], FURY)];
+export default [
+  stand('story-body-front', [-0.5, 1.25, 3.4]),
+  stand('story-body-side', [-3.4, 1.2, 1.6]),
+  bust('story-head-front', [0.02, 0, 0.95]),
+  bust('story-head-side', [-0.72, 0.03, 0.62]),
+  bust('story-head-dread', [0.12, -0.02, 0.94], DREAD),
+  bust('story-head-fury', [-0.25, 0.02, 0.9], FURY),
+];
