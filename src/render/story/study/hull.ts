@@ -1,0 +1,286 @@
+import {
+  BoxGeometry,
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  Quaternion,
+  Vector3,
+  Vector4,
+} from 'three';
+import type { Rng } from '@/core/prng';
+import { patch } from './develop';
+import plated from './plated.glsl?raw';
+
+/** The parts that the ships of the story are built of: hulls drawn through cross-sections, their plates, and their clutter. */
+
+export interface Paint {
+  color: string;
+  /** How large one plate is. */
+  cell: number;
+  rough?: number;
+  metal?: number;
+  /** 0 to 1: how many of the places for windows have one. */
+  windows?: number;
+  windowColor?: Color;
+  wear?: number;
+  /** A painted stripe: its height, how thick, how strong. */
+  stripe?: [number, number, number];
+  trim?: string;
+  /** Places where the hull is torn open: middle and radius. */
+  torn?: [number, number, number, number][];
+}
+
+export function plating(p: Paint): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({
+    ...{ color: p.color, roughness: p.rough ?? 0.55, metalness: p.metal ?? 0.35 },
+  });
+  const torn = Array.from({ length: 8 }, (_, i) => new Vector4(...(p.torn?.[i] ?? [0, 0, 0, 0])));
+  return patch(m, (s) => {
+    Object.assign(s.uniforms, {
+      ...{ uCell: { value: p.cell }, uWindows: { value: p.windows ?? 0 } },
+      ...{ uWear: { value: p.wear ?? 0.5 }, uTrim: { value: new Color(p.trim ?? '#b4552a') } },
+      uGlow: { value: p.windowColor ?? new Color(3.2, 2.3, 1.3) },
+      uStripe: { value: new Vector3(...(p.stripe ?? [0, 0, 0])) },
+      uTorn: { value: torn },
+    });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vShip; varying vec3 vFace;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vShip = (instanceMatrix * vec4(position, 1.0)).xyz; vFace = normalize(mat3(instanceMatrix) * normal);
+        #else
+          vShip = position; vFace = normal;
+        #endif`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform mat3 normalMatrix;\n${plated}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float gPix = max(length(fwidth(vShip)), 1e-5);
+        float gTorn = 9.0; for (int i = 0; i < 8; i++) if (uTorn[i].w > 0.0) gTorn = min(gTorn, length(vShip - uTorn[i].xyz) / uTorn[i].w);
+        gTorn += 0.55 * (pf(vShip * 3.0 / uCell) - 0.5) + 0.25 * (pn3(vShip * 14.0 / uCell) - 0.5);
+        if (gTorn < 0.62) discard;
+        vec3 fa = abs(vFace); vec3 gU, gV; vec2 at;
+        if (fa.x > max(fa.y, fa.z)) { at = vShip.zy; gU = vec3(0,0,1); gV = vec3(0,1,0); }
+        else if (fa.y > fa.z) { at = vShip.zx; gU = vec3(0,0,1); gV = vec3(1,0,0); }
+        else { at = vShip.xy; gU = vec3(1,0,0); gV = vec3(0,1,0); }
+        vec4 big = plates(at, vec2(uCell * 2.6, uCell));
+        vec4 fine = plates(at + 3.3, vec2(uCell * 0.62, uCell * 0.27));
+        bool hasFine = ph(vec2(big.z, 1.3)) > 0.52;
+        float eBig = length(big.xy), eFine = hasFine ? length(fine.xy) : 1e3;
+        float wBig = uCell * 0.014, wFine = uCell * 0.007;
+        float line = max((1.0 - smoothstep(wBig, wBig + gPix, eBig)) * min(1.0, 2.0 * wBig / gPix), 0.7 * (1.0 - smoothstep(wFine, wFine + gPix, eFine)) * min(1.0, 2.0 * wFine / gPix));
+        float tone = 0.80 + 0.30 * ph(vec2(big.z, 5.0)) + (hasFine ? 0.16 * (ph(vec2(fine.z, 8.0)) - 0.5) : 0.0);
+        if (ph(vec2(big.z, 11.0)) > 0.93) tone *= 0.45;
+        float dirt = pf(vShip * vec3(1.6, 1.6, 0.45) / uCell);
+        float grime = pf(vShip * 5.0 / uCell);
+        diffuseColor.rgb *= tone;
+        float inStripe = step(abs(vShip.y - uStripe.x), uStripe.y) * uStripe.z * step(0.5, fa.x + fa.y * 0.0) * step(0.36, grime);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTrim * tone, inStripe);
+        diffuseColor.rgb *= mix(1.0, 0.35 + 1.05 * dirt, uWear);
+        float chip = smoothstep(uCell * 0.10, 0.0, eBig) * smoothstep(0.55, 0.72, grime) * uWear;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42), 0.55 * chip);
+        diffuseColor.rgb *= 1.0 - 0.78 * line;
+        float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
+        diffuseColor.rgb *= 1.0 - 0.93 * soot;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) + 0.4 * soot, 0.12, 1.0);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `{ // The edges of each plate are rounded off.
+          float r1 = uCell * 0.05, r2 = uCell * 0.022;
+          vec2 tilt = normalize(big.xy + 1e-6) * smoothstep(r1, 0.0, eBig) * 0.7 * smoothstep(r1 * 3.0, r1, gPix);
+          if (hasFine) tilt += normalize(fine.xy + 1e-6) * smoothstep(r2, 0.0, eFine) * 0.5 * smoothstep(r2 * 3.0, r2, gPix);
+          normal = normalize(normal + normalMatrix * (gU * tilt.x + gV * tilt.y)); }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `if (uWindows > 0.0 && fa.x + 0.5 * fa.y > 0.5) {
+          // Rows of windows, deck over deck, in bands that some plates have.
+          vec2 cell = uCell * vec2(0.085, 0.17); vec2 g = at / cell; vec2 id = floor(g), f = fract(g);
+          float deck = step(0.62, ph(vec2(id.y, 4.0))); float band = step(1.0 - uWindows, ph(vec2(floor(at.x / (uCell * 1.9)), id.y * 3.0)));
+          float on = step(0.35, ph(id + 0.5)); vec2 e = 0.5 - abs(f - 0.5);
+          float soft = gPix / cell.x; float pane = smoothstep(0.24 - soft, 0.24 + soft, e.x) * smoothstep(0.34 - soft * 0.5, 0.34 + soft * 0.5, e.y);
+          totalEmissiveRadiance += uGlow * deck * band * on * pane * (0.35 + 1.1 * ph(id + 7.0)) * (1.0 - soot);
+        }
+        // Torn metal still glows at its edge.
+        float ember = (1.0 - smoothstep(0.62, 0.80, gTorn)) * (0.3 + 0.9 * grime);
+        totalEmissiveRadiance += vec3(5.0, 0.95, 0.10) * ember * ember * 1.6;`,
+      );
+  });
+}
+
+/** One cross-section: half width, top, bottom, how far the corners are cut, and how much narrower the top is. */
+export interface Section {
+  z: number;
+  w: number;
+  t: number;
+  b: number;
+  cut?: number;
+  slope?: number;
+  x?: number;
+  y?: number;
+}
+const outline = ({ w, t, b, cut = 0.35, slope = 0.7, x = 0, y = 0 }: Section): [number, number][] =>
+  (
+    [
+      [w * slope, t],
+      [w, t - (w - w * slope) * cut * 1.4],
+      [w, -b + b * cut],
+      [w * (1 - 0.5 * cut), -b],
+      [-w * (1 - 0.5 * cut), -b],
+      [-w, -b + b * cut],
+      [-w, t - (w - w * slope) * cut * 1.4],
+      [-w * slope, t],
+    ] as [number, number][]
+  ).map(([a, c]) => [a + x, c + y]);
+
+/** A hull of flat faces through its sections, closed at both ends. */
+export function loft(sections: readonly Section[]): BufferGeometry {
+  const p: number[] = [];
+  const tri = (...v: number[][]) => {
+    for (const q of v) p.push(...(q as [number, number, number]));
+  };
+  const rings = sections.map((s) => outline(s).map(([x, y]) => [x, y, s.z]));
+  for (let j = 0; j + 1 < rings.length; j++)
+    for (let i = 0; i < 8; i++) {
+      const [a, b] = [rings[j]![i]!, rings[j]![(i + 1) % 8]!];
+      const [c, d] = [rings[j + 1]![i]!, rings[j + 1]![(i + 1) % 8]!];
+      tri(a, c, b, b, c, d);
+    }
+  const [first, end] = [rings[0]!, rings.at(-1)!];
+  for (let i = 1; i < 7; i++) {
+    tri(first[0]!, first[i]!, first[i + 1]!);
+    tri(end[0]!, end[i + 1]!, end[i]!);
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The same hull drawn smoothly: its corners rounded, its sections joined by curves. For what is seen close by. */
+export function sleek(sections: readonly Section[], soft = 3.2, along = 40, around = 72): BufferGeometry {
+  const mid = (k: number, f: (q: Section) => number) => {
+    const i = Math.min(sections.length - 2, Math.floor(k));
+    const t = k - i;
+    const at = (j: number) => f(sections[Math.min(sections.length - 1, Math.max(0, j))]!);
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    // Kept between its two ends, so that a step in the hull does not swing out.
+    const y = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    return Math.min(Math.max(y, Math.min(b, c)), Math.max(b, c));
+  };
+  const p: number[] = [];
+  const index: number[] = [];
+  const ring = (k: number, shrink: number) => {
+    const [w, t, b, z, x, y, slope] = [
+      mid(k, (q) => q.w) * shrink,
+      mid(k, (q) => q.t),
+      mid(k, (q) => q.b),
+      mid(k, (q) => q.z),
+      mid(k, (q) => q.x ?? 0),
+      mid(k, (q) => q.y ?? 0),
+      mid(k, (q) => q.slope ?? 0.7),
+    ];
+    const [half, middle] = [((t + b) / 2) * shrink, (t - b) / 2];
+    for (let i = 0; i < around; i++) {
+      const a = (i / around) * Math.PI * 2;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const px = Math.sign(c) * Math.abs(c) ** (2 / soft);
+      const py = Math.sign(s) * Math.abs(s) ** (2 / soft);
+      p.push(x + w * px * (1 - (1 - slope) * Math.max(0, py)), y + middle + half * py, z);
+    }
+  };
+  const last = sections.length - 1;
+  const cap = [0.0, 0.7, 0.93];
+  for (const c of cap) ring(0, c);
+  for (let j = 0; j <= along; j++) ring((j / along) * last, 1);
+  for (const c of [...cap].reverse()) ring(last, c);
+  const rows = p.length / 3 / around;
+  for (let j = 0; j + 1 < rows; j++)
+    for (let i = 0; i < around; i++) {
+      const [a, b] = [j * around + i, j * around + ((i + 1) % around)];
+      index.push(a, b, a + around, b, b + around, a + around);
+    }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+
+/** A box with its edges cut. */
+export function block(): BufferGeometry {
+  const g = new BoxGeometry(1, 1, 1);
+  const s = loft([
+    { z: -0.5, w: 0.4, t: 0.4, b: 0.4, cut: 0.2, slope: 0.85 },
+    { z: -0.4, w: 0.5, t: 0.5, b: 0.5, cut: 0.2, slope: 0.85 },
+    { z: 0.4, w: 0.5, t: 0.5, b: 0.5, cut: 0.2, slope: 0.85 },
+    { z: 0.5, w: 0.4, t: 0.4, b: 0.4, cut: 0.2, slope: 0.85 },
+  ]);
+  g.dispose();
+  return s;
+}
+
+/** Boxes, pipes and hatches over a hull's faces, laid along it. `keep` says how thickly at a place, 0 to 1. */
+export function clutter(
+  on: BufferGeometry,
+  m: MeshStandardMaterial,
+  rng: Rng,
+  many: number,
+  size: number,
+  keep: (p: Vector3, n: Vector3) => number = () => 1,
+): InstancedMesh {
+  const at = on.getAttribute('position');
+  const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+  const areas: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < at.count; i += 3) {
+    a.fromBufferAttribute(at, i);
+    b.fromBufferAttribute(at, i + 1).sub(a);
+    c.fromBufferAttribute(at, i + 2).sub(a);
+    areas.push((sum += b.cross(c).length()));
+  }
+  const mesh = new InstancedMesh(block(), m, many);
+  const [n, x, z, p] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+  const turn = new Matrix4();
+  const q = new Quaternion();
+  let made = 0;
+  for (let tries = 0; tries < many * 6 && made < many; tries++) {
+    const pick = rng.float() * sum;
+    const i = 3 * Math.max(0, areas.findIndex((v) => v >= pick));
+    a.fromBufferAttribute(at, i);
+    b.fromBufferAttribute(at, i + 1).sub(a);
+    c.fromBufferAttribute(at, i + 2).sub(a);
+    n.crossVectors(b, c).normalize();
+    let [u, v] = [rng.float(), rng.float()];
+    if (u + v > 1) [u, v] = [1 - u, 1 - v];
+    p.copy(a).addScaledVector(b, u).addScaledVector(c, v);
+    if (rng.float() > keep(p, n)) continue;
+    z.set(0, 0, 1).addScaledVector(n, -n.z);
+    if (z.lengthSq() < 0.05) z.set(1, 0, 0).addScaledVector(n, -n.x);
+    z.normalize();
+    x.crossVectors(n, z);
+    q.setFromRotationMatrix(turn.makeBasis(x, n, z));
+    const s = size * (0.35 + 1.5 * rng.float() ** 3);
+    const long = rng.float() < 0.3 ? rng.range(2.5, 7) : rng.range(0.8, 2.2);
+    const high = s * rng.range(0.25, 0.8);
+    mesh.setMatrixAt(made, turn.compose(p, q, new Vector3(s, high, s * long)));
+    mesh.setColorAt(made++, new Color().setScalar(rng.range(0.55, 1.1)));
+  }
+  mesh.count = made;
+  return mesh;
+}
+
+export const part = (g: BufferGeometry, m: MeshStandardMaterial) => new Mesh(g, m);
