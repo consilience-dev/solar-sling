@@ -65,6 +65,8 @@ export interface Still {
 const uSpec = { value: 1 };
 /** Diffuse light of the sky comes from lamps with shadows, so the map gives reflections only. */
 export function patch(m: MeshStandardMaterial, more?: MeshStandardMaterial['onBeforeCompile']) {
+  // Materials that differ only here must not share one shader.
+  m.customProgramCacheKey = () => more?.toString() ?? 'plain';
   m.onBeforeCompile = (s, r) => {
     s.uniforms.uSpec = uSpec;
     s.fragmentShader = s.fragmentShader

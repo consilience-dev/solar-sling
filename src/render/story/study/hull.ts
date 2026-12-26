@@ -21,6 +21,8 @@ export interface Paint {
   color: string;
   /** How large one plate is. */
   cell: number;
+  /** The share of plates that are made of smaller ones. */
+  fine?: number;
   rough?: number;
   metal?: number;
   /** 0 to 1: how many of the places for windows have one. */
@@ -41,7 +43,7 @@ export function plating(p: Paint): MeshStandardMaterial {
   const torn = Array.from({ length: 8 }, (_, i) => new Vector4(...(p.torn?.[i] ?? [0, 0, 0, 0])));
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
-      ...{ uCell: { value: p.cell }, uWindows: { value: p.windows ?? 0 } },
+      ...{ uFine: { value: p.fine ?? 0.48 }, uCell: { value: p.cell }, uWindows: { value: p.windows ?? 0 } },
       ...{ uWear: { value: p.wear ?? 0.5 }, uTrim: { value: new Color(p.trim ?? '#b4552a') } },
       uGlow: { value: p.windowColor ?? new Color(3.2, 2.3, 1.3) },
       uStripe: { value: new Vector3(...(p.stripe ?? [0, 0, 0])) },
@@ -73,7 +75,7 @@ export function plating(p: Paint): MeshStandardMaterial {
         else { at = vShip.xy; gU = vec3(1,0,0); gV = vec3(0,1,0); }
         vec4 big = plates(at, vec2(uCell * 2.6, uCell));
         vec4 fine = plates(at + 3.3, vec2(uCell * 0.62, uCell * 0.27));
-        bool hasFine = ph(vec2(big.z, 1.3)) > 0.52;
+        bool hasFine = ph(vec2(big.z, 1.3)) < uFine;
         float eBig = length(big.xy), eFine = hasFine ? length(fine.xy) : 1e3;
         float wBig = uCell * 0.014, wFine = uCell * 0.007;
         float line = max((1.0 - smoothstep(wBig, wBig + gPix, eBig)) * min(1.0, 2.0 * wBig / gPix), 0.7 * (1.0 - smoothstep(wFine, wFine + gPix, eFine)) * min(1.0, 2.0 * wFine / gPix));

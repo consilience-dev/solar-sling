@@ -20,16 +20,16 @@ vec4 burst(vec3 o, vec3 d, float depth, vec3 c, float r, float age, float seed, 
     vec3 p = (o + d * (a + (float(i) + jig) * dt) - c) / r;
     float l = length(p); if (l > 1.0 || through < 0.02) continue;
     // Drawn out along the push, so that it is a plume and not a ball.
-    vec3 q = p - push * 0.45 * l; float s0 = length(q) * (1.0 + 0.5 * n1(normalize(q + 1e-3) * 1.7 + seed) + 0.35 * n1(normalize(q + 1e-3) * 4.2 + seed));
-    vec3 w = q * 2.7 + seed - push * l * 0.5; w += 0.6 * grad(w * 0.9 + 3.0).xyz;
+    vec3 q = p - push * 0.45 * l; float s0 = length(q) * (1.0 + 0.55 * n1(normalize(q + 1e-3) * 1.7 + seed) + 0.25 * n1(q * 3.4 + seed));
+    vec3 w = q * 3.3 + seed - push * l * 0.5; w += 0.6 * grad(w * 0.9 + 3.0).xyz;
     float bill = 0.0, k = 0.5; vec3 e = w;
     for (int j = 0; j < 6; j++) { bill += k * (1.0 - abs(n1(e)) * 2.7); e = e * 2.13 + 7.0; k *= 0.54; }
     float body = smoothstep(0.02, 0.30, 0.52 + 0.75 * bill - 1.75 * s0) * smoothstep(1.0, 0.8, l);
     if (body <= 0.0) continue;
     float cool = 0.5 + 0.9 * n1(w * 0.8 + 21.0);
-    float heat = clamp(1.12 - s0 * 1.9 - age * 0.8 + 1.5 * (bill - 0.55) - 0.45 * cool, 0.0, 1.0);
+    float heat = clamp(1.12 - s0 * 1.9 - age * 0.8 + 1.5 * (bill - 0.55) - 0.62 * cool, 0.0, 1.0);
     vec3 glow = fireRamp(heat) * smoothstep(0.0, 0.25, heat);
-    vec3 soot = vec3(0.020, 0.017, 0.018) * (0.4 + bill) + vec3(0.10, 0.028, 0.008) * smoothstep(0.9, 0.2, s0) * bill;
+    vec3 soot = vec3(0.014, 0.012, 0.013) * (0.4 + bill) + vec3(0.10, 0.028, 0.008) * smoothstep(0.9, 0.2, s0) * bill;
     float s = 1.0 - exp(-body * 11.0 * dt / r);
     light += through * s * (glow * 0.62 + soot);
     through *= 1.0 - s;
