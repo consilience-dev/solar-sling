@@ -11,22 +11,27 @@ export const MEN = [
   {
     id: 'thirties',
     name: 'Early thirties',
-    note: 'Lean, short stubble, a little tired',
+    note: 'Light brown skin, black hair, a day of beard',
     build: {
-      jawWidth: 1,
-      faceWidth: 0.2,
-      browRidge: 1,
-      browHeight: -0.8,
-      lipFullness: -0.9,
-      noseLength: 0.4,
-      noseWidth: 0.3,
+      faceWidth: -0.3,
+      jawWidth: 0.5,
+      faceLength: 0.2,
+      chinOut: 0.9,
+      browRidge: 0.7,
+      browHeight: -0.35,
+      eyeHeight: 0.4,
+      eyeWidth: 0.7,
+      lipFullness: 0.1,
+      noseLength: 0.2,
+      noseWidth: -0.2,
+      noseBridge: 0.6,
     },
-    age: { lines: [0.3, 0.4, 0.38, 0.42], sculpt: 0.75, dark: 0.85 },
-    surface: { colour: 1, stubble: 1 },
+    age: { lines: [0.05, 0.1, 0.1, 0.1], sculpt: 0.3, dark: 0.35, ears: 1 },
+    surface: { colour: 1, stubble: 0.75 },
     recipe: {
-      skin: { tone: 1.75, oil: 0.6, relief: 1.9, sun: 0.5, redness: 1.05, lips: 0.2 },
-      hair: { ...HAIR, brows: 1.3 },
-      eyes: { ...EYES, red: 0.4 },
+      skin: { tone: 2.8, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
+      hair: { ...HAIR, color: '#0e0a08', brows: 1.3 },
+      eyes: { color: '#4a2a14', inner: '#6b3f1c', pupil: 0.33, ring: 0.7, red: 0.2 },
     },
   },
   {
@@ -212,12 +217,21 @@ export function aging(human, { THREE, T }) {
       w,
       v.map((q, i) => Math.max(q, 0) * 0.75 + lines[i]),
     );
+  // Ears a little further forward than Human Lab's, and higher. The skin round them follows.
+  const ears = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const k = i * 3;
+    const [x, y, z] = [Math.abs(pos[k]) - 8, pos[k + 1] - 160.3, pos[k + 2] - 1.8];
+    const w = Math.exp(-((x / 3) ** 2) - (y / 5) ** 2 - (z / 4.2) ** 2);
+    ears[k + 2] = 0.65 * w;
+    ears[k + 1] = 0.25 * w;
+  }
   return (age) => {
     age.lines.forEach((v, i) => {
       lines[i] = v;
     });
     dark.value = age.dark;
-    head.extra = age.sculpt ? move.map((q) => q * age.sculpt) : null;
+    head.extra = move.map((q, i) => q * age.sculpt + ears[i] * (age.ears ?? 0));
   };
 }
 
@@ -227,5 +241,5 @@ export function recipeOf(man, lab, base) {
   let coef = { ...base.coef };
   for (const [k, sd] of Object.entries(man.build))
     coef = M.set(k, M.get(k, coef) + sd * M.sd(k), coef);
-  return { ...base, ...man.recipe, scale: { height: 173 }, coef };
+  return { ...base, ...man.recipe, asym: man.asym ?? 1, scale: { height: 173 }, coef };
 }

@@ -1,7 +1,10 @@
+import { brows } from './brows.js';
+import { eyes as gaze } from './eyes.js';
 import { FACES, MOVES, READY } from './faces.js';
 import { EMOTIONS, EXPR, expand } from './js/face.js';
 import { LINES } from './lines.js';
 import { locks } from './locks.js';
+import { AVERAGE, bonesOf, manOf, nameOf, PARTS, person, roll, Shelf, SKIN } from './make.js';
 import { aging, MEN, recipeOf } from './men.js';
 import { mouth } from './mouth.js';
 import { skin } from './skin.js';
@@ -14,6 +17,8 @@ const TUNING = {
   running: 330,
   /** Walked this far (cm), he is put back, so that the numbers stay small. */
   lap: 40000,
+  /** Near enough to see pores. */
+  close: { d: 44, yaw: -0.3, pitch: 0.02, fov: 20 },
   camera: { d: 88, yaw: -0.2, pitch: 0.02, fov: 24 },
   slow: 34,
   /** The furthest the eyes and the head go, in radians: to the side, and up or down. */
@@ -32,7 +37,9 @@ const make = (tag, props = {}, ...inside) => {
 const clamp = (x, a, b) => Math.min(b, Math.max(a, Number(x) || 0));
 const ALL = [...FACES, ...READY];
 const KEY = 'runner-faces';
-const TABS = ['talk', 'man', 'pick', 'tune'];
+const TABS = ['make', 'talk', 'man', 'pick', 'tune'];
+/** A saved face's picture: its size in pixels. */
+const PICTURE = 200;
 
 /** A face's movements, each side by itself, by Human Lab's names. */
 const sided = (moves) =>
@@ -45,7 +52,8 @@ const fresh = (f) => ({
   look: 'you',
   eyes: [0, 0],
 });
-let now = { man: 'thirties', ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
+/** `person` is who the face maker made. He is shown while `man` is 'made'. */
+let now = { man: 'thirties', person: null, ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
 const past = [];
 let live = null;
 let blendFrom = null;
@@ -140,16 +148,18 @@ const apart = () => pressed('apart');
 function code() {
   const round = (v) => Math.round(v * 1000) / 1000;
   const set = Object.entries(now.mix).map(([k, v]) => [k, round(Math.min(1.15, v * now.strength))]);
-  const man = MEN.find((m) => m.id === now.man).name;
+  const man = MEN.find((m) => m.id === now.man)?.name ?? 'A made face';
   const all = {
     v: 2,
     man: now.man,
+    ...(now.man === 'made' ? { person: now.person } : {}),
     from: now.id,
     set: Object.fromEntries(set.filter(([, v]) => v > 0)),
     head: Object.fromEntries(Object.entries(now.head).map(([k, v]) => [k, round(v)])),
     look: now.look,
     eyes: now.eyes.map(round),
   };
+  if (now.man === 'made') return `Face "${now.called ?? 'A made face'}" ${JSON.stringify(all)}`;
   return `${man}, ${pick().name}${changed() ? ', adjusted' : ''} ${JSON.stringify(all)}`;
 }
 /** Takes such a text, or what an earlier visit left, and keeps only what makes sense. */
@@ -159,6 +169,8 @@ function read(o) {
   if (!f) return null;
   const s = fresh(f);
   s.man = MEN.some((m) => m.id === o.man) ? o.man : now.man;
+  const made = o.man === 'made' && person(o.person);
+  if (made) Object.assign(s, { man: 'made', person: made });
   let mix = o.set ?? o.mix;
   if (mix && 'chin' in mix) {
     // The first version of this page: both sides in one number, and the chin among them.
@@ -185,12 +197,17 @@ function refresh() {
   $('pad').hidden = now.look !== 'pad';
   $('pad').firstElementChild.style.cssText =
     `left:${50 + now.eyes[0] * 50}%;top:${50 - now.eyes[1] * 50}%`;
-  $('back').disabled = !past.length;
+  $('back').disabled = $('before').disabled = !past.length;
+  $('save').disabled = $('face-name').disabled = now.man !== 'made' || !live;
   if (!blendFrom) $('other-k').value = 0;
   $('other-k').style.setProperty('--p', `${$('other-k').value * 100}%`);
   $('other-out').textContent = percent($('other-k').value);
-  $('name').textContent = pick().name + (live && changed() ? ', adjusted' : '');
+  $('name').textContent =
+    now.man === 'made' && now.called
+      ? now.called
+      : pick().name + (live && changed() ? ', adjusted' : '');
   $('still').src = `stills/${now.id}.jpg`;
+  if (document.activeElement !== $('face-name')) $('face-name').value = now.called ?? '';
   if (document.activeElement !== $('code')) $('code').value = code();
   try {
     localStorage.setItem(KEY, JSON.stringify({ ...now, page: 3 }));
@@ -199,10 +216,82 @@ function refresh() {
 function go(next) {
   keep();
   blendFrom = null;
-  const man = now.man;
-  now = { man, ...next };
-  if (now.man !== man) live?.become(now.man);
+  const was = who();
+  now = { man: now.man, person: now.person, called: now.called, ...next };
+  if (who() !== was) live?.become();
   refresh();
+}
+const who = () => (now.man === 'made' ? JSON.stringify(now.person) : now.man);
+
+/** The face maker: which parts stay when a new face is drawn. */
+const held = (id) => pressed(`keep-${id}`);
+function remake(parts) {
+  if (!live) return say('One moment, the live face is still loading.');
+  keep();
+  if (now.man !== 'made') {
+    // A calm face in plain light shows him best.
+    now = { ...now, ...fresh(ALL.find((f) => f.id === 'neutral')) };
+    press('light', false);
+  }
+  now.person = roll(now.person ?? AVERAGE, parts);
+  now.man = 'made';
+  now.called = nameOf(shelf.list.map((f) => f.name));
+  live?.become();
+  refresh();
+}
+const textOf = (f) =>
+  `Face "${f.name}" ${JSON.stringify({ v: 2, man: 'made', from: 'neutral', person: f.person })}`;
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    say('Copied. Paste it in the chat.');
+  } catch {
+    $('code').value = text;
+    $('to-tune').click();
+    $('code').scrollIntoView();
+    $('code').select();
+    say('Your browser blocked the copy. The text is selected: press Ctrl or Cmd and C.');
+  }
+}
+let shelf = { list: [] };
+function shelve() {
+  $('none').hidden = shelf.list.length > 0;
+  $('copy-all').hidden = shelf.list.length < 2;
+  $('saved').replaceChildren(
+    ...shelf.list.map((f) => {
+      const show = make('button', {
+        type: 'button',
+        className: 'shot',
+        onclick: () =>
+          go({
+            called: f.name,
+            ...fresh(ALL.find((q) => q.id === 'neutral')),
+            man: 'made',
+            person: person(f.person),
+          }),
+      });
+      show.append(
+        make('img', { src: /^data:image\/jpeg;/.test(f.pic) ? f.pic : '', alt: '' }),
+        make('b', { textContent: f.name }),
+      );
+      const button = (textContent, onclick) => {
+        const b = make('button', { type: 'button', textContent, onclick });
+        b.ariaLabel = `${textContent} ${f.name}`;
+        return b;
+      };
+      return make(
+        'div',
+        {},
+        show,
+        make(
+          'div',
+          { className: 'pair' },
+          button('Copy', () => copy(textOf(f))),
+          button('Delete', () => shelf.drop(f.id)),
+        ),
+      );
+    }),
+  );
 }
 
 /** Playing a line. `at` gives the moment in it, in seconds. */
@@ -261,6 +350,42 @@ async function speak(id) {
 }
 
 function build() {
+  shelf = new Shelf(`${KEY}-saved`, shelve);
+  shelve();
+  const ids = Object.keys(PARTS);
+  $('parts').append(
+    ...ids.map((id) => {
+      const [name] = PARTS[id];
+      const hold = make('button', { type: 'button', id: `keep-${id}`, textContent: 'Keep' });
+      hold.ariaLabel = `Keep: ${name}`;
+      hold.ariaPressed = 'false';
+      hold.onclick = () => press(hold.id, !held(id));
+      const again = make('button', { type: 'button', id: `new-${id}`, textContent: 'Change' });
+      again.ariaLabel = `Change: ${name}`;
+      again.onclick = () => remake([id]);
+      return make('div', { className: 'part' }, make('span', { textContent: name }), hold, again);
+    }),
+  );
+  $('roll').onclick = () => {
+    const free = ids.filter((id) => !held(id));
+    if (free.length) remake(free);
+    else say('Every part is kept. Let go of one first.');
+  };
+  $('roll-skin').onclick = () => {
+    const free = SKIN.filter((id) => !held(id));
+    if (free.length) remake(free);
+    else say('Skin detail and Beard shadow are both kept. Let go of one first.');
+  };
+  $('close').onclick = () => live?.near(!pressed('close'));
+  $('before').onclick = () => $('back').click();
+  $('save').onclick = () => {
+    const name = $('face-name').value.trim().slice(0, 40) || nameOf([]);
+    now.called = name;
+    refresh();
+    shelf.add(name, now.person, live.picture());
+    say(`Saved as ${name}.`);
+  };
+  $('copy-all').onclick = () => copy(shelf.list.map(textOf).join('\n'));
   $('lines').append(
     ...LINES.map((l) =>
       make(
@@ -284,7 +409,7 @@ function build() {
       card(m, () => {
         keep();
         now.man = m.id;
-        live?.become(m.id);
+        live?.become();
         refresh();
       }),
     ),
@@ -388,27 +513,22 @@ function build() {
     refresh();
   };
   $('back').onclick = () => {
-    const man = now.man;
+    const was = who();
     now = JSON.parse(past.pop());
     blendFrom = null;
-    if (now.man !== man) live?.become(now.man);
+    if (who() !== was) live?.become();
     refresh();
   };
   $('over').onclick = () => go(fresh(pick()));
   $('copy').onclick = async () => {
     $('code').value = code();
-    try {
-      await navigator.clipboard.writeText($('code').value);
-      say('Copied. Paste it in the chat.');
-    } catch {
-      $('code').select();
-      say('Your browser blocked the copy. The text is selected: press Ctrl or Cmd and C.');
-    }
+    await copy(code());
   };
   $('load').onclick = () => {
     let s = null;
     try {
-      s = read(JSON.parse($('code').value.match(/\{.*\}/s)[0]));
+      s = read(JSON.parse($('code').value.match(/\{.*\}/)[0]));
+      if (s) s.called = $('code').value.match(/Face "([^"]{1,40})"/)?.[1] ?? 'A made face';
     } catch {}
     if (!s) return say('That text is not a face from this page.');
     go(s);
@@ -454,9 +574,11 @@ function alarm(stage, THREE, T, LIGHTS, picture) {
     .mul(T.vec2(T.min(1, aspect.div(16 / 9)), T.min(1, T.float(16 / 9).div(aspect))))
     .add(0.5);
   const hall = T.vec4(T.texture(picture, at).rgb.mul(0.5), 1);
+  let shown = null;
   return (on) => {
     aspect.value = stage.camera.aspect;
-    if (stage.lightName === (on ? 'alarm' : 'studio')) return;
+    if (shown === on && stage.lightName === (on ? 'alarm' : 'studio')) return;
+    shown = on;
     stage.light(on ? 'alarm' : 'studio');
     stage.scene.backgroundNode = on ? hall : plain;
     stage.scene.background = null;
@@ -503,12 +625,25 @@ async function start() {
     human.hair = locks(human, gfx, strands);
     human.group.add(human.hair.mesh);
   };
+  const brow = brows(human, gfx, strands);
+  const look = gaze(human, gfx);
   const surface = skin(human, gfx, strands);
   const tongue = mouth(human, { stage, T });
   let neck = [];
-  const become = async (id) => {
-    const man = MEN.find((m) => m.id === id);
+  let bones = null;
+  const change = async () => {
+    const man = now.man === 'made' ? manOf(now.person) : MEN.find((m) => m.id === now.man);
+    const same = now.man === 'made' && bones === bonesOf(now.person);
+    bones = now.man === 'made' ? bonesOf(now.person) : null;
+    if (same) {
+      // Only his skin is new, which needs no building.
+      lab.load({ ...lab.recipe(), skin: { ...lab.recipe().skin, ...man.recipe.skin } });
+      surface(man.surface);
+      return;
+    }
     age(man.age);
+    look(man.eyes);
+    brow(man.brows);
     lab.load({ ...recipeOf(man, lab, DEFAULT), clothes: WORN, light: stage.lightName });
     await lab.ready;
     surface(man.surface);
@@ -520,7 +655,27 @@ async function start() {
     }
     neck = collar(human, gfx);
   };
-  await become(now.man);
+  // Building a person takes a moment. If more are asked for meanwhile, only the last one is built.
+  let [asked, running] = [false, null];
+  const become = () => {
+    asked = true;
+    running ??= (async () => {
+      $('state').textContent = 'Building him...';
+      while (asked) {
+        await new Promise((r) => setTimeout(r, 30));
+        asked = false;
+        await change();
+      }
+      running = null;
+      say('');
+    })().catch((e) => {
+      console.error(e);
+      running = null;
+      say('That person could not be built. Try another one.');
+    });
+    return running;
+  };
+  await change();
   const m = human.motion;
   m.ground = () => 0;
   m.bounds = () => {};
@@ -529,7 +684,12 @@ async function start() {
   const light = alarm(stage, THREE, T, LIGHTS, picture);
   const rig = new CameraRig(stage, human, canvas);
   const front = () => {
-    Object.assign(rig, TUNING.camera, { mode: 'portrait', go: null });
+    near(false);
+  };
+  const near = (on) => {
+    press('close', on);
+    const shot = on ? TUNING.close : TUNING.camera;
+    Object.assign(rig, shot, { mode: on ? 'eyes' : 'portrait', go: null });
     rig.yaw += m.yaw;
   };
   for (const id of ['run', 'light']) $(id).onclick = () => press(id, !pressed(id));
@@ -605,7 +765,15 @@ async function start() {
     light(pressed('light'));
   };
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) face.auto = false;
-  live = { become };
+  const shoot = () => {
+    stage.render();
+    const c = make('canvas', { width: PICTURE, height: PICTURE });
+    const s = Math.min(canvas.width, canvas.height);
+    const at = [(canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, PICTURE, PICTURE];
+    c.getContext('2d').drawImage(canvas, ...at);
+    return c.toDataURL('image/jpeg', 0.8);
+  };
+  live = { become, near, picture: shoot };
   refresh();
   canvas.hidden = false;
   fit();
@@ -643,9 +811,13 @@ async function start() {
     rig,
     step,
     stage,
-    become,
+    become: (id) => {
+      now.man = id;
+      return become();
+    },
     ALL,
     MEN,
+    wait: () => running,
     ready: true,
   });
 }
