@@ -3,12 +3,16 @@ import {
   type BufferGeometry,
   Color,
   CylinderGeometry,
+  DoubleSide,
   Group,
   InstancedMesh,
+  LatheGeometry,
   type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
+  Vector2,
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
@@ -17,6 +21,7 @@ import {
   BILGE,
   blade,
   type Cover,
+  crust,
   DECK,
   Faces,
   FLANK,
@@ -26,16 +31,19 @@ import {
   type Rib,
   rib,
   SHOULDER,
+  strut,
   type Tone,
   windows,
 } from './armour';
+import { patch } from './develop';
 import { clutter, type Paint, plating } from './hull';
 
 /**
  * The ship the crew lives on, hard-edged: layers of flat armour over dark machinery, open decks full of light, guns and
- * masts. 400 m, one unit is 10 m, its nose toward -z. Three forms of it, of which one is chosen.
+ * masts. 400 m, one unit is 10 m, its nose toward -z. `home` is the chosen form,
+ * the others are kept for other ships.
  */
-export type Form = 'slab' | 'trident' | 'gunship';
+export type Form = 'home' | 'slab' | 'trident' | 'gunship';
 
 interface Body {
   ribs: Rib[];
@@ -47,12 +55,25 @@ interface Body {
   /** Lit windows: which ribs, which strip, rows, and how many of the places have some. */
   lights?: (readonly [number, number, number, number, number])[];
   clutter?: number;
+  /** Small houses and machinery: which ribs, which strip, how many for each unit of length, how large. */
+  crust?: (readonly [number, number, number, number, number])[];
+  /** An open hangar in the flanks: its middle (z, y), length, height, and half width of the hall. */
+  hangar?: [number, number, number, number, number];
 }
 interface Plan {
+  /** Nothing is there twice: each half of a hull is plated on its own, and every place is given as it is. */
+  lopsided?: boolean;
   color: string;
   bodies: Body[];
   /** Outline (x, z), thickness, where it is, and how far it hangs. There twice, left and right. */
-  blades: { line: [number, number][]; thick: number; y: number; lean: number; x: number }[];
+  blades: {
+    line: [number, number][];
+    thick: number;
+    y: number;
+    lean: number;
+    x: number;
+    side?: -1 | 1;
+  }[];
   /** Middle (x, y), half width, half height, and where the nozzle ends. */
   engines: [number, number, number, number, number][];
   /** Lines of light: middle, half length along x, y and z. */
@@ -60,6 +81,10 @@ interface Plan {
   masts: [number, number, number, number][];
   /** Guns: where, how large, and which way is up. There twice unless in the middle. */
   guns: [number, number, number, number, 1 | -1][];
+  /** Bars from one place to another, and how thick. */
+  struts?: [readonly [number, number, number], readonly [number, number, number], number][];
+  /** Dishes: where, how large, how far each turns and tips. */
+  dishes?: [number, number, number, number, number, number][];
 }
 
 const outer = [DECK, SHOULDER, FLANK, BILGE, KEEL] as const;
@@ -85,6 +110,360 @@ const RUST: Tone = [1.25, 0.36, 0.12];
 const COAL: Tone = 0.24;
 
 const PLANS: Record<Form, Plan> = {
+  // Three hulls that were never alike: a long one with the masts, the main one, and a short thick one with the hangar.
+  home: {
+    lopsided: true,
+    color: '#9aa3af',
+    bodies: [
+      {
+        ribs: [
+          rib(-22, [0.35, 0.2], [0.75, 0.0, -0.2], [0.4, -0.4]),
+          rib(-19.4, [0.6, 0.75], [1.35, 0.15, -0.25], [0.7, -0.7]),
+          rib(-11, [0.75, 1.15], [1.75, 0.3, -0.35], [0.9, -1.0]),
+          rib(-10.2, [0.75, 1.2], [1.35, 0.4, -0.45], [0.8, -1.0]),
+          rib(-3, [0.85, 1.4], [1.5, 0.45, -0.5], [0.9, -1.15]),
+          rib(-2, [0.9, 1.5], [2.1, 0.4, -0.45], [1.0, -1.25]),
+          rib(9, [0.9, 1.6], [2.2, 0.45, -0.5], [1.1, -1.4]),
+          rib(13.5, [0.7, 1.3], [1.6, 0.4, -0.4], [0.8, -1.1]),
+          rib(16.5, [0.5, 0.9], [1.1, 0.3, -0.3], [0.6, -0.8]),
+        ],
+        covers: plates(0, 8, 1.8, [DECK, SHOULDER, BILGE, KEEL], {
+          closed: [DECK],
+          open: 0.08,
+          paint: (p) =>
+            p.y > 0.2 && p.x > 0.5 && p.z > -9.6 && p.z < 3
+              ? TEAL
+              : p.y > 0.2 && p.x < -0.6 && ((p.z > -18 && p.z < -11.4) || (p.z > 4.4 && p.z < 8.6))
+                ? TEAL
+                : p.x < -0.6 && p.y > 0.2 && p.z > -1.6 && p.z < 1.2
+                  ? COAL
+                  : undefined,
+        }),
+        decks: [[0, 8, FLANK, 2, 0.16]],
+        lights: [
+          [0, 8, FLANK, 2, 0.6],
+          [2, 7, SHOULDER, 3, 0.12],
+        ],
+        crust: [
+          [2, 5, DECK, 2.2, 0.3],
+          [5, 8, DECK, 5, 0.36],
+          [5, 7, SHOULDER, 2.4, 0.3],
+          [1, 3, SHOULDER, 0.8, 0.26],
+          [0, 8, BILGE, 1.6, 0.34],
+        ],
+        clutter: 1800,
+      },
+      {
+        // The bridge, off the middle.
+        at: [0.34, 0],
+        ribs: [
+          rib(-1.2, [0.3, 1.5], [0.45, 1.45, 1.4], [0.4, 1.2]),
+          rib(0, [0.5, 2.3], [0.8, 1.9, 1.6], [0.8, 1.2]),
+          rib(4.6, [0.5, 2.4], [0.8, 2.0, 1.6], [0.8, 1.2]),
+          rib(6.4, [0.3, 1.7], [0.5, 1.6, 1.5], [0.5, 1.2]),
+        ],
+        covers: plates(0, 3, 0.8, outer, { open: 0.02, thick: [0.04, 0.12] }),
+        lights: [[0, 3, SHOULDER, 2, 0.7]],
+        crust: [[0, 3, DECK, 5, 0.22]],
+      },
+      {
+        // A taller block behind it, on the other side.
+        at: [-0.5, 0],
+        ribs: [
+          rib(5.2, [0.25, 2.0], [0.4, 1.9, 1.7], [0.4, 1.3]),
+          rib(5.7, [0.38, 3.0], [0.55, 2.7, 2.1], [0.6, 1.3]),
+          rib(7.6, [0.38, 3.1], [0.55, 2.75, 2.1], [0.6, 1.3]),
+          rib(8.8, [0.25, 1.9], [0.45, 1.8, 1.7], [0.5, 1.3]),
+        ],
+        covers: plates(0, 3, 0.6, outer, { open: 0.04, thick: [0.04, 0.12] }),
+        lights: [[0, 3, SHOULDER, 4, 0.6]],
+        crust: [[0, 3, DECK, 6, 0.18]],
+      },
+      {
+        at: [0.42, 0],
+        ribs: [
+          rib(8.6, [0.3, 1.8], [0.5, 1.7, 1.6], [0.5, 1.2]),
+          rib(9, [0.4, 2.2], [0.62, 2.0, 1.7], [0.66, 1.2]),
+          rib(12, [0.35, 2.1], [0.55, 1.9, 1.6], [0.6, 1.0]),
+          rib(12.8, [0.25, 1.5], [0.4, 1.4, 1.3], [0.4, 0.9]),
+        ],
+        covers: plates(0, 3, 0.7, outer, { open: 0.06, thick: [0.04, 0.12] }),
+        lights: [[0, 3, SHOULDER, 2, 0.5]],
+        crust: [[0, 3, DECK, 5, 0.2]],
+      },
+      {
+        // The short thick hull, with the hangar.
+        at: [-4.35, -0.5],
+        hangar: [2.9, -0.05, 4.4, 0.95, 1.8],
+        ribs: [
+          rib(-9.4, [0.4, 0.3], [0.8, 0.0, -0.3], [0.4, -0.5]),
+          rib(-7.2, [0.75, 0.85], [1.5, 0.3, -0.5], [0.8, -0.9]),
+          rib(-0.6, [0.9, 1.1], [1.7, 0.45, -0.6], [0.95, -1.1]),
+          rib(0.2, [1.0, 1.25], [2.05, 0.6, -0.7], [1.1, -1.25]),
+          rib(5.6, [1.05, 1.35], [2.1, 0.6, -0.7], [1.15, -1.3]),
+          rib(6.4, [0.9, 1.15], [1.6, 0.5, -0.6], [1.0, -1.15]),
+          rib(12.6, [1.0, 1.25], [1.9, 0.5, -0.6], [1.1, -1.2]),
+          rib(15, [0.8, 0.9], [1.4, 0.4, -0.45], [0.9, -0.9]),
+        ],
+        covers: [
+          ...plates(0, 7, 1.7, [DECK, SHOULDER, BILGE, KEEL], {
+            open: 0.08,
+            paint: (p) =>
+              p.z > 0.4 && p.z < 5.4 && p.y > 0.5 && p.x < -0.9
+                ? RUST
+                : p.z > -6.6 && p.z < -2 && p.y > 0.5
+                  ? COAL
+                  : undefined,
+          }),
+        ],
+        decks: [
+          [0, 3, FLANK, 3, 0.16],
+          [4, 7, FLANK, 3, 0.16],
+        ],
+        lights: [
+          [0, 3, FLANK, 3, 0.5],
+          [4, 7, FLANK, 3, 0.55],
+        ],
+        crust: [
+          [1, 7, DECK, 3.4, 0.34],
+          [4, 6, SHOULDER, 2, 0.28],
+          [1, 7, BILGE, 1.4, 0.32],
+        ],
+        clutter: 1500,
+      },
+      {
+        at: [-4.7, -0.5],
+        ribs: [
+          rib(7.4, [0.3, 1.5], [0.5, 1.4, 1.3], [0.5, 1.0]),
+          rib(7.9, [0.45, 2.0], [0.7, 1.7, 1.4], [0.7, 1.0]),
+          rib(11, [0.45, 2.1], [0.7, 1.8, 1.4], [0.7, 1.0]),
+          rib(11.8, [0.3, 1.5], [0.5, 1.4, 1.3], [0.5, 1.0]),
+        ],
+        covers: plates(0, 3, 0.7, outer, { open: 0.05, thick: [0.04, 0.12] }),
+        lights: [[0, 3, SHOULDER, 2, 0.6]],
+        crust: [[0, 3, DECK, 5, 0.2]],
+      },
+      {
+        // The long thin hull.
+        at: [3.9, -0.2],
+        ribs: [
+          rib(-18.4, [0.12, 0.1], [0.24, 0.0, -0.1], [0.12, -0.18]),
+          rib(-14.6, [0.4, 0.42], [0.85, 0.1, -0.15], [0.45, -0.38]),
+          rib(-6, [0.55, 0.7], [1.15, 0.2, -0.25], [0.62, -0.6]),
+          rib(-5.4, [0.5, 0.65], [0.8, 0.25, -0.28], [0.55, -0.6]),
+          rib(-1.4, [0.55, 0.75], [0.9, 0.3, -0.3], [0.6, -0.68]),
+          rib(-0.6, [0.7, 0.9], [1.5, 0.28, -0.32], [0.85, -0.8]),
+          rib(4.6, [0.75, 1.0], [1.55, 0.3, -0.35], [0.9, -0.9]),
+          rib(5.2, [0.6, 0.85], [1.05, 0.35, -0.38], [0.75, -0.8]),
+          rib(8, [0.65, 0.9], [1.1, 0.35, -0.38], [0.75, -0.82]),
+          rib(8.8, [0.85, 1.1], [1.75, 0.35, -0.4], [0.95, -1.0]),
+          rib(14.4, [0.7, 0.85], [1.35, 0.3, -0.35], [0.8, -0.8]),
+        ],
+        covers: plates(0, 10, 1.7, [DECK, SHOULDER, BILGE, KEEL], {
+          open: 0.08,
+          paint: (p) =>
+            p.y > 0.42 && Math.abs(p.x) < 0.7 && p.z > -14 && p.z < -6
+              ? TEAL
+              : p.x > 0.8 && p.z > -0.4 && p.z < 4.4 && p.y > 0.3
+                ? COAL
+                : undefined,
+        }),
+        decks: [[0, 10, FLANK, 2, 0.14]],
+        lights: [[0, 10, FLANK, 2, 0.5]],
+        crust: [
+          [2, 10, DECK, 2.8, 0.28],
+          [4, 9, SHOULDER, 1.4, 0.24],
+          [1, 10, BILGE, 1.2, 0.28],
+        ],
+        clutter: 1500,
+      },
+    ],
+    blades: [
+      {
+        line: [
+          [0, -7.6],
+          [0, -5],
+          [3.2, -3.6],
+          [3.2, -6],
+        ],
+        thick: 0.5,
+        y: -0.1,
+        lean: -0.08,
+        x: 0.8,
+        side: 1,
+      },
+      {
+        line: [
+          [0, -4.6],
+          [0, -2.4],
+          [3, -1.4],
+          [3, -3.8],
+        ],
+        thick: 0.6,
+        y: -0.2,
+        lean: -0.1,
+        x: 1,
+        side: -1,
+      },
+      {
+        line: [
+          [0, 4],
+          [0, 9.6],
+          [3, 11],
+          [3, 5],
+        ],
+        thick: 0.6,
+        y: -0.05,
+        lean: -0.06,
+        x: 1.2,
+        side: 1,
+      },
+      {
+        line: [
+          [0, 6.6],
+          [0, 11.4],
+          [2.6, 11.4],
+          [2.6, 7.6],
+        ],
+        thick: 0.8,
+        y: -0.1,
+        lean: -0.12,
+        x: 1.4,
+        side: -1,
+      },
+      // One great radiator on the thin side, two short thick ones on the other.
+      {
+        line: [
+          [0, 0.4],
+          [0, 12.4],
+          [4.2, 17.2],
+          [5.2, 17.2],
+          [5.2, 12.6],
+        ],
+        thick: 0.4,
+        y: -0.2,
+        lean: -0.2,
+        x: 4.9,
+        side: 1,
+      },
+      {
+        line: [
+          [0, 7],
+          [0, 10.4],
+          [2.2, 12.2],
+          [2.7, 12.2],
+          [2.7, 9.4],
+        ],
+        thick: 0.5,
+        y: -0.6,
+        lean: -0.42,
+        x: 5.9,
+        side: -1,
+      },
+      {
+        line: [
+          [0, 11],
+          [0, 14],
+          [1.9, 16.2],
+          [2.4, 16.2],
+          [2.4, 13.8],
+        ],
+        thick: 0.5,
+        y: -0.6,
+        lean: -0.42,
+        x: 5.6,
+        side: -1,
+      },
+      // One tall fin.
+      {
+        line: [
+          [0, 9.4],
+          [0, 14],
+          [2.6, 18.6],
+          [3.2, 18.6],
+          [3.2, 16.2],
+        ],
+        thick: 0.3,
+        y: 0.4,
+        lean: 1.15,
+        x: 4.2,
+        side: 1,
+      },
+      {
+        line: [
+          [0, 12.2],
+          [0, 14.6],
+          [1.1, 16.4],
+          [1.5, 16.4],
+          [1.5, 15.2],
+        ],
+        thick: 0.3,
+        y: 0.3,
+        lean: 1.3,
+        x: 4.4,
+        side: -1,
+      },
+    ],
+    engines: [
+      [0, 0.0, 0.85, 0.65, 18.2],
+      [-3.7, -0.55, 0.62, 0.8, 17.4],
+      [-5.05, -0.2, 0.5, 0.42, 16.6],
+      [-5.05, -1.05, 0.5, 0.36, 16.6],
+      [3.9, -0.2, 0.95, 0.62, 16.8],
+    ],
+    lines: [
+      [0.34, 2.02, -0.42, 0.34, 0.035, 0.05],
+      [-0.5, 2.5, 5.36, 0.24, 0.03, 0.05],
+      [0, -0.08, -22.03, 0.4, 0.03, 0.05],
+      [-4.35, -0.62, -9.43, 0.5, 0.03, 0.05],
+    ],
+    masts: [
+      [0.34, 2.4, 3, 2.4],
+      [0.6, 2.4, 3.6, 1.2],
+      [-0.5, 3.1, 6.4, 1.5],
+      [-0.3, 3.1, 7, 0.8],
+      [4.1, 0.7, 10.6, 2.6],
+      [3.7, 0.8, 11.3, 1.5],
+      [-4.5, 1.6, 10.2, 1.0],
+    ],
+    guns: [
+      [0, 1.4, -6.6, 0.95, 1],
+      [0, 1.1, -14, 0.7, 1],
+      [-4.35, 0.62, -4, 1.0, 1],
+      [-4.35, -1.7, 3, 0.9, -1],
+      [3.9, 0.62, -3, 0.7, 1],
+      [3.9, 0.85, 2.2, 0.85, 1],
+      [3.9, -1.1, 11, 0.8, -1],
+    ],
+    struts: [
+      // Trusses across the gaps, and a long boom at the bow of the thin hull.
+      ...Array.from(
+        { length: 9 },
+        (_, i): [[number, number, number], [number, number, number], number] => [
+          [1.4, 0.1, -2.2 + i * 0.7],
+          [2.7, 0.0, -2.2 + (i + (i % 2 ? -1 : 1)) * 0.7],
+          0.05,
+        ],
+      ),
+      ...Array.from(
+        { length: 7 },
+        (_, i): [[number, number, number], [number, number, number], number] => [
+          [-1.6, 0.25, 1 + i * 0.8],
+          [-2.9, -0.2, 1 + (i + (i % 2 ? -1 : 1)) * 0.8],
+          0.06,
+        ],
+      ),
+      [[3.9, -0.22, -18.2], [3.9, -0.22, -23.4], 0.05],
+      [[3.9, 0.1, -20.4], [3.9, -0.54, -20.4], 0.03],
+      [[3.5, -0.22, -21.8], [4.3, -0.22, -21.8], 0.03],
+      [[-5.4, 0.6, -5.6], [-6.6, 1.4, -7.4], 0.05],
+    ],
+    dishes: [
+      [3.95, 1.35, 6.6, 0.95, 0.7, 0.9],
+      [-5.0, 1.75, 6.9, 0.5, -0.8, 0.7],
+      [-0.25, 1.75, 10.9, 0.45, 2.2, 0.6],
+    ],
+  },
   // One long pale slab with a stepped tower aft. Its armour hangs over dark open decks.
   slab: {
     color: '#b4bcc7',
@@ -483,44 +862,64 @@ export function warship(
   };
   const shell = plating(base);
   shell.vertexColors = true;
-  const under = plating({ ...base, color: '#1d2026', rough: 0.45, seam: 1, cell: 0.5 });
+  const dim: Paint = { ...base, color: '#1d2026', rough: 0.45, seam: 1, cell: 0.5 };
+  const under = plating(dim);
   const frame = plating({ ...base, color: '#3c4148', cell: 0.5 });
+  const dish = plating({ ...base, cell: 0.6 });
+  dish.side = DoubleSide;
   const small = plating({ color: '#4d535c', cell: 0.3, wear: 0.3, neat: 0.5, metal: 0.7, torn });
-  const add = (g: BufferGeometry, m: Material) => {
+  const add = (g: BufferGeometry, m: Material | Material[]) => {
     const mesh = new Mesh(g, m);
     ship.add(mesh);
     return mesh;
   };
   const lit = (r: number, g: number, b: number, k = 1) =>
     new MeshBasicMaterial({ color: new Color(r * k, g * k, b * k) });
-  const sides = (x: number) => (x === 0 ? [0] : [-1, 1]);
+  const sides = (x: number) => (plan.lopsided ? [1] : x === 0 ? [0] : [-1, 1]);
 
   const spots: { at: Vector3; way: Vector3 }[] = [];
+  const { lopsided } = plan;
   for (const b of plan.bodies) {
-    const [bare, slabs, decks] = [hull(b.ribs), new Faces(), new Faces()];
-    for (const c of b.covers ?? []) armour(b.ribs, c, rng, slabs);
-    for (const [i, j, strip, many, deep] of b.decks ?? [])
-      gallery(b.ribs, [i, j], strip, many, deep, decks);
-    const own = (b.lights ?? []).flatMap(([i, j, strip, rows, share]) => {
-      const inDecks = (b.decks ?? []).some(([, , k]) => k === strip);
-      return windows(b.ribs, [i, j], strip, rows, share, inDecks ? 0.02 : 0.2, rng);
-    });
     const [x, y] = b.at ?? [0, 0];
+    const h = b.hangar;
+    const below = h
+      ? plating({ ...dim, door: [h[0], h[1] + y, h[2] / 2, h[3] / 2], trim: '#b8501f' })
+      : under;
+    const bare = hull(b.ribs);
+    for (const half of lopsided ? ([false, 'left'] as const) : [true]) {
+      const [slabs, decks] = [new Faces(half), new Faces(half)];
+      for (const c of b.covers ?? []) armour(b.ribs, c, rng, slabs);
+      for (const [i, j, strip, many, size] of b.crust ?? [])
+        crust(b.ribs, [i, j], strip, { many, size, lift: 0.12 }, rng, slabs);
+      for (const [i, j, strip, many, deep] of b.decks ?? [])
+        gallery(b.ribs, [i, j], strip, many, deep, decks);
+      const own = (b.lights ?? []).flatMap(([i, j, strip, rows, share]) => {
+        const inDecks = (b.decks ?? []).some(([, , k]) => k === strip);
+        return windows(b.ribs, [i, j], strip, rows, share, inDecks ? 0.02 : 0.2, rng);
+      });
+      for (const side of sides(x)) {
+        const put = (f: Faces, m: Material) => add(f.done().translate(side * x, y, 0), m);
+        put(slabs, shell);
+        put(decks, frame);
+        for (const { at, way } of own)
+          for (const s of half === true ? [-1, 1] : [half ? -1 : 1])
+            spots.push({
+              at: new Vector3(s * at.x + side * x, at.y + y, at.z),
+              way: new Vector3(s * way.x, way.y, way.z),
+            });
+      }
+    }
     for (const side of sides(x)) {
-      const put = (f: Faces, m: Material) => add(f.done().translate(side * x, y, 0), m);
       const skin = bare.done().translate(side * x, y, 0);
       skin.deleteAttribute('color');
-      add(skin, under);
-      ship.add(clutter(skin, small, rng, b.clutter ?? 500, 0.11));
-      put(slabs, shell);
-      put(decks, frame);
-      for (const { at, way } of own)
-        for (const s of [-1, 1])
-          spots.push({
-            at: new Vector3(s * at.x + side * x, at.y + y, at.z),
-            way: new Vector3(s * way.x, way.y, way.z),
-          });
+      add(skin, below);
+      const free = (p: Vector3) =>
+        h && Math.abs(p.z - h[0]) < h[2] / 2 + 0.2 && Math.abs(p.y - y - h[1]) < h[3] / 2 + 0.2
+          ? 0
+          : 1;
+      ship.add(clutter(skin, small, rng, b.clutter ?? 500, 0.11, free));
     }
+    if (h) hangar(add, h, [x, y]);
   }
   // Every window is a small pane that shines, some dim, a few cool.
   const panes = new InstancedMesh(
@@ -542,12 +941,40 @@ export function warship(
   for (const b of plan.blades) {
     const one = new Faces(false);
     blade(b.line, b.thick, b.thick * 0.3, one);
-    for (const side of [-1, 1]) {
+    for (const side of b.side ? [b.side] : [-1, 1]) {
       const g = one.done().rotateZ(b.lean).translate(b.x, b.y, 0);
       if (side < 0) flip(g.scale(-1, 1, 1));
       add(g, shell);
       ship.add(clutter(g, shell, rng, 60, 0.12));
     }
+  }
+
+  const bars = new Faces(false);
+  for (const [a, b, r] of plan.struts ?? []) strut(new Vector3(...a), new Vector3(...b), r, bars);
+  if (plan.struts) add(bars.done(), frame);
+  for (const [x, y, z, r, turn, tip] of plan.dishes ?? []) {
+    const line = [0.02, 0.35, 0.7, 1].map((k) => new Vector2(k * r, k * k * r * 0.34));
+    const bowl = new LatheGeometry(
+      [
+        ...line,
+        ...line
+          .map((p) => p.clone())
+          .reverse()
+          .map((p) => p.setY(p.y - 0.03 * r)),
+      ],
+      14,
+    );
+    const g = bowl.toNonIndexed().rotateX(tip).rotateY(turn);
+    g.computeVertexNormals();
+    add(g.translate(x, y, z), dish);
+    const horn = new Faces(false);
+    const way = new Vector3(0, 0.55 * r, 0)
+      .applyAxisAngle(new Vector3(1, 0, 0), tip)
+      .applyAxisAngle(new Vector3(0, 1, 0), turn);
+    const foot = new Vector3(x, y, z);
+    strut(foot, foot.clone().add(way), 0.03, horn);
+    strut(foot, foot.clone().add(new Vector3(0, -0.9 * r - 0.2, 0)), 0.07, horn);
+    add(horn.done(), frame);
   }
 
   // Guns: a turning base, a sloped house, two barrels.
@@ -627,6 +1054,48 @@ export function warship(
       small,
     );
   return ship;
+}
+/** A hall through a hull, lit from inside, with boats on its floor. */
+function hangar(
+  add: (g: BufferGeometry, m: Material | Material[]) => Mesh,
+  [z, mid, long, high, half]: [number, number, number, number, number],
+  [x, y]: readonly [number, number],
+): void {
+  const inside = patch(
+    new MeshStandardMaterial({
+      ...{ color: '#4a4038', roughness: 0.6, side: DoubleSide },
+      ...{ emissive: '#c07838', emissiveIntensity: 0.4 },
+    }),
+  );
+  const none = new MeshBasicMaterial({ visible: false });
+  const put = (g: BufferGeometry, m: Material | Material[]) => {
+    add(g.translate(x, y + mid, z), m).userData.isLight = true;
+  };
+  put(new BoxGeometry(half * 2, high, long), [none, none, inside, inside, inside, inside]);
+  const lamp = new MeshBasicMaterial({ color: new Color(6, 4.4, 2.6) });
+  const boat = plating({ color: '#8d949e', cell: 0.2, neat: 0.6, metal: 0.6 });
+  for (let i = 0; i < 5; i++) {
+    const at = ((i + 0.5) / 5 - 0.5) * long;
+    put(new BoxGeometry(half * 1.8, 0.03, 0.06).translate(0, high / 2 - 0.05, at), lamp);
+    for (const side of [-1, 1]) {
+      const f = new Faces();
+      hull(
+        [
+          rib(-0.5, [0.04, 0.04], [0.07, 0.02, -0.02], [0.04, -0.05]),
+          rib(0, [0.08, 0.14], [0.2, 0.05, -0.04], [0.1, -0.1]),
+          rib(0.34, [0.07, 0.12], [0.17, 0.05, -0.04], [0.08, -0.08]),
+        ],
+        f,
+      );
+      put(
+        f
+          .done()
+          .rotateY((-side * Math.PI) / 2)
+          .translate(side * (half - 0.62), -high / 2 + 0.16, at),
+        boat,
+      );
+    }
+  }
 }
 /** Turns the faces of a mirrored shape the right way round again. */
 function flip(g: BufferGeometry): void {

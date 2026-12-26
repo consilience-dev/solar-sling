@@ -52,11 +52,13 @@ export type Tone = number | readonly [number, number, number];
 export class Faces {
   private readonly p: number[] = [];
   private readonly c: number[] = [];
-  constructor(private readonly mirrored = true) {}
+  /** As given, and again on the other side; as given only; or only on the other side. */
+  constructor(readonly mirrored: boolean | 'left' = true) {}
   tri(a: Vector3, b: Vector3, c: Vector3, tone: Tone = 1): void {
-    for (const v of [a, b, c]) this.p.push(v.x, v.y, v.z);
-    if (this.mirrored) for (const v of [a, c, b]) this.p.push(-v.x, v.y, v.z);
-    for (let i = 0; i < (this.mirrored ? 18 : 9); i++)
+    const { mirrored } = this;
+    if (mirrored !== 'left') for (const v of [a, b, c]) this.p.push(v.x, v.y, v.z);
+    if (mirrored) for (const v of [a, c, b]) this.p.push(-v.x, v.y, v.z);
+    for (let i = 0; i < (mirrored === true ? 18 : 9); i++)
       this.c.push(typeof tone === 'number' ? tone : tone[i % 3]!);
   }
   /** A flat polygon that faces along `way`. */
@@ -215,6 +217,7 @@ export function armour(ribs: readonly Rib[], c: Cover, rng: Rng, to: Faces): voi
           }
           const line = spot.map(([u, v]) => at(u, v));
           const middle = line.reduce((s0, v) => s0.add(v), new Vector3()).divideScalar(line.length);
+          if (to.mirrored === 'left') middle.x *= -1;
           to.slab(line, n, high, Math.min(c.bevel, high * 0.8), c.paint?.(middle) ?? tone);
         }
       }
@@ -322,4 +325,62 @@ export function windows(
       }
   });
   return out;
+}
+
+/** Machinery and small houses set on a strip in clusters: boxes, some with another on top, and long pipes. */
+export function crust(
+  ribs: readonly Rib[],
+  span: readonly [number, number],
+  strip: number,
+  { many, size, lift }: { many: number; size: number; lift: number },
+  rng: Rng,
+  to: Faces,
+): void {
+  along(ribs, span, strip, (at, n, run, wide) => {
+    const clusters = Math.max(1, Math.round(run / 2.4));
+    const middles = Array.from({ length: clusters }, () => [rng.float(), rng.float()] as const);
+    for (let i = 0; i < many * run; i++) {
+      const [mu, mv] = middles[rng.int(0, clusters - 1)]!;
+      const pipe = rng.float() < 0.28;
+      const [l, w] = pipe
+        ? [size * rng.range(2.5, 7), size * 0.16]
+        : [size * rng.range(0.5, 2.2), size * rng.range(0.35, 1.1)];
+      const h = pipe ? size * 0.22 : size * rng.range(0.25, 1.1);
+      const u = mu + (rng.normal() * 0.7) / run;
+      const s = mv + (rng.normal() * 0.42) / wide;
+      const box = (k: number, up: number, high: number) => {
+        const [du, dv] = [(l * k) / run / 2, (w * k) / wide / 2];
+        if (u - du < 0.01 || u + du > 0.99 || s - dv < 0.03 || s + dv > 0.97) return false;
+        const q = (
+          [
+            [u - du, s - dv],
+            [u + du, s - dv],
+            [u + du, s + dv],
+            [u - du, s + dv],
+          ] as const
+        ).map(([a, b]) => at(a, b).addScaledVector(n, up));
+        const tone = rng.float() < 0.3 ? 0.35 : rng.range(0.7, 1.1);
+        to.slab(q, n, high, Math.min(high, w * k) * 0.22, tone);
+        return true;
+      };
+      // Nothing stands on a house that found no room.
+      if (box(1, lift, h) && !pipe && rng.float() < 0.4)
+        box(rng.range(0.4, 0.7), lift + h, h * rng.range(0.4, 1.1));
+    }
+  });
+}
+
+/** A square bar from one place to another. */
+export function strut(a: Vector3, b: Vector3, r: number, to: Faces, tone: Tone = 1): void {
+  const way = b.clone().sub(a).normalize();
+  const x = new Vector3(0.3, 1, 0.2).cross(way).normalize().multiplyScalar(r);
+  const y = way.clone().cross(x);
+  const ends = [a, b].map((p) =>
+    [x, y, x.clone().negate(), y.clone().negate()].map((o) => p.clone().add(o)),
+  ) as [Vector3[], Vector3[]];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const out = ends[0][i]!.clone().add(ends[0][j]!).multiplyScalar(0.5).sub(a);
+    to.fan([ends[0][i]!, ends[0][j]!, ends[1][j]!, ends[1][i]!], out, tone);
+  }
 }

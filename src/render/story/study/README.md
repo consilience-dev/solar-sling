@@ -2,19 +2,34 @@
 
 3D models and stills for the story scene: the crew's ship is attacked, and the boats flee into the asteroids. Nothing here is in the game yet. Every model is built by code, so these files are the models.
 
-| File                                               | Holds                                                                                            |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `home-ship.ts`                                     | the crew's ship, 400 m, with damage that can be placed. `detail` draws it lighter for a distance |
-| `enemy-ship.ts`                                    | the claw, about 6 km                                                                             |
-| `boat.ts`                                          | the escape ship, 14 m, with two seats                                                            |
-| `person.ts`                                        | PG's character: poses, body, uniform                                                             |
-| `head.ts`                                          | his head. `Mood` holds the expression: `CALM`, `DREAD`, `FURY`                                   |
-| `corridor.ts`                                      | the passage inside the ship                                                                      |
-| `hull.ts`, `plated.glsl`, `scatter.ts`, `flesh.ts` | what the models are made of                                                                      |
-| `develop.ts`, `kit.glsl`                           | how a still is lit, and fire, shield, beam, planet                                               |
-| `story.shot.ts`, `crew.shot.ts`, `person.shot.ts`  | the scenes, and plain views to judge the person by                                               |
+| File                                               | Holds                                                                                                             |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `home-ship.ts`                                     | the first round ship with a ring, 400 m, with damage that can be placed. `detail` draws it lighter for a distance |
+| `enemy-ship.ts`                                    | the claw, about 6 km                                                                                              |
+| `boat.ts`                                          | the escape ship, 14 m, with two seats                                                                             |
+| `person.ts`                                        | PG's character: poses, body, uniform                                                                              |
+| `head.ts`                                          | his head. `Mood` holds the expression: `CALM`, `DREAD`, `FURY`                                                    |
+| `corridor.ts`                                      | the passage inside the ship                                                                                       |
+| `hull.ts`, `plated.glsl`, `scatter.ts`, `flesh.ts` | what the models are made of                                                                                       |
+| `develop.ts`, `kit.glsl`                           | how a still is lit, and fire, shield, beam, planet                                                                |
+| `story.shot.ts`, `crew.shot.ts`, `person.shot.ts`  | the scenes, and plain views to judge the person by                                                                |
 
 Draw one again: `npm run shots -- --only story-escape --timeout 900`. Ids: `story-home-ship`, `story-enemy-ship`, `story-escape`, `story-crew`, `story-crew-face`; the home ship at rest: `story-ship-front`, `story-ship-back`. Drafts: add `--scale 0.5`.
+
+## The fleet
+
+Each ship is code, so all of them together are about 0.1 MB. Pick one with `warship(form)`:
+
+| Form      | What it is                                                           | Shot                 |
+| --------- | -------------------------------------------------------------------- | -------------------- |
+| `home`    | the crew's ship: three unlike hulls, a hangar, no two sides the same | `story-form-home`    |
+| `trident` | its first version, with two equal sides                              | `story-form-trident` |
+| `gunship` | heavy blocks round one engine                                        | `story-form-gunship` |
+| `slab`    | the battleship: one long hull with a tower, over open decks          | `story-form-slab`    |
+
+Add `-back` to a shot's id for the view from behind. `home-ship.ts` holds the round polished ship with the ring. Three angular ships with a ring are in `warship.ts` at commit `9debcbb`. `passage.ts` is the inside (`story-passage`, `story-passage-alarm`), and `corridor.ts` its first version. `armour.ts` holds the plates, decks, windows and small houses that hulls are covered with.
+
+The enemy and escape shots draw the new ship too, but their pictures were made before it.
 
 ## For the game
 
