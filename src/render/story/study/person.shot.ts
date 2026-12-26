@@ -1,19 +1,18 @@
-import { Color, Mesh, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, Vector3 } from 'three';
+import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
 import type { ShotDef } from '../../shots/types';
 import { develop, solid } from './develop';
-import { head } from './head';
+import { CALM, DREAD, FURY, head, type Mood } from './head';
 import { person, RUN } from './person';
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** The head by itself, in plain light, to judge it by. */
-const bust = (id: string, eye: [number, number, number]): ShotDef => ({
+const bust = (id: string, eye: [number, number, number], mood: Mood = CALM): ShotDef => ({
   id,
   width: 1440,
   height: 1440,
   async setup(s) {
     const scene = new Scene();
-    scene.add(solid(head('partner', v(-0.1, 0.02, 1))));
-    void [Mesh, MeshStandardMaterial, PlaneGeometry];
+    scene.add(solid(head('partner', { ...mood, look: v(0, 0, 1) })));
     const camera = new PerspectiveCamera(22, 1, 0.05, 50);
     camera.position.set(...eye);
     camera.lookAt(0, -0.025, 0);
@@ -51,4 +50,4 @@ const stand = (id: string, eye: [number, number, number]): ShotDef => ({
     });
   },
 });
-export default [stand('story-body-front', [0.5, 1.2, 3.7]), stand('story-body-side', [-3.4, 1.2, 1.6]), bust('story-head-front', [0.02, 0, 0.95]), bust('story-head-side', [-0.72, 0.03, 0.62])];
+export default [stand('story-body-front', [0.5, 1.2, 3.7]), stand('story-body-side', [-3.4, 1.2, 1.6]), bust('story-head-front', [0.02, 0, 0.95]), bust('story-head-side', [-0.72, 0.03, 0.62]), bust('story-head-dread', [0.12, -0.02, 0.94], DREAD), bust('story-head-fury', [-0.25, 0.02, 0.9], FURY)];
