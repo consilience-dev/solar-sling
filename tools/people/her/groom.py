@@ -20,8 +20,8 @@ from groom import Head, noise, ramp, unit  # noqa: E402
 
 TUNING = dict(
     seed=7,
-    points=24,
-    scalp=26000,
+    points=32,
+    scalp=20000,
     young=9000,
     part=-1.0,  # where the hair parts, a little to her right
     lock=1.6,  # distance between locks
@@ -44,6 +44,12 @@ TUNING = dict(
             ("A", (0.8, 0.1, -1.6), 0.7, 0.06),
             ("B", (0.2, 0.0, -0.6), 0.5, 0.08),
         ],
+        under=0.42,  # the light that is left to the hair below the locks on top
+        below=0.72,  # and how high it stands, against the drawn outline
+        ropes=dict(
+            **dict(gap=(0.8, 1.9), hairs=80, wide=(0.28, 0.66), flat=0.42, lift=0.1, turn=1.4, late=0.09),
+            **dict(layer=(0.74, 0.98), every=(6.0, 9.5), wave=0.95, tint=(0.7, 2.6), edge=0.2, drawn=0.8),
+        ),
         round=(1.5, 1.1),  # the light in the middle of a lock, and how much of it its edges lose
         loose=dict(parts=4, apart=1.7, thin=0.45, tint=0.7),
         **dict(lock=0.95, low=0.2, out=0.6, wave=0.32, steps=68, long=32.0, relief=0.8, sink=0.2, gather=0.92, tint=(0.6, 1.7), light=3.6),
@@ -240,24 +246,32 @@ class Flow:
         return np.linalg.norm((p - self.m["bc"]) @ self.m["AX"].T / self.m["RB"], axis=-1)
 
 
-def followed(head, flow):
-    """From the scalp along the drawn direction until the hair goes into the bun."""
+def followed(head, flow, guides=None):
+    """From the scalp along the drawn direction until the hair goes into the bun. With `guides`, only from those places: the middles of the locks on top."""
     T, F = TUNING, TUNING["flow"]
-    p0 = his.roots(head, T["scalp"])
-    more = his.roots(head, T["scalp"])
-    d = his.inside(more)
-    p0 = np.concatenate([p0, more[(d > -0.25) & (d < 1.4) & (more[:, 2] > 3)][: T["young"]]])
-    # At the forehead the hairline says where hair grows: the drawn hair there hangs over its own roots.
-    brow = (p0[:, 2] > 3) & (p0[:, 1] > 162)
-    p0 = p0[((flow.at("allow", p0) > 0.3) | brow) & (flow.inbun(p0) > 0.7)]
+    if guides is None:
+        p0 = his.roots(head, T["scalp"])
+        more = his.roots(head, T["scalp"])
+        d = his.inside(more)
+        p0 = np.concatenate([p0, more[(d > -0.25) & (d < 1.4) & (more[:, 2] > 3)][: T["young"]]])
+        # At the forehead the hairline says where hair grows: the drawn hair there hangs over its own roots.
+        brow = (p0[:, 2] > 3) & (p0[:, 1] > 162)
+        p0 = p0[((flow.at("allow", p0) > 0.3) | brow) & (flow.inbun(p0) > 0.7)]
+    else:
+        p0 = guides
     n = len(p0)
-    lead, near = leaders(p0, F["lock"])
+    lead, near = leaders(p0, F["lock"]) if guides is None else (np.arange(n), np.arange(n))
     own = lambda lo, hi: R.uniform(lo, hi, len(lead))[near]
     sd = his.inside(p0)
     layer = (F["low"] + (1 - F["low"]) * own(0, 1) ** F["out"]) * R.uniform(0.86, 1.0, n)
+    layer = layer * F["below"]
     stray = R.random(n) < T["stray"]
-    layer = np.where(stray, 1.0 + R.uniform(0.0, 0.16, n), layer)
+    layer = np.where(stray, 1.0 + R.uniform(0.0, 0.1, n), layer)
     every, ph, size = own(*T["wave"]["every"]), own(0, 6.28), F["wave"] * own(0.4, 1.4)
+    if guides is not None:
+        K = F["ropes"]
+        layer, stray = R.uniform(*K["layer"], n), np.zeros(n, bool)
+        every, size = own(*K["every"]), K["wave"] * own(0.5, 1.2)
     s, done, gone = head.onto(p0), np.zeros(n, bool), np.zeros(n)
     h = np.zeros(n)
     fore = ramp(3, 7, p0[:, 2]) * ramp(164.5, 166.5, p0[:, 1])
@@ -269,7 +283,7 @@ def followed(head, flow):
         nn = head.normal(s)
         d = flow.at("D", s)
         # At the middle of the forehead it goes straight back, or a notch opens there.
-        mid = (ramp(F["middle"][1], 0.3, np.abs(s[:, 0] - F["middle"][0])) * ramp(165, 167.5, s[:, 1]) * ramp(-4, 1, s[:, 2]))[:, None]
+        mid = (ramp(F["middle"][1], 0.3, np.abs(s[:, 0] - F["middle"][0])) * ramp(165, 167.5, s[:, 1]) * ramp(-4, 1, s[:, 2]))[:, None] * (guides is None)
         d = d * (1 - mid) + np.array([0.0, 0.35, -1.0]) * mid
         # Where hair was not drawn (the ear, the cheek) it goes round.
         a0 = flow.at("allow", s)
@@ -292,6 +306,8 @@ def followed(head, flow):
         path.append(np.where(done[:, None], path[-1], q))
         done |= (flow.inbun(q) < 0.78) | (gone > F["long"])
     p = resample(np.stack(path, 1), T["points"])
+    if guides is not None:
+        return p, flow.at("lu", p.reshape(-1, 3)).reshape(p.shape[:2])
     t = np.linspace(0, 1, T["points"])
     close = (F["gather"] * ramp(0.1, 0.5, t))[None, :, None] * np.where(stray, 0.1, 1)[:, None, None]
     apart = np.linalg.norm(p - p[lead][near], axis=2).max(1)
@@ -303,7 +319,55 @@ def followed(head, flow):
     more, *front = F["front"]
     lu = lu + np.log(1 + more * ramp(*front, p[..., 2])) / F["light"]
     round_ = F["round"][0] - F["round"][1] * edge.clip(0, 1)
-    return dict(points=p, sd=sd, stray=stray, tint=(own(*F["tint"]) * round_)[:, None] * np.exp(F["light"] * lu)), None
+    return dict(points=p, sd=sd, stray=stray, tint=F["under"] * (own(*F["tint"]) * round_)[:, None] * np.exp(F["light"] * lu)), None
+
+
+def ropes(head, flow):
+    """The locks one sees: thick soft strands that lie over the others, swing from side to side and catch the light along their backs."""
+    T, F = TUNING, TUNING["flow"]
+    K = F["ropes"]
+    q = his.roots(head, 6000)
+    d = his.inside(q)
+    q = q[(flow.inbun(q) > 0.75) & ((flow.at("allow", q) > 0.5) | ((q[:, 2] > 3) & (q[:, 1] > 163))) & (d > 0.15)]
+    # Closer together along the face than on top.
+    d = his.inside(q)
+    taken, at = np.zeros(len(q), bool), []
+    tree = cKDTree(q)
+    for i in np.argsort(d + R.uniform(0, 3, len(q))):
+        if not taken[i]:
+            at.append(i)
+            taken[tree.query_ball_point(q[i], K["gap"][0] + (K["gap"][1] - K["gap"][0]) * ramp(0.5, 5, d[i]))] = True
+    mid, lu = followed(head, flow, q[at])
+    m, k, n = len(mid), T["points"], K["hairs"]
+    # Soft bends only: the ends stay where they are.
+    mid = gaussian_filter1d(mid, 1.6, axis=1, mode="nearest") + (mid[:, :1] - gaussian_filter1d(mid, 1.6, axis=1, mode="nearest")[:, :1]) * ramp(0.15, 0, np.linspace(0, 1, k))[None, :, None]
+    t = np.linspace(0, 1, k)
+    way = unit(np.gradient(mid, axis=1))
+    nn = head.normal(mid.reshape(-1, 3)).reshape(mid.shape)
+    side = unit(np.cross(nn, way))
+    nn = np.cross(way, side)
+    wide = R.uniform(*K["wide"], m)[:, None] * (0.2 + 0.8 * np.sin(np.pi * t**0.8) ** 0.7)[None]
+    # Close in the middle, with single hairs further out.
+    f, r = R.uniform(0, 2 * np.pi, (m, n)), np.sqrt(R.random((m, n))) * np.where(R.random((m, n)) < 0.18, R.uniform(1.0, 2.2, (m, n)), 1)
+    turn = f[..., None] + (R.normal(0, K["turn"], m)[:, None] * t[None])[:, None]
+    x, z = r[..., None] * np.cos(turn), r[..., None] * np.sin(turn)
+    p = mid[:, None] + (x * wide[:, None])[..., None] * side[:, None] + (z * wide[:, None] * K["flat"] + K["lift"] * ramp(0, 0.3, t))[..., None] * nn[:, None]
+    # Light along the back, dark at the edges, and what the drawing has there.
+    more, *front = F["front"]
+    lu = lu + np.log(1 + more * ramp(*front, mid[..., 2])) / (F["light"] * K["drawn"])
+    back = np.exp(-((x / 0.55) ** 2)) * (0.6 + 0.4 * z)
+    own = R.uniform(*K["tint"], (m, 1, 1)) * R.uniform(0.75, 1.2, (m, n, 1))
+    tint = own * (K["edge"] + (1 - K["edge"]) * back) * np.exp(F["light"] * K["drawn"] * lu)[:, None]
+    p, tint = p.reshape(-1, k, 3), tint.reshape(-1, k)
+    # They don't all begin at one place, or a lock looks cut off at the hairline.
+    late = R.uniform(0, K["late"], len(p))[:, None]
+    go = (late + (1 - late) * t) * (k - 1)
+    i = np.minimum(go.astype(int), k - 2)
+    f, row = go - i, np.arange(len(p))[:, None]
+    p = p[row, i] * (1 - f)[..., None] + p[row, i + 1] * f[..., None]
+    p[:, 0] = head.onto(p[:, 0])
+    print("locks on top:", m)
+    return dict(points=p, sd=np.full(len(p), 3.0), stray=R.random(len(p)) < 0.02, tint=tint)
 
 
 def coiled(flow):
@@ -454,6 +518,7 @@ if __name__ == "__main__":
     main, tie = followed(head, flow) if flow else swept(head)
     parts = [main, coiled(flow) if flow else bun(head, tie), wisps(head, main)]
     if flow:
+        parts.append(ropes(head, flow))
         parts += [traced(head, flow.m[k], *flow.m["m" + k[1:]]) for k in flow.m if k.startswith("s_")]
         # More of them hang beside the drawn ones, like a thin curtain.
         for k, move, much, wide in TUNING["flow"]["beside"]:

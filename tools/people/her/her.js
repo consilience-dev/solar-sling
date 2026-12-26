@@ -82,6 +82,8 @@ const LOOK = {
     soft: 1,
     under: [0.8, 0.77, 0.84],
   },
+  /** What is left of the light on her teeth: her lip shades them. */
+  teeth: [0.42, 0.43, 0.48],
   brows: {
     ...{ thick: 0.92, dense: 0.42, arch: 0, messy: 0.1, up: -0.04, wide: 1.1, line: PAINT.brow },
     sides: [
@@ -207,6 +209,9 @@ export async function her(
   gaze(LOOK.gaze);
   glint(human, tools);
   human.eu.scl.value.set(...LOOK.white);
+  const { material: enamel } = human.mouth.up[0];
+  enamel.colorNode = tools.T.vec4(enamel.colorNode.rgb.mul(tools.T.vec3(...LOOK.teeth)), 1);
+  enamel.clearcoatNode = enamel.clearcoatNode.mul(LOOK.teeth[0]);
   if (parts.hair) {
     // A copy of the module of its own, so that he can keep his haircut on the same page.
     const { prepare, locks } = await import('../faces/haircut.js?her');
