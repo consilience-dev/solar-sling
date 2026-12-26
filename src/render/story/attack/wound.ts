@@ -2,16 +2,20 @@ import {
   BoxGeometry,
   type BufferGeometry,
   Color,
+  Data3DTexture,
   DoubleSide,
   Float32BufferAttribute,
   GLSL3,
   Group,
   InstancedMesh,
+  LinearFilter,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshDepthMaterial,
   type MeshStandardMaterial,
+  RedFormat,
+  RepeatWrapping,
   ShaderMaterial,
   Vector3,
 } from 'three';
@@ -88,6 +92,36 @@ const OPEN = `
 export interface Wound {
   uT: { value: number };
   uPieces: { value: Matrix4[] };
+  tGrain: { value: Data3DTexture };
+}
+
+/** Numbers by lot on a grid that repeats. Read between its corners it is the same soft noise that paint is made of. */
+const GRID = 32;
+function grain(): Data3DTexture {
+  const rng = makeRng(derive(0, 'attack-grain'));
+  const t = new Data3DTexture(
+    Uint8Array.from({ length: GRID ** 3 }, () => rng.float() * 256),
+    ...([GRID, GRID, GRID] as const),
+  );
+  Object.assign(t, { format: RedFormat, minFilter: LinearFilter, magFilter: LinearFilter });
+  Object.assign(t, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, wrapR: RepeatWrapping });
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
+/** Takes a piece out of a shader for another. Says so if it is not there. */
+export function swap(shader: string, from: RegExp, to: string): string {
+  if (!from.test(shader))
+    throw new Error(`The paint of the hull has changed: ${from} is not in it`);
+  return shader.replace(from, () => to);
+}
+/** The paint of a hull is worked out for every pixel of every layer. This makes it cheap without changing its look. */
+export function lighter(shader: string): string {
+  const noise = `uniform highp sampler3D tGrain;
+    float pn3(vec3 x) { vec3 i = floor(x), f = x - i; return texture(tGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${GRID}.0).r; }`;
+  const quick = swap(shader, /float pn3\(vec3 x\) \{[\s\S]*?f\.z\); \}/, noise);
+  // This ship has no holes from the start, so it need not look for them.
+  return swap(quick, /for \(int i = 0; i < 8; i\+\+\) if \(uTorn[\s\S]*?gTorn \+= [^;]*;/, '');
 }
 
 function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
@@ -98,6 +132,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
     Object.assign(s.uniforms, uniforms);
+    s.fragmentShader = lighter(s.fragmentShader);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}\nvarying float vLoose;`)
       .replace(
@@ -112,7 +147,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       .replace('#include <common>', `#include <common>\n${OPEN}`)
       .replace(
         'if (gTorn < 0.62) discard;',
-        `float gCut = openAt(vShip, pf(vShip * 2.6)); float gHot = 1.0;
+        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
         if (vLoose > 0.5) { gTorn = min(gTorn, 0.22 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.25 * pf(vShip * 6.0)); gHot = 0.012; }
@@ -183,6 +218,25 @@ function shadow(uniforms: Wound): MeshDepthMaterial {
       );
   };
   return m;
+}
+
+/**
+ * Fills in how far away the whole parts of the hull are, before anything is painted, so that what they hide costs
+ * nothing. Paint is dear and a hull has many layers. Leaves out all that may have a hole: near the cut, and the hangar.
+ */
+function firstPass(uniforms: Wound): ShaderMaterial {
+  return new ShaderMaterial({
+    ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, colorWrite: false },
+    ...{ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 },
+    vertexShader: `${VERTEX.replaceAll('attribute', 'in')} out vec3 vShip; out float vLoose;
+      void main() { bReady(); vShip = position; vLoose = bLoose; gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0); }`,
+    fragmentShader: `in vec3 vShip; in float vLoose;
+      void main() {
+        float u = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}), off = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)});
+        if (vLoose > 0.5 || u > -0.12 && u < 1.12 && abs(off) < ${n(CUT.width * 2.6)}) discard;
+        if (vShip.x < -4.6 && vShip.z > -1.0 && vShip.z < 8.0) discard;
+      }`,
+  });
 }
 
 /** Decks, beams and pipes inside, which show where the ship breaks. */
@@ -301,12 +355,14 @@ export function breakableShip(): HomeShip {
   const uniforms: Wound = {
     uT: { value: 0 },
     uPieces: { value: PIECES.map(() => new Matrix4()) },
+    tGrain: { value: grain() },
   };
   const whole = warship('home');
   whole.add(guts());
   const group = new Group();
   const cast = shadow(uniforms);
   let triangles = 0;
+  const first = firstPass(uniforms);
   // The hangar's hall is made without plating, so it could not be cut. It gets some, and keeps its warm light.
   const hall = plating({ color: '#4a4038', cell: 0.7, rough: 0.6, metal: 0.1 });
   hall.emissive.set('#c07838');
@@ -321,6 +377,11 @@ export function breakableShip(): HomeShip {
     mesh.castShadow = mesh.receiveShadow = !isLight;
     mesh.frustumCulled = false;
     group.add(mesh);
+    if (isLight) continue;
+    const before = new Mesh(geometry, first);
+    before.frustumCulled = false;
+    before.renderOrder = -1;
+    group.add(before);
   }
   return {
     ...{ group, uniforms, triangles },
