@@ -52,7 +52,7 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
   const n = d.pos.length / 3;
   const hr = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++)
-    if (d.pos[i * 3 + 2] > 6) hr[i * 4] = Math.abs(d.pos[i * 3 + 1] - 164.4) < 1.4 ? 255 : 0;
+    if (d.pos[i * 3 + 2] > 3) hr[i * 4] = Math.abs(d.pos[i * 3 + 1] - 164.4) < 1.4 ? 255 : 0;
   const roots = new Roots({ ...d, hr }, 0);
   const rb = new Ribbons(stage, bones, hu, TUNING.hairs, TUNING.steps, {
     ...{ dynamic: true, minPx: 0.32, shadow: false, taper: 0.85, alpha: 0.9 },
@@ -76,10 +76,11 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
         d: V.norm([s * out, up + (R() - 0.5) * 0.35, -0.42 * t]),
         L:
           (TUNING.length[0] + TUNING.length[1] * R()) *
-          mix(1, 0.62, ramp(0.55, 1, t)) *
+          mix(1, 0.5, ramp(0.5, 1, t)) *
           mix(0.75, 1, ramp(0, 0.15, t)),
         w: TUNING.width[0] + TUNING.width[1] * R(),
-        h: 0.025 + 0.045 * R(),
+        // The head curves away under the tail.
+        h: 0.025 + 0.045 * R() + 0.05 * ramp(0.5, 0.9, t),
         z: R(),
       });
     }

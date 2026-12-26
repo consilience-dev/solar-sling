@@ -65,7 +65,7 @@ export const PARTS = {
       freckles: from(0, 1.2, 0.1, { none: TUNING.clear }),
     },
   ],
-  beard: ['Beard shadow', { beard: from(0.2, 1.7, 0.75, { none: TUNING.shaved }) }],
+  beard: ['Beard shadow', { beard: from(0.2, 1.7, 1.15, { none: TUNING.shaved }) }],
   head: [
     'Face shape',
     {

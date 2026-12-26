@@ -43,7 +43,7 @@ const TUNING = {
   relief: 0.6,
   /** The slow unevenness of a real face, that light catches (cm). */
   uneven: 0.011,
-  red: [1.04, 0.72, 0.68],
+  red: [1.01, 0.77, 0.75],
   brown: [0.6, 0.5, 0.43],
   pale: [1.1, 1.12, 1.08],
   beard: [0.5, 0.54, 0.6],
@@ -226,7 +226,9 @@ function maps(R, count) {
       two[k] = slope(lumps(u - e, y) - lumps(u + e, y));
       two[k + 1] = slope(lumps(u, y - e) - lumps(u, y + e));
       two[k + 2] = byte(shine);
-      two[k + 3] = byte(inBrow(u * 0.93, y).full);
+      // The shade ends before the thin tail of hairs does.
+      const brow = inBrow(u * 0.93, y);
+      two[k + 3] = byte(brow.full * ramp(0.88, 0.6, brow.along));
     }
   return [one, two];
 }

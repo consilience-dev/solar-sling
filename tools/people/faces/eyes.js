@@ -1,4 +1,4 @@
-import { EMOTIONS, expand } from './js/face.js';
+import { EMOTIONS, EXPR, expand } from './js/face.js';
 
 /**
  * His eyes. Human Lab points both eyeballs straight at what he looks at, or inwards. In real people the eyeball itself
@@ -13,6 +13,10 @@ const TUNING = {
   glow: 1.5,
   white: [0.56, 0.5, 0.455],
   size: 0.385,
+  /** How much the eyeball draws back behind a shut lid. */
+  shut: 0.06,
+  /** The pink corner by the nose: its colour, and its size against Human Lab's. */
+  corner: { color: [0.26, 0.085, 0.07], size: [0.95, 0.62, 0.55] },
 };
 /** Call once. Returns set({ out, lids, size }), each of which can be left out. */
 export function eyes(human, { T }) {
@@ -21,7 +25,13 @@ export function eyes(human, { T }) {
   let out = TUNING.out;
   for (const e of human.eyes) {
     const pose = e.pose.bind(e);
-    e.pose = (head, yaw, pitch, cam) => pose(head, yaw + e.side * out, pitch, cam);
+    const lid = EXPR.indexOf(e.side > 0 ? 'eyesClosed_L' : 'eyesClosed_R');
+    e.pose = (head, yaw, pitch, cam) => {
+      pose(head, yaw + e.side * out, pitch, cam);
+      // The cornea stands out and would come through a shut lid.
+      const k = 1 - TUNING.shut * Math.max(0, (face.out[lid] - 0.6) / 0.4);
+      e.mesh.matrix.scale({ x: k, y: k, z: k });
+    };
     const own = e.mat.colorNode;
     const p = T.positionLocal.toVarying();
     e.mat.colorNode = T.Fn(() => {
@@ -35,6 +45,20 @@ export function eyes(human, { T }) {
       return T.vec4(c.rgb.mul(iris.mul(away.mul(away)).mul(TUNING.glow).add(1)), 1);
     })();
     e.mat.needsUpdate = true;
+  }
+  for (const w of human.wet) {
+    const { material } = w.car;
+    material.colorNode = T.vec4(...TUNING.corner.color, 1);
+    material.needsUpdate = true;
+    const update = w.update.bind(w);
+    w.update = (headM) => {
+      update(headM);
+      w.car.matrix.scale({
+        x: TUNING.corner.size[0],
+        y: TUNING.corner.size[1],
+        z: TUNING.corner.size[2],
+      });
+    };
   }
   const rest = Object.keys(TUNING.rest);
   return (look = {}) => {

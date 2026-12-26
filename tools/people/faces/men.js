@@ -27,7 +27,9 @@ export const MEN = [
       noseBridge: 0.6,
     },
     age: { lines: [0.05, 0.1, 0.1, 0.1], sculpt: 0.3, dark: 0.35, ears: 1 },
-    surface: { colour: 1, stubble: 0.75 },
+    surface: { colour: 1, stubble: 1.15 },
+    photo: { melanin: 1.35 },
+    brows: { dense: 0.3 },
     recipe: {
       skin: { tone: 2.8, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
       hair: { ...HAIR, color: '#0e0a08', brows: 1.3 },

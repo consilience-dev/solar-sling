@@ -18,6 +18,8 @@ const TUNING = {
   /** Into the next look (s). */
   look: 0.22,
   nod: 0.17,
+  /** On a loud sound the brows, eyes and nose jump too: how loud it must be (share of the loudest), and how long (s). */
+  stress: { from: 0.45, early: 0.05, wide: 0.13 },
   idle: { twist: 0.018, lean: 0.014, bend: 0.012 },
 };
 const PART = {
@@ -64,6 +66,9 @@ Object.assign(SAME, { D: 'T', N: 'T', G: 'K', NG: 'K' });
 export const shapeOf = (name) => SAME[name] ?? name;
 const VOWEL = /^[AEIOU]/;
 const LIPS = PART.lips;
+const OPEN = EXPR.flatMap((n, i) =>
+  /^(jawDrop|upperLipRaiser|lowerLipDepressor)/.test(n) ? [i] : [],
+);
 const smooth = (x) => {
   const q = Math.min(1, Math.max(0, x));
   return q * q * (3 - 2 * q);
@@ -71,10 +76,19 @@ const smooth = (x) => {
 
 export class Line {
   /** `data` is what tools/people/voice/line.py writes, `beats` how he acts it. */
-  constructor(data, beats = []) {
+  constructor(data, { beats = [], stress = {}, tears = [] } = {}) {
     Object.assign(this, data);
+    this.stress = expand(stress);
+    this.tears = tears.map((q) => ({ ...q, at: this.word(q.on) + (q.after ?? 0) }));
     const [quiet, loud] = TUNING.loud;
     const top = Math.max(...this.sounds.map((q) => q[3]));
+    const { from: least, early } = TUNING.stress;
+    this.hits = this.sounds
+      .filter(([name, , , level]) => VOWEL.test(name) && level / top > least)
+      .map(([, from, to, level]) => ({
+        at: (from + to) / 2 - early,
+        k: (level / top - least) / (1 - least),
+      }));
     this.list = this.sounds.map(([name, from, to, level]) => {
       const shape = SOUNDS[shapeOf(name)];
       const k = VOWEL.test(name) ? quiet + (loud - quiet) * Math.min(1, level / top / 0.8) : 1;
@@ -87,6 +101,20 @@ export class Line {
       const at = (b.on ? this.words[n][1] : 0) + (b.after ?? 0);
       return { ...b, at, face: expand(b.face ?? {}) };
     });
+  }
+  word(name) {
+    const w = this.words.find((q) => q[0] === name);
+    if (!w) throw new Error(`no word "${name}" in the line`);
+    return w[1];
+  }
+  /** Water in his eyes, and how far the tears have run on his right and left cheek. */
+  crying(t) {
+    const out = { well: 0, right: 0, left: 0 };
+    for (const q of this.tears) {
+      const k = (q.to ?? 1) * Math.min(1, Math.max(0, (t - q.at) / q.takes));
+      out[q.what] = Math.max(out[q.what], q.what === 'well' ? k : k ** 0.8);
+    }
+    return out;
   }
   /** Where every part of the mouth wants to be. */
   wish(t) {
@@ -150,10 +178,25 @@ export class Line {
       if (b.nod) head.bend += b.nod * Math.exp(-(((t - b.at - 0.1) / TUNING.nod) ** 2));
       if (b.blink && t >= b.at && t < b.at + 0.05) blink = true;
     });
+    let hit = 0;
+    for (const h of this.hits)
+      hit = Math.max(hit, h.k * Math.exp(-(((t - h.at) / TUNING.stress.wide) ** 2)));
+    for (let k = 0; k < face.length; k++) face[k] += this.stress[k] * hit;
+    // Whatever he acts, m, b and p still close the lips.
+    for (const k of OPEN) face[k] *= 1 - 0.85 * lips;
     const { idle } = TUNING;
     head.twist += idle.twist * (Math.sin(t * 1.3) + 0.6 * Math.sin(t * 2.9 + 1));
     head.lean += idle.lean * (Math.sin(t * 0.9 + 2) + 0.6 * Math.sin(t * 2.3));
     head.bend += idle.bend * (Math.sin(t * 1.7 + 1) + 0.6 * Math.sin(t * 3.7 + 2));
-    return { face, tongue: { up, out, back }, head, eyes, blink, lips, bite };
+    return {
+      face,
+      tongue: { up, out, back },
+      head,
+      tears: this.crying(t),
+      eyes,
+      blink,
+      lips,
+      bite,
+    };
   }
 }

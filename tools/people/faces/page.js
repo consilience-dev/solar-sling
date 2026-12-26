@@ -7,8 +7,10 @@ import { locks } from './locks.js';
 import { AVERAGE, bonesOf, manOf, nameOf, PARTS, person, roll, Shelf, SKIN } from './make.js';
 import { aging, MEN, recipeOf } from './men.js';
 import { mouth } from './mouth.js';
+import { real } from './real.js';
 import { skin } from './skin.js';
 import { Line } from './talk.js';
+import { tears } from './tears.js';
 import { collar, uniform, WORN } from './uniform.js';
 
 const TUNING = {
@@ -25,6 +27,8 @@ const TUNING = {
   eyes: [0.55, 0.38],
   head: { turn: 0.6, tilt: 0.35, chin: 0.45 },
   steps: 60,
+  /** The furthest a movement goes. Human Lab stops at 1.15, which is too tame for a shout. */
+  most: 1.5,
   /** Into and out of a line (s), and how long he keeps looking after it. */
   talk: { in: 0.2, out: 0.5 },
 };
@@ -36,6 +40,10 @@ const make = (tag, props = {}, ...inside) => {
 };
 const clamp = (x, a, b) => Math.min(b, Math.max(a, Number(x) || 0));
 const ALL = [...FACES, ...READY];
+/** Movements that may go past the usual end. */
+const STRONG = EXPR.flatMap((n, i) =>
+  /^(brow|innerBrow|outerBrow|cheekRaiser|noseWrinkler|nasolabial)/.test(n) ? [i] : [],
+);
 const KEY = 'runner-faces';
 const TABS = ['make', 'talk', 'man', 'pick', 'tune'];
 /** A saved face's picture: its size in pixels. */
@@ -51,6 +59,7 @@ const fresh = (f) => ({
   head: { turn: 0, tilt: 0, chin: (f.chin ?? 0) / TUNING.head.chin },
   look: 'you',
   eyes: [0, 0],
+  tears: { well: 0, right: 0, left: 0 },
 });
 /** `person` is who the face maker made. He is shown while `man` is 'made'. */
 let now = { man: 'thirties', person: null, ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
@@ -59,7 +68,7 @@ let live = null;
 let blendFrom = null;
 
 const pick = () => ALL.find((f) => f.id === now.id) ?? FACES[0];
-const plain = ({ mix, strength, head, look }) =>
+const plain = ({ mix, strength, head, look, tears }) =>
   JSON.stringify([
     Object.entries(mix)
       .filter(([, v]) => v > 0)
@@ -67,6 +76,7 @@ const plain = ({ mix, strength, head, look }) =>
     strength,
     head,
     look,
+    tears,
   ]);
 const changed = () => plain(now) !== plain(fresh(pick()));
 
@@ -158,6 +168,7 @@ function code() {
     head: Object.fromEntries(Object.entries(now.head).map(([k, v]) => [k, round(v)])),
     look: now.look,
     eyes: now.eyes.map(round),
+    tears: now.tears,
   };
   if (now.man === 'made') return `Face "${now.called ?? 'A made face'}" ${JSON.stringify(all)}`;
   return `${man}, ${pick().name}${changed() ? ', adjusted' : ''} ${JSON.stringify(all)}`;
@@ -181,6 +192,7 @@ function read(o) {
     s.mix = Object.fromEntries(
       EXPR.filter((k) => mix[k] > 0).map((k) => [k, clamp(mix[k], 0, 1.15)]),
     );
+  for (const k in s.tears) if (o.tears && k in o.tears) s.tears[k] = clamp(o.tears[k], 0, 1);
   if (o.strength !== undefined) s.strength = clamp(o.strength, 0, 1.4);
   for (const k in s.head) if (o.head && k in o.head) s.head[k] = clamp(o.head[k], -1, 1);
   if (['you', 'ahead', 'pad'].includes(o.look)) s.look = o.look;
@@ -306,7 +318,7 @@ const bytes = async (name) => {
 async function lineOf(id) {
   talk.lines[id] ??= new Line(
     await (await bytes(`${id}.json`)).json(),
-    LINES.find((q) => q.id === id).beats,
+    LINES.find((q) => q.id === id),
   );
   return talk.lines[id];
 }
@@ -440,6 +452,21 @@ function build() {
         1,
         () => now.head[k],
         (v) => (now.head[k] = v),
+      ),
+    );
+  for (const [k, label] of [
+    ['well', 'Watery eyes'],
+    ['right', 'Tear on the left of the picture'],
+    ['left', 'Tear on the right of the picture'],
+  ])
+    $('cry').append(
+      slider(
+        `t-${k}`,
+        label,
+        0,
+        1,
+        () => now.tears[k],
+        (v) => (now.tears[k] = v),
       ),
     );
   for (const [title, moves] of MOVES)
@@ -627,7 +654,11 @@ async function start() {
   };
   const brow = brows(human, gfx, strands);
   const look = gaze(human, gfx);
+  const carved = { normal: human.headPart.mesh.material.normalNode };
   const surface = skin(human, gfx, strands);
+  const photo = await real(human, gfx, carved);
+  window.photo = photo;
+  const cry = tears(human, gfx);
   const tongue = mouth(human, { stage, T });
   let neck = [];
   let bones = null;
@@ -638,15 +669,19 @@ async function start() {
     if (same) {
       // Only his skin is new, which needs no building.
       lab.load({ ...lab.recipe(), skin: { ...lab.recipe().skin, ...man.recipe.skin } });
+      cry.fresh();
       surface(man.surface);
+      photo(man.photo);
       return;
     }
     age(man.age);
     look(man.eyes);
     brow(man.brows);
     lab.load({ ...recipeOf(man, lab, DEFAULT), clothes: WORN, light: stage.lightName });
+    cry.fresh();
     await lab.ready;
     surface(man.surface);
+    photo(man.photo);
     human.setIdentity();
     for (const o of neck) {
       o.removeFromParent();
@@ -707,9 +742,15 @@ async function start() {
   const eyes = [0, 0];
   const still = { twist: 0, lean: 0, bend: 0 };
   const glance = [0, 0];
+  const wet = { well: 0, right: 0, left: 0 };
   face.update = (dt, want) => {
     const at = now.look === 'you' ? want : eyes;
-    return own(dt, [at[0] + glance[0], at[1] + glance[1]]);
+    const out = own(dt, [at[0] + glance[0], at[1] + glance[1]]);
+    for (const i of STRONG) {
+      const all = user[i] + face.extra[i];
+      if (all > out[i]) out[i] = Math.min(TUNING.most, all);
+    }
+    return out;
   };
   let was = { x: m.pos.x, z: m.pos.z };
   const step = (dt) => {
@@ -738,6 +779,11 @@ async function start() {
     }
     for (let i = 0; i < user.length; i++)
       user[i] += ((now.mix[EXPR[i]] ?? 0) * now.strength * (1 - share) - user[i]) * k;
+    for (const q in wet) {
+      const want = now.tears[q] * (1 - share) + (p ? p.tears[q] * share : 0);
+      wet[q] += (want - wet[q]) * k;
+    }
+    cry.set(wet.well, wet.right, wet.left);
     const { turn, tilt, chin } = TUNING.head;
     const aim = {
       twist: now.head.turn * turn,
