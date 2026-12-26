@@ -2,7 +2,7 @@ import { raised } from './real.js';
 
 /**
  * The scanned man whose skin the runner has, to compare them: the same size, place, light and drawing, only his own shape
- * and his own pale colour. His head is one still shape with shut eyes. Like his skin, he is not in this repository.
+ * and his own pale colour. His head is one still shape with shut eyes. He is not in this repository.
  */
 const TUNING = {
   folder: 'real/',

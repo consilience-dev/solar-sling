@@ -3,6 +3,11 @@
  * kept in haircut.bin. Here they are put on his head, drawn with Human Lab's ribbons, and moved with its hair physics.
  */
 const TUNING = {
+  /** At the hairline: how far it looks for the edge (cm), when a root counts as there, how many hairs are left out, how fine the rest. */
+  edge: 0.9,
+  border: [0.12, 0.34],
+  sparse: 0.6,
+  fine: 0.85,
   /** cm, and how many hairs one ribbon shows. */
   width: 0.036,
   hairs: 2,
@@ -96,6 +101,34 @@ function fitted(pins, base) {
   };
 }
 
+/** How near each root is to where the hair ends: 0 inside, 1 at the very edge. Hair thins out there. */
+function border(roots) {
+  const r = TUNING.edge;
+  const cells = new Map();
+  const key = (p, d = [0, 0, 0]) => p.map((x, c) => Math.floor(x / r) + d[c]).join();
+  for (const p of roots) {
+    const k = key(p);
+    if (!cells.has(k)) cells.set(k, []);
+    cells.get(k).push(p);
+  }
+  return roots.map((p) => {
+    // The middle of the roots round this one lies off to the side when there are none beyond.
+    const mid = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < 27; i++) {
+      const near = cells.get(
+        key(p, [(i % 3) - 1, (Math.floor(i / 3) % 3) - 1, Math.floor(i / 9) - 1]),
+      );
+      for (const q of near ?? []) {
+        if (far(p, q) > r) continue;
+        n++;
+        for (let c = 0; c < 3; c++) mid[c] += q[c] - p[c];
+      }
+    }
+    return ramp(...TUNING.border, Math.hypot(...mid) / n / r);
+  });
+}
+
 /** Human Lab's hair physics, for the longer strands. */
 function moving(all, k, head) {
   const long = all.filter((s) => s.L > TUNING.short[1]);
@@ -153,20 +186,29 @@ export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
   const head = human.rig.J.c_head;
   const count = Math.round(n * Math.min(1, human.hairCfg.quality ?? 1));
   const thick = TUNING.width * Math.sqrt(n / count);
-  const all = Array.from({ length: count }, (_, i) => {
+  let all = Array.from({ length: count }, (_, i) => {
     const p = fit(at(i));
     return { p, L: lengthOf(p) };
   });
+  // Fewer and finer hairs where the forehead begins.
+  const near = border(all.map((s) => s.p[0]));
+  all.forEach((s, i) => {
+    s.edge = near[i];
+    s.wide = wide[i];
+    s.light = i * k;
+  });
+  all = all.filter((s) => R() > s.edge * TUNING.sparse);
   const sim = moving(all, k, head);
-  const rb = new Ribbons(stage, bones, hu, count, k - 1, {
+  const rb = new Ribbons(stage, bones, hu, all.length, k - 1, {
     ...{ strands: TUNING.hairs, taper: 0.55, minPx: 0.5, sim, headBone: head },
   });
   all.forEach((s, i) => {
     const m = s.p[k >> 1];
     const out = unit([m[0], (m[1] - 163) * 0.9, m[2] - 2.6]);
     const shade = (t) =>
-      TUNING.deep + (1 - TUNING.deep) * (light[i * k + Math.round(t * (k - 1))] / 255);
-    rb.put(i, s.p, out, ((thick * wide[i]) / 255) * (0.75 + 0.5 * R()), shade, R());
+      TUNING.deep + (1 - TUNING.deep) * (light[s.light + Math.round(t * (k - 1))] / 255);
+    const thin = 1 - s.edge * TUNING.fine * R();
+    rb.put(i, s.p, out, ((thick * s.wide) / 255) * (0.75 + 0.5 * R()) * thin, shade, R());
     const f = sim.follow(s);
     rb.follow(i, f.id, f.w, f.per, s.L / (k - 1));
   });

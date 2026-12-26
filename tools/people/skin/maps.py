@@ -22,12 +22,12 @@ m=((red-bg)>.05)&(G(red,2)-bg>.04)&~lips&~eyes; m=binary_dilation(m,iterations=9
 s=9; den=G(k,s)+1e-4; fill=np.stack([G(c[...,i]*k,s)/den for i in range(3)],2); far=np.stack([G(c[...,i]*k,40)/(G(k,40)+1e-4) for i in range(3)],2); fill=np.where((den>.02)[...,None],fill,far)
 # grain from a neighbouring place so that the patch isn't smooth
 gr=(lum-G(lum,6)); gr=np.roll(gr,60,1)[...,None]; c=c*(1-w)+(fill+gr)*w; print('spots',m.mean())
-hp1=lum-G(lum,7); beard=np.clip((y-.40)/.03,0,1)*np.clip((.66-y)/.06,0,1)*(1-G(lips.astype('f4'),12)); d1=np.clip(-hp1-.01,0,.2)*beard; c=c*np.clip(1-.9*d1,.35,1)[...,None]
-Image.fromarray((c.clip(0,1)*255).astype('u1')).save(O+'skin.jpg',quality=90,subsampling=0)
+hp1=lum-G(lum,7); beard=np.clip((y-.40)/.03,0,1)*np.clip((.66-y)/.06,0,1)*(1-G(lips.astype('f4'),12)); d1=np.clip(-hp1-.01,0,.2)*beard; 
+# His own patchy stubble goes: the page draws a beard shadow of its own.
+Image.fromarray(((c+1.05*d1[...,None]*c/np.maximum(c.mean(2,keepdims=True),.05)).clip(0,1)*255).astype('u1')).save(O+'skin.jpg',quality=90,subsampling=0)
 h=np.asarray(Image.open(S+'Infinite-Level_02_Disp_NoSmoothUV-4096.jpg').convert('L')).astype('f4')
 hp=h-G(h,14); hp=G(hp,.7); print('hp',np.percentile(hp,[1,10,50,90,99]))
-hp*=(1-.55*beard)
-Image.fromarray((128+hp*8).clip(0,255).astype('u1')).save(O+'relief.jpg',quality=92)
+Image.fromarray((128+hp*(1-.4*beard)*8).clip(0,255).astype('u1')).save(O+'relief.jpg',quality=92)
 sp=np.asarray(Image.open(S+'Map-SPEC.jpg').convert('L')); Image.fromarray(sp).save(O+'shine.jpg',quality=92)
 D=np.load(O + 'fit.npz'); uv=D['uv']; d=D['dist']; print(uv.min(0),uv.max(0))
 import json; H=json.load(open(HEAD)); tri=np.array(H['tri']).reshape(-1,3)

@@ -35,15 +35,17 @@ The result is `out/people/<id>.png`.
 
 ## The skin
 
-`real/` next to the page holds `skin.jpg`, `relief.jpg`, `shine.jpg`, `fit.bin`, `scan.jpg` and `scan.bin`. They are not in this repository, because rule 13 of `CLAUDE.md` keeps downloaded art out.
+`real/` next to the page holds `skin.jpg`, `relief.jpg`, `shine.jpg`, `fit.bin`, `lips.bin`, `scan.jpg` and `scan.bin`. The first three, `fit.bin` and `lips.bin` are in this repository: the owner allowed them on 26 December 2026, as an exception to rule 13 of `CLAUDE.md`, on condition that the credit in `faces/real/CREDITS.txt` is shown wherever he appears. `scan.jpg` and `scan.bin`, the scanned man himself, are only for comparing and stay out.
 
 ```sh
 python tools/people/skin/fit.py SCAN_FOLDER head.json real/     # numpy, scipy, pillow
 python tools/people/skin/maps.py SCAN_FOLDER head.json real/
+python tools/people/skin/lips.py head.json real/
 ```
 
 - **Source.** "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, www.triplegangers.com, converted by Morgan McGuire and Guedis Cardenas. It may be used in a game that is sold, with that credit and a note that it was changed.
-- **How.** The scan was bent onto his head once, so each point of his head knows its place in the scan's pictures. Only the skin is used. The shape of his face stays his own.
+- **How.** The scan was bent onto his head once, so each point of his head knows its place in the scan's pictures. His skin and the shape of his lips are used. The rest of the face stays our man's own. The beard shadow is drawn by `real.js`, because the photographed one is patchy, and `skin.jpg` has its hairs taken out.
+- **Limits.** A graphics card takes 16 pictures and 8 buffers for one thing it draws, and 16 values (`varying`) from its points to its pixels. His skin uses 15, 8 and 16. WebGL in a test doesn't complain about any of them, so try every change with WebGPU at the default limits.
 - **One man's skin.** Everybody from the face maker has the same skin in another shade.
 
 ## The haircut

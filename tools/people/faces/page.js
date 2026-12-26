@@ -64,6 +64,12 @@ const fresh = (f) => ({
   tears: { well: 0, right: 0, left: 0 },
 });
 /** `person` is who the face maker made. He is shown while `man` is 'made'. */
+/** Shades for the runner, as Human Lab counts skin tone. */
+const SHADES = {
+  light: { name: 'Light brown', tone: 3.9 },
+  brown: { name: 'Brown', tone: 4.6 },
+  deep: { name: 'Deep brown', tone: 5.6 },
+};
 let now = { man: 'thirties', person: null, ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
 const past = [];
 let live = null;
@@ -171,6 +177,7 @@ function code() {
     look: now.look,
     eyes: now.eyes.map(round),
     tears: now.tears,
+    shade: now.shade ?? 'brown',
   };
   if (now.man === 'made') return `Face "${now.called ?? 'A made face'}" ${JSON.stringify(all)}`;
   return `${man}, ${pick().name}${changed() ? ', adjusted' : ''} ${JSON.stringify(all)}`;
@@ -198,6 +205,7 @@ function read(o) {
   if (o.strength !== undefined) s.strength = clamp(o.strength, 0, 1.4);
   for (const k in s.head) if (o.head && k in o.head) s.head[k] = clamp(o.head[k], -1, 1);
   if (['you', 'ahead', 'pad'].includes(o.look)) s.look = o.look;
+  if (o.shade in SHADES) s.shade = o.shade;
   if (Array.isArray(o.eyes)) s.eyes = [clamp(o.eyes[0], -1, 1), clamp(o.eyes[1], -1, 1)];
   return s;
 }
@@ -206,6 +214,7 @@ function refresh() {
   for (const show of shows) show();
   for (const f of ALL) press(`card-${f.id}`, f.id === now.id);
   for (const m of MEN) press(`card-${m.id}`, m.id === now.man);
+  for (const k in SHADES) press(`shade-${k}`, k === (now.shade ?? 'brown'));
   for (const k of ['you', 'ahead', 'pad']) press(`look-${k}`, k === now.look);
   $('sides').hidden = !apart();
   $('pad').hidden = now.look !== 'pad';
@@ -428,6 +437,18 @@ function build() {
       }),
     ),
   );
+  $('shades').append(
+    ...Object.entries(SHADES).map(([k, { name }]) => {
+      const b = document.createElement('button');
+      Object.assign(b, { type: 'button', id: `shade-${k}`, textContent: name });
+      b.onclick = () => {
+        now.shade = k;
+        live?.dress();
+        refresh();
+      };
+      return b;
+    }),
+  );
   const cards = (list) => list.map((f) => card(f, () => go(fresh(f))));
   $('made').append(...cards(FACES));
   $('ready').append(...cards(READY));
@@ -646,12 +667,12 @@ async function start() {
   const simple = simpler(human);
   const photo = await real(human, gfx);
   const surface = photo ?? skin(human, gfx, strands);
-  const age = aging(human, gfx);
+  const age = aging(human, gfx, photo?.mouth);
   const cry = tears(human, gfx);
   const tongue = mouth(human, { stage, T });
   const dress = (man) => surface(photo ? photoOf(man) : man.surface);
-  const photoOf = ({ surface: s, recipe }) => ({
-    tone: recipe.skin.tone,
+  const photoOf = ({ id, surface: s, recipe }) => ({
+    tone: id === 'thirties' ? SHADES[now.shade ?? 'brown'].tone : recipe.skin.tone,
     lips: recipe.skin.lips,
     beard: s.stubble,
     under: tintOf(s.under),
@@ -659,8 +680,9 @@ async function start() {
   });
   let neck = [];
   let bones = null;
+  const manNow = () => (now.man === 'made' ? manOf(now.person) : MEN.find((m) => m.id === now.man));
   const change = async () => {
-    const man = now.man === 'made' ? manOf(now.person) : MEN.find((m) => m.id === now.man);
+    const man = manNow();
     const same = now.man === 'made' && bones === bonesOf(now.person);
     bones = now.man === 'made' ? bonesOf(now.person) : null;
     if (same) {
@@ -834,7 +856,7 @@ async function start() {
   stage.renderer.backend.device?.addEventListener?.('uncapturederror', (e) =>
     complain(e.error.message),
   );
-  live = { become, near, picture: shoot };
+  live = { become, near, picture: shoot, dress: () => dress(manNow()) };
   refresh();
   canvas.hidden = false;
   fit();

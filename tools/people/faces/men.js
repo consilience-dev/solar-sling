@@ -21,17 +21,24 @@ export const MEN = [
       browHeight: -0.35,
       eyeHeight: 0.4,
       eyeWidth: 0.7,
-      lipFullness: -0.25,
       noseLength: 0.2,
       noseWidth: -0.2,
       noseBridge: 0.6,
     },
-    age: { lines: [0.05, 0.1, 0.1, 0.1], sculpt: 0.3, dark: 0.5, ears: 1, full: 0.6 },
-    asym: 1.8,
+    age: {
+      lines: [0.05, 0.1, 0.1, 0.1],
+      sculpt: 0.3,
+      dark: 0.55,
+      bags: 1,
+      ears: 1,
+      full: 0.6,
+      mouth: 1,
+    },
+    asym: 1.4,
     surface: { colour: 1 },
     brows: { dense: 0.8, thick: 1.1 },
     recipe: {
-      skin: { tone: 3.4, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
+      skin: { tone: 4.6, oil: 1, relief: 1.1, sun: 0.3, redness: 0.9, lips: 0.3, freckles: 0.1 },
       hair: { ...HAIR, color: '#0e0a08', brows: 1.3 },
       eyes: { color: '#3a2010', inner: '#54300f', pupil: 0.33, ring: 0.7, red: 0.2 },
     },
@@ -149,6 +156,13 @@ const TROUGH = [
   [3.4, 159.75],
   [4.5, 160],
 ];
+const BAG = [
+  [1.6, 161.35],
+  [2.2, 160.75],
+  [3.1, 160.45],
+  [4, 160.7],
+  [4.7, 161.3],
+];
 const MOUTH = [
   [2.75, 154.2],
   [3, 152.4],
@@ -175,12 +189,35 @@ function time(x, y, z) {
   return [out, down];
 }
 
+/** What makes his left (x > 0) and right side differ, besides Human Lab's own `asym`: sideways and up (cm). */
+const uneven = (x, y) => {
+  const at = (cx, cy, sx, sy) => bump(x - cx, y - cy, sx, sy);
+  return [
+    0.09 * at(0, 160.8, 1.3, 1.6) - 0.05 * at(0, 151.5, 3, 1.5),
+    0.05 * at(4, 164.9, 2, 0.9) -
+      0.05 * at(-3.6, 164.7, 2, 0.8) +
+      0.07 * at(2.4, 155.2, 1, 0.8) -
+      0.05 * at(1.8, 158, 0.6, 0.6),
+  ];
+};
+
+/** Bags, that grow with `bags`: a soft pouch under each lid and the groove below it, outwards (cm). */
+function bagAt(x, y, z) {
+  if (z < 4) return 0;
+  const [d, side, t] = toLine(x, y, BAG);
+  const pouch = side > 0 ? 0.2 * bump(d - 0.5, 0, 0.36, 1) : 0;
+  return ends(t) * (pouch - 0.13 * bump(d, 0, 0.2, 1));
+}
+
 /** Softness under the chin, that grows with `full`: how far out at a point of the resting face (cm). */
 const underChin = (x, y, z) =>
   0.55 * bump(x, y - 149.2, 3.4, 1.5) * Math.min(1, Math.max(0, z / 4));
 
-/** Makes a person able to age. Call it once, before the first picture. Returns set(age). */
-export function aging(human, { THREE, T }) {
+/**
+ * Makes a person able to age. Call it once, before the first picture. Returns set(age). `mouth` is how the scanned man's lips
+ * differ from the average ones (cm for each point): how much of it a man has is `mouth` in his `age`.
+ */
+export function aging(human, { THREE, T }, mouth) {
   const { head } = human;
   const { pos, re } = head.d;
   const n = head.n;
@@ -188,13 +225,22 @@ export function aging(human, { THREE, T }) {
   head.cur.set(pos);
   head.normals();
   const move = new Float32Array(n * 3);
+  const bags = new Float32Array(n * 3);
+  const odd = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
     const k = i * 3;
     const [out, down] = time(Math.abs(pos[k]), pos[k + 1], pos[k + 2]);
     // The lids' edges stay on the eyes.
     const free = Math.min(1, Math.max(0, (re[i] - 5) / 22));
     for (let c = 0; c < 3; c++) move[k + c] = head.nrm[k + c] * out * free;
+    const bag = bagAt(Math.abs(pos[k]), pos[k + 1], pos[k + 2]) * (pos[k] < 0 ? 1.12 : 0.9);
+    for (let c = 0; c < 3; c++) bags[k + c] = head.nrm[k + c] * bag * free;
     move[k + 1] -= down * free;
+    if (pos[k + 2] > 3) {
+      const [side, up] = uneven(pos[k], pos[k + 1]);
+      odd[k] = side * free;
+      odd[k + 1] = up * free;
+    }
   }
   const chin = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -218,7 +264,7 @@ export function aging(human, { THREE, T }) {
       .min(1)
       .mul(front)
       .mul(dark);
-    c.assign(T.vec4(c.rgb.mul(T.mix(T.vec3(1), T.vec3(0.62, 0.47, 0.5), eye.mul(0.75))), 1));
+    c.assign(T.vec4(c.rgb.mul(T.mix(T.vec3(1), T.vec3(0.66, 0.52, 0.45), eye.mul(0.75))), 1));
     return c;
   })();
   m.needsUpdate = true;
@@ -243,8 +289,15 @@ export function aging(human, { THREE, T }) {
       lines[i] = v;
     });
     dark.value = age.dark;
+    const lips = mouth ? (age.mouth ?? 0.5) : 0;
     head.extra = move.map(
-      (q, i) => q * age.sculpt + ears[i] * (age.ears ?? 0) + chin[i] * (age.full ?? 0),
+      (q, i) =>
+        (lips && mouth[i] * lips) +
+        q * age.sculpt +
+        ears[i] * (age.ears ?? 0) +
+        chin[i] * (age.full ?? 0) +
+        odd[i] +
+        bags[i] * (age.bags ?? 0),
     );
   };
 }
