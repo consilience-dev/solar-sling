@@ -23,6 +23,8 @@
     "worlds:build": "vite build --config vite.worlds.config.ts && node tools/check-dist.mjs dist-worlds",
     "light": "vite --config vite.light.config.ts",
     "light:build": "vite build --config vite.light.config.ts && node tools/check-dist.mjs dist-light",
+    "fire": "vite --config vite.fire.config.ts",
+    "fire:build": "vite build --config vite.fire.config.ts && node tools/check-dist.mjs dist-fire",
     "pass": "vite --config vite.pass.config.ts",
     "pass:build": "vite build --config vite.pass.config.ts && node tools/check-dist.mjs dist-pass",
     "crossing": "vite --config vite.crossing.config.ts",

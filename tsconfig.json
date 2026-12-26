@@ -30,6 +30,7 @@
     "vite.proto.config.ts",
     "vite.worlds.config.ts",
     "vite.light.config.ts",
+    "vite.fire.config.ts",
     "vite.pass.config.ts",
     "vite.crossing.config.ts",
     "vite.voyage.config.ts",

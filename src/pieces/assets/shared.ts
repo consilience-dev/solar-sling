@@ -102,6 +102,14 @@ export const SHARED: readonly Picture[] = [
     'yard-2-toward-level-2',
     ['shelf'],
   ),
+  shared(
+    'recorded-fire',
+    'Recorded fire',
+    'A fuel explosion simulated once and played back as a film. An example page so far, not in the game.',
+    ['render/fx/', 'app/fire/'],
+    undefined,
+    ['shelf'],
+  ),
 ];
 
 /** Files in the watched folders that show and sound nothing by themselves, each with what it is for. */

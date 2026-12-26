@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Recorded fire example</title>
+    <meta
+      name="claude:search"
+      content="A moving 3D explosion in the browser: a fuel fireball bursts in the cargo hold of a ship, lights the walls and rolls up into black smoke. It was simulated once and is played back as a film. Watch it, slow it down, step closer, drag to look round it, or slide through it."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <div id="view"><canvas id="canvas" aria-label="An explosion in a cargo hold"></canvas></div>
+    <p id="wait">Loading the fire…</p>
+    <div class="controls">
+      <button type="button" id="play">Pause</button>
+      <button type="button" id="again">Again</button>
+      <input type="range" id="time" min="0" max="1" step="0.001" value="0" aria-label="Moment" />
+      <label><input type="checkbox" id="slow" /> Slow motion</label>
+      <label><input type="checkbox" id="near" /> Close up</label>
+    </div>
+    <script type="module" src="../src/app/fire/main.ts"></script>
+  </body>
+</html>
