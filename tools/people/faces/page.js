@@ -1,6 +1,9 @@
 import { FACES, MOVES, READY } from './faces.js';
 import { EMOTIONS, EXPR, expand } from './js/face.js';
+import { LINES } from './lines.js';
 import { aging, MEN, recipeOf } from './men.js';
+import { mouth } from './mouth.js';
+import { Line } from './talk.js';
 import { collar, uniform, WORN } from './uniform.js';
 
 const TUNING = {
@@ -9,12 +12,14 @@ const TUNING = {
   running: 330,
   /** Walked this far (cm), he is put back, so that the numbers stay small. */
   lap: 40000,
-  camera: { d: 98, yaw: -0.2, pitch: 0.02, fov: 24 },
+  camera: { d: 88, yaw: -0.2, pitch: 0.02, fov: 24 },
   slow: 34,
   /** The furthest the eyes and the head go, in radians: to the side, and up or down. */
   eyes: [0.55, 0.38],
   head: { turn: 0.6, tilt: 0.35, chin: 0.45 },
   steps: 60,
+  /** Into and out of a line (s), and how long he keeps looking after it. */
+  talk: { in: 0.2, out: 0.5 },
 };
 const $ = (id) => document.getElementById(id);
 const make = (tag, props = {}, ...inside) => {
@@ -25,6 +30,7 @@ const make = (tag, props = {}, ...inside) => {
 const clamp = (x, a, b) => Math.min(b, Math.max(a, Number(x) || 0));
 const ALL = [...FACES, ...READY];
 const KEY = 'runner-faces';
+const TABS = ['talk', 'man', 'pick', 'tune'];
 
 /** A face's movements, each side by itself, by Human Lab's names. */
 const sided = (moves) =>
@@ -37,7 +43,7 @@ const fresh = (f) => ({
   look: 'you',
   eyes: [0, 0],
 });
-let now = { man: 'rugged', ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
+let now = { man: 'thirties', ...fresh(FACES.find((f) => f.id === 'scared-focused')) };
 const past = [];
 let live = null;
 let blendFrom = null;
@@ -185,7 +191,7 @@ function refresh() {
   $('still').src = `stills/${now.id}.jpg`;
   if (document.activeElement !== $('code')) $('code').value = code();
   try {
-    localStorage.setItem(KEY, JSON.stringify(now));
+    localStorage.setItem(KEY, JSON.stringify({ ...now, page: 3 }));
   } catch {}
 }
 function go(next) {
@@ -197,7 +203,80 @@ function go(next) {
   refresh();
 }
 
+/** Playing a line. `at` gives the moment in it, in seconds. */
+const talk = { line: null, at: null, on: 0, sounds: {}, lines: {} };
+let audio = null;
+let playing = null;
+const bytes = async (name) => {
+  const r = await fetch(`lines/${name}`);
+  if (!r.ok) throw new Error(`lines/${name}: ${r.status}`);
+  return r;
+};
+async function lineOf(id) {
+  talk.lines[id] ??= new Line(
+    await (await bytes(`${id}.json`)).json(),
+    LINES.find((q) => q.id === id).beats,
+  );
+  return talk.lines[id];
+}
+function hush() {
+  if (playing) {
+    playing.onended = null;
+    playing.stop();
+  }
+  playing = null;
+  talk.at = null;
+  for (const l of LINES) press(`line-${l.id}`, false);
+}
+async function speak(id) {
+  const again = pressed(`line-${id}`);
+  hush();
+  if (again) return;
+  press(`line-${id}`, true);
+  audio ??= new AudioContext();
+  audio.resume();
+  const half = pressed('half');
+  const name = half ? `${id}-slow.wav` : `${id}.wav`;
+  try {
+    const line = await lineOf(id);
+    talk.sounds[name] ??= await audio.decodeAudioData(await (await bytes(name)).arrayBuffer());
+    if (!pressed(`line-${id}`) || playing) return;
+    const src = new AudioBufferSourceNode(audio, { buffer: talk.sounds[name] });
+    src.connect(audio.destination);
+    const from = audio.currentTime + 0.25;
+    src.start(from);
+    src.onended = hush;
+    playing = src;
+    talk.line = line;
+    // What is heard now left the computer a moment ago.
+    talk.at = () =>
+      (audio.currentTime - from - (audio.outputLatency || audio.baseLatency || 0)) / (half ? 2 : 1);
+  } catch (e) {
+    console.error(e);
+    hush();
+    say('The sound could not be loaded. Reload the page and try again.');
+  }
+}
+
 function build() {
+  $('lines').append(
+    ...LINES.map((l) =>
+      make(
+        'button',
+        { type: 'button', id: `line-${l.id}`, className: 'line', onclick: () => speak(l.id) },
+        make('b', { textContent: l.name }),
+        make('span', { textContent: l.text }),
+      ),
+    ),
+  );
+  for (const l of LINES) {
+    press(`line-${l.id}`, false);
+    $(`line-${l.id}`).disabled = true;
+  }
+  $('half').onclick = () => {
+    press('half', !pressed('half'));
+    hush();
+  };
   $('men').append(
     ...MEN.map((m) =>
       card(m, () => {
@@ -260,9 +339,9 @@ function build() {
     now.head.chin = blendFrom.head.chin * (1 - k) + to.head.chin * k;
     refresh();
   };
-  for (const id of ['man', 'pick', 'tune'])
+  for (const id of TABS)
     $(`to-${id}`).onclick = () => {
-      for (const q of ['man', 'pick', 'tune']) {
+      for (const q of TABS) {
         $(q).hidden = q !== id;
         press(`to-${q}`, q === id);
       }
@@ -410,6 +489,7 @@ async function start() {
   });
   const { human, stage } = lab;
   const age = aging(human, gfx);
+  const tongue = mouth(human, { stage, T });
   let neck = [];
   const become = async (id) => {
     const man = MEN.find((m) => m.id === id);
@@ -449,7 +529,12 @@ async function start() {
   // Human Lab aims the eyes at a point. Here they can also be set against the head.
   const own = face.update.bind(face);
   const eyes = [0, 0];
-  face.update = (dt, want) => own(dt, now.look === 'you' ? want : eyes);
+  const still = { twist: 0, lean: 0, bend: 0 };
+  const glance = [0, 0];
+  face.update = (dt, want) => {
+    const at = now.look === 'you' ? want : eyes;
+    return own(dt, [at[0] + glance[0], at[1] + glance[1]]);
+  };
   let was = { x: m.pos.x, z: m.pos.z };
   const step = (dt) => {
     m.setMove(pressed('run') ? [0, 1] : null, pressed('run') ? TUNING.running : 0);
@@ -460,8 +545,23 @@ async function start() {
       was = { x: 0, z: 0 };
     }
     const k = 1 - Math.exp(-dt * TUNING.ease);
+    const t = talk.at?.() ?? null;
+    talk.on = Math.min(
+      1,
+      Math.max(0, talk.on + (t === null ? -dt / TUNING.talk.out : dt / TUNING.talk.in)),
+    );
+    if (t !== null) talk.pose = talk.line.pose(Math.max(0, t));
+    const p = talk.pose;
+    const share = talk.on * talk.on * (3 - 2 * talk.on);
+    face.extra.fill(0);
+    if (p) {
+      for (let i = 0; i < p.face.length; i++) face.extra[i] = p.face[i] * share;
+      for (const q in tongue) tongue[q] = p.tongue[q] * share;
+      for (const i of [0, 1]) glance[i] = p.eyes[i] * TUNING.eyes[i] * share;
+      if (p.blink && t !== null && face.bt < 0) face.nextBlink = 0;
+    }
     for (let i = 0; i < user.length; i++)
-      user[i] += ((now.mix[EXPR[i]] ?? 0) * now.strength - user[i]) * k;
+      user[i] += ((now.mix[EXPR[i]] ?? 0) * now.strength * (1 - share) - user[i]) * k;
     const { turn, tilt, chin } = TUNING.head;
     const aim = {
       twist: now.head.turn * turn,
@@ -469,8 +569,10 @@ async function start() {
       bend: now.head.chin * chin,
     };
     for (const q in aim) {
-      bow[`head_${q}`] += (aim[q] * 0.6 - bow[`head_${q}`]) * k;
-      bow[`neck_${q}`] += (aim[q] * 0.4 - bow[`neck_${q}`]) * k;
+      still[q] += (aim[q] * (1 - share) - still[q]) * k;
+      const a = still[q] + (p ? p.head[q] * share : 0);
+      bow[`head_${q}`] = a * 0.6;
+      bow[`neck_${q}`] = a * 0.4;
     }
     const at = now.look === 'pad' ? now.eyes : [0, 0];
     for (const i of [0, 1]) eyes[i] = at[i] * TUNING.eyes[i];
@@ -495,7 +597,8 @@ async function start() {
   for (let i = 0; i < 40; i++) step(1 / 30);
   stage.render();
   $('still').hidden = true;
-  $('tools').hidden = $('to-tune').disabled = false;
+  $('tools').hidden = $('to-tune').disabled = $('half').disabled = false;
+  for (const l of LINES) $(`line-${l.id}`).disabled = false;
   say('Live. Drag to turn him, scroll or pinch to zoom.');
   new ResizeObserver(fit).observe($('stage'));
   let last = performance.now();
@@ -515,13 +618,28 @@ async function start() {
       [n, since] = [0, t];
     }
   });
-  Object.assign(window.faces, { lab, rig, step, stage, become, ALL, MEN, ready: true });
+  Object.assign(window.faces, {
+    talk,
+    lineOf,
+    speak,
+    front,
+    lab,
+    rig,
+    step,
+    stage,
+    become,
+    ALL,
+    MEN,
+    ready: true,
+  });
 }
 
 window.faces = { pause: false };
 let kept = null;
 try {
   kept = JSON.parse(localStorage.getItem(KEY));
+  // Before the third page nobody had chosen the man.
+  if (kept && kept.page !== 3) kept.man = now.man;
 } catch {}
 const boot = (d) => {
   now = { ...now, ...(read(d) ?? read(kept)) };

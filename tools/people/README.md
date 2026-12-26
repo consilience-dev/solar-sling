@@ -21,6 +21,10 @@ The result is `out/people/<id>.png`.
 - **`faces/faces.js`**: the expressions mixed for this scene, each a set of Human Lab's 72 face movements. Low brows, a slightly wrinkled nose and a lowered chin make him serious. Human Lab's own `afraid` raises the brows and drops the jaw, which reads as silly.
 - **`faces/men.js`**: who he is. Three older men and the first young one, with their build, hair, resting wrinkles and sculpted age. `rugged` is the default. The scene in `page.mjs` still draws the young man until one is chosen.
 - **`faces/uniform.js`**: the uniform. The tunic and trousers are painted on Human Lab's sweater and chinos in the cloth's rest space. The collar is a mesh cut to the neck.
+- **`faces/mouth.js`**: makes the open mouth look right. Human Lab lets the light behind the head shine onto the inside of the mouth and keeps the teeth nearly black. Here only the front light reaches in, the teeth show, the lips are calmer, and the tongue can move.
+- **`faces/talk.js`**: speech. Turns the start and end of every sound in a recording into mouth shapes that blend with their neighbours. Lips close fully on m, b and p.
+- **`faces/lines.js`**: the test lines, with the brows, eyes and head acted word by word.
+- **`voice/line.py`**: speaks a line (Kokoro) and finds its sounds in the recording (PocketSphinx). A person's recording could take the voice's place. What it writes goes in `lines/` next to the page and is not in the repository.
 - **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage). "Copy this face" gives everything needed to rebuild a face: `{"v":2,"man","from","set","head","look","eyes"}`. `set` holds the movements by Human Lab's names, where `_L` is his own left, on the right of the picture.
 
 ## What to know

@@ -8,6 +8,26 @@ const EYES = { color: '#38220f', inner: '#4a2c14' };
 /** `build` is in standard deviations of real people. `age` is lines, sculpting, and dark round the eyes, 0 to 1. */
 export const MEN = [
   {
+    id: 'thirties',
+    name: 'Early thirties',
+    note: 'Lean, short stubble, a little tired',
+    build: {
+      jawWidth: 1,
+      faceWidth: 0.2,
+      browRidge: 1,
+      browHeight: -0.8,
+      lipFullness: -0.9,
+      noseLength: 0.4,
+      noseWidth: 0.3,
+    },
+    age: { lines: [0.3, 0.4, 0.38, 0.42], sculpt: 0.75, dark: 0.85 },
+    recipe: {
+      skin: { tone: 1.75, stubble: 1.05, relief: 1.9, sun: 0.5, redness: 1.05, lips: 0.2 },
+      hair: { ...HAIR, brows: 1.3 },
+      eyes: { ...EYES, red: 0.4 },
+    },
+  },
+  {
     id: 'worn',
     name: 'Late thirties',
     note: 'Lean, tired, heavy stubble',

@@ -14,7 +14,7 @@ button,input{font:inherit;color:inherit}button{background:var(--well);border:0;b
 #name{position:absolute;left:20px;top:16px;margin:0;font-size:34px;font-weight:600;line-height:1.05;text-shadow:0 2px 12px #000a}
 #state{position:absolute;left:20px;right:20px;bottom:76px;margin:0;font-size:15px;text-shadow:0 1px 5px #000}
 #tools{position:absolute;left:20px;right:20px;bottom:20px;display:flex;gap:6px;flex-wrap:wrap}#tools button:not([aria-pressed=true]){background:#341a20e6}
-#panel{overflow-y:auto;padding:0 18px 32px;scrollbar-width:thin}#tabs{position:sticky;top:0;z-index:1;display:flex;gap:8px;background:var(--bg);padding:14px 0 12px}#tabs button{flex:1}h2{font-size:18px;font-weight:600;margin:22px 0 8px}h2:first-child{margin-top:4px}
+#panel{overflow-y:auto;padding:0 18px 32px;scrollbar-width:thin}#tabs{position:sticky;top:0;z-index:1;display:flex;gap:8px;background:var(--bg);padding:14px 0 12px}#tabs button{flex:1;padding:0 6px}h2{font-size:18px;font-weight:600;margin:22px 0 8px}h2:first-child{margin-top:4px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid button{padding:0;text-align:left;overflow:hidden;display:flex;flex-direction:column;align-items:stretch}.grid i{display:block;aspect-ratio:4/3;overflow:hidden}.grid img{width:100%;height:100%;object-fit:cover;display:block;transform:scale(1.75);transform-origin:50% 38%}.grid b{display:block;font-weight:600;padding:7px 10px 0}.grid span{display:block;font-size:14px;line-height:1.25;padding:1px 10px 9px;opacity:.85}
 .row{display:grid;grid-template-columns:1fr auto;padding-top:6px}.row input{grid-column:1/-1}output{color:var(--soft);font-variant-numeric:tabular-nums}
 h3{font-size:16px;font-weight:600;margin:16px 0 0;color:var(--hot)}
@@ -22,15 +22,18 @@ input[type=range]{appearance:none;-webkit-appearance:none;width:100%;height:32px
 p{margin:6px 0;color:var(--soft)}select,textarea{width:100%;background:var(--well);border:0;border-radius:6px;min-height:44px;padding:8px 12px;color:var(--ink);font:inherit}textarea{font-size:16px;line-height:1.3;resize:vertical}select{grid-column:1/-1;margin:4px 0}button:disabled{opacity:.45;cursor:default}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;grid-column:1/-1}#sides{display:flex;justify-content:space-between;position:sticky;top:70px;background:var(--bg);padding:4px 0;z-index:1}#sides[hidden]{display:none}
 #pad{position:relative;display:block;width:100%;height:150px;margin-top:10px;border-radius:6px;background:linear-gradient(#5a3239,#5a3239) 50% 50%/1px 100% no-repeat,linear-gradient(#5a3239,#5a3239) 50% 50%/100% 1px no-repeat,var(--well);touch-action:none;cursor:crosshair}#pad i{position:absolute;width:26px;height:26px;margin:-13px;border-radius:50%;background:var(--ink);border:7px solid var(--hot)}
-.pair{display:flex;gap:8px;margin-top:14px}.pair button{padding:0 8px}.pair button{flex:1}small{display:block;color:var(--soft);font-size:13px;margin-top:22px}small a{color:inherit}
+.line{display:block;width:100%;text-align:left;padding:14px;margin-top:10px}.line b,.line span{display:block}.line b{font-weight:600;margin-bottom:4px}.pair{display:flex;gap:8px;margin-top:14px}.pair button{padding:0 8px}.pair button{flex:1}small{display:block;color:var(--soft);font-size:13px;margin-top:22px}small a{color:inherit}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr)}#name{font-size:26px;left:14px;top:10px}#tools{left:8px;right:8px;bottom:8px;gap:4px;flex-wrap:nowrap}#tools button{flex:auto;padding:0 6px;font-size:14px}#state{left:14px;bottom:auto;top:44px}#panel{padding:0 14px 28px}}
 </style></head>
 <body><main>
 <section id="stage" aria-label="The runner's face"><img id="still" src="stills/scared-focused.jpg" alt=""><canvas id="view" tabindex="0" hidden aria-label="Live 3D face. Drag to turn him, scroll or pinch to zoom."></canvas>
 <h1 id="name">Determined</h1><p id="state" role="status">These are pictures while the live face loads.</p>
 <div id="tools" hidden><button type="button" id="run" aria-pressed="false">Running</button><button type="button" id="light" aria-pressed="true">Alarm light</button><button type="button" id="front">Front</button></div></section>
-<section id="panel"><div id="tabs"><button type="button" id="to-man" aria-pressed="true">The man</button><button type="button" id="to-pick" aria-pressed="false">Faces</button><button type="button" id="to-tune" aria-pressed="false" disabled>Adjust</button></div>
-<div id="man"><h2>Who is he?</h2><div class="grid" id="men"></div></div>
+<section id="panel"><div id="tabs"><button type="button" id="to-talk" aria-pressed="true">Talk</button><button type="button" id="to-man" aria-pressed="false">The man</button><button type="button" id="to-pick" aria-pressed="false">Faces</button><button type="button" id="to-tune" aria-pressed="false" disabled>Adjust</button></div>
+<div id="talk"><h2>Hear him say it</h2><p>Turn your sound on, then press a line. Press it again to stop.</p><div id="lines"></div>
+<div class="pair"><button type="button" id="half" aria-pressed="false" disabled>Half speed</button></div>
+<p>The voice is a computer voice (Kokoro, Apache 2.0), only for testing his mouth.</p></div>
+<div id="man" hidden><h2>Who is he?</h2><div class="grid" id="men"></div></div>
 <div id="pick" hidden><h2>Faces made for this scene</h2><div class="grid" id="made"></div>
 <h2>The six that came with the software</h2><div class="grid" id="ready"></div></div>
 <div id="tune" hidden>
