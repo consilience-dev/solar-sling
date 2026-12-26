@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>The sealed door</title>
-<meta name="claude:search" content="A 65 second acting test: one digital man in alarm light performs a scene to a recorded soundtrack. Play, pause and seek; switch between his face and his whole body.">
+<meta name="claude:search" content="A one minute acting test: one digital man in alarm light performs a scene to a recorded soundtrack. Play, pause and seek; switch between his whole body and his face.">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js"}}</script>
 <style>
 :root{color-scheme:dark;--bg:#14090b;--well:#341a20;--ink:#fbeee9;--soft:#d3aca6;--hot:#ff5a3c;--onhot:#1d0705}
@@ -18,8 +18,8 @@ small{flex-basis:100%;color:var(--soft)}
 <div id="stage"><canvas id="view" hidden></canvas><p id="state" role="status">Loading him...</p></div>
 <footer>
 <button id="play" type="button" disabled>Play</button>
-<input id="seek" type="range" min="0" max="65" step="0.1" value="0" aria-label="Time" disabled><span id="time">0:00</span>
-<button id="face" type="button" aria-pressed="true" disabled>Face</button><button id="body" type="button" aria-pressed="false" disabled>Whole body, rough</button>
-<small>Skin and lips: "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, triplegangers.com, changed. Body: Human Lab and Meta MHR, Apache 2.0.</small>
+<input id="seek" type="range" min="0" max="67.4" step="0.1" value="0" aria-label="Time" disabled><span id="time">0:00</span>
+<button id="body" type="button" aria-pressed="true" disabled>Whole body</button><button id="side" type="button" aria-pressed="false" disabled>From the side</button><button id="face" type="button" aria-pressed="false" disabled>Face</button>
+<small>Skin and lips: "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, triplegangers.com, changed. Body: Human Lab and Meta MHR, Apache 2.0. Movement: recordings from mocap.cs.cmu.edu, created with funding from NSF EIA-0196217, changed.</small>
 </footer>
 <script type="module" src="page.js"></script></body></html>

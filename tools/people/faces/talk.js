@@ -18,6 +18,9 @@ const TUNING = {
   /** Into the next look (s). */
   look: 0.22,
   nod: 0.17,
+  /** The trail of a tear dries in about this long (s). A drop stops and runs on: how often, how much. */
+  dries: 7,
+  creeps: [2.3, 0.064],
   /** On a loud sound the brows, eyes and nose jump too: how loud it must be (share of the loudest), and how long (s). */
   stress: { from: 0.45, early: 0.05, wide: 0.13 },
   idle: { twist: 0.018, lean: 0.014, bend: 0.012 },
@@ -69,6 +72,12 @@ const LIPS = PART.lips;
 const OPEN = EXPR.flatMap((n, i) =>
   /^(jawDrop|upperLipRaiser|lowerLipDepressor)/.test(n) ? [i] : [],
 );
+/** How far a drop has come after the share `k` of its time: every tear stops at other places. */
+const creep = (k, seed) => {
+  const [often, much] = TUNING.creeps;
+  const turn = (q) => q + much * Math.sin(2 * Math.PI * often * q + seed * 2.7);
+  return (turn(k) - turn(0)) / (turn(1) - turn(0));
+};
 const smooth = (x) => {
   const q = Math.min(1, Math.max(0, x));
   return q * q * (3 - 2 * q);
@@ -107,12 +116,20 @@ export class Line {
     if (!w) throw new Error(`no word "${name}" in the line`);
     return w[1];
   }
-  /** Water in his eyes, and how far the tears have run on his right and left cheek. */
+  /**
+   * Water in his eyes, and for his right and left cheek: where the drop is (0 on the lid, 1 at the chin), how wet its
+   * trail is, and the same two for the trail of the tear before.
+   */
   crying(t) {
-    const out = { well: 0, right: 0, left: 0 };
+    const out = { well: 0, right: [0, 0, 0, 0], left: [0, 0, 0, 0] };
     for (const q of this.tears) {
-      const k = (q.to ?? 1) * Math.min(1, Math.max(0, (t - q.at) / q.takes));
-      out[q.what] = Math.max(out[q.what], q.what === 'well' ? k : k ** 0.8);
+      const k = Math.min(1, Math.max(0, (t - q.at) / q.takes));
+      if (q.what === 'well') out.well = Math.max(out.well, k * (q.to ?? 1));
+      else if (k > 0) {
+        const [run, wet] = out[q.what];
+        const dry = Math.exp(-Math.max(0, t - q.at - q.takes) / TUNING.dries);
+        out[q.what] = [creep(k, q.at) * (q.to ?? 1), dry, run, wet];
+      }
     }
     return out;
   }

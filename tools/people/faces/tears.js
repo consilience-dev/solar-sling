@@ -12,6 +12,8 @@ const TUNING = {
   /** The tear's way down, on the resting face: from the lid outwards round the cheek (cm). */
   top: 161.85,
   way: 10.7,
+  /** How the two sides differ: how often and how far (cm) the way winds, and how much further out the left one is. */
+  apart: [0.55, 0.09, 0.14],
   start: 2.75,
   track: { wide: 0.12, high: 0.017 },
   drop: { wide: 0.17, tall: 0.26, high: 0.085 },
@@ -22,10 +24,12 @@ const TUNING = {
   glint: { lid: 1.1, line: 0.13, bead: 0.4, in: 0.5 },
 };
 
-/** Call after skin(). `more` above 1 makes everything about them plainer to see. Returns { set(well, right, left) }: how full the eyes are, and how far each tear has run, 0 to 1. */
+/** Call after skin(). `more` above 1 makes everything about them plainer to see. Returns { set(well, right, left) }: how full the eyes are, and where each tear is. */
 export function tears(human, { THREE, T }, more = 1) {
   const scaled = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * more]));
-  const [well, runs] = [T.uniform(0), T.uniform(new THREE.Vector2())];
+  const well = T.uniform(0);
+  // The running drop's place, how wet its trail is, and the same of the trail before it: right and left cheek.
+  const cheeks = [0, 1].map(() => T.uniform(new THREE.Vector4()));
   const extra = Math.max(0, more - 1) * 2;
   const { eu } = human;
   const mat = human.headPart.mesh.material;
@@ -37,13 +41,22 @@ export function tears(human, { THREE, T }, more = 1) {
     const [track, drop] = [scaled(TUNING.track), TUNING.drop];
     const x = T.abs(p.x);
     const side = T.sign(p.x);
-    const run = T.mix(runs.x, runs.y, T.step(0, p.x));
-    const end = T.float(TUNING.top).sub(run.mul(TUNING.way));
+    const cheek = T.mix(cheeks[0], cheeks[1], T.step(0, p.x)).toVar();
+    const run = cheek.x;
+    const down = (k) => T.float(TUNING.top).sub(k.mul(TUNING.way));
+    const end = down(run);
     const way = T.float(TUNING.start)
       .add(T.smoothstep(161, 156.5, p.y).mul(1.05 - TUNING.glint.in * Math.min(1, extra)))
       .sub(T.smoothstep(155.5, 151.5, p.y).mul(0.6))
-      .add(T.sin(p.y.mul(2.3).add(side)).mul(0.05));
-    const on = T.smoothstep(0, 0.03, run).mul(front);
+      .add(
+        T.sin(p.y.mul(side.mul(TUNING.apart[0]).add(1.9)).add(side.mul(1.4))).mul(TUNING.apart[1]),
+      )
+      .add(side.mul(TUNING.apart[2]));
+    const trail = (to) => T.smoothstep(to.sub(0.05), to.add(0.1), p.y);
+    // It swells on the lid, and is gone when it drops from his chin.
+    const on = T.smoothstep(0, 0.03, run)
+      .mul(T.smoothstep(1, 0.94, run))
+      .mul(front);
     const u = x.sub(way);
     const wide = T.float(track.wide).mul(T.sin(p.y.mul(5.1)).mul(0.2).add(0.8));
     const a = u.div(wide);
@@ -51,9 +64,13 @@ export function tears(human, { THREE, T }, more = 1) {
       .mul(a)
       .negate()
       .exp()
-      .mul(T.smoothstep(end.sub(0.05), end.add(0.1), p.y))
+      .mul(
+        trail(end)
+          .mul(cheek.y)
+          .max(trail(down(cheek.z)).mul(cheek.w)),
+      )
       .mul(T.smoothstep(TUNING.top + 0.15, TUNING.top - 0.1, p.y))
-      .mul(on)
+      .mul(front)
       .toVar();
     const v = p.y.sub(end);
     const [b, c] = [u.div(drop.wide), v.div(drop.tall)];
@@ -169,11 +186,14 @@ export function tears(human, { THREE, T }, more = 1) {
     };
   }
   let red = 0;
+  const cheekOf = (q) => (typeof q === 'number' ? [q, q > 0 ? 1 : 0, 0, 0] : q);
   return {
+    /** `right` and `left` are a place from 0 to 1, or what `Line.crying` returns. */
     set(amount, right = 0, left = 0) {
       full = Math.min(1, Math.max(0, amount)) * more;
       well.value = full;
-      runs.value.set(right, left);
+      cheeks[0].value.set(...cheekOf(right));
+      cheeks[1].value.set(...cheekOf(left));
       clear.value = mix(...TUNING.clear, Math.min(1, full));
       // Whatever redness he has of his own stays.
       eu.red.value += Math.min(1.2, full) * TUNING.red - red;

@@ -1,9 +1,26 @@
 /**
- * How he plays the scene at the sealed door, by the second. Times are those of the recordings, which run for 65 seconds.
+ * How he plays the scene at the sealed door, by the second. Times are seconds of the sound, which runs for 67.5.
  * `face` lies on top of the words' own mouth, `head` is in radians (bend is down), `eyes` go from -1 to 1 away from what
  * he looks at. See faces/talk.js.
  */
-const SHOUT = { browLowerer: 1.4, noseWrinkler: 0.9, cheekRaiser: 0.6, nasolabialFurrow: 0.7 };
+const SHOUT = {
+  ...{ browLowerer: 0.9, innerBrowRaiser: 1, noseWrinkler: 0.4, cheekRaiser: 0.6 },
+  nasolabialFurrow: 0.6,
+};
+
+/** The whole way back: serious, holding it together, still crying. Everything there stays close to this. */
+const RUNS = {
+  face: {
+    ...{ browLowerer: 0.75, innerBrowRaiser: 1, cheekRaiser: 0.3, lidTightener: 0.35 },
+    ...{ lipCornerDepressor: 0.4, chinRaiser: 0.2, lipPressor: 0.12, nostrilDilator: 0.7 },
+  },
+  head: { bend: 0.04 },
+};
+/** Desperate about the door, never angry with her: his brows go up in the middle and together. */
+const PLEADS = {
+  ...{ innerBrowRaiser: 1.5, outerBrowRaiser: 0.2, browLowerer: 0.45, upperLidRaiser: 0.7 },
+  ...{ cheekRaiser: 0.35, lipStretcher: 0.35, lipCornerDepressor: 0.3 },
+};
 
 export const BEATS = [
   // He runs. He still believes he will reach her.
@@ -46,7 +63,7 @@ export const BEATS = [
   },
   {
     at: 8.4,
-    face: { ...SHOUT, innerBrowRaiser: 0.8, upperLidRaiser: 0.4 },
+    face: { ...SHOUT, innerBrowRaiser: 1.2, upperLidRaiser: 0.4 },
     head: { bend: 0.2, twist: 0.12 },
     eyes: [0.5, -0.8],
     ease: 0.18,
@@ -125,8 +142,8 @@ export const BEATS = [
   },
   {
     at: 17.5,
-    face: { browLowerer: 1.2, noseWrinkler: 0.4, lidTightener: 0.3, upperLidRaiser: 0.4 },
-    head: { bend: 0.12 },
+    face: { ...PLEADS, browLowerer: 0.7 },
+    head: { bend: 0.1 },
     nod: 0.12,
     ease: 0.2,
   },
@@ -192,34 +209,20 @@ export const BEATS = [
     head: { bend: -0.05 },
     ease: 0.18,
   },
-  // Anger, because he is afraid.
-  {
-    at: 25.1,
-    face: { browLowerer: 1.4, noseWrinkler: 0.8, upperLidRaiser: 0.7, nostrilDilator: 1 },
-    head: { bend: 0.05 },
-    ease: 0.35,
-  },
+  // Everything in him says no to it.
+  { at: 25.1, face: { ...PLEADS, jawDrop: 0.08 }, head: { bend: -0.02 }, ease: 0.3 },
   {
     at: 25.65,
-    face: {
-      ...{ ...SHOUT, browLowerer: 1.5, noseWrinkler: 1.2, upperLidRaiser: 0.7 },
-      ...{ upperLipRaiser: 0.35, lowerLipDepressor: 0.25, nostrilDilator: 1 },
-    },
-    head: { bend: 0.16 },
-    nod: 0.12,
-    ease: 0.14,
+    face: { ...PLEADS, cheekRaiser: 0.55, nasolabialFurrow: 0.4, lowerLipDepressor: 0.2 },
+    head: { bend: 0.1, lean: 0.05 },
+    nod: 0.1,
+    ease: 0.16,
   },
   {
     at: 27.1,
-    face: {
-      browLowerer: 1.3,
-      innerBrowRaiser: 0.7,
-      nostrilDilator: 1,
-      lipPressor: 0.7,
-      chinRaiser: 0.5,
-    },
-    head: { bend: 0.06 },
-    ease: 0.25,
+    face: { ...PLEADS, chinRaiser: 0.5, lipCornerDepressor: 0.6, upperLidRaiser: 0.45 },
+    head: { bend: 0.05, lean: 0.06 },
+    ease: 0.3,
   },
   {
     at: 28.25,
@@ -330,180 +333,60 @@ export const BEATS = [
     head: { bend: -0.05 },
     ease: 0.12,
   },
-  // The blast.
+  // He tears himself away. It hurts, and that stays.
   {
-    at: 40.2,
+    at: 40.45,
     face: {
-      ...{ eyesClosed: 1, browLowerer: 1.5, cheekRaiser: 1, lipStretcher: 1, noseWrinkler: 0.8 },
-      ...{ upperLipRaiser: 0.4, lowerLipDepressor: 0.4 },
+      ...{ innerBrowRaiser: 1.5, browLowerer: 0.7, cheekRaiser: 0.5, lidTightener: 0.45 },
+      ...{ lipCornerDepressor: 0.7, chinRaiser: 0.6, lipStretcher: 0.3 },
     },
-    head: { bend: 0.25, twist: 0.38, lean: -0.1 },
-    ease: 0.09,
-  },
-  {
-    at: 41.0,
-    face: {
-      innerBrowRaiser: 1.3,
-      upperLidRaiser: 1,
-      browLowerer: 0.7,
-      jawDrop: 0.14,
-      lipStretcher: 0.3,
-    },
-    head: { bend: 0.02, twist: 0.04 },
-    ease: 0.25,
-  },
-  {
-    at: 41.5,
-    face: {
-      ...{ innerBrowRaiser: 1.5, browLowerer: 1.3, cheekRaiser: 0.9, lidTightener: 0.6 },
-      ...{ lipStretcher: 0.6, lipCornerDepressor: 0.9, chinRaiser: 0.6, jawDrop: 0.14 },
-    },
-    head: { bend: 0.1 },
-    ease: 0.18,
-  },
-  // One last look.
-  {
-    at: 42.3,
-    face: {
-      ...{ innerBrowRaiser: 1.45, browLowerer: 0.6, lipPressor: 0.4, chinRaiser: 0.6 },
-      ...{ lipCornerDepressor: 0.4, cheekRaiser: 0.3 },
-    },
-    head: { lean: 0.07 },
-    ease: 0.35,
-  },
-  // He runs, with her in his ear.
-  {
-    at: 43.6,
-    face: {
-      browLowerer: 1.2,
-      innerBrowRaiser: 0.8,
-      cheekRaiser: 0.5,
-      lipStretcher: 0.5,
-      nostrilDilator: 0.8,
-    },
-    head: { bend: 0.08 },
-    ease: 0.4,
-  },
-  {
-    at: 46.1,
-    face: { innerBrowRaiser: 1.2, browLowerer: 1, cheekRaiser: 0.3, nostrilDilator: 0.8 },
-    head: { bend: 0.03, twist: 0.3 },
-    eyes: [0.9, 0],
-    ease: 0.5,
-  },
-  // "Don't look back."
-  {
-    at: 47.15,
-    face: {
-      eyesClosed: 0.9,
-      browLowerer: 1.5,
-      innerBrowRaiser: 0.8,
-      cheekRaiser: 0.9,
-      lipStretcher: 0.8,
-    },
-    head: { bend: 0.12 },
-    ease: 0.2,
-  },
-  {
-    at: 47.8,
-    face: { browLowerer: 1.3, noseWrinkler: 0.4, lipPressor: 0.2, nostrilDilator: 1 },
-    head: { bend: 0.07 },
+    head: { bend: 0.06 },
     ease: 0.3,
   },
+  { at: 41.7, ...RUNS, ease: 0.7 },
+  // The blast, behind him.
   {
-    at: 50.3,
-    face: {
-      innerBrowRaiser: 1.4,
-      browLowerer: 0.9,
-      cheekRaiser: 0.5,
-      lipCornerDepressor: 0.6,
-      chinRaiser: 0.4,
-    },
-    head: { bend: 0.05, lean: 0.05 },
-    ease: 0.6,
+    at: 44.36,
+    face: { ...RUNS.face, eyesClosed: 1, browLowerer: 1.4, cheekRaiser: 1, lipStretcher: 0.9 },
+    head: { bend: 0.16, lean: -0.08 },
+    ease: 0.08,
   },
-  {
-    at: 51.7,
-    face: { innerBrowRaiser: 1, browLowerer: 1, lipPressor: 0.4, nostrilDilator: 0.9 },
-    head: { bend: 0.1 },
-    nod: 0.12,
-    ease: 0.3,
-  },
-  {
-    at: 53.4,
-    face: {
-      innerBrowRaiser: 1.4,
-      browLowerer: 1,
-      cheekRaiser: 0.6,
-      lipCornerDepressor: 0.7,
-      chinRaiser: 0.5,
-    },
-    head: { bend: 0.04 },
-    ease: 0.5,
-  },
-  // "I love you." He smiles through it.
-  {
-    at: 56.3,
-    face: {
-      innerBrowRaiser: 1.5,
-      browLowerer: 0.5,
-      lipCornerPuller: 0.6,
-      cheekRaiser: 0.7,
-      jawDrop: 0.08,
-    },
-    head: { bend: -0.04, lean: 0.07 },
-    ease: 0.4,
-  },
-  {
-    at: 58.3,
-    face: { innerBrowRaiser: 1.3, lipCornerPuller: 0.35, upperLidRaiser: 0.3, cheekRaiser: 0.4 },
-    head: { bend: -0.02, lean: 0.05 },
-    ease: 0.4,
-  },
+  { at: 44.95, ...RUNS, face: { ...RUNS.face, upperLidRaiser: 0.5 }, ease: 0.25 },
+  { at: 46.2, ...RUNS, ease: 0.8 },
+  // "You're going to be okay", and later "I love you": hardly more than his brows and a breath.
+  { at: 52.6, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.25, chinRaiser: 0.35 }, ease: 1.2 },
+  { at: 56.2, ...RUNS, ease: 1.2 },
+  { at: 58.8, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.3, chinRaiser: 0.45 }, ease: 1 },
   // The radio goes dead.
   {
-    at: 59.1,
-    face: { innerBrowRaiser: 0.9, outerBrowRaiser: 0.5, upperLidRaiser: 1.05, jawDrop: 0.08 },
-    head: { bend: -0.03 },
-    ease: 0.12,
+    at: 61.7,
+    ...RUNS,
+    face: { ...RUNS.face, innerBrowRaiser: 1.3, upperLidRaiser: 0.35 },
+    ease: 0.4,
   },
-  {
-    at: 60.1,
-    face: {
-      ...{ innerBrowRaiser: 1.5, browLowerer: 1.3, cheekRaiser: 0.9, lidTightener: 0.5 },
-      ...{ lipStretcher: 0.8, lipCornerDepressor: 0.9, jawDrop: 0.2, chinRaiser: 0.3 },
-    },
-    head: { bend: 0.1, lean: -0.05 },
-    ease: 0.6,
-  },
-  {
-    at: 62.3,
-    face: {
-      browLowerer: 1.5,
-      noseWrinkler: 0.7,
-      lidTightener: 0.4,
-      upperLidRaiser: 0.4,
-      lipPressor: 0.5,
-    },
-    head: { bend: 0.14 },
-    ease: 0.8,
-  },
+  { at: 63.4, ...RUNS, face: { ...RUNS.face, innerBrowRaiser: 1.2, lipPressor: 0.4 }, ease: 1 },
 ];
 
 export const TEARS = [
   { what: 'well', at: 13.4, takes: 8, to: 0.45 },
   { what: 'well', at: 24, takes: 5 },
-  // His right cheek is the lit one.
-  { what: 'right', at: 29.4, takes: 4.2, to: 0.9 },
-  { what: 'left', at: 34.6, takes: 4, to: 0.8 },
-  { what: 'left', at: 41.6, takes: 4 },
-  { what: 'right', at: 41.8, takes: 3 },
+  // His right cheek is the lit one. One runs, stops, runs on, and the next finds its own way.
+  { what: 'right', at: 29.4, takes: 5.5 },
+  { what: 'left', at: 33.2, takes: 7 },
+  { what: 'right', at: 36.7, takes: 5 },
+  { what: 'left', at: 40.6, takes: 4 },
+  { what: 'right', at: 42.6, takes: 5 },
+  { what: 'left', at: 47.2, takes: 6.5 },
+  { what: 'right', at: 50.4, takes: 7 },
+  { what: 'left', at: 55.8, takes: 5 },
+  { what: 'right', at: 59.2, takes: 6 },
+  { what: 'left', at: 62.6, takes: 6 },
 ];
 export const STRESS = {
-  browLowerer: 0.25,
-  noseWrinkler: 0.12,
+  browLowerer: 0.1,
+  noseWrinkler: 0.04,
   cheekRaiser: 0.15,
-  innerBrowRaiser: 0.12,
+  innerBrowRaiser: 0.25,
 };
 
 /** What moves without his meaning it: when, how long, how much. The lips and chin shake, the throat swallows. */
@@ -511,11 +394,11 @@ export const TREMBLE = [
   [21.6, 3, 0.35],
   [28.6, 5.2, 0.8],
   [35, 4.6, 0.9],
-  [41.4, 1.8, 1],
-  [49.4, 5, 0.4],
-  [59.6, 3, 0.8],
+  [40.3, 2.4, 0.9],
+  [51.9, 5, 0.35],
+  [58.4, 6, 0.5],
 ];
-export const SWALLOW = [12.9, 23.7, 33.2, 37.2, 48.6];
+export const SWALLOW = [12.9, 23.7, 33.2, 37.2, 51.1];
 
 /** His breath: when it goes in, when it is full, when it is out, how deep. Read off the recordings. */
 export const BREATHS = [
@@ -543,6 +426,6 @@ export const BREATHS = [
   [35.6, 36.1, 37, 0.6],
   [37.3, 37.8, 38.8, 0.7],
   [39.4, 39.7, 40.4, 1],
-  [41.3, 41.55, 42.1, 1.1],
-  [42.2, 42.8, 43.5, 0.7],
+  [40.4, 40.65, 41.2, 1.1],
+  [44.4, 44.6, 45.3, 1.2],
 ];

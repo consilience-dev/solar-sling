@@ -16,7 +16,7 @@ async function start() {
   const canvas = $('view');
   const webgl = new URLSearchParams(location.search).get('b') === 'gl';
   const progress = (f) => ($('state').textContent = `Loading him, ${Math.round(f * 100)}%`);
-  const s = await scene(canvas, gfx, { webgl, progress, lines, env });
+  const s = await scene(canvas, gfx, { webgl, progress, lines, env, moves: 'moves.bin' });
   const { stage } = s;
   let scale = Math.min(devicePixelRatio || 1, matchMedia('(pointer:coarse)').matches ? 1.25 : 2);
   const fit = () => {
@@ -28,19 +28,19 @@ async function start() {
   new ResizeObserver(fit).observe($('stage'));
   const mix = new Audio('mix.mp3');
   mix.preload = 'auto';
-  const view = (whole) => {
-    s.whole = whole;
-    $('face').setAttribute('aria-pressed', !whole);
-    $('body').setAttribute('aria-pressed', whole);
+  const VIEWS = ['body', 'side', 'face'];
+  const view = (name) => {
+    s.view = name;
+    for (const v of VIEWS) $(v).setAttribute('aria-pressed', v === name);
   };
-  $('face').onclick = () => view(false);
-  $('body').onclick = () => view(true);
+  for (const v of VIEWS) $(v).onclick = () => view(v);
+  view('body');
   $('play').onclick = () => (mix.paused ? mix.play() : mix.pause());
   mix.onplay = mix.onpause = () => ($('play').textContent = mix.paused ? 'Play' : 'Pause');
   $('seek').oninput = () => {
     mix.currentTime = Number($('seek').value);
   };
-  for (const id of ['play', 'seek', 'face', 'body']) $(id).disabled = false;
+  for (const id of ['play', 'seek', ...VIEWS]) $(id).disabled = false;
   $('state').textContent = '';
   let clock = 0;
   let last = performance.now();

@@ -1,32 +1,31 @@
 import { BEATS, BREATHS, STRESS, SWALLOW, TEARS, TREMBLE } from './acting.js';
-import { TUNING as BODY, reach, stance } from './body.js';
 import { him } from './him.js';
 import { EXPR } from './js/face.js';
 import { lights } from './lights.js';
+import { moves } from './moves.js';
 import { Line } from './talk.js';
 
-/** Plays the 65 seconds of the sealed door: only him, his face or all of him, to the recordings. */
+/** Plays the sealed door: only him, his face or all of him, to the recordings. */
 const TUNING = {
+  /** He sees her through the glass from, to (s). */
+  sees: [5.3, 40.95],
   /** Where she is when he looks through the glass, and what he looks at while he runs (cm). */
   her: [0, 158, 620],
   /** Eyes away from what he looks at (radians). */
   eyes: [0.55, 0.38],
   most: 1.5,
-  /** In the close picture: this share of his hips' way, and never bent further than this (radians). */
-  small: 0.45,
-  bent: 0.26,
   /** The middle of the close picture, on his head at rest (cm). */
-  eye: 162.5,
+  eye: 163.6,
   tick: 1 / 48,
   /** Warm-up, so that the stride and the hair have settled (s). */
   before: 1.2,
   pant: 0.67,
-  breath: { fold: 0.045, up: 0.09, jaw: 0.13, nose: 0.55 },
+  breath: { jaw: 0.13, nose: 0.55 },
   tremble: { chinRaiser: 0.3, lipCornerDepressor: 0.2, innerBrowRaiser: 0.12, lidTightener: 0.12 },
   shake: { hand: 0.35, hit: 7, turn: 0.012 },
   /** The alarm lamp's round (s), and how dark it gets between. */
   alarm: { every: 1.85, dark: 0.22 },
-  blast: { at: 40.12, fades: 0.5, embers: 2.6 },
+  blast: { at: 44.32, fades: 0.5, embers: 2.6 },
 };
 const FACE = [
   // from; distance (cm), side and height (radians), lens (degrees). `cut` jumps, otherwise it drifts there.
@@ -39,27 +38,26 @@ const FACE = [
   { t: 25, d: 60, yaw: 0.18, pitch: 0, fov: 24 },
   { t: 28.5, d: 56, yaw: 0.16, pitch: 0, fov: 24 },
   { t: 35, d: 50, yaw: 0.15, pitch: 0, fov: 24 },
-  { t: 39.8, d: 52, yaw: 0.15, pitch: 0, fov: 24 },
-  { t: 42, d: 58, yaw: 0.16, pitch: 0, fov: 24 },
-  { t: 43.6, d: 66, yaw: 0.2, pitch: 0, fov: 24 },
-  { t: 43.9, d: 84, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
-  { t: 54, d: 70, yaw: -0.16, pitch: 0, fov: 24 },
-  { t: 65, d: 56, yaw: -0.12, pitch: 0, fov: 24 },
+  { t: 40.2, d: 58, yaw: 0.15, pitch: 0, fov: 24 },
+  { t: 40.9, d: 86, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
+  { t: 54, d: 74, yaw: -0.16, pitch: 0, fov: 24 },
+  { t: 67, d: 60, yaw: -0.12, pitch: 0, fov: 24 },
 ];
 const WHOLE = [
   { t: 0, d: 440, yaw: 0.5, pitch: 0.03, fov: 28 },
-  { t: 5, d: 400, yaw: 0.7, pitch: 0.02, fov: 28 },
-  { t: 12, d: 350, yaw: 0.8, pitch: 0.02, fov: 28 },
-  { t: 30, d: 320, yaw: 0.72, pitch: 0.02, fov: 28 },
-  { t: 39.5, d: 330, yaw: 0.7, pitch: 0.02, fov: 28 },
-  { t: 43.6, d: 380, yaw: 0.8, pitch: 0.02, fov: 28 },
-  { t: 43.9, d: 430, yaw: -0.5, pitch: 0.03, fov: 28, cut: true },
-  { t: 65, d: 360, yaw: -0.3, pitch: 0.02, fov: 28 },
+  { t: 5, d: 420, yaw: 0.7, pitch: 0.02, fov: 28 },
+  { t: 12, d: 390, yaw: 0.8, pitch: 0.02, fov: 28 },
+  { t: 30, d: 370, yaw: 0.72, pitch: 0.02, fov: 28 },
+  { t: 40.4, d: 390, yaw: 0.7, pitch: 0.02, fov: 28 },
+  { t: 41.35, d: 470, yaw: -0.5, pitch: 0.03, fov: 28, cut: true },
+  { t: 67, d: 380, yaw: -0.3, pitch: 0.02, fov: 28 },
 ];
-/** The camera changes sides (s). */
-const CUT = 43.9;
-/** He looks over his shoulder from, to (s). */
-const BACK = [45.95, 47.05];
+/** Straight from the side, to judge how he moves. */
+const SIDE = [
+  { t: 0, d: 420, yaw: 1.5, pitch: 0.02, fov: 28 },
+  { t: 41.35, d: 460, yaw: -1.5, pitch: 0.02, fov: 28, cut: true },
+];
+const VIEWS = { face: FACE, body: WHOLE, side: SIDE };
 
 const smooth = (x) => {
   const q = Math.min(1, Math.max(0, x));
@@ -69,6 +67,7 @@ const at = (n) => EXPR.flatMap((e, i) => (e === n || e.startsWith(`${n}_`) ? [i]
 const STRONG = ['brow', 'inner', 'outer', 'cheekRaiser', 'nose', 'nasolabial'].flatMap((n) =>
   EXPR.flatMap((e, i) => (e.startsWith(n) ? [i] : [])),
 );
+const cutOf = (view) => VIEWS[view].find((s) => s.cut).t;
 const tuneOf = (list, t) => {
   let i = list.findLastIndex((s) => t >= s.t);
   if (i < 0) i = 0;
@@ -91,11 +90,12 @@ export function breath(t) {
   return 0.75 * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / TUNING.pant));
 }
 
-export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
+export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: file }) {
   const { THREE, T } = gfx;
   const { lab, bow, cry, tongue } = await him(canvas, gfx, { webgl, progress });
   const { human, stage } = lab;
   const { face, motion: m } = human;
+  const move = await moves(file);
   const line = new Line(lines.him, { beats: BEATS, stress: STRESS, tears: TEARS });
   const black = new THREE.DataTexture(new Uint8Array([20, 9, 11, 255]), 1, 1);
   black.colorSpace = THREE.SRGBColorSpace;
@@ -144,10 +144,28 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
     [214, 4, 0, 2],
   ]) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 5), metal);
-    b.position.set(x, y, BODY.glass + 2.5);
+    b.position.set(x, y, move.door + 2.5);
     b.receiveShadow = true;
     frame.add(b);
   }
+  const pane = new THREE.Mesh(
+    new THREE.PlaneGeometry(210, 222),
+    new THREE.MeshBasicNodeMaterial({ color: '#8fb4c8', transparent: true, opacity: 0.012 }),
+  );
+  pane.position.set(0, 113, move.door + 1);
+  pane.material.side = THREE.DoubleSide;
+  frame.add(pane);
+  // From the side the door may be solid round its window: nothing behind it is hidden.
+  const door = new THREE.Group();
+  for (const [h, y] of [
+    [112, 56],
+    [38, 205],
+  ]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(206, h, 5), metal);
+    b.position.set(0, y, move.door + 3.5);
+    door.add(b);
+  }
+  frame.add(door);
   set.add(floor, strips, frame);
   stage.scene.add(set);
 
@@ -159,8 +177,20 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
       if (face.extra[i] > out[i]) out[i] = Math.min(TUNING.most, face.extra[i]);
     return out;
   };
-  m.user = { hips: [0, 0, 0], feet: { l: [0, 0, 0], r: [0, 0, 0] }, head: null };
-  m.fidget = 0.6;
+  // The recorded movement instead of Human Lab's own. His head's acting lies on top of it.
+  m.update = (dt, p, f) => {
+    const [x, y, z, yaw] = move.at(now, p);
+    Object.assign(m.pos, { x, y, z });
+    m.yaw = yaw;
+    m.time += dt;
+    for (const k in bow) p[m.rig.P[k]] += bow[k];
+    m.headAim.fill(0);
+    m.headV.fill(0);
+    m.lookAt(0, p.slice(), f);
+    m.rig.fk(p);
+    m.spring(dt);
+    return p;
+  };
   const PART = Object.fromEntries(
     [
       'jawDrop',
@@ -170,8 +200,9 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
       ...Object.keys(TUNING.tremble),
     ].map((k) => [k, at(k)]),
   );
-  const hands = { l: null, r: null };
+  const spare = new Float32Array(human.p.length);
   const cam = { off: null, cut: -1, jolt: 0 };
+  let view = 'face';
   let whole = false;
   let now = 0;
   const hitAt = (t) => Math.min(1, (env.impact[Math.floor(t * 50)] ?? 0) / 0.2);
@@ -210,42 +241,14 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
     if (p.blink && face.bt < 0) face.nextBlink = 0;
     cry.set(p.tears.well, p.tears.right, p.tears.left);
 
-    const s = stance(t);
-    if (!whole) s.fold = Math.min(s.fold, TUNING.bent);
-    const running = t < BODY.brakes || t > BODY.leaves;
     const head = { ...p.head, bend: p.head.bend + gulp * 0.05 - air * 0.03 };
     for (const q in head) {
       bow[`head_${q}`] = head[q] * 0.6;
       bow[`neck_${q}`] = head[q] * 0.4;
     }
-    bow.spine_bend0 = s.fold * 0.5;
-    bow.spine_bend1 = s.fold * 0.5 - air * TUNING.breath.fold;
-    bow.spine_lean0 = s.lean;
-    bow.spine_twist1 = s.turn;
-    bow.clav = s.up + air * TUNING.breath.up;
-    // Up close he may not leave the picture.
-    m.user.hips = s.hips.map((v) => v * (whole ? 1 : TUNING.small));
-
-    m.setMove(running ? [0, t < BODY.brakes ? 1 : -1] : null, running ? BODY.running : 0);
-    m.align = t > BODY.brakes + 0.75 && !running ? { x: 0, z: 0, yaw: 0 } : null;
-    for (const side of 'lr') {
-      const want = reach(side, t);
-      if (!want) {
-        m.reach[side] = null;
-        if (m.reachW[side] < 0.05) hands[side] = null;
-        continue;
-      }
-      const h = hands[side] ?? want;
-      const k = 1 - Math.exp(-dt * want.rate);
-      for (const q of ['pos', 'palm', 'fwd']) h[q] = h[q].map((v, i) => v + (want[q][i] - v) * k);
-      m.reach[side] = { ...want, ...h, hand: want.hand, rate: want.rate, w: 1 };
-      hands[side] = { pos: h.pos, palm: h.palm, fwd: h.fwd };
-    }
-    // She stays in his eyes until he has turned all the way.
-    const ahead = [m.pos.x, 156, m.pos.z + (t > 20 ? -700 : 700)];
-    const back = [m.pos.x + 420, 156, m.pos.z + 130];
-    const seen = t > 5.3 && t < 43.55;
-    lab.lookAt(t > BACK[0] && t < BACK[1] ? back : seen ? TUNING.her : ahead);
+    const [from, to] = TUNING.sees;
+    const [x, , z] = move.at(t, spare);
+    lab.lookAt(t > from && t < to ? TUNING.her : [x, 156, z + (t > to ? -700 : 700)]);
     lab.step(dt);
   }
 
@@ -255,7 +258,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
     const since = t - TUNING.blast.at;
     const flash = since > 0 ? Math.exp(-since / TUNING.blast.fades) : 0;
     const embers =
-      since > 0 && t < 44
+      since > 0
         ? Math.exp(-since / TUNING.blast.embers) * (0.7 + 0.3 * Math.sin(t * 31) * Math.sin(t * 17))
         : 0;
     const { key, rim } = stage;
@@ -263,7 +266,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
     key.intensity = lamp.key * ((whole ? 2.4 : 0.95) + 0.12 * beat + 5 * flash + 0.9 * embers);
     rim.intensity = lamp.rim * beat * 1.15;
     // The lamps go round with the camera when he has turned to run.
-    const way = t > CUT ? -1 : 1;
+    const way = t > cutOf(view) ? -1 : 1;
     for (const [to, d] of [
       [stage.uKeyD.value, from.key],
       [stage.uRimD.value, from.rim],
@@ -277,16 +280,16 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
   }
 
   function look(t, dt) {
-    const s = tuneOf(whole ? WHOLE : FACE, t);
-    const aim = new THREE.Vector3(0, whole ? 98 : 159.5, whole ? 0 : 4);
+    const s = tuneOf(VIEWS[view], t);
+    const aim = new THREE.Vector3(0, whole ? 96 : 159.5, whole ? 0 : 4);
     if (!whole && human.headM) aim.set(0, TUNING.eye, 4).applyMatrix4(human.headM);
-    if (!cam.off || cam.cut !== s.i || cam.whole !== whole) cam.off = aim.clone();
-    Object.assign(cam, { cut: s.i, whole });
+    if (!cam.off || cam.cut !== s.i || cam.view !== view) cam.off = aim.clone();
+    Object.assign(cam, { cut: s.i, view });
     // It follows him a little late, so that his own movement is seen.
     const far = Math.max(0, cam.off.distanceTo(aim) - 4);
-    cam.off.lerp(aim, 1 - Math.exp(-dt * (4.5 + far * 1.6)));
+    cam.off.lerp(aim, 1 - Math.exp(-dt * ((whole ? 4.5 : 7) + far * 1.6)));
     cam.jolt = Math.max(cam.jolt * Math.exp(-dt * 7), hitAt(t));
-    const heading = t > CUT ? Math.PI : 0;
+    const heading = t > cutOf(view) ? Math.PI : 0;
     const [c, si] = [Math.cos(m.yaw), Math.sin(m.yaw)];
     const o = cam.off;
     const mid = new THREE.Vector3(
@@ -322,7 +325,8 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
     const y = whole ? 88 : mid.y;
     stage.focus(Math.round(m.pos.x), Math.round(y), Math.round(m.pos.z), whole ? 130 : 46);
     set.visible = whole;
-    frame.visible = t > 3 && t < 44.5;
+    door.visible = view === 'side';
+    frame.visible = t > 3 && t < 47;
     floor.position.z = m.pos.z;
     strips.position.z = Math.round(m.pos.z / 200) * 200;
   }
@@ -330,14 +334,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
   /** Puts him where he is at `t`, as if he had played up to there. */
   function jump(t) {
     const from = t - TUNING.before;
-    const turned = from > 44.2;
-    // Braking takes speed² / (2 · 340) cm.
-    const z =
-      from < BODY.brakes ? -(BODY.running * (BODY.brakes - from) + BODY.running ** 2 / 680) : 0;
-    m.teleport(0, turned ? -300 : z, turned ? Math.PI : 0);
-    m.speed = from < BODY.brakes || from > BODY.leaves + 0.5 ? BODY.running : 0;
-    m.lean = [0, 0];
-    hands.l = hands.r = cam.off = null;
+    cam.off = null;
     face.nextBlink = 0.7;
     now = from;
     to(t);
@@ -363,8 +360,10 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env }) {
       if (t < now - 0.02 || t > now + 0.5) jump(t);
       else to(t);
     },
-    set whole(on) {
-      whole = on;
+    /** 'face', 'body' or 'side'. */
+    set view(name) {
+      view = name;
+      whole = name !== 'face';
       cam.off = null;
     },
   };

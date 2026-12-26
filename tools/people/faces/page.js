@@ -811,7 +811,7 @@ async function start() {
     for (let i = 0; i < user.length; i++)
       user[i] += ((now.mix[EXPR[i]] ?? 0) * now.strength * (1 - share) - user[i]) * k;
     for (const q in wet) {
-      const want = now.tears[q] * (1 - share) + (p ? p.tears[q] * share : 0);
+      const want = now.tears[q] * (1 - share) + (p ? [p.tears[q]].flat()[0] * share : 0);
       wet[q] += (want - wet[q]) * k;
     }
     cry.set(wet.well, wet.right, wet.left);
