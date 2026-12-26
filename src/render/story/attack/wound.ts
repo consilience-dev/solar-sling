@@ -15,7 +15,7 @@ import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
-import { CUT, CUT_FACE, CUT_RUN, PIECES, pieceOf, piecePose, shade, TANK, WHEN } from './script';
+import { CUT, CUT_FACE, CUT_RUN, PIECES, pieceOf, piecePose, TANK, WHEN } from './script';
 import { weld } from './weld';
 
 /** The home ship as something that can be cut, broken and blown to its plates, all from the time alone. */
@@ -79,7 +79,6 @@ const OPEN = `
 export interface Wound {
   uT: { value: number };
   uPieces: { value: Matrix4[] };
-  uShade: { value: number };
 }
 
 function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
@@ -101,7 +100,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         '#include <begin_vertex>\ntransformed = bTurn * position + bShift;',
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uShade;\n${OPEN}`)
+      .replace('#include <common>', `#include <common>\n${OPEN}`)
       .replace(
         'if (gTorn < 0.62) discard;',
         `float gCut = openAt(vShip, pf(vShip * 2.6)); float gHot = 1.0;
@@ -116,16 +115,9 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           float burn = smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
           float deck = smoothstep(0.30, 0.36, abs(fract(vShip.y * 2.2) - 0.5));
           float blaze = pf(vShip * 1.3 + vec3(0.0, 0.0, uT * 0.7));
-          outgoingLight = outgoingLight * 0.35 + vec3(2.6, 0.62, 0.09) * burn * smoothstep(0.42, 0.85, blaze) * 1.7 * (1.0 - 0.85 * deck) * mix(1.0, 0.25, smoothstep(24.0, 31.0, uT));
+          outgoingLight = outgoingLight * 0.35 + vec3(2.6, 0.62, 0.09) * burn * smoothstep(0.42, 0.85, blaze) * 1.7 * (1.0 - 0.85 * deck) * mix(1.0, 0.25, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.blast - 1)}, uT));
         }
         #include <opaque_fragment>`,
-      )
-      .replace(
-        '#include <lights_fragment_end>',
-        `#include <lights_fragment_end>
-        { // The claw comes between the ship and the sun: its shadow runs along the ship.
-          float edge = smoothstep(-0.12, 0.12, uShade * 1.24 - 0.12 - (vShip.z * -0.022 + 0.5 + 0.05 * sin(vShip.x)));
-          float k = 1.0 - 0.94 * edge; reflectedLight.directDiffuse *= k; reflectedLight.directSpecular *= k; }`,
       );
   };
 }
@@ -148,7 +140,10 @@ function lamps(uniforms: Wound): ShaderMaterial {
         float flick = step(0.5, fract(sin(floor(uT * 11.0) * 91.7 + lot * 77.0) * 4375.5));
         float on = uT < dies - 0.9 ? 1.0 : uT < dies ? flick : 0.0;
         // The shield draws on the lamps while it holds.
-        on *= 1.0 - 0.45 * step(${n(WHEN.beam)}, uT) * flick * step(lot, 0.6) * step(uT, ${n(WHEN.pierce)});
+        float drawn = step(${n(WHEN.beam)}, uT) * step(uT, ${n(WHEN.pierce)}) + step(${n(WHEN.warn)}, uT) * step(uT, ${n(WHEN.warnEnd + 0.9)});
+        on *= 1.0 - 0.45 * drawn * flick * step(lot, 0.6);
+        // They falter as the claw drops in beside the ship.
+        on *= 1.0 - 0.8 * step(${n(WHEN.warp + 0.1)}, uT) * step(uT, ${n(WHEN.warp + 0.1)} + 0.9 * lot) * flick;
         if (engine > 0.5) { on = 1.0 - smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1.4)}, uT) * (0.6 + 0.4 * flick); on *= step(uT, ${n(WHEN.pierce + 2)}); flash = 0.0; }
         on *= 1.0 - bLoose;
         vLight = color * on * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
@@ -235,7 +230,6 @@ export function breakableShip(): HomeShip {
   const uniforms: Wound = {
     uT: { value: 0 },
     uPieces: { value: PIECES.map(() => new Matrix4()) },
-    uShade: { value: 0 },
   };
   const whole = warship('home');
   whole.add(guts());
@@ -263,8 +257,6 @@ export function breakableShip(): HomeShip {
       uniforms.uT.value = t;
       const isLit = t < WHEN.breakAft + 0.4 || (t < WHEN.breakAft + 1.5 && Math.sin(t * 47) > 0.2);
       hall.emissiveIntensity = isLit ? 0.4 : 0.02;
-      // While it falls the shadow comes from the nose, and it leaves the same way it came.
-      uniforms.uShade.value = shade(t);
       uniforms.uPieces.value.forEach((m, i) => {
         piecePose(i, t, m);
       });

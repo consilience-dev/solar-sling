@@ -35,7 +35,8 @@ $('panel').innerHTML = `
         <button type="button" data-view="home" aria-pressed="false">Home ship</button>
       </span>
       <span class="set" role="group" aria-label="Explosions">
-        <button type="button" data-style="real" aria-pressed="true">Realistic blasts</button>
+        <button type="button" data-style="mix" aria-pressed="true">A mix of both</button>
+        <button type="button" data-style="real" aria-pressed="false">Realistic blasts</button>
         <button type="button" data-style="film" aria-pressed="false">Movie fireballs</button>
       </span>
       <button id="reset" type="button" hidden>Back to the film camera</button>
@@ -45,7 +46,7 @@ $('panel').innerHTML = `
 
 const clockText = (t: number) => {
   const tenths = Math.floor(t * 10 + 1e-6);
-  return `0:${String(Math.floor(tenths / 10)).padStart(2, '0')}.${tenths % 10}`;
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
 };
 const nextFrame = () => new Promise((done) => setTimeout(done, 30));
 
@@ -58,7 +59,7 @@ async function start(): Promise<void> {
   $('view').append(canvas);
   const stage = new AttackStage(renderer, query.has('step') ? 512 : undefined);
   await stage.loadFire(FIRE).catch(() => {
-    for (const b of document.querySelectorAll<HTMLElement>('[data-style=film]')) b.hidden = true;
+    for (const b of document.querySelectorAll<HTMLElement>('[data-style]')) b.hidden = true;
   });
 
   let [time, clock, playing, share] = [Number(query.get('t') ?? 0), 0, true, 1];
@@ -72,7 +73,9 @@ async function start(): Promise<void> {
   addEventListener('resize', size);
 
   // Shaders are made ready before the film starts: one frame of each kind.
-  for (const t of query.has('step') ? [] : [3, 20, 27, 33]) {
+  for (const t of query.has('step')
+    ? []
+    : [3, WHEN.warp + 0.2, WHEN.beam + 0.5, WHEN.sweep + 1, WHEN.blast + 1]) {
     stage.draw(t);
     await nextFrame();
   }

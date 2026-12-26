@@ -62,7 +62,7 @@ import { loft, plating } from '../study/hull';
 import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { type Ball, bursts, carried, type Style } from './bursts';
+import { type Ball, bursts, carried, isShown, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import finish from './finish.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
@@ -72,16 +72,18 @@ import {
   beamEnd,
   beamOn,
   charge,
-  clamp01,
   clawPose,
   camera as film,
   type Look,
   SHIELD_HIT,
+  type Shield,
   SUN,
-  shade,
+  shieldAt,
   smooth,
   TANK,
+  WARP_WAY,
   WHEN,
+  warpStretch,
 } from './script';
 import sky from './sky.glsl?raw';
 import sparkFrag from './spark.frag.glsl?raw';
@@ -106,6 +108,8 @@ const TUNING = {
   soft: 0.5,
   mostBalls: 48,
   boats: 6,
+  /** The flash of its arrival is where the claw stands this long after. */
+  warpSettles: 1,
 };
 
 const tex = (value: Texture | null = null) => ({ value });
@@ -181,7 +185,7 @@ function boats(): Mesh[] {
 const boatWay = new Vector3();
 /** Where a boat is: out of the hangar in the left flank, then away past the camera's side. False before it leaves. */
 function flyBoat(o: Object3D, i: number, t: number): boolean {
-  const s = t - (22.9 + i * 0.75);
+  const s = t - (WHEN.sweepEnd + 2.4 + i * 0.75);
   if (s < 0) return false;
   const path = (q: number, out: Vector3) => {
     const run = 1.1 * q + 1.15 * q * q;
@@ -212,7 +216,7 @@ export interface Mode {
 }
 
 export class AttackStage {
-  readonly mode: Mode = { view: 'film', style: 'real', turn: { x: 0, y: 0, zoom: 1 } };
+  readonly mode: Mode = { view: 'film', style: 'mix', turn: { x: 0, y: 0, zoom: 1 } };
   readonly camera = new PerspectiveCamera(40, 16 / 9, TUNING.near, TUNING.far);
   readonly triangles: number;
   private readonly look: Look = { at: new Vector3(), to: new Vector3(), fov: 40 };
@@ -248,7 +252,9 @@ export class AttackStage {
   private size = { w: 2, h: 2 };
   private frame = 0;
   private readonly place = new Vector3();
+  private readonly pull = new Matrix4();
   private readonly way = new Quaternion();
+  private readonly shield: Shield = { on: 0, press: 0, load: 0, gone: 0, since: 0 };
 
   constructor(
     readonly renderer: WebGLRenderer,
@@ -276,6 +282,7 @@ export class AttackStage {
       this.claw.add(mesh);
     }
     this.triangles = triangles;
+    this.claw.matrixAutoUpdate = false;
     far.add(this.claw);
 
     // Light: the sun with a shadow map for each ship, as they are of such different size.
@@ -373,6 +380,8 @@ export class AttackStage {
       ...{ uSource: { value: new Vector3() }, uEnd: { value: new Vector3() }, uBeam: { value: 0 } },
       ...{ uShield: { value: 0 }, uLoad: { value: 0 }, uGone: { value: 0 }, uBlast: { value: 0 } },
       ...{ uShieldHit: { value: SHIELD_HIT }, uBlastAt: { value: TANK }, uGas: { value: 1 } },
+      ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
+      ...{ uWarpAt: { value: new Vector3() }, uWarpWay: { value: WARP_WAY } },
       ...{
         uGlow: { value: lights() },
         uGlowTint: { value: Array.from({ length: 6 }, () => new Vector3()) },
@@ -591,6 +600,7 @@ export class AttackStage {
     const [glow, tint] = [u.uGlow.value, u.uGlowTint.value];
     for (const g of glow) g.w = 0;
     clawPose(this.mode.view === 'film' ? t : WHEN.beam, this.claw.position, this.claw.quaternion);
+    this.stretch(this.mode.view === 'film' ? warpStretch(t) : 1);
     const heat = this.mode.view === 'film' ? charge(t) : 0.35;
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
@@ -601,7 +611,6 @@ export class AttackStage {
     suns.claw.target.position.copy(this.claw.position);
     suns.claw.position.copy(this.claw.position).addScaledVector(SUN, TUNING.reach.claw * 2);
     suns.ship.position.copy(SUN).multiplyScalar(TUNING.reach.ship * 2);
-    this.fill.intensity = 1 - 0.7 * shade(t);
 
     u.uBeam.value = on;
     u.uSource.value.copy(this.claw.position);
@@ -611,17 +620,22 @@ export class AttackStage {
       glow[1]!.set(...u.uEnd.value.toArray(), 1.5 + 2.2 * Math.exp(-(t - WHEN.pierce) * 5));
       tint[1]!.set(2.6, 1.5, 0.9).multiplyScalar(0.9 + 0.2 * Math.sin(t * 53));
     }
-    u.uShield.value = t < WHEN.beam || t > WHEN.shieldGone ? 0 : 1;
-    u.uLoad.value = smooth(WHEN.beam + 0.4, WHEN.shieldFails + 0.3, t);
-    u.uGone.value = clamp01((t - WHEN.shieldFails) / (WHEN.shieldGone - WHEN.shieldFails));
-    if (u.uShield.value > 0) {
-      glow[1]!.set(...SHIELD_HIT.toArray(), 2.6 * (1 - 0.8 * u.uGone.value));
-      tint[1]!.set(1.3, 1.5, 2.2);
+    const shield = shieldAt(this.mode.view === 'film' ? t : 0, this.shield);
+    u.uShield.value = shield.on;
+    u.uPress.value = shield.press;
+    u.uSince.value = shield.since;
+    u.uLoad.value = shield.load;
+    u.uGone.value = shield.gone;
+    if (shield.press > 0.01) {
+      glow[3]!.set(...SHIELD_HIT.toArray(), 2.6);
+      tint[3]!.set(1.3, 1.5, 2.2).multiplyScalar(shield.press);
     }
+    u.uWarp.value = this.mode.view === 'film' ? t - WHEN.warp : -9;
+    clawPose(WHEN.warp + TUNING.warpSettles, u.uWarpAt.value, this.way);
 
     const blast = t - WHEN.blast;
     u.uBlast.value = Math.max(0, blast);
-    u.uGas.value = this.mode.style === 'film' ? 0.4 : 1;
+    u.uGas.value = this.mode.style === 'real' ? 1 : 0.4;
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
     if (blast > 0) {
       fire.position.copy(TANK).add(this.place.set(0, 1.5, 0));
@@ -640,13 +654,34 @@ export class AttackStage {
     } else {
       fire.position.set(-1, 1.6, 5);
       fire.color.setRGB(1, 0.42, 0.14);
-      fire.intensity = t > WHEN.beamEnd ? 13 * (1 + 0.4 * Math.sin(t * 13) * Math.sin(t * 7.7)) : 0;
+      fire.intensity = t > WHEN.pierce ? 13 * (1 + 0.4 * Math.sin(t * 13) * Math.sin(t * 7.7)) : 0;
     }
     this.fx.uFlash.value
       .copy(fire.color)
       .multiplyScalar(blast > 0 ? 2.5 * Math.exp(-blast * 2.5) : 0.25 * on);
     u.uFade.value =
       this.mode.view === 'film' ? smooth(0, 1.2, t) * (1 - smooth(WHEN.end - 1.5, WHEN.end, t)) : 1;
+  }
+
+  /** Draws the claw longer than it is, along the way it comes. */
+  private stretch(long: number): void {
+    const { claw } = this;
+    claw.updateMatrix();
+    if (long > 1.001) {
+      const [{ x, y, z }, k] = [WARP_WAY, long - 1];
+      const { x: px, y: py, z: pz } = claw.position;
+      claw.matrix
+        .setPosition(0, 0, 0)
+        .premultiply(
+          this.pull.set(
+            ...([1 + k * x * x, k * x * y, k * x * z, px] as const),
+            ...([k * x * y, 1 + k * y * y, k * y * z, py] as const),
+            ...([k * x * z, k * y * z, 1 + k * z * z, pz] as const),
+            ...([0, 0, 0, 1] as const),
+          ),
+        );
+    }
+    claw.matrixWorldNeedsUpdate = true;
   }
 
   /** Lists the jets and the fire that show now. */
@@ -691,8 +726,7 @@ export class AttackStage {
     if (this.mode.view === 'film' && this.fx.tHeat.value)
       for (const b of this.bursts.balls) {
         const age = t - b.from;
-        if (age <= 0 || age >= b.life || (b.style !== 'both' && b.style !== this.mode.style))
-          continue;
+        if (age <= 0 || age >= b.life || !isShown(b, this.mode.style)) continue;
         const at = carried(b.at, b.piece, poses, new Vector3()).addScaledVector(b.go, age);
         seen.push({ b, at, k: age / b.life, far: at.distanceToSquared(eye) });
       }
@@ -718,7 +752,7 @@ export class AttackStage {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
     });
     this.ship.group.visible = mode.view !== 'claw';
-    this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > 4);
+    this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > WHEN.warp);
 
     renderer.setRenderTarget(this.world);
     renderer.clear();
@@ -739,7 +773,7 @@ export class AttackStage {
     renderer.clear();
     if (this.jets.instanceCount + this.balls.instanceCount > 0) renderer.render(this.soft, camera);
     this.lay.render(renderer, this.light);
-    if (mode.view === 'film' && t > WHEN.beam) {
+    if (mode.view === 'film' && t > WHEN.warn) {
       renderer.setRenderTarget(this.light);
       renderer.render(this.bright, camera);
     }

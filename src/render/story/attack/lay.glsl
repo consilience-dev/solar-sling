@@ -1,12 +1,12 @@
 // Lays everything that is made of light over the picture: gas, fire, the shield, the beam, the blast.
 uniform sampler2D tWorld, tDepth, tSoft, tShade; uniform mat4 uUnproject; uniform vec3 uEye, uAhead, uSource, uEnd, uBlastAt, uShieldHit; uniform vec2 uRange;
-uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
+uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
 vec3 shieldNow(vec3 o, vec3 d, float depth) {
   vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(10.5, 9.5, 25.0), oo = (o - c) / r, dd = d / r; float l = length(dd); dd /= l;
   vec2 t = ballHit(oo, dd, vec3(0.0), 1.0); vec3 sum = vec3(0.0); if (t.x > 1e8) return sum;
   vec3 hit = normalize((uShieldHit - c) / r), e1 = normalize(cross(hit, vec3(0.0, 1.0, 0.1))), e2 = cross(e1, hit);
-  float since = uT - 18.4;
+  float since = uSince;
   for (int i = 0; i < 2; i++) {
     float at = i == 0 ? t.x : t.y; if (at < 0.0 || at / l > depth) continue;
     vec3 p = oo + dd * at; float far = acos(clamp(dot(p, hit), -1.0, 1.0)); vec2 g = vec2(dot(p, e1), dot(p, e2)) * 26.0;
@@ -17,17 +17,41 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     float n = fbm(p * 5.0 + 3.0, 4), fleck = 0.35 + 1.3 * max(0.0, n + 0.35);
     float rim = 0.25 + 1.6 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
     // It goes white from the beam outward as it is overloaded, then goes out in patches.
-    float white = smoothstep(0.25, -0.15, far - uLoad * 2.1), patchy = smoothstep(-0.10, 0.02, n * 0.9 + 0.55 - uGone * 1.25);
-    float edge = patchy * (1.0 - smoothstep(0.02, 0.16, n * 0.9 + 0.55 - uGone * 1.25)) * step(0.01, uGone);
+    float white = smoothstep(0.25, -0.15, far - uLoad * 2.1), left = n * 0.9 + 0.55 - uGone * 1.25 - 1.6 * step(1e-4, uGone) * smoothstep(0.10 + 0.55 * uGone, 0.05 + 0.40 * uGone, far), patchy = smoothstep(-0.10, 0.02, left);
+    float edge = patchy * (1.0 - smoothstep(0.02, 0.16, left)) * step(0.01, uGone);
     vec3 tint = mix(vec3(0.16, 0.55, 1.6), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
-    sum += (tint * (wave + 1.5 * core + 0.42 * white) * fleck * rim * (0.16 + 1.5 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 + vec3(1.0, 1.6, 2.6) * edge * line * 1.6) * patchy;
+    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white) * fleck * rim * (0.16 + 1.5 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * edge * line * 1.6) * patchy;
   }
   return sum * uShield;
+}
+// The claw drops out of warp: a line of light, a flash, and a ring that runs out from the place where it stops.
+vec3 warpLight(vec3 o, vec3 d, float depth) {
+  vec3 c = vec3(0.0); float age = uWarp;
+  c += beam(o, d, 1e9, uWarpAt - uWarpWay * 14000.0, uWarpAt, 9.0 * exp(-age * 6.0) + 0.5, vec3(1.5, 0.6, 0.6)) * exp(-age * 6.0) * 1.5;
+  c += flare(o, d, 1e9, uWarpAt, 150.0 * exp(-age * 3.0) + 20.0, vec3(4.6, 3.4, 3.6)) * exp(-age * 11.0) * 5.0;
+  float k = dot(d, uWarpWay), t = dot(uWarpAt - o, uWarpWay) / k;
+  if (t > 0.0 && t < depth) {
+    vec3 p = o + d * t - uWarpAt; float r = length(p), far = 2600.0 * (1.0 - exp(-age * 1.1)) + 120.0, w = 14.0 + 90.0 * age;
+    float n = fbm(normalize(p + 0.01) * 3.0 + vec3(0.0, 0.0, age * 0.2), 4), s = (r - far * (1.0 + 0.035 * n)) / w;
+    c += (vec3(2.4, 0.42, 0.20) * exp(-abs(s) * (s > 0.0 ? 3.0 : 0.8)) * 0.5 + vec3(3.4, 2.2, 1.9) * exp(-s * s * 14.0)) * max(0.0, 0.8 + 1.6 * n) * exp(-age * 2.6);
+  }
+  // Scraps of light that it dragged along, drawn out along its way.
+  vec3 q = toLine(o, d, uWarpAt - uWarpWay * 9000.0, uWarpAt); vec3 near0 = o + d * q.y - uWarpAt; vec3 side = near0 - uWarpWay * dot(near0, uWarpWay);
+  float ray = pow(max(0.0, 0.5 + n1(normalize(side + 0.01) * 26.0)), 7.0);
+  if (q.y < 1e8) c += vec3(1.8, 0.5, 0.35) * ray * exp(-pow(q.x / 420.0, 2.0)) * smoothstep(30.0, 200.0, q.x) * exp(-age * 2.6) * step(1500.0, depth);
+  return c;
 }
 void main() {
   vec4 near = uUnproject * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 d = normalize(near.xyz / near.w - uEye), o = uEye;
   float z = texture(tDepth, vUv).r, depth = z >= 1.0 ? 1e6 : uRange.x * uRange.y / (uRange.y - z * (uRange.y - uRange.x)) / dot(d, uAhead);
-  vec3 c = texture(tWorld, vUv).rgb;
+  // Space itself is pushed aside for a moment where the claw comes through.
+  vec2 seen = vUv;
+  if (uWarp > -0.6 && uWarp < 2.0 && depth > 1500.0) {
+    vec3 way = uWarpAt - o; vec3 off = d - normalize(way) * dot(d, normalize(way)); float a = length(off), at = uWarp < 0.0 ? 0.10 * (1.0 + uWarp / 0.6) : 0.10 + 1.1 * uWarp;
+    float push = (uWarp < 0.0 ? 0.035 * (1.0 + uWarp / 0.6) : 0.045 * exp(-uWarp * 2.6)) * exp(-pow((a - at) / (0.06 + 0.10 * max(uWarp, 0.0)), 2.0));
+    vec4 there = inverse(uUnproject) * vec4(o + (d - off / max(a, 1e-4) * push) * 5000.0, 1.0); seen = there.xy / there.w * 0.5 + 0.5;
+  }
+  vec3 c = texture(tWorld, seen).rgb;
   // Corners where little light comes. What shines by itself keeps its light.
   float corner = texture(tShade, vUv).r, bright = max(c.r, max(c.g, c.b)); c *= mix(corner, 1.0, smoothstep(0.35, 1.4, bright));
   if (uShield > 0.0) c += shieldNow(o, d, depth);
@@ -40,6 +64,7 @@ void main() {
     float off = acos(min(near1, 1.0));
     c += step(1.0, z) * vec3(60.0, 55.0, 46.0) * smoothstep(0.0125, 0.0110, off) + open * (vec3(2.2, 1.7, 1.1) * exp(-off * 34.0) + vec3(0.13, 0.085, 0.05) * exp(-off * 9.0) * smoothstep(0.64, 0.4, off));
   }
+  if (uWarp > 0.0 && uWarp < 5.0) c += warpLight(o, d, depth);
   if (uBeam > 0.0) c += beam(o, d, depth, uSource, uEnd, 0.22 * (0.92 + 0.16 * sin(uT * 70.0)), vec3(2.2, 0.22, 0.08)) * uBeam;
   for (int i = 0; i < 6; i++) if (uGlow[i].w > 0.0) c += flare(o, d, depth, uGlow[i].xyz, uGlow[i].w, uGlowTint[i]);
   if (uBlast > 0.0) {

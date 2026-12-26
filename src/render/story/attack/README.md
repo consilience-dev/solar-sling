@@ -1,6 +1,6 @@
 # The attack on the home ship
 
-A 48-second scene for the story, drawn live. `npm run attack` opens it, `npm run attack:build` makes `dist-attack/`, and
+A scene of about a minute for the story, drawn live. `npm run attack` opens it, `npm run attack:build` makes `dist-attack/`, and
 `npm run attack:frames -- --times 24.5,33 --style film --view film` draws single frames to `out/attack/`.
 
 Everything is worked out from the time alone, so the scene can be stopped, wound back and looked at from anywhere.

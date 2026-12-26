@@ -4,8 +4,11 @@ import { BEAM_WAY, cutPoint, cutTime, pieceOf, SHIELD_HIT, TANK, WHEN } from './
 
 /** Every flame, puff, spray of sparks and ball of fire of the scene, with its place and time, made once. */
 
-/** `real`: gas and flame shoot straight out of the holes. `film`: great balls of rolling fire outside. */
-export type Style = 'real' | 'film';
+/**
+ * `real`: gas and flame shoot straight out of the holes. `film`: great balls of rolling fire outside. `mix`: as real,
+ * until the fuel goes up in one great ball of fire.
+ */
+export type Style = 'real' | 'film' | 'mix';
 
 /** Gas or flame that shoots out of a hole. */
 export interface Jet {
@@ -35,8 +38,12 @@ export interface Ball {
   turn: number;
   bright: number;
   piece: number;
-  style: Style | 'both';
+  style: 'real' | 'film' | 'both';
 }
+/** Whether a ball of fire belongs to a look. */
+export const isShown = (b: Ball, style: Style): boolean =>
+  b.style === 'both' ||
+  b.style === (style === 'mix' ? (b.from >= WHEN.blast ? 'film' : 'real') : style);
 /** Sparks (hot), ice (0) or scrap that glows a little. */
 export interface Spray {
   at: Vector3;
@@ -83,18 +90,22 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   const back = BEAM_WAY.clone().negate();
 
   // The shield throws the beam's light back.
-  spray({
-    at: SHIELD_HIT,
-    way: back,
-    from: WHEN.beam,
-    during: 3.4,
-    many: 700,
-    wide: 1,
-    speed: [4, 22],
-    life: [0.2, 0.8],
-    size: 0.035,
-    hot: 1,
-  });
+  for (const [from, to] of [
+    [WHEN.warn, WHEN.warnEnd],
+    [WHEN.beam, WHEN.pierce],
+  ] as const)
+    spray({
+      at: SHIELD_HIT,
+      way: back,
+      from,
+      during: to - from,
+      many: 420,
+      wide: 1,
+      speed: [4, 22],
+      life: [0.2, 0.8],
+      size: 0.035,
+      hot: 1,
+    });
 
   // The beam breaks in, and out on the far side.
   const [into, out] = [cutPoint(0), exitPoint(0)];
@@ -315,6 +326,32 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
         style: 'film',
       });
     }
+  }
+
+  // While it holds together it burns: flames from the cut, and now and then something inside goes.
+  const holds = WHEN.breakAft - WHEN.sweepEnd;
+  for (let i = 0; i < 22; i++) {
+    const u = rng.float();
+    const isFar = i % 2 === 0;
+    const at = isFar ? exitPoint(u) : cutPoint(u);
+    const way = isFar
+      ? v(-1, rng.normal() * 0.25, rng.normal() * 0.25)
+      : v(rng.normal() * 0.25, 1, rng.normal() * 0.25);
+    const from = WHEN.sweepEnd + 0.4 + (i / 22) * (holds - 1.4);
+    const isBang = i % 5 === 2;
+    jet({
+      ...{ at, way, from, life: rng.range(2.2, 4.4), long: rng.range(3, isBang ? 10 : 6) },
+      ...{ mouth: 0.24, spread: isBang ? 0.26 : 0.14, hot: i % 4 === 3 ? 0 : 1, dense: 1.5 },
+    });
+    if (!isBang) continue;
+    spray({
+      ...{ at, way, from, during: 0.15, many: 420, wide: 0.8, speed: [4, 28], life: [0.5, 2.2] },
+      ...{ size: 0.024, hot: 1 },
+    });
+    ball({
+      ...{ at: at.clone().addScaledVector(way, 0.9), go: way.clone(), from },
+      ...{ size: rng.range(6, 9), style: 'film' },
+    });
   }
 
   // Both ends of each break flare up and vent.

@@ -5,28 +5,32 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
  * is worked out from the time alone, so the scene can be stopped, wound back and looked at from anywhere.
  */
 export const WHEN = {
-  /** The claw's shadow falls on the ship, and leaves it. */
-  dusk: 8.2,
-  dawn: 12.6,
-  /** Its heart gathers fire, then the beam meets the shield, which gives way. */
-  charge: 14.2,
-  beam: 18.4,
-  shieldFails: 20.6,
-  shieldGone: 21.8,
-  /** The beam goes through the ship, and then along it. */
-  pierce: 21.9,
-  sweep: 22.6,
-  sweepEnd: 26.6,
-  beamEnd: 26.9,
-  /** The ship gives way behind the hangar, then in front of it. */
-  breakAft: 26.4,
-  breakFore: 27.6,
+  /** The claw drops out of warp. */
+  warp: 6,
+  /** Its heart gathers fire for one short shot, a warning, which the shield stands. */
+  warnCharge: 13.2,
+  warn: 17.2,
+  warnEnd: 18.7,
+  /** Then for the shot that counts. */
+  charge: 23.6,
+  beam: 27.2,
+  /** The shield opens where the beam meets it. The beam goes on through the hole while the rest still goes out. */
+  shieldFails: 28.35,
+  pierce: 28.6,
+  shieldGone: 30.1,
+  /** It runs along the ship. */
+  sweep: 29.9,
+  sweepEnd: 33.9,
+  beamEnd: 34.2,
+  /** The ship holds together and burns. Then it gives way behind the hangar, and in front of it. */
+  breakAft: 42,
+  breakFore: 43.2,
   /** Fuel sprays out. Then it and its oxygen meet. */
-  plume: 30.4,
-  blast: 31.9,
+  plume: 46,
+  blast: 47.5,
   /** The last lamps. */
-  dark: 42,
-  end: 48,
+  dark: 57.6,
+  end: 63.5,
 } as const;
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -42,62 +46,38 @@ export const TANK = v(0, 0, 10.4);
 
 // ---- The claw ----
 
-const CLAW_AT: readonly (readonly [number, number, number, number])[] = [
-  [4, -2700, 900, -1500],
-  [7, -1450, 640, -640],
-  [10, -600, 440, 30],
-  [13, 120, 330, 430],
-  [16, 540, 205, 560],
-  [19, 572, 178, 566],
-  [48, 540, 172, 540],
-];
-const CLAW_TURN: readonly (readonly [number, number, number, number])[] = [
-  [4, 0.25, 1.05, -0.5],
-  [7, 0.3, 1.2, -0.45],
-  [10, 0.35, 2.0, -0.3],
-  [13, 0.2, 3.3, 0.1],
-  [16, 0.12, 3.75, 0.33],
-  [19, 0.1, 3.783, 0.35],
-  [48, 0.08, 3.81, 0.33],
-];
-/** A smooth way through the places of `keys`, each a time and three numbers. */
-function along(
-  keys: readonly (readonly [number, number, number, number])[],
-  t: number,
-  out: Vector3,
-): Vector3 {
-  let i = 0;
-  while (i < keys.length - 2 && t > keys[i + 1]![0]) i++;
-  const [a, b, c, d] = [
-    keys[Math.max(0, i - 1)]!,
-    keys[i]!,
-    keys[i + 1]!,
-    keys[Math.min(keys.length - 1, i + 2)]!,
-  ];
-  const h = c[0] - b[0];
-  const u = clamp01((t - b[0]) / h);
-  const slope = (p: typeof a, q: typeof a, k: number) =>
-    q[0] === p[0] ? 0 : (q[k]! - p[k]!) / (q[0] - p[0]);
-  const at = (k: number) => {
-    const [m0, m1] = [slope(a, c, k) * h, slope(b, d, k) * h];
-    const [u2, u3] = [u * u, u * u * u];
-    return (
-      (2 * u3 - 3 * u2 + 1) * b[k]! +
-      (u3 - 2 * u2 + u) * m0 +
-      (3 * u2 - 2 * u3) * c[k]! +
-      (u3 - u2) * m1
-    );
-  };
-  return out.set(at(1), at(2), at(3));
-}
-const turn = new Vector3();
+/** Where it stands once it is here, at `warp` and at `end`: it only drifts. */
+const CLAW = {
+  at: [v(573, 178.5, 567), v(538, 171.5, 538)],
+  turn: [v(0.101, 3.782, 0.351), v(0.079, 3.811, 0.329)],
+} as const;
+/** The way it comes, from far behind the place where it stops. */
+export const WARP_WAY = v(-0.68, -0.26, -0.69).normalize();
+const WARP = {
+  /** How far off it is at first, and how fast that closes: all of it within a few pictures, then the last of it softly. */
+  far: 15000,
+  snap: 0.035,
+  brake: 95,
+  ease: 0.5,
+  /** How many times as long as it is it seems at first. */
+  stretch: 16,
+  relax: 0.06,
+};
 const euler = new Euler();
+const turn = new Vector3();
 /** Where the claw is. Its fire, from which the beam comes, is in its middle. */
 export function clawPose(t: number, at: Vector3, way: Quaternion): void {
-  along(CLAW_AT, t, at);
-  along(CLAW_TURN, t, turn);
+  const u = clamp01((t - WHEN.warp) / (WHEN.end - WHEN.warp));
+  const s = Math.max(0, t - WHEN.warp);
+  at.copy(CLAW.at[0]).lerp(CLAW.at[1], u);
+  const behind = WARP.far * Math.exp(-s / WARP.snap) + WARP.brake * Math.exp(-s / WARP.ease);
+  at.addScaledVector(WARP_WAY, -behind);
+  turn.copy(CLAW.turn[0]).lerp(CLAW.turn[1], u);
   way.setFromEuler(euler.set(turn.x, turn.y, turn.z, 'YXZ'));
 }
+/** How much longer than it is the claw seems, along its way, as it comes. */
+export const warpStretch = (t: number) =>
+  1 + WARP.stretch * Math.exp(-Math.max(0, t - WHEN.warp) / WARP.relax);
 
 // ---- The cut ----
 
@@ -258,40 +238,65 @@ export const TAKES: readonly Take[] = [
   {
     ...{ from: 0, name: 'A quiet day', shake: 0.1 },
     a: [v(-26, 7, -36), v(1, 1.5, -4), 34],
-    b: [v(-31, 5, -27), v(1, 1.8, -2), 34],
+    b: [v(-30, 5.5, -29), v(1, 1.8, -2), 34],
   },
   {
-    ...{ from: 6, name: 'It arrives', shake: 0.25 },
-    a: [v(27, -3, -13), v(-6, 9, -5), 56],
-    b: [v(24, -3.5, -17), v(-6, 11, -1), 60],
+    ...{ from: 4.2, name: 'Out of warp', shake: 0.15 },
+    a: [v(-46, -5, -52), v(120, 38, 104), 52],
+    b: [v(-43, -5, -50), v(120, 41, 106), 50],
   },
   {
-    ...{ from: 12.8, name: 'The enemy ship', shake: 0.15 },
+    ...{ from: 9.8, name: 'Face to face', shake: 0.08 },
+    a: [v(2686, 718, 1901), v(608, 170, 511), 12.5],
+    b: [v(2650, 700, 1960), v(608, 166, 511), 11],
+  },
+  {
+    ...{ from: 13, name: 'It takes aim', shake: 0.15 },
     a: [v(-92, -7, -118), v(170, 2, 178), 48],
     b: [v(-58, -5, -84), v(205, 62, 208), 31],
   },
   {
-    ...{ from: 18.2, name: 'The shield', shake: 0.5 },
+    ...{ from: 17, name: 'A warning shot', shake: 0.5 },
     a: [v(-30, 7, -35), v(3, 3.6, -1), 36],
-    b: [v(-27, 7, -31), v(2, 3, 1), 35],
+    b: [v(-28, 7, -32), v(2, 3, 1), 35],
   },
   {
-    ...{ from: 21.8, name: 'The laser cuts through', shake: 1 },
+    ...{ from: 20.4, name: 'The shield holds', shake: 0.15 },
+    a: [v(-31, -3, -27), v(8, 6, 6), 44],
+    b: [v(-28, -3.5, -31), v(8, 7, 6), 44],
+  },
+  {
+    ...{ from: 23.8, name: 'It charges again', shake: 0.12 },
+    a: [v(240, 60, 330), v(545, 215, 545), 58],
+    b: [v(300, 80, 360), v(550, 200, 550), 50],
+  },
+  {
+    ...{ from: 27, name: 'The shield breaks', shake: 0.7 },
+    a: [v(-29, 8, -31), v(1.5, 3, 0.5), 37],
+    b: [v(-23, 7.5, -22), v(1, 2, 3.5), 36],
+  },
+  {
+    ...{ from: 29.6, name: 'The laser cuts through', shake: 1 },
     a: [v(-17, 7.5, 0), v(-1, 0.4, 4), 44],
     b: [v(-16, 7, -20), v(-0.5, 0.3, -5), 46],
   },
   {
-    ...{ from: 26.2, name: 'It breaks apart', shake: 0.6 },
+    ...{ from: 33.7, name: 'It holds together', shake: 0.3 },
+    a: [v(-22, 10, -26), v(0, 0.4, -2), 42],
+    b: [v(-32, 5, -14), v(0, 0.8, 0), 42],
+  },
+  {
+    ...{ from: 41.7, name: 'It breaks apart', shake: 0.6 },
     a: [v(-27, 10, -14), v(-1, 0.6, 1), 42],
     b: [v(-33, 9, -14), v(-1, 0.8, 2), 42],
   },
   {
-    ...{ from: 31.2, name: 'The fuel goes up', shake: 1.2 },
+    ...{ from: 46.8, name: 'The fuel goes up', shake: 1.2 },
     a: [v(-44, 13, -36), v(0, 1, 3), 40],
     b: [v(-58, 15, -46), v(0, 2, 0), 42],
   },
   {
-    ...{ from: 37.5, name: 'What is left', shake: 0.15 },
+    ...{ from: 53.1, name: 'What is left', shake: 0.15 },
     a: [v(-20, 7, -48), v(4, 0, -14), 44],
     b: [v(-24, 9, -56), v(4, 4, -12), 44],
   },
@@ -305,7 +310,12 @@ const wave = (t: number, k: number) =>
 export const jolt = (t: number) => {
   const after = (at: number, fade: number) => (t < at ? 0 : Math.exp(-(t - at) / fade));
   return (
-    after(WHEN.pierce, 0.5) + 0.6 * after(WHEN.breakAft, 0.6) + 2.2 * after(WHEN.blast + 0.1, 0.9)
+    0.9 * after(WHEN.warp, 0.35) +
+    0.5 * after(WHEN.warn, 0.4) +
+    0.4 * after(WHEN.beam, 0.4) +
+    after(WHEN.pierce, 0.5) +
+    0.6 * after(WHEN.breakAft, 0.6) +
+    2.2 * after(WHEN.blast + 0.1, 0.9)
   );
 };
 export function camera(t: number, out: Look): Look {
@@ -326,17 +336,60 @@ export function camera(t: number, out: Look): Look {
   return out;
 }
 
-/** From 0 to 1: how much of the sun the claw hides from the ship. */
-export const shade = (t: number) =>
-  smooth(WHEN.dusk, WHEN.dusk + 1.6, t) - smooth(WHEN.dawn - 1.4, WHEN.dawn, t);
 /** From 0 to 1: how much fire the heart has gathered. */
-export const charge = (t: number) =>
-  Math.max(0, smooth(WHEN.charge, WHEN.beam, t) - smooth(WHEN.beamEnd, WHEN.beamEnd + 1.2, t));
+export const charge = (t: number) => {
+  const hump = (from: number, full: number, end: number, fade: number) =>
+    Math.max(0, smooth(from, full, t) - smooth(end, end + fade, t));
+  return Math.max(
+    hump(WHEN.warnCharge, WHEN.warn, WHEN.warnEnd, 1.6),
+    hump(WHEN.charge, WHEN.beam, WHEN.beamEnd, 1.2),
+  );
+};
+const shot = (t: number, from: number, to: number) =>
+  t < from || t > to ? 0 : smooth(from, from + 0.1, t) * (1 - smooth(to - 0.22, to, t));
 export const beamOn = (t: number) =>
-  t < WHEN.beam || t > WHEN.beamEnd
-    ? 0
-    : smooth(WHEN.beam, WHEN.beam + 0.12, t) * (1 - smooth(WHEN.beamEnd - 0.25, WHEN.beamEnd, t));
+  shot(t, WHEN.warn, WHEN.warnEnd) + shot(t, WHEN.beam, WHEN.beamEnd);
+/** How long the beam takes from the shield to the hull. */
+const LEAP = 0.1;
 /** Where the beam ends now, in the ship's frame. */
 export function beamEnd(t: number, out: Vector3): Vector3 {
-  return t < WHEN.pierce ? out.copy(SHIELD_HIT) : cutPoint(cutAt(t), out);
+  if (t < WHEN.pierce) return out.copy(SHIELD_HIT);
+  cutPoint(cutAt(t), out);
+  return out.lerpVectors(SHIELD_HIT, out, clamp01((t - WHEN.pierce) / LEAP));
+}
+
+/** How the shield stands. */
+export interface Shield {
+  /** How bright it is, 0 where it does not show. */
+  on: number;
+  /** How hard the beam presses on it now. */
+  press: number;
+  /** How overloaded it is, and how much of it is gone. 0 to 1. */
+  load: number;
+  gone: number;
+  /** Seconds since the last shot met it. */
+  since: number;
+}
+/** The warning leaves it weaker, so that the second shot has less to break. */
+export function shieldAt(t: number, out: Shield): Shield {
+  const isFirst = t < WHEN.beam;
+  const from = isFirst ? WHEN.warn : WHEN.beam;
+  out.since = t - from;
+  out.press = 0;
+  out.load = 0;
+  out.gone = 0;
+  out.on = 0;
+  if (t < from || t > WHEN.shieldGone) return out;
+  if (isFirst) {
+    const rest = Math.max(0, t - WHEN.warnEnd);
+    out.press = Math.exp(-rest / 0.18);
+    out.load = 0.42 * smooth(from + 0.1, WHEN.warnEnd, t) * Math.exp(-rest / 1.1);
+    out.on = Math.exp(-rest / 1.3) * (1 - smooth(4, 6, rest));
+  } else {
+    out.press = 1 - smooth(WHEN.pierce, WHEN.pierce + 0.15, t);
+    out.load = 0.25 + 0.75 * smooth(from, WHEN.shieldFails + 0.2, t);
+    out.gone = clamp01((t - WHEN.shieldFails) / (WHEN.shieldGone - WHEN.shieldFails));
+    out.on = 1;
+  }
+  return out;
 }
