@@ -1,11 +1,15 @@
 import {
+  BoxGeometry,
   type BufferGeometry,
+  Color,
   DoubleSide,
   Float32BufferAttribute,
   GLSL3,
   Group,
+  InstancedMesh,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshDepthMaterial,
   type MeshStandardMaterial,
   ShaderMaterial,
@@ -32,17 +36,20 @@ const VERTEX = `
   void bReady() {
     vec3 c = aBit.xyz; bool frame = aBit.w > 1.5; float lot = frame ? aBit.w - 2.0 : aBit.w;
     vec3 r = brk(c + 0.31), s = brk(c * 1.7 + 4.0) * 2.0 - 1.0;
-    float when = 1e9; vec3 go = vec3(0.0); float spin = 1.0;
-    // Slabs that the beam passes close by jump off, away from the cut.
+    float when = 1e9; vec3 go = vec3(0.0); float spin = 1.0; float bent = 0.0; vec3 bend = vec3(0.0);
+    // Slabs that the beam passes close by are bent up by the heat, away from the cut. A few tear off.
     float off = dot(c - ${vec(CUT.from)}, ${vec(CUT_FACE)}), u = dot(c - ${vec(CUT.from)}, ${vec(CUT_RUN)});
-    if (!frame && u > -0.03 && u < 1.03 && abs(off) < 0.95 && lot > 0.35) {
+    if (!frame && u > -0.03 && u < 1.03 && abs(off) < 1.05) {
       when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.03 + 0.5 * r.x * r.x;
       vec3 out0 = normalize(vec3(c.x - (c.x < -2.45 ? -4.4 : c.x > 2.6 ? 3.9 : 0.0), c.y + 0.1, 0.0) + 0.001);
-      go = out0 * (0.7 + 3.4 * r.y * r.y) + s * 0.6; spin = 1.6;
+      if (lot > 0.91) { go = out0 * (0.5 + 2.2 * r.y * r.y) + s * 0.4; spin = 1.1; }
+      else {
+        bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y); bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
+      }
     }
     // Where the ship gives way, plates come loose slowly.
     float gap = min(abs(c.z + 5.6), abs(c.z - 7.4)); float at = c.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)};
-    if (when > 1e8 && gap < 1.5 && lot > 0.45 + 0.3 * gap) { when = at + 2.0 * r.x; go = vec3(c.xy * 0.12, 0.0) + s * 0.35; spin = 0.7; }
+    if (when > 1e8 && gap < 1.5 && lot > 0.72 + 0.18 * gap) { when = at + 2.0 * r.x; go = vec3(c.xy * 0.12, 0.0) + s * 0.35; spin = 0.7; }
     // The blast throws out all that is near it, and tears plates from the rest.
     vec3 way = c - ${vec(TANK)}; float far = length(way); way /= max(far, 0.01);
     float reach = frame ? 7.5 : 17.0; float k = clamp(far / reach, 0.0, 1.0);
@@ -54,12 +61,14 @@ const VERTEX = `
       when = t0;
     }
     float age = max(0.0, uT - when); bLoose = step(1e-4, age);
-    vec3 axis = normalize(s + 0.01); float a = age * spin * (0.4 + 2.2 * r.z); float ca = cos(a), sa = sin(a), oc = 1.0 - ca;
+    vec3 axis = bLoose > 0.5 || bent <= 0.0 ? normalize(s + 0.01) : normalize(cross(bend, ${vec(CUT_RUN)}) + s * 0.004 + 1e-5); float a = age * spin * (0.4 + 2.2 * r.z) + (1.0 - bLoose) * bent * 0.55; float ca = cos(a), sa = sin(a), oc = 1.0 - ca;
     bTurn = mat3(oc * axis.x * axis.x + ca, oc * axis.x * axis.y + axis.z * sa, oc * axis.z * axis.x - axis.y * sa,
       oc * axis.x * axis.y - axis.z * sa, oc * axis.y * axis.y + ca, oc * axis.y * axis.z + axis.x * sa,
       oc * axis.z * axis.x + axis.y * sa, oc * axis.y * axis.z - axis.x * sa, oc * axis.z * axis.z + ca);
+    // Torn metal is flat and crooked: no bit that flies is still the block that it was.
+    if (bLoose > 0.5) bTurn = bTurn * mat3(r.x < 0.4 ? 0.22 : 1.0, 0.7 * s.y, 0.4 * s.z, 0.6 * s.x, r.x >= 0.4 && r.x < 0.75 ? 0.22 : 1.0, 0.0, 0.0, 0.5 * s.y, r.x >= 0.75 ? 0.3 : 0.8);
     mat4 m = uPieces[int(aPiece + 0.5)];
-    bShift = (m * vec4(c + go * age, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
+    bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
   }`;
 /** How open the ship is at a place at rest: 0 in the middle of the cut, 1 at its edge. */
 const OPEN = `
@@ -104,7 +113,9 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       .replace(
         'if (gTorn < 0.62) discard;',
         `float gCut = openAt(vShip, pf(vShip * 2.6)); float gHot = 1.0;
-        if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.34); gTorn = min(gTorn, 0.62 * gCut); }
+        if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gTorn = min(gTorn, 0.62 * gCut); }
+        // What has torn loose is a rag of metal, not a block.
+        if (vLoose > 0.5) { gTorn = min(gTorn, 0.22 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.25 * pf(vShip * 6.0)); gHot = 0.012; }
         if (gTorn < 0.62) discard;`,
       )
       .replace('* ember * ember * 1.6;', '* ember * ember * 2.6 * gHot;')
@@ -145,6 +156,11 @@ function lamps(uniforms: Wound): ShaderMaterial {
         // They falter as the claw drops in beside the ship.
         on *= 1.0 - 0.8 * step(${n(WHEN.warp + 0.1)}, uT) * step(uT, ${n(WHEN.warp + 0.1)} + 0.9 * lot) * flick;
         if (engine > 0.5) { on = 1.0 - smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1.4)}, uT) * (0.6 + 0.4 * flick); on *= step(uT, ${n(WHEN.pierce + 2)}); flash = 0.0; }
+        // Rooms inside: dark to the eye until the cut opens them. Some keep their light for a while.
+        if (abs(c.x) < 0.95 && abs(c.y) < 0.72 || c.x < -3.5 && c.x > -5.2 && abs(c.y + 0.55) < 0.5 && c.z < 1.0) {
+          float out1 = ${n(WHEN.breakAft)} + 4.0 * lot; flash *= 0.3;
+          on = lot < 0.55 ? step(uT, at + 0.4) : uT < out1 ? 0.75 + 0.25 * step(0.25, fract(sin(floor(uT * 9.0 + lot * 9.0) * 91.7 + lot * 77.0) * 4375.5)) : 0.0;
+        }
         on *= 1.0 - bLoose;
         vLight = color * on * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
@@ -170,7 +186,11 @@ function shadow(uniforms: Wound): MeshDepthMaterial {
 }
 
 /** Decks, beams and pipes inside, which show where the ship breaks. */
-function guts(): Mesh {
+const ROOMS = [
+  { x: 0, y: 0, w: 0.98, h: 0.8, from: -8.6, to: 6.2 },
+  { x: -4.35, y: -0.55, w: 0.85, h: 0.62, from: -5, to: 0.6 },
+];
+function guts(): Group {
   const rng = makeRng(derive(0, 'attack-guts'));
   const f = new Faces(false);
   const up = new Vector3(0, 1, 0);
@@ -207,9 +227,60 @@ function guts(): Mesh {
           }
         }
     }
+  const lamps: { at: Vector3; w: number }[] = [];
+  // All along the cut: floors, walls between rooms, and a lamp in most rooms. The beam slices them with the hull.
+  for (const { x, y, w, h, from, to } of ROOMS) {
+    const [floors, long] = [4, 0.62];
+    for (let z = from; z < to; z += long)
+      for (let d = 0; d < floors; d++) {
+        const py = y - h + ((d + 0.5) / floors) * 2 * h;
+        const half = w * (1 - 0.28 * Math.abs((py - y) / h));
+        const tall = (2 * h) / floors;
+        const flat = (x0: number, x1: number) => [
+          new Vector3(x0, py, z),
+          new Vector3(x1, py, z),
+          new Vector3(x1, py, z + long * 0.985),
+          new Vector3(x0, py, z + long * 0.985),
+        ];
+        f.slab(flat(x - half, x + half), up, 0.03, 0.006, rng.range(0.5, 1));
+        if (d === floors - 1) continue;
+        const wall = (x0: number, x1: number, z0: number, z1: number) =>
+          f.slab(
+            [
+              new Vector3(x0, py, z0),
+              new Vector3(x1, py, z0),
+              new Vector3(x1, py + tall, z1),
+              new Vector3(x0, py + tall, z1),
+            ],
+            new Vector3(0, 0, 1),
+            0.025,
+            0.004,
+            rng.range(0.45, 1),
+          );
+        wall(x - half, x + half * rng.range(-0.1, 1), z, z);
+        for (const s of [-0.55, 0, 0.55])
+          if (rng.float() < 0.7)
+            lamps.push({ at: new Vector3(x + s * half, py + tall * 0.86, z + long / 2), w: 0.16 });
+      }
+  }
   const m = plating({ color: '#6a6660', cell: 0.35, wear: 0.8, metal: 0.6 });
   m.vertexColors = true;
-  return new Mesh(f.done(), m);
+  const inside = new Group();
+  inside.add(new Mesh(f.done(), m));
+  for (const [k, warm] of [new Color(3.4, 2.5, 1.5), new Color(1.5, 2.3, 3.2)].entries()) {
+    const own = lamps.filter((_, i) => (i % 5 === 0) === (k === 1));
+    const mesh = new InstancedMesh(
+      new BoxGeometry(1, 1, 1),
+      new MeshBasicMaterial({ color: warm }),
+      own.length,
+    );
+    const one = new Matrix4();
+    own.forEach(({ at, w }, i) => {
+      mesh.setMatrixAt(i, one.makeScale(w, 0.014, w * 1.3).setPosition(at));
+    });
+    inside.add(mesh);
+  }
+  return inside;
 }
 
 function parts(g: BufferGeometry): void {

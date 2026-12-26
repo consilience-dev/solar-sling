@@ -68,6 +68,7 @@ import finish from './finish.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
 import jetVert from './jet.vert.glsl?raw';
 import layGlsl from './lay.glsl?raw';
+import { people } from './people';
 import {
   beamEnd,
   beamOn,
@@ -228,6 +229,7 @@ export class AttackStage {
   private readonly soft = new Scene();
   private readonly bright = new Scene();
   private readonly boats = boats();
+  private readonly people = people();
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
   private readonly fill = new DirectionalLight(new Color(1.1, 0.34, 0.09), 1);
   private readonly heart = new PointLight(new Color(1, 0.16, 0.05), 0, 0, 1.4);
@@ -272,8 +274,8 @@ export class AttackStage {
 
     // The ships.
     this.ship = breakableShip();
-    near.add(this.ship.group, ...this.boats);
-    let triangles = this.ship.triangles;
+    near.add(this.ship.group, this.people.group, ...this.boats);
+    let triangles = this.ship.triangles + this.people.triangles;
     for (const { geometry, material, isLight } of weld(enemyShip(), false)) {
       triangles += geometry.getAttribute('position').count / 3;
       const mesh = new Mesh(geometry, isLight ? this.clawFire() : material);
@@ -751,6 +753,7 @@ export class AttackStage {
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
     });
+    this.people.update(mode.view === 'film' ? t : 0);
     this.ship.group.visible = mode.view !== 'claw';
     this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > WHEN.warp);
 

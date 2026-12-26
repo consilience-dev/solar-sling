@@ -46,12 +46,19 @@ void main() {
   float z = texture(tDepth, vUv).r, depth = z >= 1.0 ? 1e6 : uRange.x * uRange.y / (uRange.y - z * (uRange.y - uRange.x)) / dot(d, uAhead);
   // Space itself is pushed aside for a moment where the claw comes through.
   vec2 seen = vUv;
-  if (uWarp > -0.6 && uWarp < 2.0 && depth > 1500.0) {
-    vec3 way = uWarpAt - o; vec3 off = d - normalize(way) * dot(d, normalize(way)); float a = length(off), at = uWarp < 0.0 ? 0.10 * (1.0 + uWarp / 0.6) : 0.10 + 1.1 * uWarp;
-    float push = (uWarp < 0.0 ? 0.035 * (1.0 + uWarp / 0.6) : 0.045 * exp(-uWarp * 2.6)) * exp(-pow((a - at) / (0.06 + 0.10 * max(uWarp, 0.0)), 2.0));
-    vec4 there = inverse(uUnproject) * vec4(o + (d - off / max(a, 1e-4) * push) * 5000.0, 1.0); seen = there.xy / there.w * 0.5 + 0.5;
+  if (uWarp > -1.6 && uWarp < 2.0 && depth > 1500.0) {
+    vec3 way = uWarpAt - o; vec3 off = d - normalize(way) * dot(d, normalize(way)); float a = length(off), lead = clamp(1.0 + uWarp / 1.6, 0.0, 1.0), at = uWarp < 0.0 ? 0.03 + 0.17 * lead * lead : 0.12 + 1.1 * uWarp;
+    float push = (uWarp < 0.0 ? 0.11 * lead * lead * (1.0 + 0.12 * sin(uWarp * 34.0) * lead) : 0.07 * exp(-uWarp * 2.4)) * exp(-pow((a - at) / (0.09 + 0.10 * max(uWarp, 0.0)), 2.0));
+    vec4 there = inverse(uUnproject) * vec4(o + (d - off / max(a, 1e-4) * push) * 5000.0, 1.0); vec2 to = there.xy / there.w * 0.5 + 0.5; vec2 px = 1.5 / vec2(textureSize(tDepth, 0));
+    if (min(min(texture(tDepth, to + px).r, texture(tDepth, to - px).r), min(texture(tDepth, to + px * vec2(1.0, -1.0)).r, texture(tDepth, to - px * vec2(1.0, -1.0)).r)) >= 1.0) seen = to;
   }
   vec3 c = texture(tWorld, seen).rgb;
+  // A point of light grows where it will come out, and a thin bright rim round the bent sky.
+  if (uWarp > -1.6 && uWarp < 0.0) {
+    vec3 way = normalize(uWarpAt - o); float lead = 1.0 + uWarp / 1.6, a = acos(clamp(dot(d, way), -1.0, 1.0)), rim = 0.03 + 0.17 * lead * lead;
+    c *= 1.0 - 0.55 * lead * lead * smoothstep(rim * 1.05, rim * 0.5, a) * step(1500.0, depth);
+    c += step(1500.0, depth) * (vec3(0.55, 0.65, 1.3) * 0.13 * lead * lead * exp(-abs(a - rim) / 0.016) * (0.45 + max(0.0, 1.1 * n1(vec3((d - way * dot(d, way)) / max(a, 1e-3) * 2.6 + uWarp * 1.4)))) + vec3(3.0, 1.6, 1.5) * lead * lead * lead * exp(-pow(a / (0.004 + 0.010 * lead * lead), 2.0)));
+  }
   // Corners where little light comes. What shines by itself keeps its light.
   float corner = texture(tShade, vUv).r, bright = max(c.r, max(c.g, c.b)); c *= mix(corner, 1.0, smoothstep(0.35, 1.4, bright));
   if (uShield > 0.0) c += shieldNow(o, d, depth);

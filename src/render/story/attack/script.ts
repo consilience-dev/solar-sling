@@ -23,16 +23,16 @@ export const WHEN = {
   sweepEnd: 33.9,
   beamEnd: 34.2,
   /** The ship holds together and burns. Something large goes off inside it: in the story, behind the man who runs. */
-  inner: 38.6,
+  inner: 42.6,
   /** Then the ship gives way behind the hangar, and in front of it. */
-  breakAft: 42,
-  breakFore: 43.2,
+  breakAft: 46,
+  breakFore: 47.2,
   /** Fuel sprays out. Then it and its oxygen meet. */
-  plume: 46,
-  blast: 47.5,
+  plume: 50,
+  blast: 51.5,
   /** The last lamps. */
-  dark: 57.6,
-  end: 63.5,
+  dark: 61.6,
+  end: 68,
 } as const;
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -84,7 +84,7 @@ export const warpStretch = (t: number) =>
 // ---- The cut ----
 
 /** The beam's end runs from the first of these to the last. */
-export const CUT = { from: v(1.1, 1.55, 6.4), to: v(0.7, 1.15, -9.5), width: 0.24 } as const;
+export const CUT = { from: v(1.1, 1.55, 6.4), to: v(0.7, 1.15, -9.5), width: 0.4 } as const;
 export const SOURCE = (() => {
   const p = new Vector3();
   clawPose((WHEN.sweep + WHEN.sweepEnd) / 2, p, new Quaternion());
@@ -206,6 +206,22 @@ const coast = (s: number, ease: number) => (s <= 0 ? 0 : (s * s) / (s + ease));
 const q = new Quaternion();
 const shift = new Vector3();
 const back = new Matrix4();
+/**
+ * The air that rushes out pushes the ship over: it slowly starts to roll, and to turn its nose. In radians a second,
+ * once `ease` seconds of pushing have passed.
+ */
+const PUSH = { about: v(0, 0, -1), spin: v(-0.006, 0.007, -0.017), ease: 5 };
+const whole = new Matrix4();
+/** How the ship as a whole has turned. */
+export function shipPose(t: number, out: Matrix4): Matrix4 {
+  const { about, spin, ease } = PUSH;
+  turn.copy(spin).multiplyScalar(coast(t - WHEN.pierce, ease));
+  const angle = turn.length();
+  q.identity();
+  if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);
+  out.makeRotationFromQuaternion(q).setPosition(about);
+  return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
+}
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
   const d = DRIFTS[piece]!;
   const a = coast(t - d.from, 2.2);
@@ -216,7 +232,8 @@ export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
   q.identity();
   if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);
   out.makeRotationFromQuaternion(q).setPosition(shift);
-  return out.multiply(back.makeTranslation(-d.about.x, -d.about.y, -d.about.z));
+  out.multiply(back.makeTranslation(-d.about.x, -d.about.y, -d.about.z));
+  return out.premultiply(shipPose(t, whole));
 }
 
 // ---- The camera ----
@@ -285,20 +302,30 @@ export const TAKES: readonly Take[] = [
   {
     ...{ from: 33.7, name: 'It holds together', shake: 0.3 },
     a: [v(-22, 10, -26), v(0, 0.4, -2), 42],
-    b: [v(-32, 5, -14), v(0, 0.8, 0), 42],
+    b: [v(-28, 7, -20), v(0, 0.6, -1), 42],
   },
   {
-    ...{ from: 41.7, name: 'It breaks apart', shake: 0.6 },
+    ...{ from: 37.3, name: 'The crew', shake: 0.1 },
+    a: [v(-8.2, 2.6, -11.6), v(-1.6, 0.5, -3.6), 40],
+    b: [v(-8.8, 2.9, -8.6), v(-1.4, 0.4, -2), 40],
+  },
+  {
+    ...{ from: 41.9, name: 'It still holds', shake: 0.4 },
+    a: [v(-29, 7, -19), v(0, 0.6, -1), 42],
+    b: [v(-31, 6, -15), v(0, 0.8, 0), 42],
+  },
+  {
+    ...{ from: 45.7, name: 'It breaks apart', shake: 0.6 },
     a: [v(-27, 10, -14), v(-1, 0.6, 1), 42],
     b: [v(-33, 9, -14), v(-1, 0.8, 2), 42],
   },
   {
-    ...{ from: 46.8, name: 'The fuel goes up', shake: 1.2 },
+    ...{ from: 50.8, name: 'The fuel goes up', shake: 1.2 },
     a: [v(-44, 13, -36), v(0, 1, 3), 40],
     b: [v(-58, 15, -46), v(0, 2, 0), 42],
   },
   {
-    ...{ from: 53.1, name: 'What is left', shake: 0.15 },
+    ...{ from: 57.1, name: 'What is left', shake: 0.15 },
     a: [v(-20, 7, -48), v(4, 0, -14), 44],
     b: [v(-24, 9, -56), v(4, 4, -12), 44],
   },
@@ -357,7 +384,7 @@ const LEAP = 0.1;
 /** Where the beam ends now, in the ship's frame. */
 export function beamEnd(t: number, out: Vector3): Vector3 {
   if (t < WHEN.pierce) return out.copy(SHIELD_HIT);
-  cutPoint(cutAt(t), out);
+  cutPoint(cutAt(t), out).applyMatrix4(shipPose(t, whole));
   return out.lerpVectors(SHIELD_HIT, out, clamp01((t - WHEN.pierce) / LEAP));
 }
 

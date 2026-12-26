@@ -3,6 +3,7 @@ import './attack.css';
 import { WebGLRenderer } from 'three';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
+import { render as renderSound, Sound } from './sound';
 
 /** The attack on the home ship, live: a film that can be stopped, wound back and looked at from anywhere. */
 
@@ -28,6 +29,7 @@ $('panel').innerHTML = `
       <button id="play" type="button" aria-label="Pause">Pause</button>
       <input id="seek" type="range" min="0" max="${WHEN.end}" step="0.05" value="0" aria-label="Time" />
       <output id="now">0:00.0</output>
+      <button id="sound" type="button" aria-pressed="false">Turn sound on</button>
     </div>
     <div class="row">
       <span id="take"></span>
@@ -81,7 +83,7 @@ async function start(): Promise<void> {
     stage.draw(t);
     await nextFrame();
   }
-  Object.assign(window, { attack: { stage, renderer, size, WHEN } });
+  Object.assign(window, { attack: { stage, renderer, size, WHEN, renderSound } });
   $('wait').hidden = true;
   $('bar').hidden = false;
   if (query.has('step')) return;
@@ -92,6 +94,16 @@ async function start(): Promise<void> {
     $('play').textContent = on ? 'Pause' : 'Play';
     $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
   };
+  const sound = new Sound();
+  $('sound').addEventListener('click', () => {
+    const on = !sound.isOn;
+    const say = () => {
+      $('sound').textContent = sound.isOn ? 'Sound is on' : 'Turn sound on';
+    };
+    $('sound').setAttribute('aria-pressed', String(on));
+    $('sound').textContent = on ? 'Getting the sound ready…' : 'Turn sound on';
+    void sound.turn(on).then(say);
+  });
   $('play').addEventListener('click', () => play(!playing));
   seek.addEventListener('input', () => {
     time = Number(seek.value);
@@ -177,6 +189,7 @@ async function start(): Promise<void> {
       }
     }
     stage.draw(time, clock);
+    void sound.follow(time, playing && stage.mode.view === 'film' && !document.hidden);
     seek.value = String(time);
     if (now - shown > 100) {
       shown = now;
