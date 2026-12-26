@@ -255,3 +255,15 @@ button:focus-visible {
 body > output {
   display: none;
 }
+/* Beside a chat the page is narrow, and the middle has to stay free to fly in. */
+@media (max-width: 1000px) {
+  .moves,
+  .gauges,
+  .spot {
+    zoom: 0.75;
+  }
+  .said {
+    left: 300px;
+    right: 180px;
+  }
+}
