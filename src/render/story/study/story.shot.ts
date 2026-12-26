@@ -8,6 +8,7 @@ import { enemyShip } from './enemy-ship';
 import { homeShip } from './home-ship';
 import { plating } from './hull';
 import { sparks, wreckage } from './scatter';
+import { warship } from './warship';
 
 /** The stills of the story: the crew, their ship, their boats and what comes for them, each in a moment of the night it ends. */
 
@@ -236,21 +237,21 @@ const away: ShotDef = {
   },
 };
 /** The home ship whole and at rest, from two sides, to judge its shape without fire in the way. */
-const calm = (id: string, from: Vector3): ShotDef => ({
+const calm = (id: string, from: Vector3, ship: () => Object3D = homeShip): ShotDef => ({
   id,
   ...SIZE,
   async setup(s) {
     const scene = new Scene();
-    scene.add(solid(homeShip()));
-    const camera = new PerspectiveCamera(34, 16 / 9, 0.5, 9000);
+    scene.add(solid(ship()));
+    const camera = new PerspectiveCamera(30, 16 / 9, 0.5, 9000);
     camera.position.copy(from);
-    camera.lookAt(0, 0, -1);
+    camera.lookAt(0, 0, -2);
     const sun = v(-0.95, 0.75, 0.12).normalize();
     await develop(s, {
       ...{ scene, camera, middle: v(0, 0, 0), reach: 24, samples: 64, studio: STUDIO },
       lamps: [
-        { kind: 'sun', from: sun, spread: 0.01, color: new Color(4.6, 4.2, 3.7) },
-        sky(0.04, 0.065, 0.14, 4),
+        { kind: 'sun', from: sun, spread: 0.01, color: new Color(5.2, 4.7, 4.1) },
+        sky(0.03, 0.05, 0.1, 3),
       ],
       uniforms: { uSun: { value: sun } },
       back: `uniform vec3 uSun; vec3 back(vec3 o, vec3 d) { vec3 c = farSky(d); vec4 p = planet(o, d, vec3(300.0, -900.0, 500.0), 690.0, uSun); return c * (1.0 - p.a) + p.rgb; }`,
@@ -262,6 +263,10 @@ export default [
   home,
   calm('story-ship-front', v(-34, 9, -36)),
   calm('story-ship-back', v(-32, 16, 38)),
+  ...(['spear', 'hammer', 'blade'] as const).flatMap((f) => [
+    calm(`story-form-${f}`, v(-34, 11, -36), () => warship(f)),
+    calm(`story-form-${f}-back`, v(-32, 16, 38), () => warship(f)),
+  ]),
   enemy,
   away,
 ];

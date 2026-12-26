@@ -1,0 +1,228 @@
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
+import type { Rng } from '@/contracts/core-api';
+
+/**
+ * Hard-edged hulls: flat faces through angular sections, and thick armour laid over them. Each armour slab is its own
+ * solid with cut edges, so that every edge catches the light. Both halves of a ship are the same.
+ */
+
+/** The right half of a section: the deck, the shoulder, the flank and the keel, from the top down. */
+export interface Rib {
+  z: number;
+  /** Half width of the flat top, and its height. */
+  top: number;
+  t: number;
+  /** Half width at the flank, and where the flank starts and ends. */
+  w: number;
+  hi: number;
+  lo: number;
+  /** Half width of the flat keel, and its height. */
+  keel: number;
+  b: number;
+}
+export const rib = (
+  z: number,
+  [top, t]: [number, number],
+  [w, hi, lo]: [number, number, number],
+  [keel, b]: [number, number],
+): Rib => ({ z, top, t, w, hi, lo, keel, b });
+
+/** The strips of a half hull, by name. */
+export const DECK = 0;
+export const SHOULDER = 1;
+export const FLANK = 2;
+export const BILGE = 3;
+export const KEEL = 4;
+const half = (r: Rib): Vector3[] =>
+  (
+    [
+      [0, r.t],
+      [r.top, r.t],
+      [r.w, r.hi],
+      [r.w, r.lo],
+      [r.keel, r.b],
+      [0, r.b],
+    ] as const
+  ).map(([x, y]) => new Vector3(x, y, r.z));
+
+/** How bright a face is painted, or its own colour. */
+export type Tone = number | readonly [number, number, number];
+
+/** Collects flat faces, each with its own tone, and gives them to both sides of the ship. */
+export class Faces {
+  private readonly p: number[] = [];
+  private readonly c: number[] = [];
+  constructor(private readonly mirrored = true) {}
+  tri(a: Vector3, b: Vector3, c: Vector3, tone: Tone = 1): void {
+    for (const v of [a, b, c]) this.p.push(v.x, v.y, v.z);
+    if (this.mirrored) for (const v of [a, c, b]) this.p.push(-v.x, v.y, v.z);
+    for (let i = 0; i < (this.mirrored ? 18 : 9); i++)
+      this.c.push(typeof tone === 'number' ? tone : tone[i % 3]!);
+  }
+  /** A flat polygon that faces along `way`. */
+  fan(q: readonly Vector3[], way: Vector3, tone: Tone = 1): void {
+    const n = new Vector3();
+    for (let i = 1; i + 1 < q.length; i++)
+      n.add(
+        q[i]!.clone()
+          .sub(q[0]!)
+          .cross(q[i + 1]!.clone().sub(q[0]!)),
+      );
+    const out = n.dot(way) >= 0;
+    for (let i = 1; i + 1 < q.length; i++)
+      if (out) this.tri(q[0]!, q[i]!, q[i + 1]!, tone);
+      else this.tri(q[0]!, q[i + 1]!, q[i]!, tone);
+  }
+  /** A slab on a flat convex outline, `thick` along `way`, its upper edges cut by `bevel`. */
+  slab(q: readonly Vector3[], way: Vector3, thick: number, bevel: number, tone: Tone = 1): void {
+    const n = way.clone().normalize();
+    const mid = q.reduce((s, v) => s.add(v), new Vector3()).divideScalar(q.length);
+    const m = q.length;
+    const inward = q.map((v, i) => {
+      const e = q[(i + 1) % m]!.clone().sub(v);
+      const w = n.clone().cross(e).normalize();
+      return w.dot(mid.clone().sub(v)) < 0 ? w.negate() : w;
+    });
+    const shoulder = q.map((v) => v.clone().addScaledVector(n, thick - bevel));
+    const lid = q.map((v, i) => {
+      const [a, b] = [inward[(i + m - 1) % m]!, inward[i]!];
+      return v
+        .clone()
+        .addScaledVector(n, thick)
+        .addScaledVector(a.clone().add(b), bevel / Math.max(0.3, 1 + a.dot(b)));
+    });
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % m;
+      const out = inward[i]!.clone().negate();
+      this.fan([q[i]!, q[j]!, shoulder[j]!, shoulder[i]!], out, tone);
+      this.fan([shoulder[i]!, shoulder[j]!, lid[j]!, lid[i]!], out.add(n), tone);
+    }
+    this.fan(lid, n, tone);
+  }
+  done(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new Float32BufferAttribute(this.c, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+}
+
+/** The bare hull through its ribs, closed at both ends. */
+export function hull(ribs: readonly Rib[], to = new Faces()): Faces {
+  for (let j = 0; j + 1 < ribs.length; j++) {
+    const [a, b] = [half(ribs[j]!), half(ribs[j + 1]!)];
+    for (let k = 0; k < 5; k++) to.fan([a[k]!, a[k + 1]!, b[k + 1]!, b[k]!], facing(a, b, k));
+  }
+  to.fan(half(ribs[0]!), new Vector3(0, 0, -1));
+  to.fan(half(ribs.at(-1)!), new Vector3(0, 0, 1));
+  return to;
+}
+function facing(a: Vector3[], b: Vector3[], k: number): Vector3 {
+  const n = b[k + 1]!.clone()
+    .sub(a[k]!)
+    .cross(b[k]!.clone().sub(a[k + 1]!));
+  const mid = a[k]!.clone()
+    .add(b[k + 1]!)
+    .multiplyScalar(0.5);
+  const core = new Vector3(0, (a[0]!.y + a[5]!.y) / 2, mid.z);
+  return n.dot(mid.sub(core)) < 0 ? n.negate().normalize() : n.normalize();
+}
+
+export interface Cover {
+  /** Which ribs it runs between, and which strips it covers. */
+  from: number;
+  to: number;
+  strips: readonly number[];
+  /** About how long one slab is, and how wide the gap between two. */
+  long: number;
+  gap: number;
+  thick: readonly [number, number];
+  bevel: number;
+  /** The share of places left open, where the machinery below shows. */
+  open?: number;
+  /** How far a cut between two slabs leans, in the hull's units. */
+  lean?: number;
+  /** The share of slabs in the second colour, and that colour. */
+  accent?: readonly [number, number, number, number];
+  /** The share of slabs that are split along the hull. */
+  split?: number;
+}
+/** Armour over a hull: long slabs with leaning cuts between them, some with a corner taken off. */
+export function armour(ribs: readonly Rib[], c: Cover, rng: Rng, to: Faces): void {
+  for (let j = c.from; j < c.to; j++) {
+    const [a, b] = [half(ribs[j]!), half(ribs[j + 1]!)];
+    for (const k of c.strips) {
+      const n = facing(a, b, k);
+      const [p, q, r, s] = [a[k]!, a[k + 1]!, b[k]!, b[k + 1]!];
+      const run = (p.distanceTo(r) + q.distanceTo(s)) / 2;
+      const wide = (p.distanceTo(q) + r.distanceTo(s)) / 2;
+      if (wide < c.gap * 4) continue;
+      const at = (u: number, v: number) =>
+        p.clone().lerp(r, u).lerp(q.clone().lerp(s, u), v).addScaledVector(n, -0.01);
+      const many = Math.max(1, Math.round(run / c.long));
+      // Where the cuts are, and how they lean. The ends stand upright, so that the next stretch joins.
+      const cuts = Array.from({ length: many + 1 }, (_, i) => {
+        const inner = i > 0 && i < many;
+        const lean = inner ? (((c.lean ?? 0.4) * (rng.float() < 0.75 ? 1 : -1)) / run) * 1 : 0;
+        return { u: i / many + (inner ? rng.range(-0.16, 0.16) / many : 0), lean };
+      });
+      const gu = c.gap / run / 2;
+      const gv = c.gap / wide / 2;
+      for (let i = 0; i < many; i++) {
+        const [l, m] = [cuts[i]!, cuts[i + 1]!];
+        const splits = rng.float() < (c.split ?? 0.4) && wide > c.gap * 12;
+        const mid = rng.range(0.34, 0.66);
+        for (const [v0, v1] of splits
+          ? [[0, mid] as const, [mid, 1] as const]
+          : [[0, 1] as const]) {
+          const roll = rng.float();
+          const high = rng.range(...c.thick);
+          const plain = roll > 0.9 ? 0.42 : rng.range(0.8, 1.05);
+          const [share, ...second] = c.accent ?? [0, 1, 1, 1];
+          const tone: Tone = roll < share ? second : plain;
+          const cutOff = rng.float();
+          if (rng.float() < (c.open ?? 0)) continue;
+          const [x0, x1] = [v0 + gv, v1 - gv];
+          const left = (v: number) => l.u + gu + l.lean * (v - 0.5) * 2;
+          const right = (v: number) => m.u - gu + m.lean * (v - 0.5) * 2;
+          const spot: [number, number][] = [
+            [left(x0), x0],
+            [right(x0), x0],
+            [right(x1), x1],
+            [left(x1), x1],
+          ];
+          // One corner is taken off.
+          if (cutOff < 0.45) {
+            const bite = Math.min(0.42, (0.35 * wide) / run / (right(x1) - left(x1)));
+            const deep = 0.38 * (x1 - x0);
+            const u1 = right(x1);
+            const u0 = left(x1);
+            if (cutOff < 0.24)
+              spot.splice(2, 1, [right(x1 - deep), x1 - deep], [u1 - bite * (u1 - u0), x1]);
+            else spot.splice(3, 1, [u0 + bite * (u1 - u0), x1], [left(x1 - deep), x1 - deep]);
+          }
+          to.slab(
+            spot.map(([u, v]) => at(u, v)),
+            n,
+            high,
+            Math.min(c.bevel, high * 0.8),
+            tone,
+          );
+        }
+      }
+    }
+  }
+}
+
+/** A flat blade from an outline (x and z), `thick` high round y = 0, its edges cut on both faces. */
+export function blade(
+  line: readonly [number, number][],
+  thick: number,
+  bevel: number,
+  to: Faces,
+): void {
+  const q = line.map(([x, z]) => new Vector3(x, 0, z));
+  to.slab(q, new Vector3(0, 1, 0), thick / 2, bevel);
+  to.slab(q, new Vector3(0, -1, 0), thick / 2, bevel);
+}

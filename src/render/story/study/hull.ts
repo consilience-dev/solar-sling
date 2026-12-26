@@ -39,7 +39,11 @@ export interface Paint {
   neat?: number;
   /** Plates follow the hull round its curves, by its `uv`, in place of being cut along the three axes. */
   wrapped?: boolean;
-  /** A rounded opening through both sides, with a lit edge: its middle (z, y), half its length and height. */
+  /** 0 to 1: how strongly the seams between plates show. */
+  seam?: number;
+  /** The size that windows are measured by, if it is not that of the plates. */
+  pane?: number;
+  /** An opening with cut corners through both sides, with a lit edge: its middle (z, y), half its length and height. */
   door?: [number, number, number, number];
   /** A band of dark glass with lights behind it: its height, half its thickness, and how far back it reaches. */
   visor?: [number, number, number];
@@ -64,6 +68,8 @@ export function plating(p: Paint): MeshStandardMaterial {
       uStripe: { value: new Vector3(...(p.stripe ?? [0, 0, 0])) },
       uTorn: { value: torn },
       uNeat: { value: p.neat ?? 0 },
+      uSeam: { value: p.seam ?? 1 },
+      uPane: { value: p.pane ?? p.cell },
       uDoor: { value: new Vector4(...(p.door ?? [0, 0, 0, 0])) },
       uVisor: { value: new Vector3(...(p.visor ?? [0, 0, 0])) },
     });
@@ -101,7 +107,7 @@ export function plating(p: Paint): MeshStandardMaterial {
             gU = normalize((px * ay.y - py * ax.y) * sign(turn) + 1e-9); gV = normalize((py * ax.x - px * ay.x) * sign(turn) + 1e-9); }
         #endif
         float gDoor = 9.0;
-        if (uDoor.z > 0.0 && fa.x > 0.5) { vec2 q = abs(vShip.zy - uDoor.xy) - uDoor.zw + 0.45; gDoor = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.45; }
+        if (uDoor.z > 0.0 && fa.x > 0.5) { vec2 q = abs(vShip.zy - uDoor.xy) - uDoor.zw; gDoor = max(max(q.x, q.y), 0.7071 * (q.x + q.y + 0.4)); }
         if (gDoor < 0.0) discard;
         float gVisor = uVisor.y > 0.0 && vShip.z < uVisor.z ? smoothstep(gPix, -gPix, abs(vShip.y - uVisor.x) - uVisor.y) : 0.0;
         vec4 big = plates(at, vec2(uCell * 2.6, uCell));
@@ -121,7 +127,7 @@ export function plating(p: Paint): MeshStandardMaterial {
         diffuseColor.rgb *= mix(1.0, 0.35 + 1.05 * dirt, uWear);
         float chip = smoothstep(uCell * 0.10, 0.0, eBig) * smoothstep(0.55, 0.72, grime) * uWear;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42), 0.55 * chip);
-        diffuseColor.rgb *= 1.0 - 0.78 * line;
+        diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;
         diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, smoothstep(0.17 + gPix, 0.17, gDoor));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), gVisor);
         float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
@@ -139,14 +145,14 @@ export function plating(p: Paint): MeshStandardMaterial {
           float r1 = uCell * 0.05, r2 = uCell * 0.022;
           vec2 tilt = normalize(big.xy + 1e-6) * smoothstep(r1, 0.0, eBig) * 0.7 * smoothstep(r1 * 3.0, r1, gPix);
           if (hasFine) tilt += normalize(fine.xy + 1e-6) * smoothstep(r2, 0.0, eFine) * 0.5 * smoothstep(r2 * 3.0, r2, gPix);
-          normal = normalize(normal + normalMatrix * (gU * tilt.x + gV * tilt.y)); }`,
+          normal = normalize(normal + uSeam * (normalMatrix * (gU * tilt.x + gV * tilt.y))); }`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `if (uWindows > 0.0 && fa.x + 0.5 * fa.y > 0.5) {
           // Rows of windows, deck over deck, in bands that some plates have.
-          vec2 cell = uCell * vec2(0.085, 0.17); vec2 g = at / cell; vec2 id = floor(g), f = fract(g);
-          float deck = step(0.62, ph(vec2(id.y, 4.0))); float band = step(1.0 - uWindows, ph(vec2(floor(at.x / (uCell * 1.9)), id.y * 3.0)));
+          vec2 cell = uPane * vec2(0.085, 0.17); vec2 g = at / cell; vec2 id = floor(g), f = fract(g);
+          float deck = step(0.62, ph(vec2(id.y, 4.0))); float band = step(1.0 - uWindows, ph(vec2(floor(at.x / (uPane * 1.9)), id.y * 3.0)));
           float on = step(0.35, ph(id + 0.5)); vec2 e = 0.5 - abs(f - 0.5);
           float soft = gPix / cell.x; float pane = smoothstep(0.24 - soft, 0.24 + soft, e.x) * smoothstep(0.34 - soft * 0.5, 0.34 + soft * 0.5, e.y);
           totalEmissiveRadiance += uGlow * deck * band * on * pane * (0.35 + 1.1 * ph(id + 7.0)) * (1.0 - soot);
