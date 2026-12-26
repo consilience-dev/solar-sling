@@ -2,7 +2,7 @@ import { derive, makeRng } from '@/core/prng';
 import { WHEN } from '@/render/story/attack/script';
 
 /**
- * The sound of the attack, made from nothing but tones and noise. Space carries no sound, so all but the warp is heard
+ * The sound of the attack, made from nothing but tones and noise. Space carries no sound, so it is heard
  * as it would be inside the Titan: low and dull, through the hull. The whole scene is worked out once, so that it can
  * start from any moment.
  */
@@ -12,16 +12,61 @@ const TUNING = {
   gain: 0.86,
   /** How hard it is driven: low tones then have overtones, which small speakers can play. */
   drive: 2.2,
-  warp: 0.85,
   beam: 0.19,
   hit: 0.6,
   blast: 1.25,
   hum: 0.035,
+  /** The shield's glass: how many shards ring, and for how long they go on breaking, in seconds. */
+  shards: 12,
+  crack: 0.3,
+  /** The hum over the wreck: how loud, and how long after the last blast it comes in, in seconds. */
+  wreck: 0.8,
+  hush: 3,
+  /** What gets through of the last blast, in hertz: as if it went off under water. */
+  under: 240,
   /** What the hull lets through, in hertz. */
   hull: 950,
   /** How long the ship's halls ring, in seconds. */
   ring: 3.2,
 };
+
+/** The halls going one after another as the beam runs: when, and how hard. */
+const HALLS = [
+  [29.9, 0.54],
+  [30.25, 0.5],
+  [30.62, 0.44],
+  [30.87, 0.64],
+  [31.18, 0.43],
+  [31.55, 0.6],
+  [31.83, 0.3],
+  [32.07, 0.4],
+  [32.35, 0.46],
+  [32.6, 0.57],
+  [32.98, 0.6],
+  [33.44, 0.41],
+  [33.79, 0.36],
+] as const;
+/** The hull's long falling groans: when, how loud, and how high in hertz. The last of them are over the wreck. */
+const GROANS = [
+  [34.9, 0.41, 78.1],
+  [36.41, 0.41, 67.1],
+  [37.62, 0.3, 54.6],
+  [39.53, 0.3, 83.7],
+  [40.87, 0.27, 74.7],
+  [42.59, 0.46, 70.9],
+  [44.4, 0.29, 84.1],
+  [46.2, 0.9, 78.6],
+  [47.1, 0.7, 57.6],
+  [47.4, 0.9, 61.8],
+  [48.3, 0.7, 80.7],
+  [54.9, 0.34, 78.1],
+  [56.5, 0.36, 67.1],
+  [57.8, 0.32, 54.6],
+  [59.7, 0.32, 83.7],
+  [61.1, 0.3, 70.9],
+  [62.9, 0.28, 61.8],
+  [64.4, 0.22, 54.6],
+] as const;
 
 type Ramp = readonly (readonly [number, number])[];
 
@@ -137,115 +182,10 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
       ),
     );
 
-  // Out of warp: the sky is drawn in, everything holds its breath, then it is there.
-  const w = TUNING.warp;
+  // The warp has no sound yet: a recorded one goes here.
   const open = c.createGain();
   open.connect(out);
   open.connect(hall);
-  hiss(
-    open,
-    WHEN.warp,
-    'bandpass',
-    [
-      [-1.6, 180],
-      [-0.08, 2600],
-    ],
-    scaled(
-      [
-        [-1.6, 0.001],
-        [-0.1, 0.42],
-        [-0.02, 0.001],
-      ],
-      w,
-    ),
-    2.2,
-  );
-  tone(
-    open,
-    WHEN.warp,
-    'sawtooth',
-    [
-      [-1.6, 38],
-      [-0.06, 190],
-    ],
-    scaled(
-      [
-        [-1.6, 0.001],
-        [-0.1, 0.09],
-        [-0.02, 0.001],
-      ],
-      w,
-    ),
-  );
-  tone(
-    open,
-    WHEN.warp,
-    'sine',
-    [
-      [0, 170],
-      [0.18, 52],
-      [2.6, 27],
-    ],
-    scaled(
-      [
-        [0, 0.6],
-        [0.3, 0.45],
-        [2.6, 0.001],
-      ],
-      w,
-    ),
-  );
-  tone(
-    open,
-    WHEN.warp,
-    'triangle',
-    [
-      [0, 900],
-      [0.35, 90],
-    ],
-    scaled(
-      [
-        [0, 0.4],
-        [0.4, 0.001],
-      ],
-      w,
-    ),
-  );
-  hiss(
-    open,
-    WHEN.warp,
-    'lowpass',
-    [
-      [0, 7000],
-      [0.5, 900],
-      [3.4, 120],
-    ],
-    scaled(
-      [
-        [0, 1.5],
-        [0.12, 0.8],
-        [3.4, 0.001],
-      ],
-      w,
-    ),
-  );
-  hiss(
-    open,
-    WHEN.warp,
-    'bandpass',
-    [
-      [0.05, 3200],
-      [1.7, 420],
-    ],
-    scaled(
-      [
-        [0.05, 0.6],
-        [1.8, 0.001],
-      ],
-      w,
-    ),
-    3,
-  );
 
   // The heart gathers fire, then the beam, felt more than heard.
   const shots = [
@@ -344,10 +284,10 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
         ],
       );
   }
-  // It breaks like glass, far off.
-  for (let i = 0; i < 26; i++) {
+  // It cracks like glass, far off, and only in the first moment.
+  for (let i = 0; i < TUNING.shards; i++) {
     const f = rng.range(900, 3600);
-    const at = WHEN.shieldFails + rng.float() ** 1.4 * (WHEN.shieldGone - WHEN.shieldFails);
+    const at = WHEN.shieldFails + rng.float() ** 1.4 * TUNING.crack;
     tone(
       open,
       at,
@@ -358,7 +298,7 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
       ],
       [
         [0, rng.range(0.006, 0.022)],
-        [rng.range(0.1, 0.5), 0.0004],
+        [rng.range(0.08, 0.3), 0.0004],
       ],
     );
   }
@@ -400,8 +340,7 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
       ),
     );
   };
-  const groan = (at: number, k: number) => {
-    const f = rng.range(52, 88);
+  const groan = (at: number, k: number, f: number) => {
     const loud = scaled(
       [
         [0, 0.001],
@@ -426,8 +365,8 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
   thud(WHEN.beam, 0.6);
   thud(WHEN.pierce, 1.2);
   // Room after room, and the air that rushes out.
-  for (let t = WHEN.sweep; t < WHEN.sweepEnd; t += rng.range(0.22, 0.5))
-    thud(t, rng.range(0.3, 0.65));
+  for (const [at, k] of HALLS) thud(at, k);
+  for (const [at, k, f] of GROANS) groan(at, k, f);
   const rush = WHEN.breakAft - WHEN.pierce;
   hiss(
     hull,
@@ -448,23 +387,15 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
     ),
     0.6,
   );
-  for (let t = WHEN.sweepEnd + 1; t < WHEN.breakAft; t += rng.range(1.1, 2.4)) {
-    if (rng.float() < 0.5) thud(t, rng.range(0.15, 0.4));
-    else groan(t, rng.range(0.25, 0.5));
-  }
   thud(WHEN.inner, 1.5, 0.85);
-  for (const at of [WHEN.breakAft, WHEN.breakFore]) {
-    thud(at, 1.1, 0.8);
-    groan(at + 0.2, 0.9);
-    groan(at + 1.1, 0.7);
-  }
+  for (const at of [WHEN.breakAft, WHEN.breakFore]) thud(at, 1.1, 0.8);
   hiss(
     hull,
     WHEN.plume,
     'bandpass',
     [
-      [0, 500],
-      [1.4, 1500],
+      [0, 160],
+      [1.4, 420],
     ],
     [
       [0, 0.01],
@@ -473,44 +404,83 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
     ],
   );
 
-  // The last blast, and then nothing: there is no ship left to hear it through.
-  const b = TUNING.blast;
-  tone(
-    open,
-    WHEN.blast,
-    'sine',
-    [
-      [0, 110],
-      [0.25, 40],
-      [4.5, 21],
-    ],
-    scaled(
+  // The last blast, as if under water: a push, not a crack, then the gas falling back in on itself and swelling again.
+  const under = c.createBiquadFilter();
+  under.type = 'lowpass';
+  under.frequency.value = TUNING.under;
+  const deeper = c.createBiquadFilter();
+  deeper.type = 'lowpass';
+  deeper.frequency.value = TUNING.under * 1.6;
+  under.connect(deeper);
+  deeper.connect(out);
+  deeper.connect(hall);
+  for (const [after, k] of [
+    [0, 1],
+    [0.85, 0.5],
+    [1.55, 0.28],
+  ] as const) {
+    const [at, b] = [WHEN.blast + after, TUNING.blast * k];
+    tone(
+      under,
+      at,
+      'sine',
       [
-        [0, 1],
-        [0.5, 0.9],
-        [4.8, 0.001],
+        [0, 96],
+        [0.3, 62],
+        [2.6, 34],
       ],
-      b,
-    ),
-  );
-  hiss(
-    open,
-    WHEN.blast,
-    'lowpass',
-    [
-      [0, 9000],
-      [0.7, 1300],
-      [5, 60],
-    ],
-    scaled(
+      scaled(
+        [
+          [0, 0.001],
+          [0.05, 1],
+          [0.5, 0.7],
+          [2.8, 0.001],
+        ],
+        b,
+      ),
+    );
+    hiss(
+      under,
+      at,
+      'lowpass',
       [
-        [0, 0.9],
-        [0.4, 1.0],
-        [5.2, 0.001],
+        [0, 90],
+        [0.12, 380],
+        [3.4, 50],
       ],
-      b,
-    ),
-  );
+      scaled(
+        [
+          [0, 0.001],
+          [0.07, 2.4],
+          [0.7, 1.3],
+          [4, 0.001],
+        ],
+        b,
+      ),
+    );
+  }
+
+  // Over the wreck and the people in it: the hum of before, a little lower, under the last of the groans.
+  const [calm, left] = [WHEN.blast + TUNING.hush, WHEN.end - WHEN.blast - TUNING.hush];
+  for (const f of [41, 61.7, 82.4])
+    tone(
+      out,
+      calm,
+      'sine',
+      [
+        [0, f],
+        [left, f * 0.94],
+      ],
+      scaled(
+        [
+          [0, 0.001],
+          [2.5, 1],
+          [left - 2, 1],
+          [left, 0.001],
+        ],
+        TUNING.hum * TUNING.wreck,
+      ),
+    );
   return c.startRendering();
 }
 
