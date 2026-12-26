@@ -7,6 +7,15 @@ export const TUNING = {
   low: [145.2, 147],
   /** The rims of the lids on the drawn face: so many rings of points, faded over so many, keep so much of the colour. */
   rim: [2, 2.5, [0.34, 0.24, 0.22]],
+  /** The upper edge lies in the dark of the lashes: what is left of its light. */
+  dark: 0.22,
+  /** The hollows of her nose: the middle of one, how far it reaches to every side (cm), and the light that is left in it. */
+  hollow: {
+    at: [0.86, 158.6, 13.86],
+    size: [0.33, 0.22, 0.62],
+    edge: [1.2, 0.75],
+    keep: [0.03, 0.02, 0.02],
+  },
   /** Where her skin has no shine, near the hair: from which height and how far to the side (cm), and how rough it is there. */
   dull: { from: { top: [165.8, 167.3], side: [4.8, 6] }, rough: 0.85, shine: 0.25 },
   /** Between nose and lip the scanned skin is squeezed, and its pores turn into wrinkles: how wide, from where to where in height, how much of it goes (cm). */
@@ -77,13 +86,18 @@ export function lidMark(head) {
 export function portrait(human, { T }, picture, { p, fld, mark }) {
   const mat = human.headPart.mesh.material;
   const own = mat.colorNode;
+  const { at, size, edge: rim } = TUNING.hollow;
+  const inside = T.vec3(T.abs(p.x), p.y, p.z).sub(T.vec3(...at));
+  const hollow = T.smoothstep(...rim, inside.div(T.vec3(...size)).length());
   mat.colorNode = T.Fn(() => {
     const drawn = T.texture(picture, T.uv().mul(2)).rgb;
-    const skin = T.mix(drawn, T.vec3(...TUNING.wet), fld.w).toVar();
+    const wet = T.vec3(...TUNING.wet).mul(T.mix(1, TUNING.dark, T.smoothstep(0, 0.4, mark)));
+    const skin = T.mix(drawn, wet, fld.w).toVar();
     const ring = T.abs(mark).oneMinus().mul(TUNING.lids.rings);
     const [near, wide, keep] = TUNING.rim;
     const edge = T.smoothstep(near + wide, near, ring);
     skin.mulAssign(T.mix(T.vec3(1), T.vec3(...keep), edge));
+    skin.mulAssign(T.mix(T.vec3(1), T.vec3(...TUNING.hollow.keep), hollow));
     return T.vec4(T.mix(own.rgb, skin, T.smoothstep(...TUNING.low, p.y)), 1);
   })();
   // The scanned man's shine is that of a bald head: at her hairline and temples it glitters.
@@ -93,7 +107,9 @@ export function portrait(human, { T }, picture, { p, fld, mark }) {
     T.smoothstep(...from.side, T.abs(p.x)),
   ).toVar();
   mat.roughnessNode = T.mix(T.float(mat.roughnessNode), T.float(rough), dull);
-  mat.hl.spec = T.float(mat.hl.spec).mul(T.mix(1, shine, dull));
+  mat.hl.spec = T.float(mat.hl.spec)
+    .mul(T.mix(1, shine, dull))
+    .mul(hollow.oneMinus());
   mat.hl.extra = mat.hl.extra.mul(TUNING.glow);
   const { wide: broad, low, high, much } = TUNING.calm;
   const calm = T.smoothstep(...broad, T.abs(p.x))

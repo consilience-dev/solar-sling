@@ -59,7 +59,7 @@ const LOOK = {
   },
   scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -1 },
   asym: 0.6,
-  eyes: { color: '#38211a', inner: '#57382a', pupil: 0.38, ring: 1, red: 0.2 },
+  eyes: { color: '#3a2519', inner: '#4d3323', pupil: 0.27, ring: 1, red: 0.2 },
   hair: { style: 'bald', color: '#120c0a', brows: 1, lashes: 1.5 },
   skin: {
     tone: 3.1,
@@ -130,12 +130,16 @@ const LOOK = {
   },
   /** What Human Lab's sliders don't reach: bones by their own names. */
   bones: { scale_neck_length: 0.39 },
-  gaze: { lids: 0.04, size: 0.43 },
+  gaze: { lids: 0.04, size: 0.39 },
+  /** Her eyeballs: the middle of the left one, and its radius (cm). Human Lab would guess them from the lids, and her long inner corners mislead it. */
+  balls: { at: [2.89, 162.64, 10.69], size: 1.386 },
   /** The light in her eyes: where from, its size (radians), and how much of the room they mirror. */
   glint: { from: [0.12, 0.42, 0.9], size: 0.16, bright: 0.75, mirror: 0.3 },
+  /** What the pink corners by her nose keep of their colour. */
+  corner: [0.42, 0.34, 0.34],
   /** The whites of her eyes, as light. */
   white: [0.36, 0.31, 0.29],
-  locks: { colour: ['#2a1c17', '#4c3a32'], bright: [1.35, 1.6] },
+  locks: { colour: ['#2b1b15', '#51392d'], bright: [1.35, 1.6] },
 };
 
 /** Only the strands round her face hang free. */
@@ -184,6 +188,15 @@ export async function her(
   const lab = await HumanLab.create({ canvas, base, world: false, webgl });
   const { human, stage } = lab;
   const brow = brows(human, tools, strands, TUNING.brows);
+  for (const e of human.eyes) {
+    const [x, y, z] = LOOK.balls.at;
+    e.fit = () => {
+      e.c.set(e.side * x, y, z);
+      e.R = LOOK.balls.size;
+      return e;
+    };
+    e.fit();
+  }
   const gaze = eyes(human, tools);
   // His skin's code, with her own picture in place of his.
   class Pictures extends THREE.TextureLoader {
@@ -206,6 +219,10 @@ export async function her(
   const { value: folds } = human.u.wrinkle;
   const deep = folds.set.bind(folds);
   folds.set = (...v) => deep(...v.map((q) => q * TUNING.folds));
+  for (const { car } of human.wet) {
+    const pink = car.material.colorNode;
+    car.material.colorNode = T.vec4(pink.rgb.mul(T.vec3(...LOOK.corner)), 1);
+  }
   gaze(LOOK.gaze);
   glint(human, tools);
   human.eu.scl.value.set(...LOOK.white);

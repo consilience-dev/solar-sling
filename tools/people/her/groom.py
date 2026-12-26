@@ -32,11 +32,13 @@ TUNING = dict(
     gather=0.8,  # how far a lock closes round its leader
     frizz=0.012,
     stray=0.012,
+    wisps=dict(n=1700, away=(0.2, 1.2), curl=(0.1, 0.35), every=(5.0, 9.0), tint=(0.8, 2.2)),  # short hairs that got away: how far, how curly, how light
     # The same, along the drawn hair: how closely locks stand, how deep they lie, waves of their own, what light and dark do.
     flow=dict(
         middle=(-0.4, 2.2),
-        fore=0.55,  # how much further the first hairs over the forehead stand off (cm)
-        front=(0.9, -1.0, 6.0),  # how much lighter it is round the face, and from where to where (z)
+        fore=0.9,  # how much further the first hairs over the forehead stand off (cm)
+        calm=0.75,  # and how much less in the middle
+        front=(1.7, -1.0, 6.0),  # how much lighter it is round the face, and from where to where (z)
         shade=(0.6, 0.8),  # how much of the shade between hairs counts, and how light it all is
         beside=[
             ("A", (0.25, 0.1, -0.45), 0.6, 0.07),
@@ -47,13 +49,13 @@ TUNING = dict(
         under=0.42,  # the light that is left to the hair below the locks on top
         below=0.72,  # and how high it stands, against the drawn outline
         ropes=dict(
-            **dict(gap=(0.8, 1.9), hairs=80, wide=(0.28, 0.66), flat=0.42, lift=0.1, turn=1.4, late=0.09),
-            **dict(layer=(0.74, 0.98), every=(6.0, 9.5), wave=0.95, tint=(0.7, 2.6), edge=0.2, drawn=0.8),
+            **dict(gap=(0.8, 1.9), hairs=80, wide=(0.28, 0.66), flat=0.42, lift=0.1, turn=1.4, late=0.09, bare=1.3),
+            **dict(layer=(0.68, 0.9), every=(6.0, 9.5), wave=0.95, tint=(0.7, 2.6), edge=0.2, drawn=0.8),
         ),
         round=(1.5, 1.1),  # the light in the middle of a lock, and how much of it its edges lose
         loose=dict(parts=4, apart=1.7, thin=0.45, tint=0.7),
         **dict(lock=0.95, low=0.2, out=0.6, wave=0.32, steps=68, long=32.0, relief=0.8, sink=0.2, gather=0.92, tint=(0.6, 1.7), light=3.6),
-        bun=dict(strands=14000, long=9.0, deep=0.35, relief=0.1, under=0.22),
+        bun=dict(strands=14000, long=9.0, deep=0.35, relief=0.1, under=0.22, bright=1.7),
     ),
     tint=(0.5, 1.25),  # the light one lock keeps against the next
 )
@@ -275,7 +277,8 @@ def followed(head, flow, guides=None):
     s, done, gone = head.onto(p0), np.zeros(n, bool), np.zeros(n)
     h = np.zeros(n)
     fore = ramp(3, 7, p0[:, 2]) * ramp(164.5, 166.5, p0[:, 1])
-    up = F["fore"] * fore
+    # Less in the middle, where one sees the hairs from their ends.
+    up = F["fore"] * fore * (1 - F["calm"] * np.exp(-(((p0[:, 0] - F["middle"][0]) / 1.6) ** 2)))
     way = flow.at("D", s)
     path = [p0 - 0.08 * head.normal(p0)]
     ds = 0.5
@@ -329,6 +332,8 @@ def ropes(head, flow):
     q = his.roots(head, 6000)
     d = his.inside(q)
     q = q[(flow.inbun(q) > 0.75) & ((flow.at("allow", q) > 0.5) | ((q[:, 2] > 3) & (q[:, 1] > 163))) & (d > 0.15)]
+    # None in the middle over the forehead: they would stand up there like a tuft.
+    q = q[(np.abs(q[:, 0] - F["middle"][0]) > K["bare"]) | (q[:, 2] < 1)]
     # Closer together along the face than on top.
     d = his.inside(q)
     taken, at = np.zeros(len(q), bool), []
@@ -400,7 +405,7 @@ def coiled(flow):
     t = np.linspace(-1, 1, k)
     r = deep[:, None] * (1 + B["relief"] * lu.clip(-1, 1)) - B["under"] * np.abs(t)[None] ** 3
     p = m["bc"] + (p - m["bc"]) * r[..., None]
-    return dict(points=p, sd=np.full(n, 3.0), stray=R.random(n) < 0.03, tint=R.uniform(*TUNING["flow"]["tint"], n)[:, None] * np.exp(TUNING["flow"]["light"] * lu))
+    return dict(points=p, sd=np.full(n, 3.0), stray=R.random(n) < 0.03, tint=B["bright"] * R.uniform(*TUNING["flow"]["tint"], n)[:, None] * np.exp(TUNING["flow"]["light"] * lu))
 
 
 def traced(head, line, n, wide):
@@ -491,17 +496,24 @@ def hanging(head, at, long, off, out, n, wide, ph, curl=(9.0, 0.6), back=0.12):
 
 def wisps(head, g):
     """Short hairs that got away: at the hairline, over the crown and at the nape."""
-    k, n = TUNING["points"], 900
+    W = TUNING["wisps"]
+    k, n = TUNING["points"], W["n"]
     i = R.choice(len(g["points"]), n, replace=False, p=(w := np.exp(-g["sd"] / 2.5) + 0.12) / w.sum())
     p = g["points"][i].copy()
     m = R.integers(8, 15, n)
     cut = np.stack([np.stack([np.interp(np.linspace(0, e, k), np.arange(k), pp[:, c]) for c in range(3)], -1) for e, pp in zip(m, p)])
     t = np.linspace(0, 1, k)[None, :, None]
     nn = head.normal(cut[:, 0])[:, None]
-    away = R.uniform(0.2, 1.5, n)[:, None, None]
+    away = R.uniform(*W["away"], n)[:, None, None]
     lean = R.normal(0, 0.7, (n, 1, 3))
     cut = cut + (nn * away + lean) * t**2 + np.array([0, -1.0, 0]) * t**3 * R.uniform(0, 1.5, n)[:, None, None]
-    return dict(points=cut, sd=np.full(n, 0.9), stray=np.ones(n, bool), tint=np.ones(n))
+    # They curl.
+    long = np.linalg.norm(np.diff(cut, axis=1), axis=-1).sum(1)
+    a = 2 * np.pi * t[..., 0] * (long / R.uniform(*W["every"], n))[:, None] + R.uniform(0, 6.28, n)[:, None]
+    side = unit(np.cross(nn, unit(np.gradient(cut, axis=1))))
+    curl = (R.uniform(*W["curl"], n)[:, None] * t[..., 0])[..., None]
+    cut = cut + curl * (np.sin(a)[..., None] * side + np.cos(a)[..., None] * nn)
+    return dict(points=cut, sd=np.full(n, 0.9), stray=np.ones(n, bool), tint=R.uniform(*W["tint"], n))
 
 
 def frizz(p):
