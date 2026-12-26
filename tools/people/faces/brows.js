@@ -54,7 +54,7 @@ export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1 } = {}) {
   return { along, across, full };
 }
 
-/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy }) to grow them again. */
+/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy, up, wide }) to grow them again. */
 export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
   const { faceHair, head, stage, bones, hu } = human;
   const { d } = head;
@@ -82,7 +82,7 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
       } = inBrow(p[0], p[1], {
         thick: (look.thick ?? 1) * side.thick,
         arch: (look.arch ?? 0) + side.arch,
-        up: side.up,
+        up: side.up + (look.up ?? 0),
         tail: side.tail,
       });
       const inside = t > -0.06 && t < 1.04 && Math.abs(u) < 2.2 ? TUNING.stray : 0;
@@ -106,7 +106,7 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }) {
           (TUNING.length[0] + TUNING.length[1] * R()) *
           mix(1, 0.5, ramp(0.5, 1, t)) *
           mix(0.75, 1, ramp(0, 0.15, t)),
-        w: TUNING.width[0] + TUNING.width[1] * R(),
+        w: (TUNING.width[0] + TUNING.width[1] * R()) * (look.wide ?? 1),
         // The head curves away under the tail.
         h: 0.025 + 0.045 * R() + 0.05 * ramp(0.5, 0.9, t),
         z: R(),

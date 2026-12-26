@@ -13,13 +13,13 @@ const TUNING = {
   /** A strand whose tip is in front of this and below that hangs free (cm). */
   free: [2, 159],
   /** The skin code keeps a man's lips dark. */
-  lips: 1.45,
+  lips: 1.3,
 };
 /** The light in PG's drawing: a dim room, soft warm light on her face, and cold light from behind on both sides. */
 const WINDOW = {
   key: [[110, 190, 230], 1.7, '#f6eeea'],
-  rim: [[-210, 150, -120], 9, '#a9c4ff'],
-  ...{ env: 'studio', envI: 0.3, bg: ['#1c2838', '#070b12'], floor: '#0c0f16', exp: 0.85 },
+  rim: [[-210, 150, -120], 13, '#9dbcff'],
+  ...{ env: 'studio', envI: 0.36, bg: ['#1c2838', '#070b12'], floor: '#0c0f16', exp: 0.72 },
 };
 /** Even, soft light to judge her in. */
 const SOFT = {
@@ -57,10 +57,10 @@ const LOOK = {
   },
   scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -0.3 },
   asym: 0.6,
-  eyes: { color: '#41603f', inner: '#7d6f3a', pupil: 0.34, ring: 0.8, red: 0.3 },
-  hair: { style: 'bald', color: '#2e1f17', brows: 1, lashes: 1.15 },
+  eyes: { color: '#3b4c36', inner: '#5f5633', pupil: 0.34, ring: 0.8, red: 0.3 },
+  hair: { style: 'bald', color: '#140d0a', brows: 1, lashes: 1.35 },
   skin: {
-    tone: 2.6,
+    tone: 3.1,
     redness: 1,
     freckles: 0.1,
     moles: 0.3,
@@ -70,8 +70,8 @@ const LOOK = {
     lips: 0.5,
     sun: 0.2,
   },
-  surface: { tone: 2.6, beard: 0, lips: 0.24, pores: 0.35, shine: 0.7, colour: 0.8, soft: 0.6 },
-  brows: { thick: 1.12, dense: 1, arch: 0, messy: 0.2 },
+  surface: { tone: 3.1, beard: 0, lips: 0.24, pores: 0.6, shine: 0.7, colour: 0.8, soft: 0.6 },
+  brows: { thick: 1.18, dense: 1, arch: 0.05, messy: 0.15, up: -0.2, wide: 1.45 },
   uniform: { sage: '#565c60', orange: '#dd7d1e' },
   gaze: { lids: 0, size: 0.4 },
   locks: { colour: ['#38241a', '#5e3f2a'], bright: [0.7, 1.35] },

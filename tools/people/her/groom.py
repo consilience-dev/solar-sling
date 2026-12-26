@@ -18,11 +18,12 @@ TUNING = dict(
     seed=7,
     points=24,
     scalp=26000,
+    young=5000,
     part=-1.0,  # where the hair parts, a little to her right
     lock=1.25,  # distance between locks
     tie=(1.8, 158.0),  # x and y of the knot
     bun=dict(at=(2.8, 157.6), back=2.7, big=3.0, rope=1.6, ropes=5, strands=8500),
-    wave=dict(every=(6.5, 10.5), size=0.58),
+    wave=dict(every=(6.5, 10.5), size=0.75),
     gather=0.62,  # how far a lock closes round its leader
     frizz=0.05,
     stray=0.05,
@@ -31,20 +32,20 @@ R = np.random.default_rng(TUNING["seed"])
 # The hairline as (degrees round the head from the front, height).
 his.LINE = np.array(
     [
-        (0, 168.9), (12, 168.8), (24, 168.4), (34, 167.4), (43, 165.9), (51, 164.2), (57, 162.8), (62, 161.8), (67, 160.9),
-        (72, 160.6), (79, 161.2), (84, 163.0), (97, 163.4), (106, 162.4), (113, 160.4), (120, 157.6), (128, 154.8), (140, 152.6), (180, 151.8),
+        (0, 167.3), (12, 167.2), (24, 166.8), (34, 165.9), (43, 164.5), (51, 163.0), (57, 161.9), (62, 161.2), (67, 160.6),
+        (72, 160.4), (79, 161.2), (84, 163.0), (97, 163.4), (106, 162.4), (113, 160.4), (120, 157.6), (128, 154.8), (140, 152.6), (180, 151.8),
     ]
 )  # fmt: skip
 # Strands that fall loose: from (x, y on the hairline), how long, how far they stand off, sideways drift, hairs, thickness.
 LOOSE = [
-    dict(at=(3.4, 168.4), long=25, off=0.9, out=0.13, n=80, wide=0.2, ph=0.4),
-    dict(at=(4.0, 168.0), long=23, off=0.7, out=0.17, n=45, wide=0.13, ph=1.1),
-    dict(at=(5.4, 166.2), long=19, off=0.6, out=0.06, n=40, wide=0.13, ph=3.4),
-    dict(at=(-4.2, 167.8), long=24, off=1.3, out=0.17, n=170, wide=0.45, ph=1.2),
-    dict(at=(-4.9, 167.0), long=23, off=1.5, out=0.14, n=190, wide=0.5, ph=2.2),
-    dict(at=(-5.6, 165.6), long=20, off=1.2, out=0.1, n=150, wide=0.4, ph=3.6),
-    dict(at=(-3.4, 168.3), long=20, off=1.1, out=0.24, n=35, wide=0.12, ph=0.0),
-    dict(at=(-5.0, 166.6), long=26, off=1.0, out=0.08, n=50, wide=0.16, ph=5.0),
+    dict(at=(3.4, 166.9), long=25, off=0.9, out=0.13, n=80, wide=0.2, ph=0.4),
+    dict(at=(4.0, 165.0), long=23, off=0.7, out=0.17, n=45, wide=0.13, ph=1.1),
+    dict(at=(5.4, 164.6), long=19, off=0.6, out=0.06, n=40, wide=0.13, ph=3.4),
+    dict(at=(-4.2, 166.4), long=24, off=1.3, out=0.17, n=170, wide=0.45, ph=1.2),
+    dict(at=(-4.9, 164.0), long=23, off=1.5, out=0.14, n=190, wide=0.5, ph=2.2),
+    dict(at=(-5.6, 164.0), long=20, off=1.2, out=0.1, n=150, wide=0.4, ph=3.6),
+    dict(at=(-3.4, 166.9), long=20, off=1.1, out=0.24, n=35, wide=0.12, ph=0.0),
+    dict(at=(-5.0, 165.0), long=26, off=1.0, out=0.08, n=50, wide=0.16, ph=5.0),
     dict(at=(7.0, 161.6), long=12, off=0.4, out=0.02, n=40, wide=0.16, ph=1.0),
     dict(at=(-7.0, 161.6), long=13, off=0.4, out=0.02, n=40, wide=0.16, ph=2.0),
 ]
@@ -79,7 +80,11 @@ def leaders(p, gap):
 def swept(head):
     """From the scalp over the head to the knot."""
     T = TUNING
+    # Young fine hair makes the hairline soft: more of it there than on his head.
     p0 = his.roots(head, T["scalp"])
+    more = his.roots(head, T["scalp"])
+    d = his.inside(more)
+    p0 = np.concatenate([p0, more[(d > -0.15) & (d < 1.4) & (more[:, 2] > 3)][: T["young"]]])
     n = len(p0)
     lead, near = leaders(p0, T["lock"])
     own = lambda lo, hi: R.uniform(lo, hi, len(lead))[near]
@@ -91,7 +96,7 @@ def swept(head):
     # Top hair first falls to its side, then turns back. The lower and further back, the more directly it goes.
     first = ramp(166.5, 170.0, y) * ramp(-3.0, 5.0, z)
     first = np.maximum(first, 0.75 * ramp(5, 8.5, z))
-    turn = own(4.5, 9.0) * (0.35 + 0.65 * first)  # cm before it has turned back
+    turn = own(6.0, 13.0) * (0.35 + 0.65 * first)  # cm before it has turned back
     fan = R.normal(0, 0.16, len(lead))[near]
     height = 0.7 + 1.2 * ramp(162, 169, y) + 0.5 * ramp(3, -4, z) * ramp(163, 168, y)
     layer = own(0.55, 1.2) * R.uniform(0.82, 1.08, n)
@@ -112,10 +117,10 @@ def swept(head):
         w = ramp(0.0, 1.0, gone / turn)[:, None]
         # By the parting it goes back more than sideways, or a deep notch opens there.
         over = ramp(0.0, 4.5, np.abs(s[:, 0] - T["part"]))
-        fall = np.stack([side * (0.85 * over), -0.55 * over, -1.0 + 0.55 * over], -1)
+        fall = np.stack([side * (0.95 * over), -0.85 * over, -1.0 + 0.55 * over], -1)
         # At the forehead it first leaves the hairline, upwards.
-        edge = (ramp(2.6, 0.3, sd) * ramp(2.5, 6.5, z) * ramp(2.6, 0.6, gone))[:, None]
-        fall = fall * (1 - edge) + np.stack([0.25 * side, 0.75 + 0 * x, -0.6 + 0 * x], -1) * edge
+        edge = 0.6 * (ramp(2.0, 0.3, sd) * ramp(2.5, 6.5, z) * ramp(2.6, 0.6, gone))[:, None]
+        fall = fall * (1 - edge) + np.stack([0.25 * side, 0.5 + 0 * x, -0.6 + 0 * x], -1) * edge
         d = unit(fall) * (1 - w) + unit(to + np.c_[0 * x, 0.12 * far, 0 * x]) * w
         d = unit(d - nn * (d * nn).sum(1, keepdims=True))
         across = np.cross(nn, d)
@@ -125,7 +130,7 @@ def swept(head):
         s = np.where(done[:, None], s, head.onto(s + d * go[:, None]))
         gone += go
         near_knot = ramp(1.5, 9, far)
-        want = height * layer * ramp(-0.6, 2.6, gone) * (0.45 + 0.55 * near_knot) + 0.25
+        want = height * layer * ramp(-0.9, 2.6, gone) * (0.45 + 0.55 * near_knot) + 0.25
         h = h + np.clip(want - h, -0.5 * go, 1.0 * go)
         a = 2 * np.pi * gone / every + ph
         k = size * ramp(1.5, 7, gone) * (0.25 + 0.75 * near_knot)
