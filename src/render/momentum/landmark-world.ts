@@ -46,6 +46,8 @@ export interface Floor {
   radius: number;
   /** How wide it looks, rad. */
   width: number;
+  /** The view comes round to it so many times faster than usual. 1 without it. */
+  haste?: number;
 }
 
 export class LandmarkWorld implements CourseBody {

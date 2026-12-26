@@ -53,6 +53,10 @@ export const LESSONS_AT = -20;
 export const LIGHTHOUSE_AT = -2;
 /** Not next to the Lighthouse: the numbers between are the canyon's, which is on its way. */
 export const PAIR_AT = -5;
+/** The test place for the true catch. Only its own page opens it. */
+export const BOWL_AT = -6;
+/** The same round a star that is fed harder. */
+export const FURNACE_AT = -7;
 export const ROW = -1;
 export const FREE_FLIGHT = 0;
 export const FIRST_RINGS = 1;
@@ -69,6 +73,8 @@ const APART: Readonly<Record<number, string>> = {
   [ROW]: 'row',
   [LIGHTHOUSE_AT]: LIGHTHOUSE_KIND,
   [PAIR_AT]: 'pair',
+  [BOWL_AT]: 'bowl',
+  [FURNACE_AT]: 'furnace',
 };
 
 /** Which flight of the lessons has a number, or undefined for any other course. */
@@ -88,6 +94,21 @@ export function nextCourse(number: number, isLearning = false, hasLessons = true
   return number < FIRST_RINGS && !isLesson ? FIRST_RINGS : number + 1;
 }
 
+/** The course before, or null at the first. Free flight and the row of pickups lead back to the race. */
+export function courseBefore(number: number): number | null {
+  if (number === LIGHTHOUSE_AT) return null;
+  if (number === FIRST_RINGS) return PAIR_AT;
+  if (number > FIRST_RINGS) return number - 1;
+  return LIGHTHOUSE_AT;
+}
+
+/** The race's systems, in the order they are flown. */
+export const SYSTEMS: readonly number[] = [LIGHTHOUSE_AT, PAIR_AT];
+
+/** The other of the two systems, for the start card of each. The rings lead to the first. */
+export const otherSystem = (number: number): number =>
+  number === LIGHTHOUSE_AT ? PAIR_AT : LIGHTHOUSE_AT;
+
 function placeOf(number: number): readonly [kind: string, seed: number] {
   const lesson = lessonAt(number);
   if (lesson) return [lessonMap(lesson.lesson.id), lesson.part];
@@ -104,6 +125,9 @@ export function chooseCourse(number: number, density: number): ghosts.CourseChoi
   const map = mapOf(kind)!;
   return { kind, id: String(seed), version: map.version, options: optionsOf(map, { density }) };
 }
+
+/** How the map of a course is flown well, where its entry in the list says so. */
+export const tipOf = (number: number): string | undefined => mapOf(placeOf(number)[0])?.tip;
 
 export const LIGHTHOUSE = chooseCourse(LIGHTHOUSE_AT, 1);
 export const PAIR = chooseCourse(PAIR_AT, 1);

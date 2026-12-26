@@ -6,7 +6,7 @@ import { clockAt } from './units';
 /** Splits of a flight through an open system: the moments at which its charge passed a mark, and the gate. */
 
 const TUNING = {
-  /** In hundredths of the charge that opens the gate. From there on each doubling is a level of the crossing. */
+  /** In hundredths of what the gate asks for. From there on each doubling is a level of the crossing. */
   marks: [25, 50, 75, 100, 200, 400, 800],
   open: 100,
 };
@@ -23,9 +23,11 @@ const NAMES: Readonly<Record<number, string>> = {
 export const isSystem = ({ gates }: Readonly<Pick<FlightLeg, 'gates'>>): boolean =>
   gates.some(({ light }) => light !== undefined);
 
-/** The marks that the charge has passed on its way from one amount to another, 1 being what opens the gate. */
-export const marksBetween = (from: number, to: number): number[] =>
-  TUNING.marks.filter((mark) => mark > from * TUNING.open && mark <= to * TUNING.open);
+/** The marks that the charge has passed on its way from one amount to another, before a gate that asks for so much. */
+export const marksBetween = (from: number, to: number, asks = 1): number[] =>
+  TUNING.marks.filter(
+    (mark) => mark * asks > from * TUNING.open && mark * asks <= to * TUNING.open,
+  );
 
 export const markName = (mark: number): string =>
   NAMES[mark] ?? `Charge \u00d7${mark / TUNING.open}`;

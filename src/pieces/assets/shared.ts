@@ -39,6 +39,7 @@ export const SHARED: readonly Picture[] = [
   shared('noise', 'Grain and noise', 'The pattern behind rock, cloud, fire and dust.', [
     'render/shaders/noise.glsl',
     'render/worlds/noise.ts',
+    'render/celestial/hole/threads.ts',
     'render/celestial/shared/noise.ts',
     'render/core/blueNoise.ts',
   ]),

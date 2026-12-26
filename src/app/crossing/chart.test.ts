@@ -30,12 +30,16 @@ it('draws the Lighthouse as the incoming pilot sees it', async () => {
 });
 
 it('draws the Pair with both stars, and has no words for its sides', () => {
-  const { chart } = nextStarOf('The Pair', fetchedMap('pair')!.build(1, {}))!;
+  const leg = fetchedMap('pair')!.build(1, {});
+  const { chart } = nextStarOf('The Pair', leg)!;
   expect(chart.stars.length).toBe(2);
   const [large, small] = chart.stars.toSorted((a, b) => b.radius - a.radius);
   expect(Math.hypot(large!.x, large!.y)).toBeLessThan(0.4);
-  // To the left, and clear of the large one.
-  expect(small!.x).toBeLessThan(large!.x - large!.radius - small!.radius);
+  // The large one is made of several balls, and none of them is a rock to the pilot.
+  expect(leg.rocks.some((rock) => rock.of !== undefined)).toBe(true);
+  expect(chart.rocks.length).toBe(leg.rocks.filter((rock) => rock.of === undefined).length - 2);
+  // Far behind the large one, and to the left of its middle.
+  expect(small!.x).toBeLessThan(large!.x - small!.radius);
   // Its gate is behind the large star.
   expect(chart.sides).toEqual([]);
   expect(chart.flows.length).toBeGreaterThan(2);

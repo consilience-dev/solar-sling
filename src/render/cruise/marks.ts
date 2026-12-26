@@ -44,6 +44,7 @@ export const Glyph = {
   Plate: 16,
   Swirl: 17,
   Bend: 18,
+  Bar: 19,
 } as const;
 
 export const RESOURCE_GLYPH: Record<ResourceKind, number> = {
@@ -56,7 +57,7 @@ export const RESOURCE_GLYPH: Record<ResourceKind, number> = {
 };
 
 const DIGITS = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
-const LETTERS: Record<string, number> = { L: 56, S: 109, Y: 110, '.': 128, ' ': 0 };
+const LETTERS: Record<string, number> = { c: 88, u: 28, L: 56, S: 109, Y: 110, '.': 128, ' ': 0 };
 const charBits = (c: string) => LETTERS[c] ?? DIGITS[c.charCodeAt(0) - 48] ?? 0;
 
 export interface HoopStyle {
@@ -233,7 +234,7 @@ export class Marks {
     this.put(id, x, y, 0, 1, 0, px, px, color, gain, alpha, param, turn);
   }
 
-  /** Digits, `L`, `Y`, dot and space, centred on (x, y) in reference pixels. */
+  /** Digits, `cu`, `L`, `Y`, dot and space, centred on (x, y) in reference pixels. */
   screenText(
     text: string,
     x: number,

@@ -11,6 +11,8 @@ import {
   lightShareOf,
   ringsOf,
   ringWorth,
+  roomOf,
+  sideOfGate,
   slingOffer,
   swingsToward,
 } from './adapter';
@@ -19,6 +21,7 @@ import {
   buildCourse,
   CORNER_AT,
   chooseCourse,
+  courseBefore,
   courseFor,
   courseOf,
   courseTitle,
@@ -30,6 +33,7 @@ import {
   LIGHTHOUSE,
   LIGHTHOUSE_AT,
   nextCourse,
+  PAIR_AT,
 } from './courses';
 import { defaultTuning } from './ghost-race';
 
@@ -89,6 +93,16 @@ describe('courses', () => {
     expect(nextCourse(FREE_FLIGHT)).toBe(1);
   });
 
+  it('lead back the way they came, and from free flight to the race', () => {
+    const walk = [LIGHTHOUSE_AT];
+    while (walk.length < 5) walk.push(nextCourse(walk.at(-1)!));
+    const back = [walk.at(-1)!];
+    while (back.length < 5) back.push(courseBefore(back.at(-1)!)!);
+    expect(back.reverse()).toEqual(walk);
+    expect(courseBefore(LIGHTHOUSE_AT)).toBeNull();
+    expect(courseBefore(FREE_FLIGHT)).toBe(LIGHTHOUSE_AT);
+  });
+
   it('count extra rings apart from those they ask for', () => {
     const leg = courseFor(BELTS_AT, 1);
     leg.gates[1] = { ...leg.gates[1]!, isBonus: true };
@@ -129,6 +143,10 @@ describe('courses', () => {
       return isHeldByGas(s);
     };
     expect([0, 5, 20, 45, 80].map(isHeldAt)).toEqual([false, false, true, true, false]);
+    // On a line it is the line that holds it.
+    s.sling = { ...({} as NonNullable<typeof s.sling>) };
+    expect(isHeldAt(20)).toBe(false);
+    s.sling = null;
     // With the gate open the gas brings the ship home, and nobody is to be told to leave it.
     s.charge = 1;
     expect([20, 45].map(isHeldAt)).toEqual([false, false]);
@@ -221,6 +239,33 @@ describe('the line of the sling', () => {
       expect(swingsToward(s, noHands(), place)).toBe(way > 0);
       momentum.stepFlight(s, { ...noHands(), sling: true }, 1 / 120);
       expect(Math.sign(s.sling!.x - s.x)).toBe(way);
+    }
+  });
+});
+
+describe('the room round the ship', () => {
+  it('is to the nearest skin, where the thing is now', () => {
+    const s = momentum.createFlight(courseFor(PAIR_AT, 1), 0.8);
+    const rock = s.leg.rocks[0]!;
+    s.t = 4;
+    const [x, y, z] = momentum.rockAt(rock, 4, [0, 0, 0]);
+    Object.assign(s, { x, y: y + rock.radius + 60, z });
+    expect(roomOf(s)).toBeCloseTo(60, 6);
+    Object.assign(s, { x, y, z });
+    expect(roomOf(s)).toBeCloseTo(-rock.radius, 6);
+  });
+});
+
+describe('the side of the last gate', () => {
+  it('is the hand on which a pilot has it who has just begun', () => {
+    for (const number of [LIGHTHOUSE_AT, PAIR_AT]) {
+      const leg = courseFor(number, 1);
+      const s = momentum.createFlight(leg, 0.8);
+      const to = leg.destination;
+      const [x, y, z] = s.right;
+      const right = x * (to.x - s.x) + y * (to.y - s.y) + z * (to.z - s.z);
+      expect(sideOfGate(leg)).toBe(right < 0 ? 'left' : 'right');
+      expect(sideOfGate({ destination: { ...to, x: -to.x } })).toBe(right < 0 ? 'right' : 'left');
     }
   });
 });

@@ -32,6 +32,7 @@
     "voyage:build": "vite build --config vite.voyage.config.ts && node tools/check-dist.mjs dist-voyage",
     "run": "vite --config vite.run.config.ts",
     "run:build": "vite build --config vite.run.config.ts && node tools/check-dist.mjs dist-run",
+    "proto:keys": "npm run -s proto:build && node tools/proto-keys.mjs",
     "run:frames": "npm run -s run:build && node tools/run-frames.mjs",
     "looks": "vite --config vite.looks.config.ts",
     "looks:build": "vite build --config vite.looks.config.ts && node tools/check-dist.mjs dist-looks",

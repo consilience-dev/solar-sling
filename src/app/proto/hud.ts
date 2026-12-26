@@ -28,8 +28,17 @@ import {
   presetOf,
 } from '../controls/bindings';
 import type { Device, Engine, PadStatus } from '../controls/input';
+import type { Side } from './adapter';
 import type { Drills, Move } from './coach';
-import { AGAIN_BUTTON, COMMANDS, canBeAgain, commandsFor, HAS_SHIPS } from './commands';
+import {
+  AGAIN_BUTTON,
+  COMMANDS,
+  COURSE_BUTTONS,
+  canBeAgain,
+  commandsFor,
+  HAS_SHIPS,
+} from './commands';
+import { courseTitle, SYSTEMS } from './courses';
 import { DelayPanel } from './delay-panel';
 import { type Child, el } from './dom';
 import type { RivalLine } from './ghost-race';
@@ -156,7 +165,7 @@ const otherButtons = (names: PadNames, again: number): Array<readonly [string, s
   [padName(3, names), CAMERA_DOES],
   ['right stick', 'look around'],
   [padName(again, names), 'fly again, at any time'],
-  [padName(15, names), 'next course'],
+  [padName(COURSE_BUTTONS.next, names), 'next course. In flight, hold it'],
   [padName(9, names), 'sliders'],
   ...(HAS_SHIPS ? [[padName(12, names), 'the next ship'] as const] : []),
 ];
@@ -198,8 +207,8 @@ export interface HudActions {
   free(): void;
   /** The lessons, at the first that is still to be passed. */
   learn(): void;
-  /** The course with a star to charge at, and the first of those with rings. */
-  system(): void;
+  /** One of the systems of the race, by its number, and the first course with rings. */
+  system(course: number): void;
   rings(): void;
   change(settings: Settings): void;
   /** The ghosts of this course, and switching one on or off: false when it cannot be. */
@@ -246,14 +255,29 @@ export interface Readout {
 const RINGS_LEAD =
   'Push to speed up, and go back for a ring you missed. Rings make the stream faster. ' +
   'Take every ring, then fly through the big gate.';
-/** What the start card says of each system, by the name of its map. */
-const SYSTEM_LEADS: Readonly<Record<string, string>> = {
-  'The Lighthouse':
+/**
+ * What the start card says of each system, by the name of its map, to a player who swings and thrusts with
+ * `sling` and `thrust`, and has the gate on that side. */
+const SYSTEM_LEADS: Readonly<
+  Record<string, (sling: string, thrust: string, side: Side) => string>
+> = {
+  'The Lighthouse': () =>
     'A star the size of the Earth. Fly close to gather its light until the gate opens, then fly through. ' +
-    'More light makes the trip to the next star shorter. Which way round is up to you.',
-  'The Pair':
-    'Two stars, each the size of the Earth, go round each other. Gather the light of one or of both until the gate ' +
-    'opens, then fly through. More light makes the trip to the next star shorter.',
+    'Your time is the arrival at the next star, and more light makes that trip shorter. Which way round is up to you.',
+  'The Pair': (sling, thrust, side) =>
+    `Gather light until the gate opens, then fly through. Lean ${side} until the nose is over the ${side} half of the ` +
+    'white star, and keep it level: the gate opens sooner. ' +
+    `At the white star, turn the nose ${side} past sideways, hold ${sling} and ${thrust}, ` +
+    'and let go when the gate is ahead.',
+  'The Bowl': (sling, _, side) =>
+    'You come in too steep: lift the nose and burn until the scale beside the ship says ON THE RING. ' +
+    `Hold ${sling} and the star swings you round. To leave, steer toward the arrow until the rim is clear, ` +
+    `and let go when the white mark is on the gate, on the ${side}. The glowing middle of the whirlpool stops a ship.`,
+  'The Furnace': (sling, _, side) =>
+    'Most of the light here comes from two glowing rings on the star, and it fills you where you can see them. ' +
+    'One more lap fills you further, and has to be flown out of. The next star is 31 light-years away. ' +
+    `Lift the nose until the scale says ON THE RING, and hold ${sling}. To leave, steer toward the arrow until the rim ` +
+    `is clear, and let go when the white mark is on the gate, on the ${side}.`,
 };
 
 /** Everything on the page that is not the picture: readouts, the two cards and the sliders. */
@@ -279,6 +303,9 @@ export class Hud {
   /** What a teaching line says, and until when. */
   private line = '';
   private lineUntil = 0;
+  /** Why the last press did nothing, and until when that stays. */
+  private refusal = '';
+  private refusalUntil = 0;
   /** Writes the parts of the open card that name keys or buttons. */
   private fillCard: () => void = () => {};
   private readonly card = el('div', 'card');
@@ -371,6 +398,11 @@ export class Hud {
     if (isRenamed) this.buildPanel();
   }
 
+  /** What a button of the controller in use is called. */
+  padNameOf(button: number): string {
+    return padName(button, this.names());
+  }
+
   private names(): PadNames {
     const { padNames } = this.settings;
     return padNames === 'auto' ? this.printed : padNames;
@@ -383,7 +415,7 @@ export class Hud {
   }
 
   /** A button as it is printed on what the player holds. */
-  private nameOf(action: 'dodge' | 'drift' | 'back'): string {
+  private nameOf(action: 'dodge' | 'drift' | 'back' | 'thrust'): string {
     const { keys, buttons } = this.settings;
     return this.device === 'pad'
       ? padName(buttons[action][0]!, this.names())
@@ -394,7 +426,9 @@ export class Hud {
     el('span', 'cap on', this.nameOf(action));
 
   private target = 'this ring';
-  private said: string | null = null;
+  private said: Prompt | null = null;
+  /** What is other on a test page, for its start card. */
+  testLine: string | null = null;
   private lost: Parameters<typeof backPrompt>[0] | null = null;
 
   /** The line of a sling goes where the nose leans, and now that is away from the target. */
@@ -416,13 +450,18 @@ export class Hud {
     this.lost = s;
   }
 
+  /** The button of the sling on the device in use. */
+  slingName(): string {
+    return this.nameOf('drift');
+  }
+
   /** What the page itself has to say, before any other line, until it is null again. */
-  say(line: string | null): void {
-    this.said = line;
+  say(line: string | null, isAlarm = false): void {
+    this.said = line === null ? null : [isAlarm ? { alarm: line } : line];
   }
 
   private promptOf(now: number): Prompt | null {
-    if (this.said) return [this.said];
+    if (this.said) return this.said;
     if (this.lost?.offer) return backPrompt(this.lost, this.nameOf('back'));
     const isPad = this.device === 'pad';
     const cap = { key: this.nameOf('dodge') };
@@ -432,6 +471,8 @@ export class Hud {
         cap,
         ' to dodge',
       ];
+    // The next line may be the very one that asked for the press.
+    if (now < this.refusalUntil) return [this.refusal];
     if (this.prompted === 'sling' || this.prompted === 'costlySling')
       return [
         `Too fast for ${this.target}. ${this.isAstray ? 'Nose toward it, then hold ' : 'Hold '}`,
@@ -582,13 +623,13 @@ export class Hud {
   /** Another flight takes the place of the player's, without a card. */
   watch(
     watch: GhostWatch,
-    { name, canRace }: Pick<RivalLine, 'name' | 'canRace'>,
+    { name, canRace, shows }: Pick<RivalLine, 'name' | 'canRace' | 'shows'>,
     actions: WatchActions,
   ): void {
     this.hideCard();
     this.keysUp = false;
     this.race.keys(null);
-    this.watchBar.open(watch, name, canRace, actions);
+    this.watchBar.open(watch, shows ? `${name} on ${shows}` : name, canRace, actions);
   }
 
   get cardUp(): boolean {
@@ -644,12 +685,30 @@ export class Hud {
     return [el('h2', '', 'New here? Nine short lessons'), list];
   }
 
-  /** From the star to the rings, or back. */
-  private wayButton(isSystem: boolean): HTMLButtonElement {
-    const way = el('button', '', isSystem ? 'Ring courses' : 'The Lighthouse');
+  /** To a system of the race, by its name. */
+  private systemButton(course: number, look = ''): HTMLButtonElement {
+    const way = el('button', look, `Race ${courseTitle(course)}`);
     way.type = 'button';
-    way.addEventListener('click', () => (isSystem ? this.actions.rings() : this.actions.system()));
+    way.addEventListener('click', () => this.actions.system(course));
     return way;
+  }
+
+  private ringsButton(): HTMLButtonElement {
+    const way = el('button', '', 'Ring courses: fly through rings');
+    way.type = 'button';
+    way.addEventListener('click', () => this.actions.rings());
+    return way;
+  }
+
+  /** What came before the race, for practice: smaller, below the two systems. */
+  private practice(isSystem: boolean): HTMLElement {
+    const ways = [...(isSystem ? [this.ringsButton()] : []), this.freeButton()];
+    return el(
+      'div',
+      'buttons practice',
+      el('span', 'small', 'Practice from before the race:'),
+      ...ways,
+    );
   }
 
   /** The check lies over the flight, which waits meanwhile, but is still drawn: that is the load that counts. */
@@ -694,6 +753,13 @@ export class Hud {
     }
   }
 
+  /** Why a press did nothing, low in the middle, where the pilot looks: without words the button seems to be broken. */
+  refuse(text: string, now: number, seconds: number): void {
+    if (this.isQuiet) return;
+    this.refusal = text;
+    this.refusalUntil = now + seconds;
+  }
+
   /** Ends a line that teaches, when it is up and no longer true. */
   takeBack(text: string): void {
     if (this.line === text) this.lineUntil = 0;
@@ -710,28 +776,40 @@ export class Hud {
       this.frames.textContent = `${mean.toFixed(1)} ms mean · ${worst.toFixed(0)} ms worst`;
   }
 
-  showStart(engine: Engine, title: string): void {
+  /** `other` is the system that the card leads on to. `tip` is the map's own line on how to fly it well. It says "the trigger", and the card names the key instead. */
+  showStart(engine: Engine, title: string, other: number, side: Side, tip?: string): void {
     const system = SYSTEM_LEADS[title];
     this.watchBar.hide();
     const go = el('button', 'go');
-    const controls = el('div');
+    const controls = el('div', 'controls');
     const pad = el('p', 'small');
+    const lead = el('p', 'lead');
+    const move = el('p', 'lead tip');
+    move.hidden = !tip;
     const says = el('p', 'small');
+    const test = el('p', 'test');
+    test.hidden = !this.testLine;
     go.type = 'button';
     go.addEventListener('click', () => this.actions.start());
     this.card.replaceChildren(
       el('h1', '', system ? title : 'Momentum flight'),
-      el('p', 'lead', system ?? RINGS_LEAD),
+      test,
+      lead,
+      move,
       says,
       ...this.wayToLessons(),
       el('h2', '', this.bothEngines ? ENGINE_NAME[engine] : 'Controls'),
       controls,
       pad,
-      el('div', 'buttons main', ...[go, this.wayButton(system !== undefined), this.freeButton()]),
+      el('div', 'buttons main', go, this.systemButton(other, 'go')),
+      this.practice(system !== undefined),
       this.ghostBox(0),
     );
     this.fillCard = () => {
       const isPad = this.device === 'pad';
+      test.textContent = this.testLine?.replace('SLING', this.nameOf('drift')) ?? '';
+      lead.textContent = system?.(this.nameOf('drift'), this.nameOf('thrust'), side) ?? RINGS_LEAD;
+      move.textContent = tip?.replace('the trigger', this.nameOf('thrust')) ?? '';
       says.textContent = `The ship keeps its drift. Hold ${this.nameOf('drift')} to swing round an anchor without losing speed, and let go to fly on.`;
       const others = isPad ? otherButtons(this.names(), this.settings.againButton) : OTHER_KEYS;
       controls.replaceChildren(
@@ -757,7 +835,7 @@ export class Hud {
     const isFull = lines.filter(({ isOn }) => isOn).length >= ghosts.MOST_GHOSTS;
     this.ghostLists.forEach((list, place) => {
       list.replaceChildren(
-        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note }) => {
+        ...lines.map(({ id, name, color, seconds, missed, isOn, canRace, note, shows }) => {
           const box = el('input');
           box.type = 'checkbox';
           box.checked = isOn;
@@ -774,7 +852,7 @@ export class Hud {
           row.append(el('small', '', note || time));
           // Among the sliders a flight may be under way, which watching would end.
           if (place > 0) return row;
-          const watch = el('button', '', 'Watch');
+          const watch = el('button', '', shows ? `Watch ${shows}` : 'Watch');
           watch.type = 'button';
           watch.addEventListener('click', () => this.actions.watch(id));
           return el('div', 'ghost-row', row, watch);
@@ -851,7 +929,7 @@ export class Hud {
     this.watchBar.hide();
     this.card.hidden = true;
     this.resultUp = false;
-    this.lineUntil = 0;
+    this.lineUntil = this.refusalUntil = 0;
     this.race.result(null);
     this.race.show(true);
     if (this.isQuiet) {
@@ -983,8 +1061,8 @@ export class Hud {
     );
     this.panel.replaceChildren(
       ...(this.lessons.isOffered ? [this.learnButton()] : []),
-      this.wayButton(false),
-      this.wayButton(true),
+      ...SYSTEMS.map((course) => this.systemButton(course)),
+      this.ringsButton(),
       this.freeButton(),
       ...rows,
       this.delayButton(),

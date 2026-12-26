@@ -1,5 +1,5 @@
 import { CircleGeometry, Color, DoubleSide, GLSL3, Mesh, ShaderMaterial, Vector3 } from 'three';
-import type { momentum } from '@/sim';
+import { map, type momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import type { RenderContext } from '../core/types';
 import irisFrag from './glsl/iris.frag.glsl?raw';
@@ -54,7 +54,7 @@ export class Shutter {
   update(leg: momentum.FlightLeg, s: momentum.FlightState, dt: number): void {
     const { open } = this;
     // Without a star to charge at there is nothing to count.
-    this.charge.value = leg.gates.some(isLight) ? s.charge : 0;
+    this.charge.value = leg.gates.some(isLight) ? s.charge / map.asksOf(leg) : 0;
     if (isShut(leg, s)) open.value = 0;
     else open.value = this.started ? Math.min(1, open.value + dt / TUNING.opens) : 1;
     this.started = true;

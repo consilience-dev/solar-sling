@@ -88,6 +88,7 @@ function fly(take: Take) {
     keel: [...s.keel],
     gas: [...s.gas],
     sling: s.sling && { ...s.sling, gas: [...s.sling.gas] },
+    hold: s.hold && { ...s.hold },
     wispTaken: s.wispTaken.slice(),
     orbTaken: s.orbTaken.slice(),
     gateTaken: s.gateTaken.slice(),

@@ -46,6 +46,7 @@ export const MAPS: readonly MapPiece[] = [
     version: 4,
     name: 'The Lighthouse',
     line: 'Gather the light of a white dwarf, then leave through the gate it opens.',
+    tip: "Before the star, turn the nose to the gate's side and hold the trigger. The engine pulls you round its back.",
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf'],
@@ -56,23 +57,56 @@ export const MAPS: readonly MapPiece[] = [
       return {
         build: () => map.makeLighthouse(),
         lines: map.lighthouseLines,
-        raceLines: map.lighthouseRaceLines,
       };
     },
   },
   {
     id: 'pair',
-    version: 6,
+    version: 8,
     name: 'The Pair',
     line: 'Two white dwarfs. Over both, a hard turn on the sling, and into the gate.',
     kmPerCu,
     has: ['starlight', 'gate'],
     bodies: ['white-dwarf-pair'],
     seeds: [1],
+    // For the test pages: all gas at speeds that it could truly have.
+    options: { hasTrueGas: { only: true, isOptional: true } },
+    async load() {
+      const { makePair, pairLines } = await import('../gen/momentum/pair');
+      return {
+        build: (_, { hasTrueGas }) => makePair({ hasTrueGas: hasTrueGas === true }),
+        lines: pairLines,
+      };
+    },
+  },
+  {
+    id: 'bowl',
+    version: 5,
+    name: 'The Bowl',
+    line: 'Drop into the clear bowl round a white dwarf and let its field swing you round.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf'],
+    seeds: [1],
     options: {},
     async load() {
-      const { makePair, pairLines, pairRaceLines } = await import('../gen/momentum/pair');
-      return { build: () => makePair(), lines: pairLines, raceLines: pairRaceLines };
+      const { makeBowl } = await import('../gen/momentum/bowl');
+      return { build: () => makeBowl() };
+    },
+  },
+  {
+    id: 'furnace',
+    version: 2,
+    name: 'The Furnace',
+    line: 'A star fed harder: ride where its glowing rings show, for one lap or for two.',
+    kmPerCu,
+    has: ['starlight', 'gate'],
+    bodies: ['white-dwarf'],
+    seeds: [1],
+    options: {},
+    async load() {
+      const { makeBowl } = await import('../gen/momentum/bowl');
+      return { build: () => makeBowl('furnace') };
     },
   },
   {

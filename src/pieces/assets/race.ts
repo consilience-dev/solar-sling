@@ -523,6 +523,28 @@ export const FLIGHT_THINGS: readonly Thing[] = [
     answers: { ...GAS, carries: 'yes: It takes a ship along and feeds it fuel.' },
   },
   {
+    ...{ id: 'gas/fed-star', kind: 'gas', name: 'Whirlpool of a fed star', places: ['race'] },
+    about:
+      'A thick whirlpool with a clear bowl round the star, where its strong field leads a ship round.',
+    files: ['render/celestial/fed-star/', `${IN}/whirlpool.ts`, `${IN}/groove-sign.ts`],
+    still: 'momentum-bowl-start',
+    variety:
+      'part: The star’s field, its rim and its spin shape the bowl, its light and its caps. The gas has one colour.',
+    checks: {
+      afar: 'yes: A glowing sheet with a dark hole round the star, under a dome of curtains.',
+      near: 'yes: Bright threads go round, the faster the nearer, the rim is bright, the plane of the hold is marked in the bowl, the haze glows where the caps shine on it, and the thick gas opens round a ship in it.',
+      card: 'yes: The start card says what to do, and what is left out.',
+      physics:
+        'no: Layers, hold, price, caps and haze follow the sheets Z24, which the rulebook does not have yet. It is drawn far redder than it is.',
+      flight: 'no: Only a script has flown it so far.',
+    },
+    answers: {
+      ...GAS,
+      carries:
+        'yes: It flows and takes a ship along. Its thick middle brakes a fast one to a crawl, without a hit.',
+    },
+  },
+  {
     ...{ id: 'gas/ring-dust', kind: 'gas', name: 'Dust of a planet’s ring', places: ['race'] },
     about: 'The ring beside a giant planet, seen from inside.',
     files: [`${IN}/ring-dust.ts`],
@@ -604,7 +626,7 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
     'sling',
     'Sling',
     'The anchor that is thrown out, the line, and the swing round it.',
-    [`${IN}/sling.ts`],
+    [`${IN}/sling.ts`, `${IN}/star-hold.ts`],
     'momentum-sling',
   ),
   effect(
@@ -639,7 +661,14 @@ export const FLIGHT_PICTURES: readonly Picture[] = [
     'marks',
     'Markers, arrows and dials',
     'What is drawn round the ship and on what it aims at.',
-    [`${IN}/hud.ts`, 'render/cruise/marks.ts', `${IN}/ahead.ts`],
+    [
+      `${IN}/hud.ts`,
+      'render/cruise/marks.ts',
+      `${IN}/ahead.ts`,
+      `${IN}/aim.ts`,
+      `${IN}/held-way.ts`,
+      `${IN}/throw-ahead.ts`,
+    ],
     'momentum-ahead-first',
     ['race'],
     'sign',

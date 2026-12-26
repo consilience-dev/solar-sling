@@ -4,6 +4,7 @@ import type { FlightReport } from './results';
 export const report: FlightReport = {
   course: 'Course 3',
   charge: null,
+  asks: 1,
   outcome: 'arrived',
   seconds: 34.26,
   par: 46.875,

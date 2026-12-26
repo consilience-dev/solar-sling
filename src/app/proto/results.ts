@@ -1,5 +1,6 @@
 import { ghosts } from '@/sim';
 import type { Engine } from '../controls/input';
+import { arrivalSeconds } from './crossing';
 import type { Miss } from './lock';
 import type { Turning } from './tune';
 
@@ -9,6 +10,8 @@ export interface FlightReport {
   course: string;
   /** At a star: what was gathered, 1 being what opens the gate. */
   charge: number | null;
+  /** What the gate asks for. */
+  asks: number;
   outcome: 'arrived' | 'wrecked' | 'flying';
   seconds: number;
   /** Seconds to beat for a star. */
@@ -60,6 +63,8 @@ export interface FlightReport {
   misses: readonly Miss[];
   /** A slider was moved or the device changed on the way, so the flight had more than one set of rules. */
   isPractice: boolean;
+  /** The page tries another rule, so its times stand apart from those of the race. */
+  isTest?: boolean;
   picture: 'high' | 'medium';
   /** What flew most of it, and how the turning faded at the end. */
   device: 'keys' | 'pad';
@@ -104,7 +109,11 @@ const missText = (misses: readonly Miss[]): string =>
     : `flew past ${misses.map(({ ring, camera }) => `ring ${ring} (${camera} camera)`).join(', ')}`;
 
 /** Why this time is not kept as a best, or nothing. */
-export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 'seconds'>): string {
+export function uncounted(
+  r: Pick<FlightReport, 'isPractice' | 'isTest' | 'stabiliser' | 'seconds'>,
+): string {
+  if (r.isTest)
+    return 'Test page: the sling is another one, so there are no crew times and no medals.';
   if (r.isPractice) return 'Practice: the settings changed on the way, so the time does not count.';
   if (r.stabiliser) return 'The stabiliser was on, so the time does not count as a best.';
   if (r.seconds > TUNING.longest) return 'Over 5 minutes: this flight is not kept.';
@@ -115,6 +124,10 @@ export function uncounted(r: Pick<FlightReport, 'isPractice' | 'stabiliser' | 's
 const shipText = ({ sling, driftRemoved }: Readonly<FlightReport>): string =>
   `sling ${sling.pull} at ${sling.reach}, slings ${sling.slings} for ${one(sling.fuel)} fuel, drift removed ${driftRemoved.toFixed(0)}`;
 
+/** In a system: the charge, and the time that counts, which goes on to the next star. */
+const chargeText = (r: Readonly<FlightReport>, charge: number): string =>
+  `charge ${(charge / r.asks).toFixed(2)}${r.outcome === 'arrived' ? `, next star at ${one(arrivalSeconds(r.seconds, charge, r.asks))} s` : ''}`;
+
 /** One line a player can copy and paste. Everything in it is a count or a time, nothing about the person. */
 export function reportLine(r: Readonly<FlightReport>): string {
   const sliders = Object.entries(r.sliders)
@@ -122,7 +135,7 @@ export function reportLine(r: Readonly<FlightReport>): string {
     .join(', ');
   return [
     `Momentum prototype, ${r.course.replace(/^Course/, 'course')}${r.isPractice ? ', practice' : ''}: ${OUTCOME[r.outcome]} in ${one(r.seconds)} s, par ${one(r.par)} s`,
-    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : `charge ${r.charge.toFixed(2)}`}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
+    `hits ${r.hits}, hull ${r.hull}/${r.hullOf}, ${r.charge === null ? `rings ${r.gates}/${r.gatesOf}` : chargeText(r, r.charge)}${r.bonus ? ` +${r.bonus}` : ''}, gone back for ${r.goneBackFor}, returns ${r.returns}, longest chain ${r.longestChain}`,
     `speed ${percent(r.entrySpeed)} to ${percent(r.endSpeed)} (top ${percent(r.topSpeed)})`,
     `fuel burned ${r.fuelBurned.toFixed(0)}, boosts ${r.boostsUsed}, empty tank ${one(r.emptySeconds)} s`,
     `dodges ${r.dodges}, stalls ${r.stalls}, rocks broken ${r.rocksBroken}, ${shipText(r)}`,

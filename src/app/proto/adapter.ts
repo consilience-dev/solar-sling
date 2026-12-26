@@ -41,8 +41,9 @@ export function slingOffer(s: Readonly<Flight>): SlingOffer {
   const { tuning, sling, slingWait, gas, fuel } = s;
   if (sling || slingWait > 0) return null;
   const speed = Math.hypot(s.vx - gas[0], s.vy - gas[1], s.vz - gas[2]);
+  const long = momentum.throwLength(speed, tuning);
   const slingPull = fuel > 0 ? tuning.slingPull : Math.min(tuning.slingPull, tuning.slingDry);
-  const line = momentum.slingAt(speed, { ...tuning, slingPull });
+  const line = momentum.slingAt(speed, { ...tuning, slingPull }, long);
   return line === 'holds' || line === 'pays' ? line : null;
 }
 
@@ -55,6 +56,52 @@ export function swingsToward(
   const side = momentum.slingSide(s, toModel(hands));
   return side[0] * (to.x - s.x) + side[1] * (to.y - s.y) + side[2] * (to.z - s.z) > 0;
 }
+
+/** cu from the middle of the ship to the nearest skin of anything solid, as far as it is hit: below 0 it is inside. */
+export const roomOf = (s: Parameters<typeof nearestTo>[0]): number => nearestTo(s).room;
+
+/** The nearest solid body, by its index, how far its skin is, cu, and the place on the skin that is nearest. */
+export function nearestTo({
+  x,
+  y,
+  z,
+  t,
+  leg,
+}: Readonly<Pick<Flight, 'x' | 'y' | 'z' | 't' | 'leg'>>): {
+  index: number;
+  room: number;
+  skin: momentum.Dir;
+} {
+  const at: momentum.Dir = [0, 0, 0];
+  const near = { index: -1, room: Number.POSITIVE_INFINITY, skin: [x, y, z] as momentum.Dir };
+  leg.rocks.forEach((rock, index) => {
+    momentum.rockAt(rock, t, at);
+    const out = [x - at[0], y - at[1], z - at[2]] as const;
+    const far = Math.hypot(...out);
+    if (far - rock.radius >= near.room) return;
+    const share = rock.radius / Math.max(far, 1e-9);
+    near.index = index;
+    near.room = far - rock.radius;
+    near.skin = [at[0] + out[0] * share, at[1] + out[1] * share, at[2] + out[2] * share];
+  });
+  return near;
+}
+
+/** Whether a body of the course is a star: one that gives light. */
+export function isStar(
+  { gates, lamps, rocks }: Readonly<momentum.FlightLeg>,
+  index: number,
+): boolean {
+  if (lamps?.some(({ rock }) => rock === index)) return true;
+  const body = rocks[index];
+  return gates.some((g) => g.light && g.x === body?.x && g.y === body.y && g.z === body.z);
+}
+
+export type Side = 'left' | 'right';
+
+/** Where the last gate is for a pilot who begins: every flight begins with its nose along z and x to its right. */
+export const sideOfGate = ({ destination }: Pick<momentum.FlightLeg, 'destination'>): Side =>
+  destination.x < 0 ? 'left' : 'right';
 
 /** In free flight nothing runs out, so that a pilot can try things for as long as they like. */
 export function keepFresh(s: Flight): void {
@@ -102,8 +149,10 @@ export function ringsOf({ leg, gateTaken }: Readonly<Flight>): {
   return out;
 }
 
-/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, or mist at rest. */
-export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' {
+/** What the gas round the ship is: a stream that carries it, the dust of a planet's ring, the thin top of a
+ * whirlpool, or mist at rest. */
+export function gasRound(s: Readonly<Flight>): 'stream' | 'dust' | 'mist' | 'top' {
+  if (s.leg.whirlpool) return 'top';
   const all = s.leg.mist ?? [];
   const gas = map.gasAt(all, s);
   if (gas && Math.hypot(...gas.flow) > STREAM) return 'stream';
@@ -129,7 +178,9 @@ const STREAM = 10;
  */
 export function isHeldByGas(s: Readonly<Flight>): boolean {
   // Once the gate is open the gas is the way home.
-  if (s.charge >= 1) return false;
+  if (map.isGateOpen(s)) return false;
+  // On a line it is the line that holds it.
+  if (s.sling || s.hold) return false;
   const flow = map.gasAt(s.leg.mist ?? [], s)?.flow;
   const speed = flow ? Math.hypot(...flow) : 0;
   if (!flow || speed <= STREAM) return false;

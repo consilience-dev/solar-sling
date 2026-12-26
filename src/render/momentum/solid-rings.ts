@@ -39,7 +39,7 @@ const TUNING = {
   /** Between these the light of the strip spreads over the whole tube, cu. */
   wash: [250, 700] as const,
   /** Light of the locked ring, the others and the ones already taken. */
-  light: { locked: 1.5, later: 0.5, taken: 0.03 },
+  light: { locked: 1.5, later: 0.5, taken: 0.03, dim: 0.45 },
   /** Buoys on the axis at both sides: the distance between them tells how far away the ring is. */
   buoys: { every: 50, count: 6, size: 2.6, later: 0.35 },
   /** Buoys count while the ship is within this many radii of the ring's axis. */
@@ -128,6 +128,8 @@ export class SolidRings {
     chain: number,
     ahead?: AheadRims,
     approach?: ApproachRim,
+    /** The ring that `approach` is about, if it is not the locked one: at a star it is the gate behind it. */
+    told = lock,
   ): void {
     this.eyes = { ship, eye };
     this.count(leg, s, ship);
@@ -138,10 +140,11 @@ export class SolidRings {
     const said = (white: number) => {
       if (!approach?.level) return [white, white, white, 0];
       const { color, dashes } = approach;
-      const level = approach.level * approach.beat;
+      const level = approach.level * approach.beat * (told === lock ? 1 : light.dim);
       return [color.r * level, color.g * level, color.b * level, dashes];
     };
-    const lockedGain = light.locked * (approach?.beat ?? 1);
+    const lockedGain =
+      light.locked * (approach?.beat ?? 1) * (told === lock ? (approach?.glow ?? 1) : 1);
     const tinted = (own: Color) => approach?.tint(own, new Color()) ?? own;
     if (!isFree(leg)) {
       leg.gates.forEach((g, i) => {
@@ -158,7 +161,16 @@ export class SolidRings {
       const shut = isShut(leg, s);
       const own = shut ? SHUT : GAME_COLORS.anchor;
       const color = last ? tinted(own) : own;
-      this.put(leg.destination, color, gain, last ? chain : -1, 0, said(0), !shut, true);
+      this.put(
+        leg.destination,
+        color,
+        gain,
+        last ? chain : -1,
+        0,
+        told === DESTINATION ? said(0) : DARK,
+        !shut,
+        true,
+      );
     }
     rings.upload();
     buoys.upload();

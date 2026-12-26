@@ -1,9 +1,11 @@
 import { fetchedMap } from '@/pieces';
 import { GHOST_COLORS, type GhostShip } from '@/render/momentum/ghosts';
-import { ghosts, momentum } from '@/sim';
+import { ghosts, map, momentum } from '@/sim';
 import { fitTuning, isFreeFlight } from './adapter';
 import { chooseCourse, courseOf, LIGHTHOUSE, PAIR } from './courses';
+import { arrivalSeconds } from './crossing';
 import { deviceHome, type RunHome, runKey } from './run-home';
+import { broughtUp } from './same-flights';
 import { applySettings, DEFAULTS } from './tune';
 
 const TUNING = {
@@ -38,6 +40,8 @@ export interface RivalLine {
   /** Without it the ghost cannot be switched on, and `note` says why. */
   canRace: boolean;
   note: string;
+  /** What there is to see in it, where that is not the quick way. */
+  shows?: string;
 }
 
 export interface Gap {
@@ -208,7 +212,7 @@ export class GhostRace {
   }
 
   /**
-   * In a system: the marks that the charge has passed since the last call, seldom more than one. Call it at every step
+   * In a system: the marks that the charge, in shares of what the gate asks for, has passed since the last call, seldom more than one. Call it at every step
    * or every frame of the flight, with the ship as it is. On a course of rings nothing ever comes.
    */
   splits({ charge, seconds }: Readonly<Pick<Flight, 'charge' | 'seconds'>>): SplitNews[] {
@@ -222,9 +226,12 @@ export class GhostRace {
     }));
   }
 
-  private gapsBy(gapTo: (run: ghosts.GhostRun) => number | null): Gap[] {
+  private gapsBy(
+    gapTo: (run: ghosts.GhostRun) => number | null,
+    rivals: readonly Rival[] = this.racing(),
+  ): Gap[] {
     const out: Gap[] = [];
-    for (const rival of this.racing()) {
+    for (const rival of rivals) {
       const gap = gapTo(rival.run);
       if (gap === null) continue;
       const { name, color } = look(rival);
@@ -258,7 +265,7 @@ export class GhostRace {
     return { isBest, before, lines, splits };
   }
 
-  /** Each split of a flight of the player's, against every ghost that came by the same mark. */
+  /** Each split of a flight of the player's, against every ghost of the list that came by the same mark, on or off. */
   private splitsOf(run: ghosts.GhostRun): SplitNews[] {
     return ghosts.splitsOf(run).map(({ name, seconds }) => ({
       name,
@@ -266,7 +273,7 @@ export class GhostRace {
       gaps: this.gapsBy((ghost) => {
         const theirs = ghosts.splitsOf(ghost).find((split) => split.name === name);
         return behind(seconds, theirs?.seconds ?? null);
-      }),
+      }, this.all()),
     }));
   }
 
@@ -277,13 +284,14 @@ export class GhostRace {
     const code = this.home.read(key);
     const read = code === null ? null : ghosts.readRunCode(code);
     if (!read?.ok) return;
-    const kept = this.rival('best', 'best', read.run, course.leg);
+    const kept = this.rival('best', 'best', broughtUp(read.run), course.leg);
     if (kept.fit === 'same' && ghosts.canRace(kept)) course.best = kept;
   }
 
   /** Every ghost of this course: the simulated ones from the slowest, the player's own, and pasted ones. */
   rivals(): RivalLine[] {
     const on = new Set(this.racing().map(({ id }) => id));
+    const isSystem = this.here !== null && ghosts.isSystem(this.here.leg);
     return this.all().map((rival) => {
       const { id, from, fit, result, run } = rival;
       const canRace = ghosts.canRace(rival);
@@ -293,7 +301,9 @@ export class GhostRace {
       if (!result.arrived) note = 'Did not arrive.';
       else if (run.rules.changed) note = 'Practice: its settings changed on the way.';
       const { seconds, missed } = result;
-      return { id, ...look(rival), seconds, missed, isOn: on.has(id), canRace, note };
+      const line = { id, ...look(rival), seconds, missed, isOn: on.has(id), canRace, note };
+      // In a system the Cadet follows the buoys.
+      return isSystem && id === 'cadet' ? { ...line, shows: 'the safe road' } : line;
     });
   }
 
@@ -331,7 +341,7 @@ export class GhostRace {
   async paste(text: string): Promise<Pasted> {
     const read = ghosts.readRunCode(text);
     if (!read.ok) return { ok: false, words: ghosts.CODE_WORDS[read.problem] };
-    const { run } = read;
+    const run = broughtUp(read.run);
     const leg = await courseOf(run).catch(() => undefined);
     if (leg === undefined) return { ok: false, words: NOT_HERE };
     if (!leg || isFreeFlight(leg)) return { ok: false, words: ghosts.FIT_WORDS.course };
@@ -391,14 +401,14 @@ export class GhostRace {
     const { entryW } = this;
     const tuning = from === 'pasted' ? defaultTuning(leg, this.model) : this.tuning;
     const fit = ghosts.fitOf(run, { leg, tuning, entryW });
-    return { id, from, run, result: ghosts.resultOf(run, leg), fit };
+    return { id, from, run, result: resultOf(run, leg), fit };
   }
 
   private all(course = this.here): Rival[] {
     if (!course) return [];
     const simulated = course.maker.runs
       .map((run): Rival => {
-        const result = ghosts.resultOf(run, course.leg);
+        const result = resultOf(run, course.leg);
         return { id: run.pilot.rung, from: 'simulated', run, result, fit: 'same' };
       })
       .sort((a, b) => b.result.seconds - a.result.seconds);
@@ -441,6 +451,16 @@ export class GhostRace {
       slots[free] = { id: rival.id, rival, pose, ship: { pose, events: [], color, label } };
     }
   }
+}
+
+/** How a run compares. In a system its time goes on to the next star, as in the race. */
+function resultOf(run: ghosts.GhostRun, leg: momentum.FlightLeg): ghosts.RunResult {
+  const result = ghosts.resultOf(run, leg);
+  if (result.charge === undefined) return result;
+  return {
+    ...result,
+    seconds: arrivalSeconds(result.seconds, result.charge / 100, map.asksOf(leg)),
+  };
 }
 
 const behind = (seconds: number, theirs: number | null): number | null =>

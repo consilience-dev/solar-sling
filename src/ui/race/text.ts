@@ -43,6 +43,11 @@ export function chargeText(level: number): string {
   return `×${(Math.floor(level * 10 + 1e-9) / 10).toFixed(1)}`;
 }
 
+/** What holding on to a star uses up of the charge, a second. */
+export function takesText(share: number): string {
+  return share > 0 ? `star takes ${Math.max(1, Math.round(100 * share))}%/s` : '';
+}
+
 export function gapText(seconds: number): string {
   const size = Math.abs(seconds).toFixed(1);
   if (size === '0.0') return '0.0 s';
@@ -75,13 +80,21 @@ export function crossingText({
   rate,
 }: Readonly<NonNullable<FlightData['crossing']>>): CrossingText {
   const isShut = seconds === null;
+  const what = isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:';
   const text = {
-    what: isShut ? 'The gate to the next star is shut' : 'Crossing to the next star:',
+    what,
     seconds: isShut ? '' : `${seconds.toFixed(1)} s`,
     rate: rateText(rate),
     tone: rate === null ? '' : rate > 1 ? 'pays' : 'costs',
   };
   return { ...text, key: Object.values(text).join() };
+}
+
+/** What a system's time is made of. The two parts add up to it as they are written, to the tenth. */
+export function partsText({ seconds }: Pick<ResultData, 'seconds'>, gate: number): string {
+  const tenths = (s: number): number => Math.floor(s * 10 + 1e-6);
+  const crossing = (tenths(seconds) - tenths(gate)) / 10;
+  return `gate ${clockText(gate)} + crossing ${clockText(crossing)} s`;
 }
 
 /** Its colour. A gap that reads as nothing has none. */

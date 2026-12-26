@@ -101,6 +101,30 @@
 .race-clock {
   font-size: var(--fs-28);
 }
+.race-clock.is-dim .ui-bignum {
+  opacity: 0.62;
+}
+.race-clock.is-falling,
+.race-clock.is-falling .race-flown > :first-child {
+  color: var(--c-gain);
+}
+/* It keeps its place, so that nothing jumps when it shows. */
+.race-flown i {
+  visibility: hidden;
+  font-style: normal;
+}
+.race-clock.is-falling .race-flown i {
+  visibility: visible;
+}
+.race-flown {
+  display: inline-grid;
+  margin-left: var(--s-3);
+  color: var(--c-text-2);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  vertical-align: middle;
+}
 .race-added {
   margin-left: var(--s-3);
   color: var(--race-behind);
@@ -127,6 +151,10 @@
 }
 .race-charge .race-label {
   flex: none;
+}
+.race-charge .race-label.is-taken {
+  color: var(--c-loss-text);
+  font-variant-numeric: tabular-nums;
 }
 .race-gauge {
   position: relative;
@@ -338,6 +366,10 @@
   font-size: max(13px, calc(18 * var(--u)));
   font-weight: 700;
   line-height: 1.35;
+}
+.race-prompt strong {
+  color: var(--c-loss);
+  font-size: max(16px, calc(24 * var(--u)));
 }
 .race-keys {
   position: absolute;

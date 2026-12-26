@@ -119,11 +119,16 @@ export interface Sling extends Point {
   pull: number;
   /** How the gas moves that the anchor holds on to, cu/s, as the world says. */
   gas: Dir;
+  /** What the pull of the line has given to the gas that the anchor holds, on top of that, cu/s. */
+  slip: Dir;
+  /** How long it was thrown, cu, where that goes by the speed. Without it that is `slingReach`. */
+  thrown?: number;
 }
 
 /** What the ship itself does. `dodgeReady`: the charge came back by distance flown. `empty`: the fuel is gone.
  * `sling`: its anchor holds, at that place. `slingEnd`: it is in again. `slingNo`: a press that threw nothing, as the
- * last one is only just in, the ship is too slow, or the tank is empty and the ship too fast for what is left.
+ * last one is only just in, the ship is too slow, the tank is empty and the ship too fast for what is left, or a star is in the
+ * way of the line.
  * `glide`: it has glided for `glideSeconds`. `bounce`: its field threw it back. */
 export type ShipEvent =
   | { type: 'boost'; x: number; y: number; z: number }
@@ -132,7 +137,7 @@ export type ShipEvent =
   | { type: 'glide' | 'bounce'; surface: number; x: number; y: number; z: number }
   | { type: 'sling'; x: number; y: number; z: number }
   | { type: 'slingEnd'; cause: 'release' | 'dry' | 'parted' | 'hit' | 'dodge' }
-  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' }
+  | { type: 'slingNo'; why: 'wait' | 'slow' | 'dry' | 'star' | 'thin' }
   | { type: 'dodgeEmpty' }
   | { type: 'dodgeReady' }
   | { type: 'empty' };
@@ -312,6 +317,21 @@ export interface ShipTuning {
    * 0 it stays as long as it is and gives back nothing.
    */
   slingReturn: number;
+  /**
+   * How much gas the anchor holds, in masses of the ship. It takes up the momentum of the turn, so that a turn costs
+   * 4 sin²(half of it) / `slingGrip` of the energy. At 0 it is as if the anchor stood in rock, and a turn costs nothing.
+   */
+  slingGrip: number;
+  /**
+   * Whether a fast ship throws a longer line, just so long that its pull holds the speed on the circle. The race does not
+   * have it, and it is not among its settings, for the sake of the flights that were recorded there.
+   */
+  slingLong?: boolean;
+  /**
+   * With it a long line is cut for the speed through the gas in which its knot lands, and is thrown square to the way
+   * through that. So a knot in gas that comes against the ship flings it.
+   */
+  slingFling?: boolean;
   /** Seconds from its end to the next throw. */
   slingWait: number;
   /** For so many seconds after the press the field lies round the hull, and small rocks burst on it. */

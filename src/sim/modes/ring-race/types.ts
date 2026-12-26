@@ -157,6 +157,7 @@ export interface RaceEvent {
     | 'nearMiss'
     | 'mistIn'
     | 'mistOut'
+    | 'mire'
     | 'empty'
     | 'back'
     | 'arrive'

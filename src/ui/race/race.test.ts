@@ -11,6 +11,7 @@ import {
   hitsText,
   lightRange,
   parText,
+  partsText,
   percent,
   returnsText,
   titleOf,
@@ -73,6 +74,8 @@ describe('the words of a race', () => {
   it('says whether the par was beaten: with every ring, and with few hits where that is asked', () => {
     const par = { seconds: 51, hits: null };
     expect(parText(RESULT)).toBe('');
+    // Each is cut to its tenth, and the two still add up.
+    expect(partsText({ seconds: 27.36 }, 11.69)).toBe('gate 11.6 + crossing 15.7 s');
     expect(parText({ ...RESULT, par, hits: 5 })).toBe('Par 51.0 s: beaten');
     expect(parText({ ...RESULT, par, seconds: 52 })).toBe('Par 51.0 s');
     expect(parText({ ...RESULT, par, rings: { taken: 5, of: 6 } })).toBe('Par 51.0 s');
@@ -233,6 +236,21 @@ describe('the display of a race', () => {
     expect(mount.querySelector('.race-crossing')).toBeNull();
   });
 
+  it('makes the time at the next star the large number where one is given, dim until the gate opens and green while it falls', async () => {
+    await update({ crossing: { seconds: null, rate: null, arrival: 24.68 } });
+    expect(text('.race-clock')).toBe('24.6arrival ▼flown 27.4');
+    expect(mount.querySelector('.race-crossing')).toBeNull();
+    expect(mount.querySelector('.is-falling')).toBeNull();
+    expect(mount.querySelector('.race-clock.is-dim')).not.toBeNull();
+    await update({ crossing: { seconds: 15.7, rate: 1.2, arrival: 24.68 } });
+    expect(mount.querySelector('.race-clock.is-falling')).not.toBeNull();
+    expect(mount.querySelector('.race-clock.is-dim')).toBeNull();
+    await update({ crossing: { seconds: 15.7, rate: 0.9, arrival: 24.68 } });
+    expect(mount.querySelector('.is-falling')).toBeNull();
+    await update({ crossing: null });
+    expect(text('.race-clock')).toBe('27.4');
+  });
+
   it('counts the hits in place of a hull that cannot break', async () => {
     await update({ hits: 2 });
     expect(mount.querySelector('.race-hits')).toBeNull();
@@ -344,7 +362,7 @@ describe('the display of a race', () => {
   it('says how near to light speed only where rings bring the ship nearer', async () => {
     await act(() => display.result(RESULT));
     expect(text('.race-facts')).toContain('of light speed');
-    const system = { charge: 1.2, crossing: 19.1, splits: [] };
+    const system = { charge: 1.2, gate: 12.2, splits: [] };
     await act(() => display.result({ ...RESULT, system }));
     expect(text('.race-facts')).toBe('No hits');
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchAllMaps } from '@/pieces/test-kit';
 import { momentum } from '@/sim';
 import { Ahead, approachTo, isOnWay, takenOn, wayAhead } from './approach';
-import { courseFor } from './courses';
+import { courseFor, LIGHTHOUSE_AT } from './courses';
 
 await fetchAllMaps();
 
@@ -90,7 +90,11 @@ describe('too late for the engine', () => {
 
   it('says on the sling when to let go, at once, and never that it is too fast', () => {
     const s = ship(400, 100, 400);
-    const sling = { x: 0, y: 0, z: -400, pull: 900, length: 100, gas: [0, 0, 0] as momentum.Dir };
+    const [gas, slip]: momentum.Dir[] = [
+      [0, 0, 0],
+      [0, 0, 0],
+    ];
+    const sling = { x: 0, y: 0, z: -400, pull: 900, length: 100, gas, slip };
     const ahead = new Ahead();
     Object.assign(s, { sling });
     ahead.update(s, ring, 1 / 60);
@@ -153,5 +157,70 @@ describe('what the drift will take', () => {
     expect(said.wisps).toEqual(taken(flight.wispTaken));
     expect(said.orbs).toEqual(taken(flight.orbTaken));
     expect(said.gates).toEqual(taken(flight.gateTaken));
+  });
+});
+
+describe('the aim on a ring', () => {
+  const horizon = 5;
+  const look = (s: ReturnType<typeof ship>, at = ring) => {
+    const ahead = new Ahead();
+    for (let i = 0; i < 40 && !ahead.aimAt(s, at); i++) ahead.update(s, at, 0.05);
+    return ahead;
+  };
+
+  it('is where the ship crosses the plane when nobody touches anything, pulls and gas included', () => {
+    const { leg } = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8, { ...FREE });
+    const s = momentum.createFlight({ ...leg, rocks: [] }, 0.8, { ...FREE });
+    // Past the star at PG's speed, near enough to be bent, with the plane on the far side of it.
+    const star = leg.gates[0]!;
+    Object.assign(s, { x: star.x + 330, y: star.y, z: star.z - 700, vx: 0, vy: 0, vz: 550 });
+    const far = { x: star.x + 300, y: star.y, z: star.z + 500, radius: 60 };
+    const told = look(s, far).aimAt(s, far)!;
+    const hands = momentum.idle();
+    let before = { x: s.x, z: s.z };
+    let seconds = 0;
+    while (s.z < far.z && seconds < horizon) {
+      before = { x: s.x, z: s.z };
+      momentum.stepFlight(s, hands, 1 / 120);
+      seconds += 1 / 120;
+    }
+    const share = (far.z - before.z) / (s.z - before.z);
+    const x = before.x + (s.x - before.x) * share;
+    // It was bent, and by more than the check allows.
+    expect(Math.abs(x - star.x - 330)).toBeGreaterThan(8);
+    expect(Math.abs(told.x - x)).toBeLessThan(2);
+    expect(Math.abs(told.seconds - seconds)).toBeLessThan(0.02);
+  });
+
+  it('knows the charge that the ship will have there', () => {
+    const { leg } = momentum.createFlight(courseFor(LIGHTHOUSE_AT, 1), 0.8, { ...FREE });
+    const s = momentum.createFlight({ ...leg, rocks: [] }, 0.8, { ...FREE });
+    const star = leg.gates[0]!;
+    Object.assign(s, { x: star.x + 330, y: star.y, z: star.z - 200, vx: 0, vy: 0, vz: 450 });
+    const ahead = look(s, { ...star, z: star.z + 500 });
+    const told = ahead.chargeIn(s, 1)!;
+    for (let i = 0; i < 120; i++) momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    expect(s.charge).toBeGreaterThan(0.05);
+    expect(Math.abs(told - s.charge)).toBeLessThan(0.02);
+    // Farther on than it looks it promises rather too much than too little.
+    const late = ahead.chargeIn(s, 4)!;
+    for (let i = 0; i < 480; i++) momentum.stepFlight(s, momentum.idle(), 1 / 120);
+    expect(late).toBeGreaterThanOrEqual(s.charge - 0.02);
+    expect(new Ahead().chargeIn(s, 1)).toBeNull();
+  });
+
+  it('is told on the sling for letting go at this moment', () => {
+    const s = ship(400, 30, 200);
+    const ahead = look(s);
+    s.sling = { x: 0, y: 0, z: 0 } as unknown as NonNullable<typeof s.sling>;
+    Object.assign(s, { vx: -50 });
+    expect(ahead.aimAt(s, ring)).toMatchObject({ seconds: 2, isThrough: false });
+  });
+
+  it('counts on the speed that the engine holds in resting mist', () => {
+    const s = Object.assign(ship(400, 0, 200), { mist: 1, gas: [0, 0, 0], thrusting: true });
+    expect(new Ahead().aimAt(s, ring)?.seconds).toBeCloseTo(2, 6);
+    // With the engine off it is the way of the rules again, which has not been flown yet.
+    expect(new Ahead().aimAt(Object.assign(s, { thrusting: false }), ring)).toBeNull();
   });
 });

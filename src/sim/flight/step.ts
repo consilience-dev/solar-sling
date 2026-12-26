@@ -1,5 +1,5 @@
 import { atan2, clamp, cos, exp, hypot, lerp, PI, pow, sin } from '@/core/dmath';
-import { endSling, holdSling, swing } from './sling';
+import { endSling, type GasAt, holdSling, swing } from './sling';
 import type { Dir, Ship, ShipEvent, ShipInput, ShipTuning, Tell } from './types';
 
 /** The step that the ship is tuned for. */
@@ -70,6 +70,7 @@ export const SHIP_TUNING: Readonly<ShipTuning> = {
   slingBurn: 120,
   slingDry: 250,
   slingReturn: 0,
+  slingGrip: 0,
   slingWait: 0.3,
   dodgeSafeSeconds: 0.3,
   dodgeShell: 5,
@@ -187,8 +188,17 @@ export function stepShip(
   moveShip(s, tell, dt);
 }
 
-/** The first half of a step: what the pilot does to the velocity. Pushes from outside come after it. */
-export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: number): void {
+/**
+ * The first half of a step: what the pilot does to the velocity. Pushes from outside come after it. `gasAt` tells how the
+ * gas moves where the knot of a sling lands.
+ */
+export function steerShip(
+  s: Ship,
+  input: ShipInput,
+  tell: Tell<ShipEvent>,
+  dt: number,
+  gasAt?: GasAt,
+): void {
   s.dodgeSafe = Math.max(0, s.dodgeSafe - dt);
   s.engine = input.engine;
   if (input.engine === 'drive') bank(s, input, dt);
@@ -199,7 +209,7 @@ export function steerShip(s: Ship, input: ShipInput, tell: Tell<ShipEvent>, dt: 
   reverse(s, input, dt, tell);
   if (s.tuning.slipAssist && s.thrusting && s.engine === 'rocket') gripSlide(s, dt, tell);
   brake(s, input, dt, tell);
-  holdSling(s, input, tell);
+  holdSling(s, input, tell, gasAt);
   dodge(s, input, tell);
   hang(s, dt);
   if (!s.thrusting) stabilise(s, dt);
@@ -336,7 +346,7 @@ function rotate(a: Dir, b: Dir, angle: number): void {
 }
 
 /** Keeps the three axes exactly square, however long the flight: right = up x nose. */
-function square({ nose, up, right }: Ship): void {
+export function square({ nose, up, right }: Ship): void {
   unit(nose);
   const lean = up[0] * nose[0] + up[1] * nose[1] + up[2] * nose[2];
   for (let i = 0; i < 3; i++) up[i] = up[i]! - lean * nose[i]!;

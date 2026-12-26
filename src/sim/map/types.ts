@@ -1,4 +1,5 @@
 import type { Dir, Point, Ship, ShipTuning } from '../flight/index';
+import type { Hold } from './hold';
 import type { Moves } from './orbit';
 import type { Scar } from './scars';
 
@@ -57,11 +58,13 @@ export interface Target {
   normal?: Dir;
   /** A star to charge at. It is not flown through: it is taken once the ship has gathered this much of its light. */
   light?: Light;
+  /** Of a gate that opens to a charged ship: how much charge it asks for. The unit is the ship's, and 1 is what it asks by default. */
+  asks?: number;
 }
 
 /** The light of a star, which falls with the square of distance. Any rock in between shades it. */
 export interface Light {
-  /** So far from its middle, cu, a ship gathers this share of a full charge a second. */
+  /** So far from its middle, cu, a ship gathers so much charge a second. */
   at: number;
   rate: number;
 }
@@ -145,6 +148,34 @@ export interface Surface extends Point {
   bend?: number;
 }
 
+/**
+ * The whirlpool of a star that is fed and has a strong field. The field keeps the gas off at `rim`, and inside it is a clear
+ * bowl. The point is the middle of the star. Its magnet has its axis on the normal.
+ */
+export interface Whirlpool extends Point {
+  /** Unit vector square to its plane. The gas goes round by the right hand about it. */
+  normal: Dir;
+  /** Of the star, cu, its mass as a pull at a distance of 1 cu, cu³/s², and its field over the poles, T. */
+  radius: number;
+  mass: number;
+  tesla: number;
+  /** From the axis to the rim, and to where the whirlpool ends, cu. */
+  rim: number;
+  outer: number;
+  /** It is thinner than it is far from the star by this factor. */
+  slim: number;
+  /** The density in its middle, and that of the haze halfway across the bowl, kg/m³. */
+  middle: number;
+  haze: number;
+  /** The star turns once in so long, s, and the haze with it, by the right hand about the normal. */
+  spin: number;
+  /**
+   * Where the gas comes down: a bright ring round each pole, at this magnetic latitude, rad. Both together give off so many
+   * times the star's own light. Half of it comes from a thin column so high over the face, cu. `fedStar` works them out.
+   */
+  caps: { latitude: number; light: number; column: number };
+}
+
 export interface WorldMap {
   length: number;
   rocks: Rock[];
@@ -158,6 +189,7 @@ export interface WorldMap {
   /** Where several overlap it is as thick as the thickest, and the rest is their average by thickness. */
   mist?: Mist[];
   pulls?: Pull[];
+  whirlpool?: Whirlpool;
   /** With them the ship charges in the light of them all. Without them, in that of the star among `gates`. */
   lamps?: Lamp[];
   surfaces?: Surface[];
@@ -173,7 +205,7 @@ export interface Visitor extends Ship {
   bellyNear: boolean;
   /** How thick the mist is that the ship is in, 0 (none) to 1. */
   mist: number;
-  /** Of the light it has to gather: 1 is enough, and more goes on counting. And the share that comes in now, 1/s. */
+  /** The light it has gathered, in one unit at every star, and what comes in now, 1/s. A gate states what it asks for. */
   charge: number;
   light: number;
   /** Seconds until the collector is out again after a hit. No light comes in before that. */
@@ -192,12 +224,22 @@ export interface Visitor extends Ship {
   orbs: number;
   /** 1 once a rock has been passed close by, so that it counts only once. */
   skimmed: Uint8Array;
+  /** Its hold on a star, while it has one. Whether the button of the sling was down, and has had its throw. */
+  hold: Hold | null;
+  holdWasDown: boolean;
+  holdSpent: boolean;
+  /** The button is down a little before the star is in reach, and takes it there. */
+  holdWaits: boolean;
+  /** A stick that led the ship in a bowl's hold does not turn it at once when that ends: until then, s. */
+  stickEases?: number;
+  /** It is in gas that stops a fast ship. */
+  isMired?: boolean;
   /** Where it ran into things, the latest last. No rule of the flight reads them. */
   scars: readonly Scar[];
 }
 
 /**
- * What the world did. `crash`: the ship ran into a rock or a surface, straight at it at `speed`, cu/s. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
+ * What the world did. `crash`: the ship ran into a rock or a surface, straight at it at `speed`, cu/s. `mire`: it came into gas that stops a fast ship. `break`: a rock burst on its field. `pass`: it passed one close by, `isBelly` with its
  * underside turned to it. `target`: it flew through one for the first time, or has gathered all of its light. `mistIn`, `mistOut`: it entered or
  * left the mist.
  */
@@ -207,6 +249,8 @@ export type MapEvent = Point &
     | { type: 'crash'; index: number; speed: number }
     | { type: 'break'; index: number }
     | { type: 'crash'; surface: number; speed: number }
+    // The thick middle of a whirlpool, at that speed through it.
+    | { type: 'mire'; speed: number }
     | { type: 'target'; index: number }
     | { type: 'pass'; index: number; isBelly: boolean }
     | { type: 'mistIn' | 'mistOut' }
@@ -234,4 +278,22 @@ export interface MapTuning {
   /** For a course without bounds: how far from the axis, and beyond either end, the current begins, cu. */
   softWall: number;
   endWall: number;
+  /**
+   * The magnetic field over the poles of a star that has a whirlpool, T. With one the sling takes hold of the star
+   * itself from beside it. The race does not have it, and it is not among its settings, so that every flight that was
+   * recorded in the race can still be flown again.
+   */
+  starField?: number;
+  /**
+   * The charge that such a hold takes each second for 1,000 cu/s² in one tesla and thick gas, where the line hangs as
+   * deep as it can. With less room it is more, by the square of that.
+   */
+  starPrice?: number;
+  /** And the most current that the line carries then, million amperes. */
+  starAmps?: number;
+  /**
+   * Whether a ship that the line cannot hold so low slides out no farther than to the lowest circle that the line can
+   * carry at its speed. Without it the circle is left where the swing of the slide ends.
+   */
+  starSlide?: boolean;
 }

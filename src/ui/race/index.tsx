@@ -15,7 +15,15 @@ import type {
 } from './model';
 import { Notices, type Shown } from './notices';
 import { Result } from './result';
-import { addedText, type CrossingText, chargeText, clockText, crossingText, percent } from './text';
+import {
+  addedText,
+  type CrossingText,
+  chargeText,
+  clockText,
+  crossingText,
+  percent,
+  takesText,
+} from './text';
 
 export type * from './model';
 
@@ -53,6 +61,12 @@ interface Shows {
   isUp: Signal<boolean>;
   speed: Signal<string>;
   clock: Signal<string>;
+  /** The seconds flown, where the clock shows the arrival, or nothing. */
+  flown: Signal<string>;
+  /** The arrival is not yet one that the pilot can have. */
+  isDim: Signal<boolean>;
+  /** A second in this light takes more than a second off it. */
+  isFalling: Signal<boolean>;
   /** What going back to a ring has just put on the clock, or nothing. */
   added: Signal<string>;
   taken: Signal<number>;
@@ -61,6 +75,8 @@ interface Shows {
   charge: Signal<number | null>;
   /** Starlight comes in at this moment. */
   isLit: Signal<boolean>;
+  /** What the line to a star takes from it, in words, or nothing. */
+  takes: Signal<string>;
   light: Signal<string>;
   fuel: Signal<number>;
   isReserve: Signal<boolean>;
@@ -153,12 +169,15 @@ const Charge = ({
   level,
   isLit,
   isFolded,
-}: Pick<Shows, 'isLit' | 'isFolded'> & { level: number }) => {
+  takes,
+}: Pick<Shows, 'isLit' | 'isFolded' | 'takes'> & { level: number }) => {
   const isOpen = level >= 1;
   const label = isOpen ? 'gate open' : 'charge';
   return (
     <div class={`race-charge ${isLit.value ? 'is-lit' : ''} ${isOpen ? 'is-open' : ''}`}>
-      <span class="race-label">{isFolded.value ? 'collector folded' : label}</span>
+      <span class={`race-label ${takes.value ? 'is-taken' : ''}`}>
+        {isFolded.value ? 'collector folded' : takes.value || label}
+      </span>
       <span class="race-gauge">
         <span class="race-bar">
           <i style={{ transform: `scaleX(${placeOf(level)})` }} />
@@ -202,9 +221,11 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
   <p class="race-prompt" role="status">
     {prompt.value && (
       <span class="race-plate">
-        {prompt.value.map((part, i) =>
-          typeof part === 'string' ? part : <kbd key={i}>{part.key}</kbd>,
-        )}
+        {prompt.value.map((part, i) => {
+          if (typeof part === 'string') return part;
+          if ('alarm' in part) return <strong key={i}>{part.alarm}</strong>;
+          return <kbd key={i}>{part.key}</kbd>;
+        })}
       </span>
     )}
   </p>
@@ -212,6 +233,17 @@ const PromptLine = ({ prompt }: { prompt: Signal<Prompt | null> }) => (
 
 const Added = ({ text }: { text: Signal<string> }) =>
   text.value ? <b class="race-added">{text}</b> : null;
+
+/** What the large number is, and the small one beside it. */
+const Flown = ({ text }: { text: Signal<string> }) =>
+  text.value ? (
+    <span class="race-flown">
+      <span>
+        arrival <i aria-hidden="true">▼</i>
+      </span>
+      <span>flown {text}</span>
+    </span>
+  ) : null;
 
 const Race = ({ shows, children }: { shows: Shows; children: ComponentChildren }) =>
   shows.isRace.value ? (
@@ -224,14 +256,22 @@ const Flight = ({ shows }: { shows: Shows }) =>
   shows.isUp.value && !shows.result.value ? (
     <div class="race-flight">
       <Race shows={shows}>
-        <div class="race-clock">
+        <div
+          class={`race-clock ${shows.isDim.value ? 'is-dim' : ''} ${shows.isFalling.value ? 'is-falling' : ''}`}
+        >
           <Digits text={shows.clock} />
+          <Flown text={shows.flown} />
           <Added text={shows.added} />
         </div>
         {shows.charge.value === null ? (
           <Rings on={shows.taken} of={shows.of} />
         ) : (
-          <Charge level={shows.charge.value} isLit={shows.isLit} isFolded={shows.isFolded} />
+          <Charge
+            level={shows.charge.value}
+            isLit={shows.isLit}
+            isFolded={shows.isFolded}
+            takes={shows.takes}
+          />
         )}
         <CrossingLine line={shows.crossing} />
         <p class="race-light">
@@ -268,11 +308,15 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
     isUp: signal(true),
     speed: signal('0'),
     clock: signal(clockText(0)),
+    flown: signal(''),
+    isDim: signal(false),
+    isFalling: signal(false),
     added: signal(''),
     taken: signal(0),
     of: signal(0),
     charge: signal(null),
     isLit: signal(false),
+    takes: signal(''),
     light: signal(''),
     fuel: signal(TUNING.fuelSteps),
     isReserve: signal(false),
@@ -345,7 +389,12 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       const { rings, charge } = data;
       shows.isRace.value = rings !== null;
       shows.speed.value = String(Math.round(data.speed / TUNING.speedStep) * TUNING.speedStep);
-      shows.clock.value = clockText(data.seconds ?? 0);
+      const arrival = data.crossing?.arrival;
+      const flown = clockText(data.seconds ?? 0);
+      shows.clock.value = arrival === undefined ? flown : clockText(arrival);
+      shows.flown.value = arrival === undefined ? '' : flown;
+      shows.isFalling.value = arrival !== undefined && (data.crossing?.rate ?? 0) > 1;
+      shows.isDim.value = arrival !== undefined && data.crossing?.seconds === null;
       const cost = (data.added ?? 0) - added;
       added += cost;
       // By the clock beside it, so that a pause or a slow computer does not swallow it.
@@ -361,10 +410,12 @@ export function createRaceDisplay(mount: HTMLElement, actions: RaceActions): Rac
       shows.charge.value = charge
         ? Math.floor(charge.level * chargeSteps + 1e-6) / chargeSteps
         : null;
-      const crossing = data.crossing ? crossingText(data.crossing) : null;
+      // The arrival says more than the crossing alone.
+      const crossing = data.crossing && arrival === undefined ? crossingText(data.crossing) : null;
       if (crossing?.key !== shows.crossing.value?.key) shows.crossing.value = crossing;
       shows.isFolded.value = charge?.isFolded ?? false;
       shows.isLit.value = (charge?.light ?? 0) > 0;
+      shows.takes.value = takesText(charge?.takes ?? 0);
       shows.light.value = percent(data.lightShare);
       shows.fuel.value = Math.ceil(Math.max(0, Math.min(1, data.fuel)) * TUNING.fuelSteps);
       shows.isReserve.value = data.isReserve;

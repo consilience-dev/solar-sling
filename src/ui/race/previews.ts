@@ -100,7 +100,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     {
       ...SYSTEM,
       charge: { level: 0.62, light: 0.08, isFolded: false },
-      crossing: { seconds: null, rate: null },
+      crossing: { seconds: null, rate: null, arrival: 27.3 },
     },
     (d) => d.prompt(['Fly close to the star to charge. Then the gate opens']),
   ),
@@ -116,7 +116,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     {
       ...SYSTEM,
       charge: { level: 2.3, light: 0.5, isFolded: false },
-      crossing: { seconds: 15.9, rate: 0.6 },
+      crossing: { seconds: 11.2, rate: 1.6, arrival: 32.6 },
     },
     (d) => {
       d.notice({
@@ -144,6 +144,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     tip: 'A stall before ring 4 leaves you time to turn for ring 5.',
   }),
   'race-result-system': land({
+    seconds: 32.6,
     rings: { taken: 1, of: 1 },
     hits: 1,
     returns: 2,
@@ -151,7 +152,7 @@ export const RACE_PREVIEWS: Record<string, (d: Display) => void> = {
     par: { seconds: 44, hits: 1 },
     system: {
       charge: 2.34,
-      crossing: 15.9,
+      gate: 21.4,
       splits: [
         { name: 'Quarter charge', seconds: 10.2, gap: -0.2 },
         { name: 'Half charge', seconds: 10.9, gap: -0.1 },

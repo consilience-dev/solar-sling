@@ -20,6 +20,12 @@ import {
   type Tell,
   throwShip,
 } from '../flight/index';
+import { isThick, layerAt, slowedBy } from './bowl';
+import { gripGroove, needGas, roundBowl } from './catch';
+import { capLightAt } from './fed-star';
+import { isGateOpen } from './gate';
+import { gripStar, letGo, roundStar } from './hold';
+import { clearLine, gasOf } from './line';
 import { addMoves, placeAt } from './orbit';
 import { type FirstTouch, firstTouch, withScar } from './scars';
 import { spotOn } from './surfaces';
@@ -33,9 +39,10 @@ import type {
   Surface,
   Target,
   Visitor,
+  Whirlpool,
   WorldMap,
 } from './types';
-import { addPull, dragToward, gasAt } from './world';
+import { addPull, dragToward, flowOf, gasAt, streamAt } from './world';
 
 export const MAP_TUNING: Readonly<MapTuning> = {
   wispFuel: 6,
@@ -81,6 +88,10 @@ export function createVisitor(leg: WorldMap, tuning: Visitor['tuning']): Visitor
     rockHit: new Uint8Array(leg.rocks.length),
     glided: new Uint8Array(leg.surfaces?.length ?? 0),
     skimmed: new Uint8Array(leg.rocks.length),
+    hold: null,
+    holdWasDown: false,
+    holdSpent: false,
+    holdWaits: false,
     scars: [],
     wisps: 0,
     orbs: 0,
@@ -98,9 +109,15 @@ export function flyMap(
   dt = STEP_SECONDS,
 ): Dir {
   s.invuln = Math.max(0, s.invuln - dt);
-  steerShip(s, input, tell, dt);
+  const { whirlpool } = s.leg;
+  const hands = whirlpool
+    ? needGas(s, gripGroove(s, whirlpool, input, tell), tell)
+    : gripStar(s, input, tell);
+  steerShip(s, clearLine(s, hands, tell), tell, dt, gasOf(s));
   pullIn(s, dt);
   drift(s, dt, tell);
+  if (whirlpool) roundBowl(s, whirlpool, input, tell, dt);
+  else roundStar(s, input, tell, dt);
   const from: Dir = [s.x, s.y, s.z];
   moveShip(s, tell, dt);
   s.t = s.seconds;
@@ -116,7 +133,7 @@ export function flyMap(
 export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEvent>): void {
   s.leg.gates.forEach((gate, index) => {
     if (s.gateTaken[index] === 1) return;
-    if (!(gate.light ? s.charge >= 1 : isThrough(s, from, gate))) return;
+    if (!(gate.light ? isGateOpen(s) : isThrough(s, from, gate))) return;
     s.gateTaken[index] = 1;
     tell({ type: 'target', index, x: gate.x, y: gate.y, z: gate.z });
   });
@@ -124,17 +141,23 @@ export function crossTargets(s: Visitor, from: Readonly<Dir>, tell: Tell<MapEven
 
 /** Charges the ship with the light that falls on it. */
 function gather(s: Visitor, dt: number): void {
-  const { gates, lamps, rocks } = s.leg;
+  const { gates, lamps, rocks, whirlpool } = s.leg;
   const star = gates.find((g) => g.light);
   if (!star && !lamps) return;
   s.folded = Math.max(0, s.folded - dt);
   if (s.folded > 0) s.light = 0;
   else if (lamps) s.light = lamps.reduce((sum, lamp) => sum + lampAt(lamp, s, rocks, s.t), 0);
   else s.light = lightAt(star!, s, rocks, s.t);
+  if (whirlpool && star?.light && s.folded <= 0) {
+    // The collector takes light of every kind, and that of the caps is X-rays.
+    const { at, rate } = star.light;
+    const face = at / whirlpool.radius;
+    s.light += rate * face * face * capLightAt(whirlpool, s);
+  }
   s.charge += s.light * dt;
 }
 
-/** The light of a star at a place, as a share of a full charge a second. None behind a rock. */
+/** The light of a star at a place, as charge a second. None behind a rock. */
 export function lightAt(star: Target, at: Readonly<Point>, rocks: readonly Rock[], t = 0): number {
   return star.light ? shineFrom([star.x, star.y, star.z], star.light, at, rocks, t) : 0;
 }
@@ -205,9 +228,10 @@ function current(past: number, outward: number, dt: number): number {
 
 /** Gas and heavy things push the ship whatever it does, also while it hangs. */
 function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
-  const { mist, pulls, surfaces } = s.leg;
+  const { mist, pulls, surfaces, whirlpool } = s.leg;
+  if (whirlpool) wade(s, whirlpool, dt, tell);
   if (mist) soak(s, mist, dt, tell);
-  if (mist && s.sling) setAnchorGas(s, flowOf(gasAt(mist, s.sling)));
+  if (mist && s.sling) setAnchorGas(s, streamAt(mist, s.sling));
   if (pulls) {
     pushShip(s, (v) => {
       const force: Dir = [0, 0, 0];
@@ -217,6 +241,39 @@ function drift(s: Visitor, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
   }
   if (surfaces) pressField(s, groundUnder(s, surfaces), tell, dt);
 }
+
+/**
+ * The gas of a whirlpool slows a ship by its density and the square of the speed through it, without end toward its
+ * middle: that stops a fast ship, and lets it wade out slowly.
+ */
+function wade(s: Visitor, w: Whirlpool, dt: number, tell: Tell<ShipEvent | MapEvent>): void {
+  const wasIn = s.mist > 0;
+  const layer = layerAt(w, s);
+  s.mist = layer?.thick ?? 0;
+  if (wasIn !== s.mist > 0) tell({ type: wasIn ? 'mistOut' : 'mistIn', x: s.x, y: s.y, z: s.z });
+  setGas(s, layer?.flow ?? [0, 0, 0]);
+  if (s.sling) setAnchorGas(s, layerAt(w, s.sling)?.flow ?? [0, 0, 0]);
+  const wasMired = s.isMired === true;
+  if (!layer) {
+    if (wasMired) s.isMired = false;
+    return;
+  }
+  const { flow, density, fuel } = layer;
+  const speed = speedIn(s, flow);
+  const isMired = isThick(density);
+  if (isMired !== wasMired) s.isMired = isMired;
+  if (isMired && !wasMired) tell({ type: 'mire', speed, x: s.x, y: s.y, z: s.z });
+  // As a share of the speed that is left, so that a long step in thick gas cannot turn the ship round.
+  const lost = speed > 0 ? (slowedBy(density, speed) * dt) / speed : 0;
+  const share = lost / (1 + lost);
+  pushShip(s, (v) => {
+    for (let i = 0; i < 3; i++) v[i] = v[i]! - (v[i]! - flow[i]!) * share;
+  });
+  addFuel(s, fuel * dt);
+}
+
+const speedIn = ({ vx, vy, vz }: Visitor, [x, y, z]: Readonly<Dir>): number =>
+  Math.sqrt((vx - x) * (vx - x) + (vy - y) * (vy - y) + (vz - z) * (vz - z));
 
 /** The mist pulls the ship toward its own velocity, and feeds it. */
 function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent>): void {
@@ -233,13 +290,6 @@ function soak(s: Visitor, mist: readonly Mist[], dt: number, tell: Tell<MapEvent
   setGas(s, flowOf(gas));
   pushShip(s, (v) => dragToward(v, gas, dt));
   addFuel(s, gas.fuel * gas.thick * dt);
-}
-
-/** Where the mist thins out there is ever more of the gas of the stream, which rests. */
-function flowOf(gas: ReturnType<typeof gasAt>): Dir {
-  if (!gas) return [0, 0, 0];
-  const { flow, thick } = gas;
-  return [flow[0] * thick, flow[1] * thick, flow[2] * thick];
 }
 
 /** Where a rock is at a time. `out` is filled and returned. */
@@ -386,6 +436,7 @@ function strike(s: Visitor, tell: Tell<ShipEvent | MapEvent>): boolean {
   s.invuln = s.tuning.invulnSeconds;
   s.folded = TUNING.foldSeconds;
   endSling(s, 'hit', tell);
+  letGo(s, 'hit', tell);
   return true;
 }
 

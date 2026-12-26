@@ -64,7 +64,7 @@ class Prompt {
   }
 }
 
-type Gas = 'stream' | 'dust' | 'mist';
+type Gas = 'stream' | 'dust' | 'mist' | 'top';
 
 /** What can be prompted for. */
 export type Move = 'dodge' | 'stall' | 'sling' | 'costlySling';
@@ -85,6 +85,7 @@ export class Coach {
     nearMiss: 0,
     mist: 0,
     dust: 0,
+    top: 0,
     stream: 0,
     glide: 0,
     bounce: 0,

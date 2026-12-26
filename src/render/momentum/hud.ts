@@ -1,10 +1,13 @@
 import { Color, type PerspectiveCamera, Vector3 } from 'three';
-import { momentum } from '@/sim';
+import { map, momentum } from '@/sim';
 import { GAME_COLORS } from '../core/palettes';
 import { Glyph, type Marks, RESOURCE_GLYPH } from '../cruise/marks';
 import type { AheadRims, TakenKind } from './ahead';
+import { AIM_DIM, type Aim, drawAim } from './aim';
 import type { ApproachRim } from './approach';
-import { ChargeDial } from './charge-dial';
+import { ChargeDial, flowWords } from './charge-dial';
+import { drawGroove, type GrooveSign } from './groove-sign';
+import { drawHeld, type HeldWay } from './held-way';
 import type { Labels } from './labels';
 import { landmarkOf } from './landmark';
 import { systemName } from './landmark-system';
@@ -22,6 +25,7 @@ import {
   ringAt,
 } from './rings';
 import { turnRound } from './sling';
+import { drawThrow, type ThrowAhead } from './throw-ahead';
 
 type FlightLeg = momentum.FlightLeg;
 type FlightState = momentum.FlightState;
@@ -85,8 +89,10 @@ const TUNING = {
    * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
    */
   held: { thick: 0.5, rate: 14, seconds: 0.25, least: 90 },
+  /** So near its top speed, cu/s, a burning ship keeps its speed. */
+  top: { near: 3 },
   /** A shut gate says how far the charge is, in the same whole hundredths as the gauge, so many radii or px over its middle. */
-  shut: { above: 1.5, px: 62 },
+  shut: { above: 1.5, px: 62, line: 30 },
   /** Dots that run out of the drift dot while thrusting: the way the push moves it. */
   push: { dots: 5, px: 6, reach: 150, runs: 1.6 },
   /** What a ring gives and a hit costs, in shares of light speed, written over the ship. */
@@ -108,7 +114,7 @@ const TUNING = {
       broken: 12,
       digitPx: 10,
       above: 66,
-      name: 92,
+      name: 56,
     },
     edgePx: 40,
     far: { full: 600, gone: 400 },
@@ -425,6 +431,7 @@ const goalOf = ({ gates, destination }: FlightLeg): string =>
 
 export class FlightHud {
   private readonly a = new Vector3();
+  private readonly over = new Vector3();
   private readonly hue = new Color();
   private readonly anchor = new Vector3();
   private readonly out = new Vector3();
@@ -470,6 +477,13 @@ export class FlightHud {
   private speed: number | null = null;
   /** The surface that the ship is about to meet. */
   landing: Landing | null = null;
+  /** Where the ship crosses the plane of the next ring. */
+  ringAim: Aim | null = null;
+  held: HeldWay | null = null;
+  /** Where a sling thrown now would grip moving gas, on its test page. */
+  throwAhead: ThrowAhead | null = null;
+  /** How the ship lies to the plane where a star can hold it. */
+  groove: GrooveSign | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -548,10 +562,21 @@ export class FlightHud {
     this.rocks(leg, s, pose, time);
     // A star has no plane that the way could cross.
     const isRing = !isFree(leg) && !isLight(ringAt(leg, lock));
+    this.pass(leg, s, camera);
     this.aim(isRing ? ringAt(leg, lock) : null, s, pose, camera, time);
     this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
+    if (this.throwAhead && !s.sling) {
+      const { x, y, z } = this.throwAhead;
+      const seen = onScreen(this.a.set(x, y, -z), camera, TUNING.edge, this.other);
+      drawThrow(this.own, this.throwAhead, slideOffPlate(seen, camera.aspect), camera, time);
+    }
+    if (this.groove) drawGroove(this.groove, pose, camera, this.own, this.labels);
+    // Over the engine's own ceiling, or at it, nothing is lost that the engine would have kept.
+    const speed = Math.hypot(s.vx, s.vy, s.vz);
+    const isFull = s.thrusting && speed > momentum.FLIGHT_TUNING.topSpeed - TUNING.top.near;
+    this.dial.losing = isFull ? 0 : -this.rate;
     this.dial.draw(leg, s, pose.position, camera, dt, this.own, this.labels);
     this.labels.end();
     this.marks.end();
@@ -577,6 +602,13 @@ export class FlightHud {
     if (signs.some((o) => Math.abs(o.x - at.x) < gap.x && Math.abs(o.y - at.y) < gap.y)) return;
     signs.push(at);
     this.labels.add(text, color, x, y, z, Math.tan((camera.fov * Math.PI) / 360));
+  }
+
+  /** So many cu above a place in the picture, however the camera leans. */
+  private signOver(text: string, color: string, at: Vector3, up: number): void {
+    const p = this.over.copy(at);
+    p.addScaledVector(probe.setFromMatrixColumn(this.camera.matrixWorld, 1), up);
+    this.sign(text, color, p.x, p.y, p.z);
   }
 
   /** How far a thing of the leg is from the ship, cu. */
@@ -629,9 +661,23 @@ export class FlightHud {
     this.marker(at, color, camera, share * (approach?.beat ?? 1), time, approach?.dashes ?? 0);
     if (lock === DESTINATION && leg.destination.name) {
       // Over the number. Below it the ship is in the way, and the name would be pushed aside, onto something else.
-      const up = ring.radius + TUNING.marker.name / pxPerCu(middle, camera);
-      this.sign(goalOf(leg), SIGN.goal, x, y + up, z);
+      this.signOver(goalOf(leg), SIGN.goal, middle, this.overNumber(middle, ring.radius));
     }
+  }
+
+  /** Where the ship will pass the next ring, on the ring. A shut gate shows the same, dimmer. */
+  private pass(leg: FlightLeg, s: FlightState, camera: PerspectiveCamera): void {
+    const { ringAim: aim, middle, normal } = this;
+    if (!aim || isFree(leg)) return;
+    const ring = ringAt(leg, aim.ring);
+    placeOf(ring, middle, normal);
+    const isDim = aim.ring === DESTINATION && isShut(leg, s);
+    const color = drawAim(this.own, aim, ring.radius, { middle, normal }, camera, {
+      isLate: this.isLate,
+      isDim,
+    });
+    const at = slideOffPlate(onScreen(middle, camera, TUNING.edge, this.other), camera.aspect);
+    if (!at.held) this.count(at, ring.radius, aim.seconds, color, camera, isDim ? AIM_DIM : 1);
   }
 
   /** What a shut gate waits for, in words over it: the charge, or the rings that are still to be taken. */
@@ -639,12 +685,27 @@ export class FlightHud {
     if (!isShut(leg, s)) return;
     const { x, y, z, radius } = leg.destination;
     const rings = leg.gates.filter((g, i) => !g.isBonus && !isLight(g) && !s.gateTaken[i]).length;
-    const share = Math.floor(100 * s.charge + 1e-9);
+    const share = Math.floor((100 * s.charge) / map.asksOf(leg) + 1e-9);
     const text = rings > 0 ? `${rings} MORE TO OPEN` : `CHARGE ${share}%`;
     // From far away the gate is small, and the words must not cover it.
     const { above, px } = TUNING.shut;
-    const up = Math.max(radius * above, px / pxPerCu(this.a.set(x, y, -z), this.camera));
-    this.sign(text, SIGN.shut, x, y + up, -z);
+    const at = this.over.set(x, y, -z);
+    const up = Math.max(radius * above, px / pxPerCu(at, this.camera));
+    // The seconds of the aim stand there already.
+    const hasNumber = this.ringAim?.ring === DESTINATION;
+    const over = hasNumber ? this.overNumber(at, radius) : up;
+    this.signOver(text, SIGN.shut, at, over);
+    // Over the charge, one line up. Where nothing is taken the charge says it all.
+    const rates = rings > 0 ? null : flowWords(s);
+    if (rates?.takes)
+      this.signOver(rates.net, rates.color, at, over + TUNING.shut.line / pxPerCu(at, this.camera));
+  }
+
+  /** How far over a ring's middle a sign clears the number that stands over the ring, cu. */
+  private overNumber(middle: Vector3, radius: number): number {
+    const { name, above } = TUNING.marker;
+    const px = pxPerCu(middle, this.camera);
+    return (Math.max(above, TUNING.arrival.over * radius * px) + name) / px;
   }
 
   /** How far the ring is: in cu, or in seconds once there are only a few. */
@@ -657,9 +718,10 @@ export class FlightHud {
     color: Color,
     camera: PerspectiveCamera,
   ): void {
+    // The aim has the time to the very plane, and writes it.
+    if (this.ringAim) return;
     const { digitPx, above } = TUNING.marker;
-    const { most, over, unit, full, gone } = TUNING.arrival;
-    if (seconds >= most) {
+    if (seconds >= TUNING.arrival.most) {
       this.marks.screenText(
         String(Math.round(away)),
         at.x,
@@ -671,7 +733,21 @@ export class FlightHud {
       );
       return;
     }
-    const alpha = Math.min(1, (seconds - gone) / (full - gone));
+    this.count(at, radius, seconds, color, camera);
+  }
+
+  /** The seconds to a ring, over it. */
+  private count(
+    at: ScreenPoint,
+    radius: number,
+    seconds: number,
+    color: Color,
+    camera: PerspectiveCamera,
+    dim = 1,
+  ): void {
+    const { digitPx, above } = TUNING.marker;
+    const { over, unit, full, gone } = TUNING.arrival;
+    const alpha = dim * Math.min(1, (seconds - gone) / (full - gone));
     if (alpha <= 0) return;
     const rim = over * radius * pxPerCu(this.middle, camera);
     const y = Math.min(HALF_HEIGHT * TUNING.edge, at.y + Math.max(above, rim));
@@ -748,6 +824,12 @@ export class FlightHud {
     this.own.hoop(x, y, z, to, WHITE, 1.2, inner, { widthPx: 2, billboard: true });
   }
 
+  /** The gas has flung the ship, or held it back, by so much, cu/s. It stands over the ship for a moment. */
+  flung(by: number): void {
+    const text = `${by > 0 ? '+' : '−'}${Math.round(Math.abs(by))} ${by > 0 ? 'FLUNG' : 'SPEED'}`;
+    this.change = { text, color: by > 0 ? SIGN.gate : SIGN.loss, left: 1 };
+  }
+
   private gain(pose: FlightPose, camera: PerspectiveCamera): void {
     const { text, color, left } = this.change;
     if (left <= 0) return;
@@ -822,7 +904,9 @@ export class FlightHud {
       if (away > label.look * 2) return;
       const { touch } = closestPass(r, pose, threat.margin);
       const seconds = Math.min(touch, parts.get(i) ?? Infinity);
-      const hits = seconds < threat.seconds;
+      // The star that has hold of the ship leads it round, unless the held way says that it cannot.
+      const isHeld = s.hold !== null && s.hold.x === x && s.hold.y === y && s.hold.z === z;
+      const hits = seconds < threat.seconds && !(isHeld && this.held?.pass?.room !== 0);
       if (hits) {
         if (seconds < this.danger) this.threatName = rockName(leg, i);
         this.danger = Math.min(this.danger, seconds);
@@ -866,8 +950,17 @@ export class FlightHud {
     const moving = speed > slowest;
     const hue = this.isLate ? NOSE : WHITE;
     const swings = this.sling(s, pose, camera, time);
+    const { held } = this;
+    const isHeld = s.hold !== null && held !== null;
+    if ((swings && held && s.sling) || isHeld) {
+      const colors = { way: hue, warns: NOSE, knot: KNOT };
+      drawHeld(this.own, marks, held!, s.sling, camera, colors, (at) => {
+        const seen = onScreen(at, camera, TUNING.edge, this.other);
+        return seen.held ? null : seen;
+      });
+    }
     if (moving) {
-      const steps = path.ticks * path.between;
+      const steps = isHeld || (swings && held) ? 0 : path.ticks * path.between;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
         if (swings) {

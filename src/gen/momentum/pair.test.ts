@@ -62,9 +62,10 @@ describe('makePair', () => {
     expect(own).toBeGreaterThan(from + 15);
     expect(own).toBeLessThan(to - 15);
     expect(apart(placeAt(own), START)).toBeLessThan(60);
+    // A second of flight at 600 cu/s, and more than six at the speed of arrival. The large star is wider than a ball.
     for (let turn = 0; turn < 360; turn += 5)
       for (const rock of rocks)
-        expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1200);
+        expect(apart(placeAt(turn), where(rock, 0)) - rock.radius).toBeGreaterThanOrEqual(1000);
     // And the ship flies past the star, not at it.
     expect(arrival.radius).toBeGreaterThan(large.radius + 80);
   });
@@ -99,6 +100,61 @@ describe('makePair', () => {
         for (const rock of rocks)
           expect(apart(buoy, where(rock, t))).toBeGreaterThan(rock.radius + 80);
     });
+  });
+
+  it('has no gas faster than it could truly be there, if asked, and changes nothing else', () => {
+    const real = makePair({ hasTrueGas: true });
+    expect({ ...real, mist: null }).toEqual({ ...leg, mist: null });
+    const still = ({ flow, disc, ...gas }: momentum.FlightMist) => ({
+      ...gas,
+      ...(disc && { disc: { ...disc, rounds: null } }),
+    });
+    expect(real.mist!.map(still)).toEqual(leg.mist!.map(still));
+    // 1.41 times an orbit's speed, and what the star itself does.
+    const own = [17, 35];
+    const limit = (at: Place, t: number): number =>
+      Math.max(
+        ...leg.pulls!.map((star, i) => {
+          const middle = map.placeAt(star, t, [0, 0, 0]);
+          const far = Math.hypot(at.x - middle[0], at.y - middle[1], at.z - middle[2]);
+          return Math.sqrt((2 * star.pull * star.near ** 2) / Math.max(far, star.near)) + own[i]!;
+        }),
+      );
+    for (const gas of real.mist!) {
+      const speedAt = (at: Place): number => Math.hypot(...momentum.gasAt([gas], at)!.flow);
+      const spots: Place[] = [];
+      gas.tube?.line.slice(1).forEach((to, i) => {
+        const from = gas.tube!.line[i]!;
+        for (let share = 0; share <= 1; share += 0.1)
+          spots.push({
+            x: from.x + (to.x - from.x) * share,
+            y: from.y + (to.y - from.y) * share,
+            z: from.z + (to.z - from.z) * share,
+          });
+      });
+      if (gas.disc)
+        for (const share of [0, 0.1, 0.3, 0.6, 0.9])
+          for (const side of [1, -1]) {
+            const { x, y, z, outer } = gas.disc;
+            spots.push({ x, y: y + side * share * outer, z });
+          }
+      // A few hundredths for the places between those that are given.
+      // What falls stands where the stars are early in the flight.
+      for (const spot of spots)
+        for (const t of gas.flow?.[0] === 0 ? [5] : [0, 10, 20, 30])
+          expect(speedAt(spot)).toBeLessThan(1.05 * limit(spot, t));
+    }
+  });
+
+  it('lets that gas fall onto the small star at 140 to 160 cu/s', () => {
+    const star = where(small, 5);
+    const ends = makePair({ hasTrueGas: true }).mist!.flatMap(({ tube, flow }) => {
+      const end = tube?.line.at(-1);
+      return end && apart(end, star) < small.radius + 50 ? [flow!.at(-1)!] : [];
+    });
+    expect(ends).toHaveLength(1);
+    expect(ends[0]).toBeGreaterThan(140);
+    expect(ends[0]).toBeLessThan(160);
   });
 
   it('has a few big rocks to find the way by, off the road and clear of each other', () => {

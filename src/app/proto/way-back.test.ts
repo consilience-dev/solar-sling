@@ -9,7 +9,7 @@ await fetchAllMaps();
 
 const words = (s: Readonly<momentum.Flight>): string | undefined =>
   backPrompt(s, 'B')
-    ?.map((part) => (typeof part === 'string' ? part : part.key))
+    ?.map((part) => (typeof part === 'string' ? part : 'key' in part ? part.key : part.alarm))
     .join('');
 
 const launch = (number: number): momentum.Flight => {

@@ -17,6 +17,7 @@ import {
 import { type BodySpec, DT, type StarVisual } from '@/contracts';
 import { type bodies, momentum } from '@/sim';
 import { createStarView } from '../bodies/star';
+import { FedFace } from '../celestial/fed-star';
 import starLook from '../celestial/looks/star';
 import type { Part } from '../celestial/types';
 import { pushOut } from '../core/push-out';
@@ -151,7 +152,7 @@ function hoopMesh(radii: readonly number[], normal: momentum.Dir): HoopMesh {
 
 export class LandmarkStar implements CourseBody {
   /** The white dwarf. */
-  private readonly view: BodyView | null = null;
+  private readonly view: Pick<BodyView, 'object' | 'update' | 'dispose'> | null = null;
   /** The orange star, as those of a system are drawn. */
   private readonly part: Part | null = null;
   private readonly middle = new Vector3();
@@ -176,9 +177,11 @@ export class LandmarkStar implements CourseBody {
     this.move = own.move;
     this.place = new Vector3(at.x, at.y, -at.z);
     this.object = new Group();
+    const fed = this.isDwarf && leg.whirlpool;
     if (this.isDwarf) {
       const body = { id: at.rock, radius: at.radius } as BodySpec;
-      this.view = createStarView(body, TUNING.dwarf, own.ctx);
+      // A star that is fed has a face of its own, with a visor of its own.
+      this.view = fed ? new FedFace(own.ctx, fed) : createStarView(body, TUNING.dwarf, own.ctx);
       this.object.add(this.view.object);
     } else {
       const axis = new Vector3(0, 1, 0);
@@ -188,7 +191,7 @@ export class LandmarkStar implements CourseBody {
       this.object.add(this.part.object);
     }
     this.object.position.copy(this.place);
-    if (this.isDwarf) {
+    if (this.isDwarf && !fed) {
       this.wearVisor();
       const { wide, color } = TUNING.glare;
       const material = new ShaderMaterial({
@@ -204,7 +207,8 @@ export class LandmarkStar implements CourseBody {
       this.object.add(this.glare);
     }
     const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
-    if (pull) {
+    // Round a fed star its whirlpool stands where the hoops would.
+    if (pull && !leg.whirlpool) {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
       this.object.add(this.hoops);
     }
