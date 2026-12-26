@@ -8,7 +8,7 @@ describe('the script of the attack', () => {
     const w = WHEN;
     const order: number[] = [w.warp, w.warnCharge, w.warn, w.warnEnd, w.charge, w.beam];
     order.push(w.shieldFails, w.pierce, w.sweep, w.shieldGone, w.sweepEnd, w.beamEnd);
-    order.push(w.breakAft, w.breakFore, w.plume, w.blast, w.dark, w.end);
+    order.push(w.inner, w.breakAft, w.breakFore, w.plume, w.blast, w.dark, w.end);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 

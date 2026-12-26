@@ -12,6 +12,8 @@ const TUNING = {
   least: 0.55,
   /** Slower than this for a while and the picture gets coarser. In milliseconds. */
   slow: 19,
+  /** Kept up for this long, in seconds, it tries a finer picture again. Each try that fails doubles the wait. */
+  settle: 4,
   turn: 0.0055,
 };
 /** The recorded fire is not part of the repository: it stands beside the built page. */
@@ -75,7 +77,7 @@ async function start(): Promise<void> {
   // Shaders are made ready before the film starts: one frame of each kind.
   for (const t of query.has('step')
     ? []
-    : [3, WHEN.warp + 0.2, WHEN.beam + 0.5, WHEN.sweep + 1, WHEN.blast + 1]) {
+    : [3, WHEN.warp + 0.2, WHEN.beam + 0.5, WHEN.sweep + 1, WHEN.breakAft - 1, WHEN.blast + 1]) {
     stage.draw(t);
     await nextFrame();
   }
@@ -144,6 +146,8 @@ async function start(): Promise<void> {
   );
 
   let [last, mean, wait, shown] = [performance.now(), 16.7, 0, 0];
+  let [patience, good, isTrying] = [TUNING.settle, 0, false];
+  const step = 0.88;
   // Time out of sight is not a slow picture.
   document.addEventListener('visibilitychange', () => {
     last = performance.now();
@@ -158,9 +162,18 @@ async function start(): Promise<void> {
     if (time >= WHEN.end) time = 0;
     if (++wait > 45) {
       if (mean > TUNING.slow && share > TUNING.least) {
-        share = Math.max(TUNING.least, share * 0.88);
-        wait = 0;
+        share = Math.max(TUNING.least, share * step);
+        if (isTrying) patience *= 2;
+        [wait, good, isTrying] = [0, 0, false];
         size();
+      }
+      good = mean < TUNING.slow - 1 ? good + ms / 1000 : 0;
+      if (good > patience) {
+        [wait, good, isTrying] = [0, 0, share < 1];
+        if (share < 1) {
+          share = Math.min(1, share / step);
+          size();
+        }
       }
     }
     stage.draw(time, clock);

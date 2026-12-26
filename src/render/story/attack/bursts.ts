@@ -354,6 +354,29 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     });
   }
 
+  // The large one, deep inside: it blows out through the cut on both sides.
+  for (const [at, way] of [
+    [cutPoint(0.3), v(0.15, 1, 0.2)],
+    [exitPoint(0.36), v(-1, 0.1, 0.15)],
+  ] as const) {
+    const from = WHEN.inner;
+    jet({
+      ...{ at, way, from, life: 2.6, long: 17, mouth: 0.6, spread: 0.34, hot: 1, dense: 1.9 },
+    });
+    jet({
+      ...{ at, way, from: from + 0.5, life: 3, long: 14, mouth: 0.5, spread: 0.24, hot: 0 },
+      dense: 1,
+    });
+    spray({
+      ...{ at, way, from, during: 0.25, many: 1100, wide: 0.7, speed: [6, 44], life: [0.6, 3] },
+      ...{ size: 0.032, hot: 1 },
+    });
+    ball({
+      ...{ at: at.clone().addScaledVector(way, 1), go: way.clone().multiplyScalar(1.6), from },
+      ...{ size: 13, life: 2.6, bright: 1.2, style: 'film' },
+    });
+  }
+
   // Both ends of each break flare up and vent.
   for (const [z, t] of [
     [7.4, WHEN.breakAft],

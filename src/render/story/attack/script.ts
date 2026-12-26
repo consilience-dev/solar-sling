@@ -22,7 +22,9 @@ export const WHEN = {
   sweep: 29.9,
   sweepEnd: 33.9,
   beamEnd: 34.2,
-  /** The ship holds together and burns. Then it gives way behind the hangar, and in front of it. */
+  /** The ship holds together and burns. Something large goes off inside it: in the story, behind the man who runs. */
+  inner: 38.6,
+  /** Then the ship gives way behind the hangar, and in front of it. */
   breakAft: 42,
   breakFore: 43.2,
   /** Fuel sprays out. Then it and its oxygen meet. */
@@ -314,6 +316,7 @@ export const jolt = (t: number) => {
     0.5 * after(WHEN.warn, 0.4) +
     0.4 * after(WHEN.beam, 0.4) +
     after(WHEN.pierce, 0.5) +
+    0.8 * after(WHEN.inner, 0.5) +
     0.6 * after(WHEN.breakAft, 0.6) +
     2.2 * after(WHEN.blast + 0.1, 0.9)
   );
