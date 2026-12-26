@@ -87,16 +87,18 @@ const LOOK = {
   },
   /** Where her teeth stand against Human Lab's (cm), and what is left of the light on them: her lip shades them. */
   teeth: {
-    up: 0.17,
-    out: 0.75,
-    low: -0.1,
-    wide: 1.1,
-    flat: 0.13,
-    light: [0.33, 0.335, 0.41],
-    lining: 0.08,
+    up: 0.25,
+    out: 0.86,
+    low: -0.35,
+    wide: 0.96,
+    flat: 0.26,
+    light: [0.26, 0.245, 0.29],
+    lining: 0.2,
+    shade: 0.5,
   },
   brows: {
-    ...{ thick: 0.92, dense: 0.42, arch: 0, messy: 0.1, up: -0.04, wide: 1.1, line: PAINT.brow },
+    ...{ thick: 0.92, dense: 0.24, arch: 0, messy: 0.05, up: -0.04, wide: 1.1, line: PAINT.brow },
+    fan: { until: 0.3, long: 1.12, turn: 0.4, dense: 0.35 },
     sides: [
       { thick: 1, arch: 0, up: 0, tail: 1, seed: 3 },
       { thick: 0.97, arch: 0.05, up: 0.03, tail: 1, seed: 8 },

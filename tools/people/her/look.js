@@ -13,6 +13,8 @@ const TUNING = {
   middle: [0, 160, 3],
   focus: 30,
   centre: [0, 158, 6],
+  /** How soft the edge of a shadow is, in points of the shadow picture (Human Lab: 3.6). */
+  soft: 12,
 };
 const BONES = ['neck', 'head'].flatMap((b) => ['twist', 'bend', 'lean'].map((k) => `${b}_${k}`));
 BONES.push('spine_bend0', 'spine_bend1');
@@ -30,6 +32,7 @@ async function start() {
     drawn: q.has('drawn') ? '/drawn/skin.png' : undefined,
   });
   const { human, stage } = lab;
+  stage.key.shadow.radius = Number(q.get('soft') ?? TUNING.soft);
   // For painting the skin: without the hairs that would hide it.
   if (q.has('bare')) for (const o of [human.faceHair.br, human.faceHair.la]) o.mesh.visible = false;
   const m = human.motion;

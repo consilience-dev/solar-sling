@@ -53,7 +53,7 @@ export function inBrow(x, y, { thick = 1, arch = 0, up = 0, tail = 1, line = TUN
   return { along, across, full };
 }
 
-/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy, up, wide, line, sides }) to grow them again. */
+/** Puts the new brows on `human.faceHair` in place of its own. Returns set({ thick, dense, arch, messy, up, wide, line, sides, fan }) to grow them again. fan: { until, long, turn, dense } makes the hairs by the nose, up to that part of the brow, longer, lets them stand up from its lower edge and bend outwards, and thins them. */
 export function brows(human, { T }, { Ribbons, Roots, V, rng }, hairs = TUNING.hairs) {
   const { faceHair, head, stage, bones, hu } = human;
   const { d } = head;
@@ -65,6 +65,17 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }, hairs = TUNING.h
   const rb = new Ribbons(stage, bones, hu, hairs, TUNING.steps, {
     ...{ dynamic: true, minPx: 0.32, shadow: false, taper: 0.85, alpha: 0.75 },
   });
+  // Human Lab lays every hair straight. These may bend sideways on the way to the tip.
+  const put = rb.put.bind(rb);
+  rb.put = (i, line, ...rest) => {
+    const hair = faceHair.list[i];
+    if (hair?.bend)
+      line.forEach((p, k) => {
+        const t = k / (line.length - 1);
+        line[k] = V.add(p, hair.bend, hair.L * t * t);
+      });
+    return put(i, line, ...rest);
+  };
   const grow = (look = {}) => {
     const R = rng(TUNING.seed);
     const list = [];
@@ -95,17 +106,26 @@ export function brows(human, { T }, { Ribbons, Roots, V, rng }, hairs = TUNING.h
         Math.max(inside * (look.messy ?? 1), full * (1 - TUNING.patchy * (look.messy ?? 1) * patch))
       )
         continue;
+      const fan = look.fan ? ramp(look.fan.until, look.fan.until * 0.35, t) : 0;
+      // The fan grows from the lower edge, and thinner.
+      if (fan && R() < fan * Math.max(1 - look.fan.dense, ramp(-0.7, 0.1, u))) continue;
       // Up at the nose, outwards along the middle, a little down at the tail. Each edge leans to the middle.
       const up =
         mix(1, 0.32, ramp(0, 0.28, t)) - 0.5 * ramp(0.5, 1, t) - 0.42 * u * ramp(0.08, 0.35, t);
       const out = mix(0.3, 1, ramp(0, 0.25, t));
       list.push({
         r,
-        d: V.norm([s * out, up + (R() - 0.5) * TUNING.messy * (look.messy ?? 1), -0.42 * t]),
+        bend: fan ? [s * look.fan.turn * fan, -0.25 * fan, -0.2 * fan] : null,
+        d: V.norm([
+          s * mix(out, 0.02 + 0.9 * t, fan),
+          up + (R() - 0.5) * TUNING.messy * (look.messy ?? 1),
+          -0.42 * t,
+        ]),
         L:
           (TUNING.length[0] + TUNING.length[1] * R()) *
           mix(1, 0.5, ramp(0.5, 1, t)) *
-          mix(0.75, 1, ramp(0, 0.15, t)),
+          mix(0.75, 1, ramp(0, 0.15, t)) *
+          mix(1, look.fan?.long ?? 1, fan),
         w: (TUNING.width[0] + TUNING.width[1] * R()) * (look.wide ?? 1),
         // The head curves away under the tail.
         h: 0.025 + 0.045 * R() + 0.05 * ramp(0.5, 0.9, t),

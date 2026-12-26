@@ -11,8 +11,16 @@ const TUNING = {
   ...{ depth: 8, step: 0.25, wide: 0.75, narrow: 0.6 },
   /** Around the corners the lining opens gently, over this many points of the rim. */
   corner: 9,
-  /** The front teeth are laid in a flatter curve up to here, as a distance from the middle squared (cm²). */
-  front: 4,
+  /** The front teeth are laid in a flatter curve, up to here (cm from the middle). From there it runs back into Human Lab's. */
+  front: [1.7, 3],
+  /** Her gums stand this much further back (cm), clear of the skin over them. */
+  gums: 0.45,
+  /** How Human Lab lays out a tooth: points around it, rows from the cutting edge up, the row that is as wide as the tooth, and teeth on each side. */
+  tooth: { round: 19, rows: 15, full: 4, side: 7 },
+  /** Her incisors and canines all end at the same height. */
+  even: 3,
+  /** Between these heights her upper lip shades the teeth (cm). */
+  shaded: [155.5, 155.95],
 };
 
 /** The first `low` points of the rim, from corner to corner, are the lower lip. */
@@ -27,7 +35,31 @@ export function sides(n, low) {
   return s;
 }
 
-/** look: { up, out } moves the upper teeth (cm); { low } the lower ones; wide stretches both rows, flat takes that much of the bend out of them (1/cm); light is what is left of the light on them, lining on the skin behind them. */
+/** Human Lab's teeth are round at the cutting edge, which leaves dark notches between them. Hers are straighter there. */
+export function squared(position) {
+  const { round, rows, full, side } = TUNING.tooth;
+  const block = round * rows;
+  const edge = position.getY(0);
+  for (let k = 0; (k + 1) * block <= position.count; k++)
+    for (let j = 0; j < full; j++)
+      for (let i = 0; i < round; i++) {
+        const [to, from] = [k * block + j * round + i, k * block + full * round + i];
+        const keep = j ? 0.05 : 0.1;
+        position.setX(to, position.getX(to) * keep + position.getX(from) * (1 - keep));
+        if (k % side < TUNING.even)
+          position.setY(to, edge + ((position.getY(from) - edge) * j) / full);
+      }
+}
+
+/** How far forward a point of the row goes (cm), `x` from the middle: more towards the sides, so that the front is flatter, and nothing at the back. */
+export function forward(x, flatter) {
+  const [flat, bent] = TUNING.front;
+  const at = Math.abs(x);
+  const fade = Math.min(1, Math.max(0, (bent - at) / (bent - flat)));
+  return flatter * Math.min(at, flat) ** 2 * fade;
+}
+
+/** look: { up, out } moves the upper teeth (cm); { low } the lower ones; wide stretches both rows, flat takes that much of the bend out of them (1/cm); light is what is left of the light on them, shade of that under the upper lip, lining on the skin behind them. */
 export function teeth(human, { T }, look) {
   const { mouth, head } = human;
   const fit = mouth.fit.bind(mouth);
@@ -40,17 +72,19 @@ export function teeth(human, { T }, look) {
     mouth.sx *= look.wide;
   };
   mouth.fit();
-  for (const { geometry } of [...mouth.up, ...mouth.lo]) {
+  squared(mouth.up[0].geometry.attributes.position);
+  for (const [i, { geometry }] of [...mouth.up, ...mouth.lo].entries()) {
     const { position } = geometry.attributes;
-    for (let i = 0; i < position.count; i++)
-      position.setZ(
-        i,
-        position.getZ(i) + look.flat * Math.min(position.getX(i) ** 2, TUNING.front),
-      );
+    // Teeth and gums take turns in Human Lab's lists.
+    const back = (i % 2) * TUNING.gums;
+    for (let k = 0; k < position.count; k++)
+      position.setZ(k, position.getZ(k) + forward(position.getX(k), look.flat) - back);
+    geometry.computeVertexNormals();
   }
   const { material: enamel } = mouth.up[0];
-  enamel.colorNode = T.vec4(enamel.colorNode.rgb.mul(T.vec3(...look.light)), 1);
-  enamel.clearcoatNode = enamel.clearcoatNode.mul(look.light[0]);
+  const shade = T.mix(1, look.shade, T.smoothstep(...TUNING.shaded, T.positionLocal.y));
+  enamel.colorNode = T.vec4(enamel.colorNode.rgb.mul(T.vec3(...look.light)).mul(shade), 1);
+  enamel.clearcoatNode = enamel.clearcoatNode.mul(look.light[0] / 2);
 
   const { material: skin } = mouth.lining;
   skin.colorNode = T.vec4(skin.colorNode.rgb.mul(look.lining), 1);

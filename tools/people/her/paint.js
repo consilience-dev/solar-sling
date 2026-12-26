@@ -14,6 +14,18 @@ export const TUNING = {
   },
   /** Where her skin has no shine, near the hair: from which height and how far to the side (cm), and how rough it is there. */
   dull: { from: { top: [165.8, 167.3], side: [4.8, 6] }, rough: 0.85, shine: 0.25 },
+  /** Human Lab adds a second shine to skin, sharp as a mirror's, which breaks into white dots. Hers is soft: its share, how rough it is against the first, and what the skin throws back. */
+  sheen: { share: 0.3, rough: 0.7, back: 0.028 },
+  /** Her skin is nowhere smoother than this. */
+  even: 0.5,
+  /** Where her skin shines a little: x, y, half width, half height (cm), how much more than elsewhere, how rough it is there, and how much paler the paint is. */
+  shine: [
+    [0.3, 159.9, 0.6, 0.5, 7, 0.44, 0.12],
+    [0.98, 159.88, 0.35, 0.22, 1, 0.46, 0.14],
+    [4.75, 160.55, 0.85, 0.6, 0, 0.5, 0.15],
+    [3.4, 160.3, 0.8, 1, -0.35, 0.56, 0],
+    [0, 152.9, 1.3, 0.7, 0.9, 0.5, 0.04],
+  ],
   /** Between nose and lip the scanned skin is squeezed, and its pores turn into wrinkles: how wide, from where to where in height, how much of it goes (cm). */
   calm: { wide: [2.6, 1.7], low: [156.5, 156.9], high: [159.2, 158.7], much: 0.85 },
   /** Her skin is smoother than the scanned one: how much of its relief goes on the face, and on the neck, between which heights (cm). */
@@ -86,9 +98,29 @@ export function lidMark(head) {
   };
 }
 
+/** The light on her skin as Human Lab works it out, with a softer second shine. */
+function sheen(mat, { T, SkinLighting }) {
+  const { share, rough, back } = TUNING.sheen;
+  mat.setupLightingModel = () => {
+    const model = new SkinLighting(mat.hl);
+    model.direct = ({ lightDirection, lightColor, reflectedLight }) => {
+      const lit = T.dot(T.normalView, lightDirection).clamp().mul(lightColor).toVar();
+      const shine = (roughness) =>
+        T.BRDF_GGX({ lightDirection, f0: T.vec3(back), f90: T.float(1), roughness });
+      reflectedLight.directDiffuse.addAssign(lit.mul(T.diffuseColor.rgb).mul(1 / Math.PI));
+      reflectedLight.directSpecular.addAssign(
+        lit.mul(T.mix(shine(T.roughness), shine(T.roughness.mul(rough)), share)).mul(mat.hl.spec),
+      );
+    };
+    return model;
+  };
+}
+
 /** Her face as it was drawn: a picture in the layout of Human Lab's own head pictures. The wet edge of the lids is painted plain. */
-export function portrait(human, { T }, picture, { p, fld, mark }) {
+export function portrait(human, tools, picture, { p, fld, mark }) {
+  const { T } = tools;
   const mat = human.headPart.mesh.material;
+  sheen(mat, tools);
   const own = mat.colorNode;
   const { at, size, edge: rim } = TUNING.hollow;
   const inside = T.vec3(T.abs(p.x), p.y, p.z).sub(T.vec3(...at));
@@ -107,10 +139,24 @@ export function portrait(human, { T }, picture, { p, fld, mark }) {
     T.smoothstep(...from.top, p.y),
     T.smoothstep(...from.side, T.abs(p.x)),
   ).toVar();
-  mat.roughnessNode = T.mix(T.float(mat.roughnessNode), T.float(rough), dull);
+  mat.roughnessNode = T.mix(T.float(mat.roughnessNode).max(TUNING.even), T.float(rough), dull);
   mat.hl.spec = T.float(mat.hl.spec)
     .mul(T.mix(1, shine, dull))
     .mul(hollow.oneMinus());
+  let [glow, pale] = [T.float(0), T.float(1)];
+  for (const [x, y, w, h, more, smooth, light] of TUNING.shine) {
+    const at = T.vec2(T.abs(p.x).sub(x).div(w), p.y.sub(y).div(h));
+    const near = T.dot(at, at)
+      .negate()
+      .exp()
+      .mul(T.smoothstep(4, 7, p.z))
+      .toVar();
+    mat.hl.spec = mat.hl.spec.mul(near.mul(more).add(1));
+    mat.roughnessNode = T.mix(mat.roughnessNode, smooth, near);
+    glow = T.max(glow, near);
+    pale = pale.add(near.mul(light));
+  }
+  mat.colorNode = T.vec4(mat.colorNode.rgb.mul(pale), 1);
   mat.hl.extra = mat.hl.extra.mul(TUNING.glow);
   const { wide: broad, low, high, much } = TUNING.calm;
   const { face, neck, from: below } = TUNING.smooth;
@@ -119,7 +165,11 @@ export function portrait(human, { T }, picture, { p, fld, mark }) {
     .mul(T.smoothstep(...high, p.y))
     .mul(T.smoothstep(11, 12.5, p.z))
     .mul(much);
-  const calm = T.max(lip, T.mix(face, neck, T.smoothstep(...below, p.y)));
+  const throat = T.smoothstep(...below, p.y).toVar();
+  const calm = T.max(lip, T.mix(T.mix(face, neck, glow), neck, throat));
+  // The baked shade under the jaw belongs to the scanned man's neck, and hers bends elsewhere.
+  mat.aoNode = T.mix(T.float(mat.aoNode), 1, throat);
+  mat.hl.cavity = T.mix(T.float(mat.hl.cavity), 1, throat);
   mat.normalNode = T.mix(T.vec3(mat.normalNode), T.normalView, calm).normalize();
   mat.needsUpdate = true;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { around } from './lids.js';
 import { share, TUNING } from './neck.js';
-import { sides } from './teeth.js';
+import { forward, sides, squared } from './teeth.js';
 
 describe('the inside of her mouth', () => {
   it('knows the lower lip from the upper one by its place on the rim, not by height', () => {
@@ -17,6 +17,52 @@ describe('the inside of her mouth', () => {
     expect(side[19]).toBeCloseTo(0);
     expect(Math.abs(side[1] ?? 1)).toBeLessThan(0.2);
     expect(side[9]).toBeCloseTo(-1);
+  });
+});
+
+describe('her teeth', () => {
+  /** Human Lab's layout: 7 teeth a side, 15 rows of 19 points, and a cutting edge that is narrow and at its own height. */
+  const row = () => {
+    const at: number[][] = [];
+    for (let k = 0; k < 14; k++)
+      for (let j = 0; j < 15; j++)
+        for (let i = 0; i < 19; i++) {
+          const wide = 0.4 * Math.min(1, 0.4 + j * 0.15);
+          const x = k + wide * Math.cos((i / 18) * 2 * Math.PI);
+          at.push([x, 155.4 + 0.05 * (k % 7) + 0.08 * j]);
+        }
+    const point = (i: number) => at[i] as [number, number];
+    return {
+      count: at.length,
+      getX: (i: number) => point(i)[0],
+      getY: (i: number) => point(i)[1],
+      setX: (i: number, v: number) => {
+        point(i)[0] = v;
+      },
+      setY: (i: number, v: number) => {
+        point(i)[1] = v;
+      },
+    };
+  };
+
+  it('end at one height in front, and are nearly as wide at the edge as above it', () => {
+    const teeth = row();
+    squared(teeth);
+    const [round, tooth] = [19, 19 * 15];
+    for (const k of [0, 1, 2, 7, 8, 9]) expect(teeth.getY(k * tooth)).toBeCloseTo(155.4);
+    expect(teeth.getY(4 * tooth)).toBeCloseTo(155.6);
+    const width = (j: number) => teeth.getX(j * round) - teeth.getX(j * round + 9);
+    expect(width(0) / width(4)).toBeGreaterThan(0.9);
+    expect(width(1) / width(4)).toBeGreaterThan(0.9);
+  });
+
+  it('lie flatter in front, and the back ones stay where they were', () => {
+    expect(forward(0, 0.26)).toBe(0);
+    expect(forward(1.5, 0.26)).toBeGreaterThan(0.5);
+    expect(forward(-1.5, 0.26)).toBe(forward(1.5, 0.26));
+    expect(forward(3, 0.26)).toBe(0);
+    for (let x = 0; x < 3; x += 0.05)
+      expect(Math.abs(forward(x + 0.05, 0.26) - forward(x, 0.26))).toBeLessThan(0.06);
   });
 });
 
