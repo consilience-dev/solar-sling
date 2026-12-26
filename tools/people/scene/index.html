@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The sealed door</title>
+<meta name="claude:search" content="A 65 second acting test: one digital man in alarm light performs a scene to a recorded soundtrack. Play, pause and seek; switch between his face and his whole body.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js"}}</script>
+<style>
+:root{color-scheme:dark;--bg:#14090b;--well:#341a20;--ink:#fbeee9;--soft:#d3aca6;--hot:#ff5a3c;--onhot:#1d0705}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage{position:relative;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#state{position:absolute;inset:auto 16px 16px;text-align:center;color:var(--soft);margin:0}
+footer{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+button{font:inherit;color:inherit;background:var(--well);border:0;border-radius:6px;min-height:44px;padding:0 16px;cursor:pointer}
+button[aria-pressed=true],#play{background:var(--hot);color:var(--onhot)}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#seek{flex:1 1 180px;min-width:120px;accent-color:var(--hot);min-height:44px}#time{font-variant-numeric:tabular-nums;min-width:3.2em}
+small{flex-basis:100%;color:var(--soft)}
+</style></head><body>
+<div id="stage"><canvas id="view" hidden></canvas><p id="state" role="status">Loading him...</p></div>
+<footer>
+<button id="play" type="button" disabled>Play</button>
+<input id="seek" type="range" min="0" max="65" step="0.1" value="0" aria-label="Time" disabled><span id="time">0:00</span>
+<button id="face" type="button" aria-pressed="true" disabled>Face</button><button id="body" type="button" aria-pressed="false" disabled>Whole body, rough</button>
+<small>Skin and lips: "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, triplegangers.com, changed. Body: Human Lab and Meta MHR, Apache 2.0.</small>
+</footer>
+<script type="module" src="page.js"></script></body></html>

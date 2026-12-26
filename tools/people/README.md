@@ -33,6 +33,15 @@ The result is `out/people/<id>.png`.
 - **`voice/line.py`**: speaks a line (Kokoro) and finds its sounds in the recording (PocketSphinx). A person's recording could take the voice's place. What it writes goes in `lines/` next to the page and is not in the repository.
 - **`faces/index.html`, `faces/page.js`**: a page with the live face, to click through expressions and adjust them. To serve it, put these files in one folder with Human Lab's `site/js` as `js`, its `site/data` as `data`, its licence, `real/` (see below), and `stills/` (one JPEG per face and `hall.jpg`, a blurred passage). "Copy this face" gives everything needed to rebuild a face: `{"v":2,"man","from","set","head","look","eyes"}`. `set` holds the movements by Human Lab's names, where `_L` is his own left, on the right of the picture.
 
+## The scene at the sealed door
+
+`scene/` plays 65 seconds of him alone to the owner's recordings: his face up close, or his whole body.
+
+- **`scene/acting.js`**: the face, by the second: beats, tears, trembling, swallowing and breaths.
+- **`scene/body.js`**: the body by the same clock: hands on the glass, fists, how he stands, when he runs.
+- **`scene/him.js`**: builds the man that the faces page shows. **`scene/scene.js`**: plays him, with the lamps and the camera. `play(t)` goes to any moment.
+- **`scene/index.html`, `scene/page.js`**: the page. Put `scene/` and `faces/` in one folder, with `js`, `data` and `real` as for the faces page, and three files that are not in the repository: `mix.mp3`, `lines.json` (his words and sounds with their times, as `voice/line.py` writes them) and `env.json` (`impact`: loudness of the hits, 50 a second). **The recordings are the owner's and stay out of this repository.**
+
 ## The skin
 
 `real/` next to the page holds `skin.jpg`, `relief.jpg`, `shine.jpg`, `fit.bin`, `lips.bin`, `scan.jpg` and `scan.bin`. The first three, `fit.bin` and `lips.bin` are in this repository: the owner allowed them on 26 December 2026, as an exception to rule 13 of `CLAUDE.md`, on condition that the credit in `faces/real/CREDITS.txt` is shown wherever he appears. `scan.jpg` and `scan.bin`, the scanned man himself, are only for comparing and stay out.

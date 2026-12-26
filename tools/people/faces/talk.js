@@ -79,7 +79,7 @@ export class Line {
   constructor(data, { beats = [], stress = {}, tears = [] } = {}) {
     Object.assign(this, data);
     this.stress = expand(stress);
-    this.tears = tears.map((q) => ({ ...q, at: this.word(q.on) + (q.after ?? 0) }));
+    this.tears = tears.map((q) => ({ ...q, at: q.at ?? this.word(q.on) + (q.after ?? 0) }));
     const [quiet, loud] = TUNING.loud;
     const top = Math.max(...this.sounds.map((q) => q[3]));
     const { from: least, early } = TUNING.stress;
@@ -98,7 +98,7 @@ export class Line {
     this.beats = beats.map((b) => {
       n = b.on ? this.words.findIndex((w, i) => i >= n && w[0] === b.on) : n;
       if (b.on && n < 0) throw new Error(`no word "${b.on}" in the line`);
-      const at = (b.on ? this.words[n][1] : 0) + (b.after ?? 0);
+      const at = b.at ?? (b.on ? this.words[n][1] : 0) + (b.after ?? 0);
       return { ...b, at, face: expand(b.face ?? {}) };
     });
   }
