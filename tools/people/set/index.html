@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The hallway and the sealed door</title>
+<meta name="claude:search" content="A one minute film scene that is drawn live: a man runs down a red-lit spaceship hallway, the room ahead is torn open to space, and the door between seals. Play it, drag to look around, step frame by frame.">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<style>
+:root{color-scheme:dark;--bg:#100709;--well:#33171c;--ink:#fbeee9;--soft:#d3aca6;--hot:#ff5a3c;--onhot:#1d0705}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",system-ui,sans-serif;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage{position:relative;overflow:hidden;background:#000}canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#state{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-size:20px;margin:0;padding:24px;pointer-events:none;text-shadow:0 1px 4px #000}
+#now{position:absolute;left:20px;top:14px;margin:0;font-size:34px;font-weight:600;line-height:1.1;text-shadow:0 1px 6px #000,0 0 2px #000;pointer-events:none;font-variant-numeric:tabular-nums}#now span+span{font-size:.62em;font-weight:500;margin-left:.5em}
+footer{padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row i{flex:1}
+button{font:inherit;color:inherit;background:var(--well);border:0;border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--hot)}#play{min-width:80px;background:var(--hot);color:var(--onhot);font-weight:600}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#seek{display:block;flex:1;min-width:0;margin:0;height:28px;accent-color:var(--hot)}
+#rate{display:block;font-weight:400;font-size:14px;margin-top:4px}small{color:var(--soft);font-size:13px}
+</style></head><body>
+<div id="stage"><canvas id="view" hidden></canvas><p id="now"><span id="time">0:00</span><span id="which">Film</span><small id="rate"></small></p><p id="state" role="status">Loading the ship...</p></div>
+<footer>
+<div class="row"><input id="seek" type="range" min="0" max="67.4" step="0.01" value="0" aria-label="Time" disabled></div>
+<div class="row"><button id="play" type="button" title="Space" disabled>Play</button><button id="again" type="button" title="R" disabled>Back 3 s</button><button id="less" type="button" title="Left arrow" aria-label="One frame back" disabled>&#x2039; Frame</button><button id="more" type="button" title="Right arrow" aria-label="One frame on" disabled>Frame &#x203a;</button><button id="half" type="button" title="H" aria-pressed="false" disabled>Half speed</button><i></i><button id="film" type="button" title="1" aria-pressed="true" disabled>Film</button><button id="room" type="button" title="2" aria-pressed="false" disabled>Inside the room</button><button id="face" type="button" title="3" aria-pressed="false" disabled>His face</button></div>
+<small>Drag the picture to look around. Skin and lips: "Infinite, 3D Head Scan" by Lee Perry-Smith, CC BY 3.0, triplegangers.com, changed. Body: Human Lab and Meta MHR, Apache 2.0. Movement: recordings from mocap.cs.cmu.edu, created with funding from NSF EIA-0196217, changed.</small>
+</footer>
+<script type="module" src="set/page.js"></script></body></html>

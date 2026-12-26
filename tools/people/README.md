@@ -51,6 +51,22 @@ The result is `out/people/<id>.png`.
 
 The recordings are clips of the CMU motion capture database, free to use in products, but not to be resold as recordings: they stay out of this repository. Wherever he moves like this, credit: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 
+## The set round the sealed door
+
+`set/` is the ship round that scene: the hallway, the door that seals, the room whose wall is torn open, and her window beyond it. It takes the man of `scene/` as he is and changes nothing of his.
+
+```sh
+python tools/people/set/bake.py OUT               # bpy, numpy; about 7 minutes on 4 cores; --fast is a draft, --only room one part
+```
+
+- **`parts.py`, `shapes.py`**: the shapes, in centimetres, made by code alone. **`bake.py`** has Blender trace the light once for each group of lamps, for every point, and packs it in `hall.bin`, `end.bin`, `room.bin`, `hull.bin` and `loose.bin`. These are not in the repository: `bake.py` makes them.
+- **`look.js`**: what it is painted with. The groups of light are mixed live, so the alarm beats, the lamps die and the sun comes in at no cost. Floors and walls mirror the lamps by calculation.
+- **`set.js`**: `build()` returns the set and `play(t, eye, him, way)`, which puts everything where it is at second `t`: the blast, all that flies, the doors, the displays, the ice. **`film.js`** is the list of camera cuts.
+- **`play.js`**: joins the set and `scene/scene.js`. **`index.html`, `page.js`**: the page. Lay `set/` in the folder of the scene's page, with the five files of `bake.py` in it, and `set/index.html` over the scene's own.
+- **Times** are in `TUNING` of `set.js` (the wall goes at 1.32 s, where the sound has its burst; the doors are shut at 2.82 s) and have to agree with the sound and with `scene/`.
+- **The door** stands at z = 47, as in `motion/stage.mjs`. No part of it may come past that, or his hands go into it.
+- **Not measured:** speed on a real graphics card. The page shows its frames a second and draws fewer dots when it is slow.
+
 ## The skin
 
 `real/` next to the page holds `skin.jpg`, `relief.jpg`, `shine.jpg`, `fit.bin`, `lips.bin`, `scan.jpg` and `scan.bin`. The first three, `fit.bin` and `lips.bin` are in this repository: the owner allowed them on 26 December 2026, as an exception to rule 13 of `CLAUDE.md`, on condition that the credit in `faces/real/CREDITS.txt` is shown wherever he appears. `scan.jpg` and `scan.bin`, the scanned man himself, are only for comparing and stay out.
