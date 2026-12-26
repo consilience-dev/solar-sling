@@ -1,6 +1,7 @@
 import {
   type BufferGeometry,
   Color,
+  DoubleSide,
   Float32BufferAttribute,
   BufferGeometry as Geometry,
   Group,
@@ -293,6 +294,8 @@ const crown = (x: number, z: number) => {
 /** Skin through which some light goes, red farthest; with a day's beard, and hair cropped short at the sides. */
 function skinMaterial(m0: Mood): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: '#bd8a66', roughness: 0.46 });
+  // The back of the head shades the inside of the mouth: its far side alone lies too close to the lower lip.
+  m.shadowSide = DoubleSide;
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
       ...{ uOpen: { value: m0.open }, uPress: { value: m0.press }, uInner: { value: m0.inner } },

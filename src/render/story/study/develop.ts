@@ -177,7 +177,6 @@ export async function develop(s: ShotContext, still: Still): Promise<void> {
   sun.shadow.normalBias = reach * 0.0012;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
   Object.assign(sun.shadow.camera, { near: 0.1, far: reach * 4 });
-  spot.shadow.bias = -0.0008;
   spot.shadow.normalBias = 0.012;
   spot.penumbra = 0.6;
   spot.decay = 2;
@@ -208,7 +207,12 @@ export async function develop(s: ShotContext, still: Still): Promise<void> {
       spot.angle = lamp.angle;
       spot.color.copy(lamp.color);
       spot.intensity = (samples / lit) * real.length;
-      spot.shadow.camera.near = 0.04;
+      // Depth is finest near the lamp. The bias is 12 mm at the place that is lit: a fixed one let the fire's light, from
+      // 15 m away, pass through metres of wall and head.
+      const far = spot.position.distanceTo(lamp.to);
+      const near = Math.max(0.04, far * 0.03);
+      spot.shadow.camera.near = near;
+      spot.shadow.bias = (-0.012 * near) / far ** 2;
     } else {
       let gain = samples / (samples - lit);
       if (lamp.kind === 'sun') {

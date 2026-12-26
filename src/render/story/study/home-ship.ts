@@ -195,7 +195,7 @@ export function homeShip(damage: Damage = { torn: [] }, engines = 1, detail = 1)
   );
   const open = new MeshBasicMaterial({ visible: false });
   const walls = [open, open, inside, inside, inside, inside];
-  const hall = new Mesh(new BoxGeometry(6.6, high * 1.05, long * 1.02), walls);
+  const hall = new Mesh(new BoxGeometry(6.2, high * 1.05, long * 1.02), walls);
   hall.position.set(0, y, z);
   hall.userData.isLight = true;
   ship.add(hall);
