@@ -50,6 +50,26 @@ const TUNING = {
   },
   hit: { sparks: 40, speed: 60, life: 0.8 },
   pop: { sparks: 12, speed: 20, life: 0.4 },
+  /** What a star near by blows off a hot ship, from this heat on, and the glow of the air round it. */
+  heat: {
+    from: 0.35,
+    perSecond: 90,
+    speed: 60,
+    spread: 9,
+    life: 0.55,
+    size: 0.7,
+    glow: 9,
+    gain: 0.35,
+  },
+  /** The ship burns up: it keeps this share of its way, and leaves sparks and a flash that grows. */
+  burnUp: {
+    keeps: 0.1,
+    sparks: 130,
+    speed: 70,
+    life: 1.6,
+    size: 0.9,
+    flash: [5, 15, 2.4, 0.6] as const,
+  },
 };
 const FIRE = new Color(0.45, 0.75, 1);
 const CORE = new Color(1, 0.95, 0.8);
@@ -78,6 +98,10 @@ export class FlightFx {
   private burn = 0;
   private shove = 0;
   private readonly shoveAlong = new Vector3();
+  /** How hot the ship is, 0 to 1, and the unit vector out of the star. */
+  heat = 0;
+  readonly fromStar = new Vector3();
+  private embers = 0;
   /** A hull with engines of its own look draws their fire itself. The gravity drive pushes any way, so its fire stays here. */
   hasFire = true;
   private jet = 0;
@@ -191,6 +215,7 @@ export class FlightFx {
     }
     if (this.jet > 0) this.jets(pose, dt);
     if (this.mark > 0) this.stepAside(position, dt);
+    this.burning(pose, dt);
     this.lastWay.copy(pose.velocity);
     this.reverse(pose, s.reverse, time, dt);
     this.burn += ((s.thrusting && isMine ? 1 : 0) - this.burn) * (1 - Math.exp(-plume.rate * dt));
@@ -260,6 +285,48 @@ export class FlightFx {
       const size = b.size + b.grow * b.age * (2 - b.age);
       sparks.add(b.kind, b.p.x, b.p.y, b.p.z, size, b.color, b.gain * (1 - b.age), b.age);
     }
+  }
+
+  private burning(pose: FlightPose, dt: number): void {
+    const { from, perSecond, speed, spread, life, size, glow, gain } = TUNING.heat;
+    const share = Math.min(1, Math.max(0, (this.heat - from) / (1 - from)));
+    if (share === 0) return;
+    const { x, y, z } = pose.position;
+    this.sparks.add(Spark.Glow, x, y, z, glow, EMBER, gain * share);
+    this.embers += perSecond * share * dt;
+    for (; this.embers >= 1; this.embers--)
+      this.emit({
+        kind: Spark.Glow,
+        p: pose.position.clone().add(this.scatter(1)),
+        v: pose.velocity.clone().addScaledVector(this.fromStar, speed).add(this.scatter(spread)),
+        color: this.rng.float() < 0.3 ? CORE : EMBER,
+        gain: 2.5,
+        size,
+        grow: 0,
+        life: life * this.rng.range(0.5, 1),
+      });
+  }
+
+  burnUp(pose: FlightPose): void {
+    const { keeps, sparks, speed, life, size, flash } = TUNING.burnUp;
+    const way = pose.velocity.clone().multiplyScalar(keeps);
+    for (let i = 0; i < sparks; i++)
+      this.emit({
+        kind: Spark.Glow,
+        p: pose.position.clone(),
+        v: this.scatter(speed / 2).add(way),
+        color: i % 4 === 0 ? CORE : EMBER,
+        gain: 4,
+        size: size * this.rng.range(0.4, 1),
+        grow: 0,
+        life: life * this.rng.range(0.4, 1),
+      });
+    const [from, grow, gain, seconds] = flash;
+    for (const color of [EMBER, CORE])
+      this.emit({
+        ...{ kind: Spark.Glow, p: pose.position.clone(), v: way.clone(), color },
+        ...{ gain, size: from, grow, life: seconds },
+      });
   }
 
   /** The burst of the side's jets, at its brightest in the first frame. */

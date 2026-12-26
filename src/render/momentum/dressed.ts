@@ -29,6 +29,7 @@ import { STAR_LAYER, toFront, toSharp } from '../core/sharp';
 import type { LightInfo } from '../core/types';
 import type { Engines, StyleId } from '../ship/engines';
 import { Wake } from '../ship/engines/wake';
+import { type HeatUniforms, heated } from './heat';
 
 const TUNING = {
   /** As large as the saucer of today, whose rim is a little wider than 1. */
@@ -133,6 +134,8 @@ export class DressedHull {
   constructor(
     build: () => Group,
     private readonly renderer: WebGLRenderer,
+    /** With it a star near by makes its metal glow. */
+    heat?: HeatUniforms,
   ) {
     const model = build();
     this.engines = model.userData.engines as Engines;
@@ -140,6 +143,7 @@ export class DressedHull {
     // They are few draws already, and need the axes they were made in.
     this.engines.object.removeFromParent();
     this.hull = joined(model);
+    if (heat) for (const o of this.hull.children) if (o instanceof Mesh) heated(o.material, heat);
     this.engines.object.traverse((o) => {
       if (o instanceof Mesh && o.material.transparent) o.renderOrder += TUNING.order;
     });

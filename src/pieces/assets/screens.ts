@@ -78,6 +78,14 @@ export const SCREENS: readonly Picture[] = [
     ['race'],
   ),
   screen(
+    'practice-page',
+    'Practice page',
+    'Moves, three gauges and a panel for a controller.',
+    ['app/practice/practice.css'],
+    undefined,
+    ['race'],
+  ),
+  screen(
     'run-page',
     'Page of a run',
     'Start card, chart and rivals.',

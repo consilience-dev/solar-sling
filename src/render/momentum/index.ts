@@ -33,6 +33,7 @@ import { AheadRims, type Taken } from './ahead';
 import type { Aim } from './aim';
 import { type Approach, ApproachRim } from './approach';
 import { StreamBanks } from './banks';
+import { behindStars } from './behind-stars';
 import {
   type CameraMode,
   type CameraValues,
@@ -50,12 +51,13 @@ import { Giants } from './giants';
 import type { GrooveSign } from './groove-sign';
 import { GuideLine } from './guide';
 import { Haze } from './haze';
+import { heatUniforms } from './heat';
 import type { HeldWay } from './held-way';
-import { FlightHud, type Landing } from './hud';
+import { FlightHud, type Landing, type Picked } from './hud';
 import { Hulls } from './hulls';
 import { hasKeel, Keel, keelOut } from './keel';
 import { Labels, signFont } from './labels';
-import { LandmarkStar, landmarkOf } from './landmark';
+import { LandmarkStar, landmarkOf, stationOf } from './landmark';
 import { LandmarkBody } from './landmark-body';
 import { LandmarkSystem, systemOf } from './landmark-system';
 import { LandmarkWorld, type WorldLandmark } from './landmark-world';
@@ -171,6 +173,16 @@ export interface FlightView extends SceneSource {
   setGuide(on: boolean): void;
   /** The mark for where the nose has to go to get to the ring. Only a lesson shows it. It is off at the start. */
   setPushMark(on: boolean): void;
+  /** Before `load`. For a page to practise on: no meters round the ship, and a hook and a line of the sling that are easy to see. */
+  setPlain(on: boolean): void;
+  /** Keeps the camera on a place of the leg, or lets go of it and of a look that stayed. */
+  setWatch(at: momentum.FlightPickup | null): void;
+  /** An outline round what the camera would stay on, or stays on: faint before, clear once it does. */
+  setPick(what: Picked | null): void;
+  /** The look stays where the right stick leaves it, instead of springing back. */
+  setLookStays(on: boolean): void;
+  /** How hot the star has made the ship, 0 to 1. Burnt up it is gone until the next `jump`. For a hull put on after `setPlain`. */
+  setHeat(heat: number, isBurnt: boolean): void;
   /** The stream rushing by, far out at its edge. */
   setEdgeRush(on: boolean): void;
   /** What the player sees as right and up, in the axes of the leg, for aiming the dodge. */
@@ -198,6 +210,8 @@ const TUNING = {
   /** A ship that comes out of a crossing flies as in every flight after this long, s. */
   enter: 1.4,
   near: 0.5,
+  /** On a plain page the line of the sling is so many times as wide. */
+  plainLine: 2,
   /** The camera stands so far over the skin of a star at least, cu. */
   clear: 4,
   far: 60_000,
@@ -242,6 +256,11 @@ export function createFlightView(host: ViewHost): FlightView {
   let hasGuide = true;
   let loads = 0;
   let hasPushMark = false;
+  let isPlain = false;
+  const heat = heatUniforms();
+  let isBurnt = false;
+  let watched: Vector3 | null = null;
+  let pick: Picked | null = null;
   // Kept from one flight to the next: their shaders would be compiled again if nothing used them for a moment.
   const labels = new Labels();
   const ghosts = new GhostShips(ctx);
@@ -300,6 +319,8 @@ export function createFlightView(host: ViewHost): FlightView {
     const world = isWorld ? new LandmarkWorld(ctx, landmark as WorldLandmark, leg.seed) : null;
     const body =
       landmark && !star && !world ? new LandmarkBody(ctx, landmark, leg.seed, scars) : null;
+    const berth = stationOf(leg);
+    const station = berth ? new LandmarkBody(ctx, berth, leg.seed, scars) : null;
     const made = {
       leg,
       spec,
@@ -315,6 +336,7 @@ export function createFlightView(host: ViewHost): FlightView {
       star,
       system,
       body,
+      station,
       world,
       hulls: new Hulls(ctx, leg, scars),
       shutter: new Shutter(ctx, leg),
@@ -372,7 +394,11 @@ export function createFlightView(host: ViewHost): FlightView {
     if (star) scene.add(star.object);
     if (system) scene.add(system.object);
     if (body) scene.add(body.object);
+    if (station) scene.add(station.object);
     if (world) scene.add(world.object);
+    if (isPlain)
+      for (const solid of [rocks, made.giants, made.hulls, station])
+        if (solid) behindStars(solid.object);
     return made;
   }
 
@@ -399,6 +425,7 @@ export function createFlightView(host: ViewHost): FlightView {
     parts.star?.dispose();
     parts.system?.dispose();
     parts.body?.dispose();
+    parts.station?.dispose();
     parts.world?.dispose();
     parts.banks.dispose();
     parts.ship.dispose();
@@ -499,12 +526,15 @@ export function createFlightView(host: ViewHost): FlightView {
         }
       }
       // Without rings there is nothing for the ring camera to look at, and round a star the pilot has to see the way.
-      chase.mode = isFree(leg) || curr.hold ? 'free' : mode;
+      const inFlight = isFree(leg) || curr.hold ? 'free' : mode;
+      chase.mode = watched ? 'ring' : inFlight;
+      chase.isWatching = watched !== null;
       const wanted = asked ?? firstRing(leg, curr);
       lock = wanted;
       const looksAt = sight.update(leg, curr, pose, lock, target);
       if (sawAt !== undefined && sawAt !== looksAt && chase.mode === 'ring') chase.swing('ring');
       sawAt = looksAt;
+      if (watched) target.copy(watched);
       const world = (worldIsDown && parts.world?.floorAt(pose.position)) || null;
       chase.floor = parts.hold.floorAt(pose.position, curr) ?? world;
       chase.hasStar = curr.hold !== null;
@@ -572,6 +602,7 @@ export function createFlightView(host: ViewHost): FlightView {
       parts.ringDust.update(pose.velocity, camera.fov);
       star?.update(camera, time, dt);
       parts.body?.update(camera, time, dt);
+      parts.station?.update(camera, time, dt);
       parts.world?.update(camera, time, dt);
       parts.system?.update(camera, pose.t, dt);
       parts.scars.update(leg, curr.scars, pose.t);
@@ -579,11 +610,25 @@ export function createFlightView(host: ViewHost): FlightView {
       field.update(pose, curr.fieldPress, dt);
       dish.update(pose, curr.stall, curr.gas);
       parts.keel.update(pose, curr.keel, keelOut(curr), curr.gas, dt);
+      parts.sling.bold = isPlain ? TUNING.plainLine : 1;
       parts.sling.update(pose, curr, camera, dt);
       parts.hold.update(pose, curr, camera, dt);
       parts.shell.update(pose, dt);
       motes.update(old, pose.velocity.length(), camera);
       for (const layer of layers) layer.update(state, state, frame, []);
+      const hot = heat.uHeat.value;
+      ship.heat = hot;
+      fx.heat = isBurnt ? 0 : hot;
+      if (star && hot > 0) {
+        fx.fromStar.copy(pose.position).sub(star.object.position).normalize();
+        heat.uHeatWay.value.copy(fx.fromStar).negate();
+      }
+      if (isPlain) {
+        ship.object.visible = !isBurnt && dressed === null;
+        if (dressed) dressed.object.visible = !isBurnt;
+        // Marks round a ship that is gone would say that it still flies.
+        for (const { object } of [parts.marks, parts.own, labels]) object.visible = !isBurnt;
+      }
       sparks.begin(pose.course);
       fx.handle(events, pose);
       fx.draw(leg, curr, pose, time, dt, edgeRush);
@@ -606,6 +651,8 @@ export function createFlightView(host: ViewHost): FlightView {
       hud.groove = groove;
       hud.throwAhead = throwAhead;
       hud.hasPushMark = hasPushMark;
+      hud.isPlain = isPlain;
+      hud.pick = pick;
       hud.isPaying = parts.sling.isPaying;
       hud.handle(events, curr, dt, leg);
       hud.draw(leg, curr, pose, camera, time, lock, ahead, approach, dt);
@@ -696,7 +743,7 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setHull(build) {
       dressed?.dispose();
-      dressed = build && new DressedHull(build, ctx.renderer);
+      dressed = build && new DressedHull(build, ctx.renderer, isPlain ? heat : undefined);
       dressed?.setStyle(engineStyle);
       putOn();
     },
@@ -717,6 +764,26 @@ export function createFlightView(host: ViewHost): FlightView {
     },
     setPushMark(on) {
       hasPushMark = on;
+    },
+    setPlain(on) {
+      isPlain = on;
+    },
+    setWatch(at) {
+      if (at && watched) chase.swing('ring');
+      watched = at && new Vector3(at.x, at.y, -at.z);
+      chase.lookAhead();
+    },
+    setPick(what) {
+      pick = what;
+    },
+    setLookStays(on) {
+      chase.lookStays = on;
+      chase.lookAhead();
+    },
+    setHeat(next, burnt) {
+      heat.uHeat.value = next;
+      if (burnt && !isBurnt) parts?.fx.burnUp(pose);
+      isBurnt = burnt;
     },
     setEdgeRush(on) {
       edgeRush = on;

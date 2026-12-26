@@ -78,6 +78,8 @@ export class TumblingShip {
   private readonly lights: LightInfo[] = [
     { position: new Vector3(), color: new Color(1, 0.86, 0.7), intensity: 1, radius: 5 },
   ];
+  /** How hot a star near by has made it, 0 to 1. */
+  heat = 0;
   private readonly look: ShipVisualState = {
     beta: 0,
     w: 0,
@@ -154,6 +156,7 @@ export class TumblingShip {
     look.w = pose.w;
     look.beta = Math.tanh(pose.w);
     look.boosting = s.thrusting && this.hasJet;
+    look.heat = this.heat;
     look.invuln = s.invuln > 0;
     look.hullFraction = s.hull / this.maxHull;
     this.lights[0]!.position.copy(this.light).add(p);

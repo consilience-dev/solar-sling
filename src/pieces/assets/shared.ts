@@ -52,6 +52,14 @@ export const SHARED: readonly Picture[] = [
     ['race'],
   ),
   shared(
+    'ship-heat',
+    'Heat of a star on the ship',
+    'The metal chars, glows from the side that faces the star and sheds embers, until the ship burns up. On the practice page only.',
+    ['render/momentum/glsl/ship-heat.frag.glsl', 'render/momentum/heat.ts'],
+    undefined,
+    ['race'],
+  ),
+  shared(
     'finish',
     'Finish of the picture',
     'Glow, exposure, contrast, grain and edges, and the painted and pixel filters.',
@@ -134,6 +142,7 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'app/ships/ships.css': 'the first screen of the test copy',
   'render/momentum/dressed.ts': 'puts a hull of the look studies on the ship, on a test page only',
   'render/momentum/index.ts': 'puts the flight view together',
+  'render/momentum/behind-stars.ts': 'the order in which solid things are drawn round a star',
   'render/momentum/stand-in.ts': 'hands the shared sky the state that it reads',
   'render/run/': 'keeps the views of a run and changes between them',
   'render/rehearse.ts': 'draws once out of sight, so that nothing stutters in play',

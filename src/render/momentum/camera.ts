@@ -111,6 +111,8 @@ const TUNING = {
     /** How far pushing the stick forward tilts the view up, rad. */
     up: 0.75,
   },
+  /** Where the look stays as the stick leaves it: how fast it moves sideways and up, rad/s, and how far up or down, rad. */
+  stays: { yaw: 2.1, pitch: 1.4, most: 1.3 },
   shake: { size: 0.4, decay: 4, frequency: 29 },
   kick: { decay: 5 },
 };
@@ -161,6 +163,11 @@ export class FlightCamera {
   floor: Floor | null = null;
   /** Moves a place that is inside a star out of it, in world axes. The camera never stands inside one. */
   keepOut: ((place: Vector3) => void) | null = null;
+  /** The right stick moves the look, and it stays there when the stick springs back. */
+  lookStays = false;
+  /** The ring camera looks at a body that the pilot picked, and never past it, however near it is. */
+  isWatching = false;
+  private readonly kept = { yaw: 0, pitch: 0 };
   /** The line of the sling is out, and the nose goes round with the ship. */
   isSwinging = false;
   /** The ship has hold of the star that is the floor. */
@@ -230,6 +237,11 @@ export class FlightCamera {
     this.steady = 1;
     this.shake = this.kick = 0;
     this.look.yaw = this.look.pitch = 0;
+    this.lookAhead();
+  }
+  /** Lets go of a look that stayed. */
+  lookAhead(): void {
+    this.kept.yaw = this.kept.pitch = 0;
   }
   /** The right stick, each -1 to 1: right and pulled back are positive. */
   setLook(x: number, y: number): void {
@@ -331,7 +343,9 @@ export class FlightCamera {
       // Close to a ring its middle is no place to look at: the view goes through it, along the course.
       way.copy(target).sub(pose.position);
       const [near, far] = through as [number, number];
-      const atRing = Math.min(1, Math.max(0, (way.length() - near) / (far - near)));
+      const atRing = this.isWatching
+        ? 1
+        : Math.min(1, Math.max(0, (way.length() - near) / (far - near)));
       if (atRing > 0) toward(goal, way.normalize(), smooth(atRing), top);
     }
 
@@ -461,11 +475,24 @@ export class FlightCamera {
   private swivel(dt: number): void {
     const { look } = this;
     const { perPoint, settle } = TUNING.look;
-    const { yaw, pitch } = this.stickLook();
+    const { yaw, pitch } =
+      this.lookStays && !this.isWatching ? this.moveLook(dt) : this.stickLook();
     const most = this.values.swivelSpeed * perPoint * dt;
     const k = approach(settle, dt);
     look.yaw = look.yaw + clamp((yaw - look.yaw) * k, most);
     look.pitch += clamp((pitch - look.pitch) * k, most);
+  }
+  /** Where the look is after the stick has moved it for so long, rad. */
+  private moveLook(dt: number): { yaw: number; pitch: number } {
+    const { stick, kept, look } = this;
+    const { stays } = TUNING;
+    kept.yaw += stick.x * stays.yaw * dt;
+    kept.pitch = clamp(kept.pitch + stick.y * stays.pitch * dt, stays.most);
+    // Once all the way round it is where it was, and the way back is the short one.
+    const turns = 2 * Math.PI * Math.round(kept.yaw / (2 * Math.PI));
+    kept.yaw -= turns;
+    look.yaw -= turns;
+    return kept;
   }
   /** Where the stick asks to look, rad. */
   private stickLook(): { yaw: number; pitch: number } {

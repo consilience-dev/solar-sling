@@ -189,6 +189,9 @@ export class Sling {
     );
   }
 
+  /** Its line is drawn so many times as wide. */
+  bold = 1;
+
   /** The line gives way under the pull, which takes speed off the ship. */
   get isPaying(): boolean {
     return this.slips.value > 0.5;
@@ -272,7 +275,7 @@ export class Sling {
     this.fallen.value = 0;
     if (sling.length > this.length) this.slips.value = 1;
     this.length = sling.length;
-    this.px.value = line.px * (1 + (pays.thicker - 1) * this.slips.value);
+    this.px.value = this.bold * line.px * (1 + (pays.thicker - 1) * this.slips.value);
     this.anchor.value.set(sling.x, sling.y, -sling.z);
     this.pull.value = line.slack + (1 - line.slack) * Math.min(1, sling.pull / slingPull);
     this.paid.value =

@@ -41,6 +41,10 @@ const buttonsDown = (pad: Pick<Gamepad, 'buttons'>): Set<number> => {
   return down;
 };
 
+/** A button is down, or the left stick is pushed. */
+const isUsed = (pad: PadLike): boolean =>
+  buttonsDown(pad).size > 0 || Math.hypot(pad.axes[0] ?? 0, pad.axes[1] ?? 0) > TUNING.takeUp;
+
 /** How far a button is pulled, 0 to 1. One without travel is all or nothing. */
 export function pullOf({ pressed, value }: Pick<GamepadButton, 'pressed' | 'value'>): number {
   if (value === 0) return pressed ? 1 : 0;
@@ -182,10 +186,12 @@ export class PadReader {
   private pick(pads: ReadonlyArray<PadLike | null>): PadLike | null {
     const there = pads.filter((p): p is PadLike => p?.connected === true);
     const mine = there.find((p) => p.index === this.index) ?? null;
-    if (mine && buttonsDown(mine).size > 0) return mine;
+    if (mine && isUsed(mine)) return mine;
     // One whose buttons lie elsewhere may be no controller at all, so it has to be pressed first.
     return (
       there.find((p) => buttonsDown(p).size > 0) ??
+      // A ghost of the driver often comes first in the list, so a stick that moves counts as well.
+      there.find((p) => p.mapping === 'standard' && isUsed(p)) ??
       mine ??
       there.find((p) => p.mapping === 'standard') ??
       null

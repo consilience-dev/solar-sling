@@ -21,6 +21,7 @@ export {
 export { makeOpenSpace, type OpenSpace } from './open-space';
 export type { TrackOptions } from './options';
 export { makePair, type PairMap, pairLines } from './pair';
+export { makePractice, type PracticeMap } from './practice';
 export { makeFirstMap, makeLadderMap, makeRingMap, type RingMap } from './rings';
 export { makeRow, ROWS, type RowMap, type RowOptions } from './row';
 export { makeStraight, type StraightMap } from './straight';

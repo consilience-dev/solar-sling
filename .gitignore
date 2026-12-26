@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-proto/
+dist-practice/
 dist-ships/
 dist-looks/
 dist-engines/

@@ -2,7 +2,7 @@ import type { CruiseHazard, CruiseState, LegSpec, ShipStats } from '@/contracts'
 import { DEFAULT_BALANCE } from '@/contracts';
 import { cruise, momentum } from '@/sim';
 import { giantsOf } from './giants';
-import { landmarkOf } from './landmark';
+import { landmarkOf, stationOf } from './landmark';
 import { systemRocks } from './landmark-system';
 import type { FlightPose } from './pose';
 
@@ -16,6 +16,8 @@ export function drawnRocks(leg: FlightLeg): ReadonlySet<number> {
   const own = new Set([...giantsOf(leg).flatMap((g) => g.rocks), ...systemRocks(leg)]);
   const landmark = landmarkOf(leg);
   if (landmark) own.add(landmark.rock);
+  const station = stationOf(leg);
+  if (station) own.add(station.rock);
   return own;
 }
 

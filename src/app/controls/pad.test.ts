@@ -203,3 +203,16 @@ describe('controller', () => {
     expect(namesFor('Unknown Gamepad')).toBe('xbox');
   });
 });
+
+describe('which of several controllers is read', () => {
+  it('goes over to the one whose stick is pushed, when another stands first in the list', () => {
+    const reader = new PadReader(commands);
+    const bound = padPreset('bumpers');
+    const ghost = pad({ index: 0 });
+    reader.read([ghost, pad({ index: 1 })], feel, bound, nothingHeld());
+    const out = nothingHeld();
+    reader.read([ghost, pad({ index: 1, axes: [0.9, 0] })], feel, bound, out);
+    expect(reader.name).toBe('Pad 1');
+    expect(out.x).toBeGreaterThan(0.5);
+  });
+});

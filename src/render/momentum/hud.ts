@@ -9,7 +9,7 @@ import { ChargeDial, flowWords } from './charge-dial';
 import { drawGroove, type GrooveSign } from './groove-sign';
 import { drawHeld, type HeldWay } from './held-way';
 import type { Labels } from './labels';
-import { landmarkOf } from './landmark';
+import { landmarkOf, stationOf } from './landmark';
 import { systemName } from './landmark-system';
 import { mistThere } from './mist';
 import type { FlightPose } from './pose';
@@ -34,6 +34,8 @@ type FlightState = momentum.FlightState;
 export type Landing = Pick<momentum.Landing, 'kind' | 'seconds' | 'closing' | 'normal'>;
 
 const TUNING = {
+  /** The outline of what the camera can stay on: how much wider than it, and its light before and after the press. */
+  pick: { wide: 1.12, gain: 1.3, faint: 0.3, clear: 0.75, widthPx: 2 },
   /** Markers stay inside this share of the screen and turn into arrows at its edge. */
   edge: 0.86,
   /**
@@ -84,6 +86,11 @@ const TUNING = {
   pushMark: { speed: 260, px: 46, glow: 1.9, arrowPx: 30, least: 25, beats: 6 },
   /** The knot of the sling, where its line leaves the picture: its size, and how fast it winds, rad/s. As its line parts it flashes. */
   knot: { px: 34, winds: 4, gain: 1.8, snap: { seconds: 0.35, wide: 2.2 } },
+  /**
+   * On a plain page the knot is so many times as large, with its name in this size, a share `inside` the edge. The circle
+   * that the ship flies round it is drawn whole, this strong.
+   */
+  hook: { big: 1.5, name: 1.6, inside: 0.18, circle: 0.5, circlePx: 2.5, beat: 0.08, beats: 6 },
   /**
    * With the engine on in mist at least this thick, a speed that grows by less than `rate`, cu/s², is one that the mist
    * holds. The change is smoothed over `seconds`. A ship slower than `least`, cu/s, is only starting.
@@ -369,6 +376,7 @@ export function hiddenShare(
 export function rockName(leg: FlightLeg, rock: number): string {
   const big = landmarkOf(leg);
   if (big?.rock === rock) return big.kind.toUpperCase();
+  if (stationOf(leg)?.rock === rock) return 'STATION';
   return systemName(leg, rock) ?? 'ROCK';
 }
 
@@ -423,6 +431,15 @@ export function bellyTurn(
   const across = Math.hypot(down.dot(right), down.dot(up));
   if (Math.abs(roll) > least && across > Math.sin(least)) return { side: Math.sign(roll), turn: 0 };
   return { side: 0, turn: down.dot(nose) > 0 ? 0 : Math.PI };
+}
+
+/** Something round that the camera can stay on, in the axes of the leg. */
+export interface Picked {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  isHeld: boolean;
 }
 
 /** What the last gate is called. The one of a star leads away from it, so it is not called after it. */
@@ -484,6 +501,10 @@ export class FlightHud {
   throwAhead: ThrowAhead | null = null;
   /** How the ship lies to the plane where a star can hold it. */
   groove: GrooveSign | null = null;
+  /** For a page to practise on: no meters round the ship, which the page writes itself, and a hook that nobody can miss. */
+  isPlain = false;
+  /** What the camera would stay on, or stays on. */
+  pick: Picked | null = null;
   /** The flash of the swirl at the edge as the line parts, 1 to 0. */
   private snap = 0;
 
@@ -564,7 +585,9 @@ export class FlightHud {
     const isRing = !isFree(leg) && !isLight(ringAt(leg, lock));
     this.pass(leg, s, camera);
     this.aim(isRing ? ringAt(leg, lock) : null, s, pose, camera, time);
-    this.meters(s, pose, camera, time);
+    if (this.pick) this.outline(this.pick);
+    if (this.isPlain) this.plainLanding(pose, camera);
+    else this.meters(s, pose, camera, time);
     this.gain(pose, camera);
     this.stall(s, pose);
     if (this.throwAhead && !s.sling) {
@@ -1062,7 +1085,43 @@ export class FlightHud {
         -time * winds,
       );
     }
+    if (sling && this.isPlain) this.hook(pose, camera, other, time);
     return sling !== null && turnRound(anchor, pose, this.out, this.along);
+  }
+
+  /** Where the sling holds on: a large sign with its name, also at the edge of the picture, and the circle round it. */
+  private hook(pose: FlightPose, camera: PerspectiveCamera, at: ScreenPoint, time: number): void {
+    const { px, winds, gain } = TUNING.knot;
+    const { big, name, inside, circle, circlePx, beat, beats } = TUNING.hook;
+    const { anchor, own, a, side } = this;
+    const spread = Math.tan((camera.fov * Math.PI) / 360);
+    const wide = px * big * (1 + beat * Math.sin(time * beats));
+    own.screenGlyph(Glyph.Swirl, at.x, at.y, wide, KNOT, gain, 1, 1, -time * winds);
+    own.screenGlyph(Glyph.Circle, at.x, at.y, wide * 1.3, KNOT, gain, 1);
+    // Out of view the name stands on the line, a little way in from the edge.
+    const isOut = onScreen(anchor, camera, TUNING.edge, this.other).held;
+    if (isOut) a.lerp(pose.position, inside);
+    else a.copy(anchor);
+    this.labels.add('HOOK', SIGN.fuel, a.x, a.y, a.z, spread, 1, name);
+    if (!turnRound(anchor, pose, this.out, this.along)) return;
+    side.crossVectors(this.out, this.along).normalize();
+    own.hoop(anchor.x, anchor.y, anchor.z, this.out.length(), KNOT, 1.4, circle, {
+      ...{ widthPx: circlePx, normal: side },
+    });
+  }
+
+  private outline({ x, y, z, radius, isHeld }: Picked): void {
+    const { wide, gain, faint, clear, widthPx } = TUNING.pick;
+    this.own.hoop(x, y, -z, radius * wide, KNOT, gain, isHeld ? clear : faint, {
+      ...{ widthPx, billboard: true },
+    });
+  }
+
+  /** The landing alone, without the other meters. */
+  private plainLanding(pose: FlightPose, camera: PerspectiveCamera): void {
+    if (!this.landing) return;
+    const at = onScreen(pose.position, camera, TUNING.edge, this.other);
+    if (!at.held) this.land(this.landing, pose, at.x, at.y, 1);
   }
 
   /** The engine pushes, and the mist lets the ship get no faster. */

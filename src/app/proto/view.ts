@@ -48,6 +48,16 @@ export interface FlightView {
   /** The mark for where the nose has to go to get to the ring. */
   setPushMark(on: boolean): void;
   setEdgeRush(on: boolean): void;
+  /** No meters round the ship, and a hook that is easy to see. The sketch has neither. */
+  setPlain?(on: boolean): void;
+  /** Keeps the camera on a place of the leg, or lets go of it and of a look that stayed. */
+  setWatch?(at: { x: number; y: number; z: number } | null): void;
+  /** An outline round what the camera would stay on, or stays on: faint before, clear once it does. */
+  setPick?(what: { x: number; y: number; z: number; radius: number; isHeld: boolean } | null): void;
+  /** The look stays where the right stick leaves it, instead of springing back. */
+  setLookStays?(on: boolean): void;
+  /** How hot the star has made the ship, 0 to 1. Burnt up it is gone until the next `jump`. */
+  setHeat?(heat: number, isBurnt: boolean): void;
   /** Near a big world the view's down turns toward it. */
   setWorldIsDown(on: boolean): void;
   /** The computer's safe way through a system, as arrows. */

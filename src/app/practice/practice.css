@@ -1,0 +1,257 @@
+:root {
+  color-scheme: dark;
+  --ink: #f4f1ea;
+  --dim: #b9bccb;
+  --panel: #0d1020e0;
+  --line: #ffffff24;
+  --hook: #b8ffff;
+  --nose: #ffb84d;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05060d;
+  color: var(--ink);
+  font:
+    500 16px / 1.4 system-ui,
+    sans-serif;
+}
+[hidden] {
+  display: none !important;
+}
+#view,
+#view canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+#page {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#page p {
+  margin: 0;
+}
+.panel {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+kbd {
+  font:
+    700 14px / 1.3 system-ui,
+    sans-serif;
+  color: var(--ink);
+}
+small {
+  font-size: 13px;
+  color: var(--dim);
+}
+.moves {
+  width: 384px;
+  box-sizing: border-box;
+  top: 16px;
+  left: 16px;
+  padding: 10px 14px;
+}
+.moves p {
+  display: grid;
+  grid-template-columns: 164px auto 14px;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--dim);
+  padding: 1px 0;
+}
+#page .moves .done::after {
+  content: "✓";
+  color: #8ff0b4;
+}
+.moves .on kbd,
+.moves .on span {
+  color: #ffe08a;
+}
+/* The hook shows along the foot of the picture, so nothing else stands there. */
+.gauges {
+  right: 16px;
+  top: 72px;
+  width: 220px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  display: grid;
+  gap: 12px;
+}
+.gauge .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.gauge b {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.bar {
+  display: block;
+  height: 6px;
+  margin: 4px 0;
+  border-radius: 3px;
+  background: #ffffff22;
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--ink);
+}
+.bar.none {
+  background: none;
+}
+
+.heat .bar i {
+  background: linear-gradient(90deg, #ffb84d, #ff3b1f);
+}
+.pull .bar i {
+  background: #ff8a4c;
+}
+.dodge .bar i {
+  background: #8ff0b4;
+}
+.spot {
+  top: 16px;
+  right: 16px;
+  padding: 8px 14px;
+  display: flex;
+  gap: 12px;
+}
+.said {
+  position: absolute;
+  left: 400px;
+  right: 250px;
+  top: 84px;
+  text-align: center;
+  text-shadow:
+    0 1px 6px #000,
+    0 0 2px #000;
+}
+.now {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--hook);
+}
+.words {
+  font-size: 18px;
+  transition: opacity 0.4s;
+}
+.words.gone {
+  opacity: 0;
+}
+.card,
+.menu {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, 90vw);
+  box-sizing: border-box;
+  padding: 24px 28px;
+  pointer-events: auto;
+}
+.card h1,
+.menu h1 {
+  margin: 0 0 8px;
+  font-size: 26px;
+}
+.legend {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+}
+.legend p {
+  display: grid;
+  grid-template-columns: 140px auto;
+  gap: 12px;
+  align-items: center;
+}
+.mark {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  justify-self: center;
+}
+.mark.orange {
+  border-color: var(--nose);
+}
+.mark.blue {
+  border-color: var(--hook);
+  background: radial-gradient(var(--hook) 25%, transparent 40%);
+}
+.mark.dots {
+  width: 60px;
+  height: 0;
+  border: 0;
+  border-top: 4px dotted var(--ink);
+  border-radius: 0;
+}
+.wake {
+  font-weight: 700;
+  color: #ffe08a;
+}
+.wake.found {
+  color: #8ff0b4;
+}
+button {
+  font: inherit;
+  color: var(--ink);
+  background: #ffffff18;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 2px solid #ffe08a;
+}
+.go {
+  margin-top: 16px;
+  padding: 8px 22px;
+  font-weight: 700;
+}
+.row {
+  display: grid;
+  grid-template-columns: 160px 1fr 30px 110px 30px;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.row.chosen {
+  background: #ffffff1c;
+  outline: 1px solid #ffe08a;
+}
+.row b {
+  text-align: center;
+}
+.menu small {
+  display: block;
+  padding: 4px 8px;
+}
+@media (max-height: 760px) {
+  .moves p {
+    font-size: 13px;
+    padding: 0;
+  }
+  .gauges {
+    gap: 6px;
+    padding: 8px 12px;
+  }
+}
+/* What the picture has come down to is for whoever measures it. Here it would be one more gauge to wonder at. */
+body > output {
+  display: none;
+}

@@ -83,6 +83,8 @@ export interface Landmark {
   kind: string;
   /** Which one of its kind. A star without one is the orange one. */
   look?: string;
+  /** Without the hoops that mark how strong its pull is. */
+  isBare?: boolean;
   rock: number;
 }
 
@@ -93,6 +95,10 @@ export function landmarkOf(leg: momentum.FlightLeg): Landmark | null {
   const { landmark } = leg as { landmark?: Landmark };
   return landmark && KINDS.includes(landmark.kind) ? landmark : null;
 }
+
+/** A second big thing, beside a star: a station to fly round. */
+export const stationOf = (leg: momentum.FlightLeg): Landmark | null =>
+  (leg as { station?: Landmark }).station ?? null;
 
 /** Distances from a star at which its pull is a whole engine, half an engine, and nothing. */
 export function hoopsOf(
@@ -208,7 +214,7 @@ export class LandmarkStar implements CourseBody {
     }
     const pull = leg.pulls?.find((p) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z) < 1);
     // Round a fed star its whirlpool stands where the hoops would.
-    if (pull && !leg.whirlpool) {
+    if (pull && !leg.whirlpool && !at.isBare) {
       this.hoops = hoopMesh(hoopsOf(pull), planeOf(leg, at));
       this.object.add(this.hoops);
     }
