@@ -230,7 +230,13 @@ export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
   ).toVar();
   hl.rough = T.float(TUNING.shine);
   hl.shift = one.sub(0.5).mul(0.12).add(0.05);
+  // How much of the lamps it takes: black hair turns grey under lamps that are bright enough for all of him.
+  const takes = T.uniform(1);
+  rb.takes = takes;
   class Lit extends HairLighting {
+    direct(lamp, builder) {
+      super.direct({ ...lamp, lightColor: lamp.lightColor.mul(takes) }, builder);
+    }
     indirect(builder) {
       super.indirect(builder);
       const { radiance, reflectedLight } = builder.context;

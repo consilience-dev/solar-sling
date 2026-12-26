@@ -21,6 +21,14 @@ const TUNING = {
   soft: 5,
   /** Of a lean, this share is taken back at the hips when he runs. */
   along: 0.7,
+  /** An arm that reaches for something too far away points at it, this far stretched (cm). */
+  reach: 47,
+  /** He gets away from the door in this time (s of the recording). */
+  pushes: 0.45,
+  /** and the recording takes over from that in this time (s of the recording). */
+  takes: 0.2,
+  /** The legs stop following his lean when he stands (s). */
+  stands: 0.3,
   walks: 10,
   iterations: 14,
   smooth: 0.9,
@@ -161,8 +169,7 @@ function running(phase, t) {
   const p = at[0].p.map((_, k) => at.reduce((a, q, r) => a + q.p[k] * w[r], 0) / sum);
   const lean = at.reduce((a, q, r) => a + q.lean * w[r], 0) / sum;
   const way = runs.reduce((a, q, r) => a + q.way * w[r], 0) / sum;
-  const most = w.indexOf(Math.max(...w));
-  return { p, lean, con: at[most].con, speed: (way * S.DRIVE.legs) / S.TUNING.stride };
+  return { p, lean, pump: 1, con: at[0].con, speed: (way * S.DRIVE.legs) / S.TUNING.stride };
 }
 /** The phase of the run that looks most like a pose. */
 function like(p, t) {
@@ -211,7 +218,7 @@ segments.forEach((s, i) => {
     s.travels === undefined
       ? s.faces - pose(c, first).yaw
       : s.travels - heading(c, first, Math.min(c.n - 1, first + 0.8 * s.rate * FPS));
-  if (s.clip === '143_03') s.turn = s.travels - heading(c, 2.4 * FPS, c.n - 1);
+  if (s.heads) s.turn = s.travels - heading(c, ...s.heads.map((t) => t * FPS));
 });
 const sample = (s, t) => {
   if (s.run) {
@@ -223,6 +230,15 @@ const sample = (s, t) => {
   const f = (s.from + (t - s.t) * s.rate) * FPS;
   const q = pose(c, f);
   const v = f < c.n - 1 && f > 0 ? flow(c, f) : { vx: 0, vz: 0 };
+  if (s.still) {
+    const at = f / FPS - s.from;
+    const goes = smooth((f / FPS - s.still) / TUNING.takes);
+    const push = (s.pushes / s.rate) * smooth(at / TUNING.pushes) * (1 - goes);
+    // Back into the recording's own directions, which `turn` undoes below.
+    const way = s.travels - s.turn;
+    v.vx = v.vx * goes + Math.sin(way) * push;
+    v.vz = v.vz * goes + Math.cos(way) * push;
+  }
   const [co, si] = [Math.cos(s.turn), Math.sin(s.turn)];
   return {
     ...{ p: q.p, con: q.con, yaw: q.yaw + s.turn },
@@ -240,6 +256,7 @@ for (let k = 0; k < N; k++) {
     if (!got || w >= 1) {
       got = sample(s, t);
       got.back = s.back ?? 0;
+      got.pump ??= 0;
       return;
     }
     const q = sample(s, t);
@@ -247,6 +264,7 @@ for (let k = 0; k < N; k++) {
       p: mix(got.p, q.p, w),
       yaw: got.yaw + wrap(q.yaw - got.yaw) * w,
       con: w > 0.5 ? q.con : got.con,
+      pump: got.pump + ((q.pump ?? 0) - got.pump) * w,
       ...{ vx: got.vx + (q.vx - got.vx) * w, vz: got.vz + (q.vz - got.vz) * w },
       back: got.back + ((s.back ?? 0) - got.back) * w,
     };
@@ -364,6 +382,51 @@ const palmOf = (w, i, k, s) => {
   const n = unit([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]);
   return s === 'l' ? n.map((v) => -v) : n;
 };
+/** Swings an arm that runs further forward, with a bent elbow. */
+function pump(s, much) {
+  const [A, B, C] = ['uparm', 'lowarm', 'wrist'].map((n) => m.J(`${s}_${n}`));
+  const [a, b] = [B.map((v, i) => v - A[i]), C.map((v, i) => v - B[i])];
+  const { was, now, folds, aside } = S.PUMP;
+  const is = (Math.atan2(a[2], -a[1]) * 180) / Math.PI;
+  const wants = now[0] + ((is - was[0]) / (was[1] - was[0])) * (now[1] - now[0]);
+  const by = ((wants - is) * much * Math.PI) / 180;
+  const [c, si] = [Math.cos(by), Math.sin(by)];
+  const swung = (v) => [v[0], v[1] * c + v[2] * si, v[2] * c - v[1] * si];
+  const [u, f] = [swung(a), swung(b)];
+  const [lu, lf] = [Math.hypot(...u), Math.hypot(...f)];
+  const reach = Math.hypot(...u.map((v, i) => v + f[i]));
+  const bent = reach + (Math.min(folds[1], Math.max(folds[0], reach)) - reach) * much;
+  const cos = Math.max(-1, Math.min(1, (bent ** 2 - lu ** 2 - lf ** 2) / (2 * lu * lf)));
+  const [along, ahead] = [unit(u), unit(f)];
+  const dot = along.reduce((q, v, i) => q + v * ahead[i], 0);
+  const across = unit(ahead.map((v, i) => v - along[i] * dot));
+  const sin = Math.sqrt(1 - cos * cos);
+  const fore = along.map((v, i) => v * cos + across[i] * sin);
+  const elbow = A.map((v, i) => v + u[i]);
+  const side = s === 'l' ? 1 : -1;
+  const within = Math.max(0, aside - (elbow[0] + fore[0] * lf) * side);
+  fore[0] += (side * within * much) / lf;
+  const l = Math.hypot(...fore);
+  for (let i = 0; i < 3; i++) fore[i] /= l;
+  const wrist = elbow.map((v, i) => v + fore[i] * lf);
+  fits[s].run(
+    p,
+    (R) => {
+      const [e, w, h] = ['lowarm', 'wrist', 'middle1'].map((n) => m.J(`${s}_${n}`));
+      const hand = unit(h.map((v, i) => v - w[i]));
+      const flat = palmOf(w, m.J(`${s}_index1`), m.J(`${s}_pinky1`), s);
+      for (let i = 0; i < 3; i++) {
+        R[i] = (wrist[i] - w[i]) * 0.25;
+        R[3 + i] = (elbow[i] - e[i]) * 0.25;
+        R[6 + i] = (fore[i] - hand[i]) * 0.5 * much;
+        R[9 + i] = ((i ? 0 : s === 'l' ? -1 : 1) - flat[i]) * 0.3 * much;
+      }
+      return 12;
+    },
+    TUNING.iterations,
+  );
+  rig.fk(p);
+}
 /** A wrist's way through a hit: up and back, then down onto the door. */
 function swing(side, t) {
   let [up, back] = [0, 0];
@@ -379,7 +442,7 @@ function swing(side, t) {
 }
 const look = (t, q) => {
   const { at } = key(S.LOOKS, t).q;
-  const way = t > 40 ? -1 : 1;
+  const way = t > S.HELD[1] ? -1 : 1;
   return {
     her: [0, 158, 620],
     lock: [58, 118, S.TUNING.door],
@@ -403,8 +466,9 @@ const frames = track.map((q, k) => {
     if (P[n] !== undefined) p[P[n]] += (level[P[n]] - p[P[n]]) * upright;
   // Leaning forward, he brings his legs along.
   p[P.root_rx] += carried('lean', t);
-  if (t < S.HELD[0] || t > S.HELD[1])
-    for (const s of 'lr') p[P[`${s}_upleg_rz`]] += forward[s] * carried('lean', t) * TUNING.along;
+  const [stands, leaves] = S.HELD.map((h) => smooth((t - h) / TUNING.stands + 0.5));
+  const runs = (1 - stands + leaves) * TUNING.along;
+  for (const s of 'lr') p[P[`${s}_upleg_rz`]] += forward[s] * carried('lean', t) * runs;
   p[P.spine_bend0] += carried('bow', t) * 0.5;
   p[P.spine_bend1] += carried('bow', t) * 0.5;
   m.pos.x = q.x;
@@ -422,6 +486,7 @@ const frames = track.map((q, k) => {
   rig.fk(p);
   for (const s of ['l', 'r']) {
     const { q: now, was, k: into } = key(S.HANDS[s], t);
+    if (q.pump > 0.01) pump(s, q.pump);
     const wrist = m.J(`${s}_wrist`);
     const side = s === 'l' ? 1 : -1;
     const own = {
@@ -441,6 +506,11 @@ const frames = track.map((q, k) => {
     goal.pos[1] += up;
     goal.pos[2] -= back;
     if (up) goal.fwd = [goal.fwd[0], goal.fwd[1], goal.fwd[2] - (back / S.SWING.back) * 0.75];
+    const shoulder = m.toWorld(m.J(`${s}_uparm`));
+    const away = goal.pos.map((v, i) => v - shoulder[i]);
+    const over = Math.hypot(...away) / TUNING.reach;
+    if (over > 1 && (t < S.HELD[0] || t > S.HELD[1]))
+      goal.pos = goal.pos.map((_, i) => shoulder[i] + away[i] / over);
     const limit = S.TUNING.door - 3;
     const near = t > 5.5 && t < 41;
     const passes = near && goal.pos[2] > limit;

@@ -16,6 +16,17 @@ const RUNS = {
   },
   head: { bend: 0.04 },
 };
+/** What he holds on to from when he understands: brows together and up in the middle, the corners of his mouth down. */
+const GRIEVES = {
+  ...{ innerBrowRaiser: 1.45, browLowerer: 1, cheekRaiser: 0.5, lidTightener: 0.3 },
+  ...{ lipCornerDepressor: 0.75, chinRaiser: 0.45 },
+};
+/** Pain that he cannot keep off his face. */
+const HURTS = {
+  ...{ browLowerer: 1.4, innerBrowRaiser: 1.4, cheekRaiser: 1, lidTightener: 0.7 },
+  ...{ noseWrinkler: 0.35, nasolabialFurrow: 0.8, upperLipRaiser: 0.2, lipStretcher: 0.5 },
+  ...{ lipCornerDepressor: 0.85, chinRaiser: 0.6, nostrilDilator: 0.6 },
+};
 /** He cries out loud while he runs: brows up in the middle, cheeks up, the corners of an open mouth pulled out and down. */
 const SOBS = {
   ...{ browLowerer: 0.9, innerBrowRaiser: 1.5, cheekRaiser: 0.95, lidTightener: 0.5 },
@@ -269,24 +280,17 @@ export const BEATS = [
     head: { bend: 0.18 },
     ease: 0.35,
   },
+  // "I love you": the grief does not leave his face for it.
   {
     at: 33.4,
-    face: { innerBrowRaiser: 1.2, browLowerer: 0.5, lidTightener: 0.3, lipPressor: 0.15 },
+    face: { ...GRIEVES, lidTightener: 0.4, lipPressor: 0.15 },
     head: { bend: 0.05, lean: 0.05 },
     ease: 0.4,
   },
-  {
-    at: 34.0,
-    face: { innerBrowRaiser: 1.3, browLowerer: 0.4, lidTightener: 0.35, lipCornerPuller: 0.12 },
-    head: { bend: 0.07, lean: 0.08 },
-    ease: 0.3,
-  },
+  { at: 34.0, face: GRIEVES, head: { bend: 0.07, lean: 0.08 }, ease: 0.3 },
   {
     at: 35.3,
-    face: {
-      ...{ innerBrowRaiser: 1.35, browLowerer: 0.5, lipCornerPuller: 0.3, chinRaiser: 0.45 },
-      ...{ cheekRaiser: 0.4, lipPressor: 0.25 },
-    },
+    face: { ...GRIEVES, chinRaiser: 0.7, lipPressor: 0.25 },
     head: { bend: 0.03, lean: 0.08 },
     ease: 0.4,
   },
@@ -321,34 +325,23 @@ export const BEATS = [
     head: { bend: 0.05, twist: -0.11 },
     ease: 0.25,
   },
+  // "Go." He looks for a way out of it, and there is none.
   {
     at: 38.85,
-    face: {
-      innerBrowRaiser: 1.4,
-      browLowerer: 1,
-      lipCornerDepressor: 0.6,
-      jawDrop: 0.08,
-      chinRaiser: 0.4,
-    },
-    head: { bend: 0.05, twist: 0.08 },
+    face: { ...GRIEVES, lipPressor: 0.3 },
+    head: { bend: 0.07, twist: 0.05 },
+    eyes: [0.25, -0.5],
     ease: 0.25,
   },
+  // "Run." He knows that he has to, and it hurts: his whole face pulls together, and he goes with it.
   {
-    at: 39.55,
-    face: { innerBrowRaiser: 1.2, outerBrowRaiser: 0.5, upperLidRaiser: 1, jawDrop: 0.14 },
-    head: { bend: -0.05 },
-    ease: 0.12,
+    at: 39.35,
+    face: { ...HURTS, eyesClosed: 0.3 },
+    head: { bend: 0.12, twist: -0.03 },
+    ease: 0.35,
   },
-  // He tears himself away. It hurts, and that stays.
-  {
-    at: 40.1,
-    face: {
-      ...{ innerBrowRaiser: 1.5, browLowerer: 0.7, cheekRaiser: 0.5, lidTightener: 0.45 },
-      ...{ lipCornerDepressor: 0.7, chinRaiser: 0.6, lipStretcher: 0.3 },
-    },
-    head: { bend: 0.06 },
-    ease: 0.2,
-  },
+  { at: 39.75, face: { ...HURTS, eyesClosed: 0.75 }, head: { bend: 0.17 }, ease: 0.16 },
+  { at: 40.05, face: HURTS, head: { bend: 0.08 }, ease: 0.2 },
   { at: 41.7, ...RUNS, ease: 0.7 },
   // The blast, behind him.
   {
@@ -404,7 +397,7 @@ export const TREMBLE = [
   [21.6, 3, 0.35],
   [28.6, 5.2, 0.8],
   [35, 4.6, 0.9],
-  [40.3, 2.4, 0.9],
+  [39.3, 3.2, 0.9],
   [51.9, 5, 0.35],
   [58.4, 3, 0.5],
   [61.6, 4.6, 1],

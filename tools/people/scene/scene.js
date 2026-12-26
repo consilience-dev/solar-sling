@@ -8,7 +8,7 @@ import { Line } from './talk.js';
 /** Plays the sealed door: only him, his face or all of him, to the recordings. */
 const TUNING = {
   /** He sees her through the glass from, to (s). */
-  sees: [5.3, 40.35],
+  sees: [5.3, 39.95],
   /** Where she is when he looks through the glass, and what he looks at while he runs (cm). */
   her: [0, 158, 620],
   /** Eyes away from what he looks at (radians). */
@@ -27,6 +27,8 @@ const TUNING = {
   heave: { back: 0.06, head: 0.05 },
   tremble: { chinRaiser: 0.3, lipCornerDepressor: 0.2, innerBrowRaiser: 0.12, lidTightener: 0.12 },
   shake: { hand: 0.35, hit: 7, turn: 0.012 },
+  /** From afar his hair takes this much of the lamps, or it turns grey. */
+  hair: 0.3,
   /** The alarm lamp's round (s), and how dark it gets between. */
   alarm: { every: 1.85, dark: 0.22 },
   blast: { at: 44.2, fades: 0.5, embers: 2.6 },
@@ -43,7 +45,7 @@ const FACE = [
   { t: 28.5, d: 56, yaw: 0.16, pitch: 0, fov: 24 },
   { t: 35, d: 50, yaw: 0.15, pitch: 0, fov: 24 },
   { t: 40.2, d: 58, yaw: 0.15, pitch: 0, fov: 24 },
-  { t: 40.55, d: 86, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
+  { t: 40.35, d: 86, yaw: -0.2, pitch: 0.02, fov: 24, cut: true },
   { t: 54, d: 74, yaw: -0.16, pitch: 0, fov: 24 },
   { t: 67, d: 60, yaw: -0.12, pitch: 0, fov: 24 },
 ];
@@ -53,13 +55,13 @@ const WHOLE = [
   { t: 12, d: 390, yaw: 0.8, pitch: 0.02, fov: 28 },
   { t: 30, d: 370, yaw: 0.72, pitch: 0.02, fov: 28 },
   { t: 40.4, d: 390, yaw: 0.7, pitch: 0.02, fov: 28 },
-  { t: 41.35, d: 470, yaw: -0.5, pitch: 0.03, fov: 28, cut: true },
+  { t: 41.2, d: 470, yaw: -0.5, pitch: 0.03, fov: 28, cut: true },
   { t: 67, d: 380, yaw: -0.3, pitch: 0.02, fov: 28 },
 ];
 /** Straight from the side, to judge how he moves. */
 const SIDE = [
   { t: 0, d: 420, yaw: 1.5, pitch: 0.02, fov: 28 },
-  { t: 41.35, d: 460, yaw: -1.5, pitch: 0.02, fov: 28, cut: true },
+  { t: 41.2, d: 460, yaw: -1.5, pitch: 0.02, fov: 28, cut: true },
 ];
 const VIEWS = { face: FACE, body: WHOLE, side: SIDE };
 
@@ -148,12 +150,12 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
       s.position.set(x, 0.5, i * 200);
       strips.add(s);
     }
-  // The glass has no light of its own: its frame shows where it is.
+  // The glass has no light of its own: its frame shows where it is. It has no post on the side of the camera, which
+  // looks past there while he comes and goes.
   const frame = new THREE.Group();
   const metal = solid('#5a5f68', 0.35);
   for (const [w, h, x, y] of [
     [4, 226, -105, 113],
-    [4, 226, 105, 113],
     [214, 4, 0, 224],
     [214, 4, 0, 2],
   ]) {
@@ -286,6 +288,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     key.color.copy(colour.key).lerp(colour.fire, Math.min(1, flash + embers));
     key.intensity = lamp.key * ((whole ? 2.4 : 0.95) + 0.12 * beat + 5 * flash + 0.9 * embers);
     rim.intensity = lamp.rim * beat * 1.15;
+    if (human.hair?.takes) human.hair.takes.value = whole ? TUNING.hair : 1;
     // The lamps go round with the camera when he has turned to run.
     const way = t > cutOf(view) ? -1 : 1;
     for (const [to, d] of [
