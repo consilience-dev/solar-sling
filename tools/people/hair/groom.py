@@ -12,13 +12,13 @@ from scipy.spatial import cKDTree
 
 TUNING = dict(
     seed=5,
-    strands=34000,
+    strands=37000,
     points=15,
     sub=3,  # smaller steps while growing
     part=3.1,  # where the hair parts, on his left
-    lock=1.45,  # distance between locks
-    wave=dict(every=6.4, size=0.7),
-    turn=0.17,  # how far a lock leaves the comb direction (radians)
+    lock=1.3,  # distance between locks
+    wave=dict(every=5.8, size=0.9),
+    turn=0.25,  # how far a lock leaves the comb direction (radians)
     whorl=(-1.2, -1.6),  # the crown, x and z
     stray=0.04,
 )
@@ -154,7 +154,7 @@ def comb(p, n):
 
 def length(p, n, sd):
     z = zones(p, n)
-    side = np.interp(z["y"], [159, 161, 163, 165, 167, 169], [0.9, 1.5, 3.6, 5.2, 6.8, 8.0])
+    side = np.interp(z["y"], [159, 161, 163, 165, 167, 169], [1.0, 2.0, 4.2, 5.6, 6.9, 8.0])
     back = np.interp(z["y"], [152, 154, 157, 160, 163, 166, 169], [0.7, 1.4, 2.9, 4.4, 5.8, 7.0, 7.8])
     L = side * (1 - z["back"]) + back * z["back"]
     L = L * (1 - z["top"]) + (8.4 + 2.4 * z["front"]) * z["top"]
@@ -191,8 +191,9 @@ def roots(head, n):
         many = ramp(-0.6, 1.9, sd) ** 1.2 * (1 + 0.5 * np.exp(-(((sd - 1.3) / 1.0) ** 2)))
         # And more where little hair lies over the skin: the sideburns and the crown.
         crown = np.exp(-(((p[:, 0] - T["whorl"][0]) ** 2 + (p[:, 2] - T["whorl"][1]) ** 2) / 4)) * (p[:, 1] > 168)
-        many *= 1 + 1.6 * zones(p, p * 0)["burn"] + 1.2 * crown
-        out.append(p[R.random(n) * 3 < many])
+        many *= 1 + 1.6 * zones(p, p * 0)["burn"] + 2.0 * crown
+        many *= 1 + 1.3 * ramp(2, 4.5, p[:, 2]) * ramp(161.5, 163.5, p[:, 1]) * ramp(168.5, 166.5, p[:, 1])
+        out.append(p[R.random(n) * 4 < many])
     return np.concatenate(out)[:n]
 
 
@@ -222,14 +223,15 @@ def grow(head):
     lk = lambda lo, hi: R.uniform(lo, hi, m)[near]
     n = len(p0)
     stray = R.random(n) < T["stray"]
-    L = length(p0, n0, sd) * lk(0.84, 1.14) * R.uniform(0.86, 1.05, n)
+    L = length(p0, n0, sd) * lk(0.8, 1.16) * R.uniform(0.86, 1.05, n)
     L = np.where(stray, L * R.uniform(0.7, 1.15, n), L)
     turn = R.normal(0, T["turn"], m)[near] + 0.25 * noise(p0, 3.5, 4.0)
+    turn *= 0.35 + 0.65 * ramp(2.5, 6, L)
     turn += np.where(stray, R.normal(0, 0.2, n), R.normal(0, 0.03, n))
-    layer = lk(0.72, 1.1) * R.uniform(0.86, 1.06, n) * np.where(stray, R.uniform(0.95, 1.1, n), 1)
+    layer = lk(0.66, 1.16) * R.uniform(0.86, 1.06, n) * np.where(stray, R.uniform(0.95, 1.1, n), 1)
     ph = 2.2 * noise(p0, 4.5, 1.7) + R.normal(0, 0.55, m)[near]
     every = T["wave"]["every"] * lk(0.82, 1.25)
-    size = T["wave"]["size"] * lk(0.6, 1.4)
+    size = T["wave"]["size"] * lk(0.6, 1.4) * (0.25 + 0.75 * ramp(2.5, 6.5, L))
     steps = (T["points"] - 1) * T["sub"]
     ds = L / steps
     s = head.onto(p0)  # the point on the skin under the strand

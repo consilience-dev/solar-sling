@@ -10,7 +10,7 @@ import sys
 import bpy
 import numpy as np
 
-from groom import Head, ramp
+from groom import Head, inside, ramp
 
 TUNING = dict(
     # Strands gather into locks, and inside a lock into smaller ones.
@@ -18,6 +18,7 @@ TUNING = dict(
     noise=dict(k=1.0, distance=0.16, scale=0.3, each=0.3),
     frizz=0.02,
     clear=0.07,  # kept off the skin and the ears (cm)
+    pins=600,
     cell=0.25,
     thick=0.85,  # how much light a full cell of hair takes
 )
@@ -118,8 +119,9 @@ def occlusion(head, q):
     return (out / sum_w).reshape(q.shape[:2])
 
 
-def pack(path, g, q, ao):
-    """Little-endian: 'HAIR', strands, points; then roots (int16, 1/256 cm), steps (int8, 1/80 cm), light, width."""
+def pack(path, head, g, q, ao):
+    """Little-endian: 'HAIR', strands, points, pins; the pins; then roots (int16, 1/256 cm), steps (int8, 1/80 cm), light, width.
+    A pin is a point of the skin under the hair (vertex uint16, place int16): with them the hair follows another head."""
     n, k, _ = q.shape
     at = np.round((q[:, 0] - [0, 162, 0]) * 256).astype("<i2")
     # Each step is taken from where the last one really ended, so that rounding does not add up.
@@ -131,9 +133,12 @@ def pack(path, g, q, ao):
     # Fine at the hairline, where hair is young and short.
     wide = (0.2 + 0.8 * np.clip(g["sd"] / 2.2, 0, 1)) * np.where(g["stray"], 0.6, 1)
     light = np.clip(ao * 255, 0, 255).astype(np.uint8)
+    on = np.flatnonzero((np.abs(head.height(head.P)) < 0.3) & (inside(head.P) > -0.5) & (head.P[:, 1] > 151))
+    on = np.random.default_rng(1).choice(on, TUNING["pins"], replace=False)
+    pins = np.round((head.P[on] - [0, 162, 0]) * 256).astype("<i2")
     with open(path, "wb") as f:
-        f.write(struct.pack("<4sII", b"HAIR", n, k))
-        for a in (at, steps, light, (wide * 255).astype(np.uint8)):
+        f.write(struct.pack("<4sIII", b"HAIR", n, k, len(on)))
+        for a in (on.astype("<u2"), pins, at, steps, light, (wide * 255).astype(np.uint8)):
             f.write(a.tobytes())
     print(f"{path}: {n} strands, off by at most {np.abs(q[:, -1] - now).max():.3f} cm at the tip")
 
@@ -150,4 +155,4 @@ if __name__ == "__main__":
     ao = occlusion(head, q)
     print("light", np.percentile(ao, [5, 25, 50, 75, 95]).round(2))
     # A strand's pieces are mixed up, so that drawing fewer of them thins the hair evenly.
-    pack(sys.argv[3], g, q, ao)
+    pack(sys.argv[3], head, g, q, ao)

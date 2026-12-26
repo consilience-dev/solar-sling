@@ -11,8 +11,8 @@ const TUNING = {
   deep: 0.16,
   shine: 0.17,
   /** Black. Only light that goes through a strand comes out brown, so hard sun warms it. */
-  colour: '#171210',
-  tip: '#1f1713',
+  colour: '#18100c',
+  tip: '#241711',
   grey: [0.55, 0.54, 0.52],
   /** What it mirrors of the room. */
   room: 0.014,
@@ -22,6 +22,8 @@ const TUNING = {
   /** How firmly a strand keeps its place, from the root to the tip. */
   firm: [0.7, 0.1],
   damp: 0.9,
+  /** cm, squared: how smoothly the hair follows a head of another shape. */
+  fit: 0.5,
 };
 const FROM = [0, 162, 0];
 
@@ -29,11 +31,25 @@ const FROM = [0, 162, 0];
 export function unpack(buffer) {
   const v = new DataView(buffer);
   if (v.getUint32(0) !== 0x48414952) throw new Error('haircut.bin is not a haircut');
-  const [n, k] = [v.getUint32(4, true), v.getUint32(8, true)];
-  const root = new Int16Array(buffer.slice(12, 12 + n * 6));
-  const step = new Int8Array(buffer, 12 + n * 6, n * (k - 1) * 3);
-  const light = new Uint8Array(buffer, step.byteOffset + step.length, n * k);
-  const wide = new Uint8Array(buffer, light.byteOffset + light.length, n);
+  const [n, k, m] = [4, 8, 12].map((o) => v.getUint32(o, true));
+  if (buffer.byteLength !== 16 + m * 8 + n * (6 + (k - 1) * 3 + k + 1))
+    throw new Error('haircut.bin is cut short, or of another version');
+  let from = 16;
+  const next = (Type, count) => {
+    const size = count * Type.BYTES_PER_ELEMENT;
+    from += size;
+    return new Type(buffer.slice(from - size, from));
+  };
+  const vertex = next(Uint16Array, m);
+  const place = next(Int16Array, m * 3);
+  const root = next(Int16Array, n * 3);
+  const step = next(Int8Array, n * (k - 1) * 3);
+  const light = next(Uint8Array, n * k);
+  const wide = next(Uint8Array, n);
+  const pins = Array.from(vertex, (i, j) => ({
+    i,
+    p: FROM.map((f, c) => f + place[j * 3 + c] / 256),
+  }));
   const at = (i) => {
     const p = FROM.map((f, c) => f + root[i * 3 + c] / 256);
     const out = [p.slice()];
@@ -43,7 +59,7 @@ export function unpack(buffer) {
     }
     return out;
   };
-  return { n, k, at, light, wide };
+  return { n, k, at, light, wide, pins };
 }
 let cut = null;
 let Sim = null;
@@ -62,6 +78,22 @@ const unit = (a) => {
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const lengthOf = (p) => p.reduce((l, q, i) => (i ? l + far(q, p[i - 1]) : 0), 0);
 const ramp = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+
+/** The haircut was made on one head. On another, each strand moves with the skin around its root. */
+function fitted(pins, base) {
+  const now = pins.map(({ i, p }) => p.map((x, c) => base[i * 3 + c] - x));
+  return (p) => {
+    const sum = [0, 0, 0];
+    let all = 0;
+    for (let j = 0; j < pins.length; j++) {
+      const w = 1 / (far(pins[j].p, p[0]) ** 2 + TUNING.fit) ** 2;
+      all += w;
+      for (let c = 0; c < 3; c++) sum[c] += w * now[j][c];
+    }
+    for (const q of p) for (let c = 0; c < 3; c++) q[c] += sum[c] / all;
+    return p;
+  };
+}
 
 /** Human Lab's hair physics, for the longer strands. */
 function moving(all, k, head) {
@@ -92,10 +124,15 @@ function moving(all, k, head) {
     for (let i = 0; i < rest.length; i++) sim.data[i] -= rest[i];
   };
   sim.follow = (s) => {
-    const near = picked
-      .map((g, i) => [far(g.p[0], s.p[0]) + 0.5 * far(tip(g), tip(s)), i, g.L])
-      .sort((x, y) => x[0] - y[0])
-      .slice(0, 3);
+    // The nearest three.
+    const near = [];
+    picked.forEach((g, i) => {
+      const d = far(g.p[0], s.p[0]) + 0.5 * far(tip(g), tip(s));
+      if (near.length === 3 && d >= near[2][0]) return;
+      near.push([d, i, g.L]);
+      near.sort((x, y) => x[0] - y[0]);
+      near.length = Math.min(3, near.length);
+    });
     const w = near.map(([d]) => 1 / (d * d + 0.3));
     const sum = w.reduce((x, y) => x + y) / ramp(...TUNING.short, s.L);
     const id = near.map((q) => q[1]);
@@ -107,13 +144,14 @@ function moving(all, k, head) {
 /** Builds the hair. Same shape as Human Lab's own: { mesh, geo, sim }. */
 export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
   const { stage, bones, hu } = human;
-  const { n, k, at, light, wide } = cut;
+  const { n, k, at, light, wide, pins } = cut;
+  const fit = fitted(pins, human.head.base);
   const R = rng(3);
   const head = human.rig.J.c_head;
   const count = Math.round(n * Math.min(1, human.hairCfg.quality ?? 1));
   const thick = TUNING.width * Math.sqrt(n / count);
   const all = Array.from({ length: count }, (_, i) => {
-    const p = at(i);
+    const p = fit(at(i));
     return { p, L: lengthOf(p) };
   });
   const sim = moving(all, k, head);
