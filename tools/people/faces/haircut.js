@@ -22,6 +22,7 @@ const TUNING = {
   /** How firmly a strand keeps its place, from the root to the tip. */
   firm: [0.7, 0.1],
   damp: 0.9,
+  scalp: 0.07,
   /** cm, squared: how smoothly the hair follows a head of another shape. */
   fit: 0.5,
 };
@@ -145,6 +146,8 @@ function moving(all, k, head) {
 export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }) {
   const { stage, bones, hu } = human;
   const { n, k, at, light, wide, pins } = cut;
+  // Skin that shows between moving strands is as dark as under Human Lab's own long hair.
+  human.u.scalpDark.value = TUNING.scalp;
   const fit = fitted(pins, human.head.base);
   const R = rng(3);
   const head = human.rig.J.c_head;
