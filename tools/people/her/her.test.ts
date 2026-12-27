@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { around } from './lids.js';
 import { share, TUNING } from './neck.js';
+import { TUNING as PAINT, through } from './paint.js';
 import { forward, sides, squared } from './teeth.js';
 
 describe('the inside of her mouth', () => {
@@ -94,5 +95,22 @@ describe('the inside of her lids', () => {
     const loop: number[] = around([5, 1, 3, 0, 4, 2, 6], at);
     const start = loop.indexOf(0);
     expect(loop.map((_, i) => loop[(start + i) % 7])).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('the light through her ears', () => {
+  /** A number that can do what the shader's numbers do. */
+  const number = (v: number) => ({
+    v,
+    mul: (k: number) => number(v * k),
+    min: (k: number) => number(Math.min(v, k)),
+  });
+
+  it('is never brighter than thin skin can be, however thin the card takes the edge to be', () => {
+    const [red] = PAINT.most as [number, number, number];
+    const seen = (thick: number) => through(number(Math.exp(-1.5 * thick)), red).v;
+    expect(seen(-20)).toBe(red);
+    expect(seen(1)).toBeCloseTo(PAINT.glow * Math.exp(-1.5));
+    expect(red).toBeGreaterThan(PAINT.glow);
   });
 });

@@ -34,8 +34,11 @@ export const TUNING = {
   calm: { wide: [2.6, 1.7], low: [156.5, 156.9], high: [159.2, 158.7], much: 0.85 },
   /** Her skin is smoother than the scanned one: how much of its relief goes on the face, and on the neck, between which heights (cm). */
   smooth: { face: 0.5, neck: 0.88, from: [154, 151.5] },
-  /** How much light shines red through her ears. */
+  /** The baked shade and relief of Human Lab's own ear do not fit the folds of hers, which have theirs in the paint: from which mark of the ear on they go. */
+  ear: [0.1, 0.5],
+  /** How much light shines red through her ears, and the most it can be: at the very edge the card reckons with an ear thinner than nothing, which gave white dots. */
   glow: 0.2,
+  most: [0.3, 0.13, 0.1],
   /** The wet edge of the lids, as light, and what is left of it on the upper lid. */
   wet: [0.1, 0.045, 0.038],
   dark: 0.22,
@@ -101,6 +104,9 @@ export function lidMark(head) {
     return pos[i * 3 + 1] > y ? near : -near;
   };
 }
+
+/** The light that comes red through thin skin, never more than `most`. */
+export const through = (light, most) => light.mul(TUNING.glow).min(most);
 
 /** The light on her skin as Human Lab works it out, with a softer second shine. */
 function sheen(mat, { T, SkinLighting }) {
@@ -179,7 +185,7 @@ export function portrait(human, tools, picture, { p, fld, mark }) {
   const matt = T.mix(1, along(TUNING.graze), T.smoothstep(4, 7, p.z)).toVar();
   mat.colorNode = T.vec4(mat.colorNode.rgb.mul(along(TUNING.temple)), 1);
   mat.hl.spec = mat.hl.spec.mul(matt);
-  mat.hl.extra = mat.hl.extra.mul(TUNING.glow);
+  mat.hl.extra = through(mat.hl.extra, T.vec3(...TUNING.most));
   const { wide: broad, low, high, much } = TUNING.calm;
   const { face, neck, from: below } = TUNING.smooth;
   const lip = T.smoothstep(...broad, T.abs(p.x))
@@ -190,9 +196,11 @@ export function portrait(human, tools, picture, { p, fld, mark }) {
   const throat = T.smoothstep(...below, p.y).toVar();
   const calm = T.max(lip, T.mix(T.mix(face, neck, glow), neck, throat));
   // The baked shade under the jaw belongs to the scanned man's neck, and hers bends elsewhere.
-  mat.aoNode = T.mix(T.float(mat.aoNode), 1, throat);
-  mat.hl.cavity = T.mix(T.float(mat.hl.cavity), 1, throat).mul(matt);
-  mat.normalNode = T.mix(T.vec3(mat.normalNode), T.normalView, calm).normalize();
+  const ear = T.smoothstep(...TUNING.ear, fld.y).toVar();
+  const plain = T.max(throat, ear);
+  mat.aoNode = T.mix(T.float(mat.aoNode), 1, plain);
+  mat.hl.cavity = T.mix(T.float(mat.hl.cavity), 1, plain).mul(matt);
+  mat.normalNode = T.mix(T.vec3(mat.normalNode), T.normalView, T.max(calm, ear)).normalize();
   mat.needsUpdate = true;
 }
 
