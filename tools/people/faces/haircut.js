@@ -3,8 +3,9 @@
  * kept in haircut.bin. Here they are put on his head, drawn with Human Lab's ribbons, and moved with its hair physics.
  */
 const TUNING = {
-  /** At the hairline: how far it looks for the edge (cm), when a root counts as there, how many hairs are left out, how fine the rest. */
+  /** At the hairline: how far it looks for the edge (cm), when a root counts as there, how many hairs are left out, how fine the rest. Where very many begin at one place, `crowd` of them are enough to look at. */
   edge: 0.9,
+  crowd: 1e9,
   border: [0.12, 0.34],
   sparse: 0.6,
   fine: 0.85,
@@ -102,14 +103,14 @@ function fitted(pins, base) {
 }
 
 /** How near each root is to where the hair ends: 0 inside, 1 at the very edge. Hair thins out there. */
-function border(roots) {
+function border(roots, crowd) {
   const r = TUNING.edge;
   const cells = new Map();
   const key = (p, d = [0, 0, 0]) => p.map((x, c) => Math.floor(x / r) + d[c]).join();
   for (const p of roots) {
     const k = key(p);
     if (!cells.has(k)) cells.set(k, []);
-    cells.get(k).push(p);
+    if (cells.get(k).length < crowd) cells.get(k).push(p);
   }
   return roots.map((p) => {
     // The middle of the roots round this one lies off to the side when there are none beyond.
@@ -177,9 +178,15 @@ function moving(all, k, head) {
 
 /**
  * Builds the hair. Same shape as Human Lab's own: { mesh, geo, sim }. `still` says for a strand's points how much of the
- * physics it leaves out, 0 to 1: hair that is pinned up hardly moves.
+ * physics it leaves out, 0 to 1: hair that is pinned up hardly moves. `crowd` as in TUNING.
  */
-export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }, still = () => 0) {
+export function locks(
+  human,
+  { THREE, T, HairLighting },
+  { Ribbons, rng },
+  still = () => 0,
+  crowd = TUNING.crowd,
+) {
   const { stage, bones, hu } = human;
   const { n, k, at, light, wide, pins } = cut;
   // Skin that shows between moving strands is as dark as under Human Lab's own long hair.
@@ -194,7 +201,10 @@ export function locks(human, { THREE, T, HairLighting }, { Ribbons, rng }, still
     return { p, L: lengthOf(p) };
   });
   // Fewer and finer hairs where the forehead begins.
-  const near = border(all.map((s) => s.p[0]));
+  const near = border(
+    all.map((s) => s.p[0]),
+    crowd,
+  );
   all.forEach((s, i) => {
     s.edge = near[i];
     s.wide = wide[i];

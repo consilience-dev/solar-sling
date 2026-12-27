@@ -154,7 +154,17 @@ const LOOK = {
   corner: [0.42, 0.34, 0.34],
   /** The whites of her eyes, as light. */
   white: [0.36, 0.31, 0.29],
-  locks: { colour: ['#2a1b16', '#4d3830'], bright: [1.35, 1.6] },
+  /** Her hair: its colour, at the tips, and where it is light; how much one strand differs from the next; what haircut.js leaves to the deepest hair and what they keep here; which strands count as light. */
+  locks: {
+    colour: ['#2a1b16', '#4d3830', '#5c4a42'],
+    bright: [1.3, 1.65],
+    crowd: 40,
+    from: 0.16,
+    deep: 0.06,
+    most: 2.5,
+    light: [0.12, 0.42],
+    shine: 0.3,
+  },
 };
 
 /** Only the strands round her face hang free. */
@@ -168,9 +178,23 @@ function brown(hair, { THREE, T }) {
   const { material } = hair.mesh;
   const aux = T.attribute('aux', 'vec4');
   const [along, chance] = [aux.y.toVarying(), aux.z.toVarying()];
-  const [dark, tip] = LOOK.locks.colour.map((c) => T.vec3(...new THREE.Color(c).toArray()));
-  const [low, high] = LOOK.locks.bright;
-  material.hl.color = T.mix(dark, tip, along.mul(chance.add(0.4)).min(1))
+  const { colour, bright, from, deep, most, light, shine } = LOOK.locks;
+  const [dark, tip, lit] = colour.map((c) => T.vec3(...new THREE.Color(c).toArray()));
+  const [low, high] = bright;
+  // How much light a strand was given (haircut.js adds a little to all of it): the lighter ones have a lighter colour too.
+  const kept = material.hl.ao
+    .sub(from)
+    .div(1 - from)
+    .clamp(0, 1)
+    .toVar();
+  material.hl.ao = T.mix(deep, most, kept).toVar();
+  // A wide shine, so that the light strands are light along their whole length.
+  material.hl.rough = T.float(shine);
+  material.hl.color = T.mix(
+    T.mix(dark, tip, along.mul(chance.add(0.4)).min(1)),
+    lit,
+    T.smoothstep(light[0], light[1], kept),
+  )
     .mul(T.mix(low, high, chance))
     .toVar();
   material.needsUpdate = true;
@@ -256,17 +280,20 @@ export async function her(
   human.eu.scl.value.set(...LOOK.white);
   teeth(human, tools, LOOK.teeth);
   linings(human, tools);
+  let shaped = false;
   if (parts.hair) {
     // A copy of the module of its own, so that he can keep his haircut on the same page.
     const { prepare, locks } = await import('../faces/haircut.js?her');
     await prepare(here);
     human.setHair = () => {
+      // It takes the longest of all, so once, on the head with her own shape.
+      if (!shaped) return;
       if (human.hair) {
         human.hair.mesh.removeFromParent();
         human.hair.geo.dispose();
         human.hair.mesh.material.dispose();
       }
-      human.hair = brown(locks(human, tools, strands, pinned), tools);
+      human.hair = brown(locks(human, tools, strands, pinned, LOOK.locks.crowd), tools);
       human.group.add(human.hair.mesh);
     };
   }
@@ -286,6 +313,7 @@ export async function her(
   };
   if (parts.shape) await bend();
   if (surface) surface(LOOK.surface);
+  shaped = true;
   human.setIdentity();
   let round = collar(human, tools, LOOK.uniform);
   /** For making her: takes only what changed anew, of { shape, hair, skin, look }. `look` is laid over LOOK. */
