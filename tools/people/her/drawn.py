@@ -27,15 +27,87 @@ TUNING = dict(
     points=32,
     step=0.3,
     part=(0.4, 0.35, 9.0),  # where the hair parts at the forehead, how far it comes back to the middle, and over which z
-    under=dict(scalp=24000, young=9000, nape=158.5, layer=(0.35, 0.8), tint=(0.05, 0.1), long=30.0, least=(2.0, 0.6)),
-    over=dict(n=22000, long=(5.0, 13.0), light=2.2, few=0.5, relief=0.35, deep=(0.0, 0.45), tuck=0.7, tint=(0.45, 1.5), ends=0.35, wide=(0.55, 1.0)),
-    bun=dict(n=11000, long=(2.5, 5.5), light=2.2, few=0.5, relief=0.4, deep=(0.0, 0.7), tuck=0.7, tint=(0.45, 1.5), ends=0.4, wide=(0.55, 1.0)),
-    groove=(0.6, 0.9),  # how deep the parting is, and how wide
+    under=dict(scalp=24000, young=9000, nape=158.5, layer=(0.3, 0.65), tint=(0.05, 0.1), long=30.0, least=(2.0, 0.6)),
+    # The canopy: smaller than her hair looks from outside (`low` of its height; in the bun that many cm down), closed, and dark.
+    canopy=dict(
+        n=20000, low=0.62, under=0.65, long=(5.0, 13.0), light=0.6, few=1.0, relief=0.1, deep=(0.0, 0.3), tuck=0.2, tint=(0.65, 1.5), ends=0.35, wide=(0.6, 1.0)
+    ),
+    ball=dict(n=9000, low=0.7, long=(2.5, 5.5), light=0.6, few=1.0, relief=0.1, deep=(0.0, 0.4), tuck=0.2, tint=(0.65, 1.5), ends=0.4, wide=(0.6, 1.0)),
+    # The shell over it: locks as wide as the drawn ones, each from the parting to the bun, with air under it. `level`: 0 lies on the canopy, 1 is as high as her hair was drawn.
+    shell=dict(
+        **{"try": 6000, "from": 0.0, "until": -0.2},
+        long=(6.0, 15.0),
+        least=4.0,
+        gap=0.36,
+        most=0.45,
+        hairs=130,
+        thick=(0.2, 0.46),
+        round=0.6,
+        level=(0.75, 1.05),
+        wave=0.15,
+        rise=0.28,
+        edge=0.3,
+        light=1.2,
+        tint=(0.5, 1.45),
+        bright=0.9,
+    ),
+    # The first of them start on both sides of the parting, one pair behind the other: her hair is the same on both sides.
+    fan=dict(
+        pairs=17,
+        along=(9.9, -1.0),
+        long=(14.0, 24.0),
+        hairs=120,
+        thick=(0.17, 0.36),
+        round=0.65,
+        level=(0.7, 1.1),
+        wave=0.18,
+        rise=0.2,
+        edge=0.3,
+        light=1.1,
+        tint=(0.5, 1.45),
+        bright=1.35,
+    ),
+    fill=dict(
+        **{"try": 6000, "from": -9.0, "until": -9.0},
+        long=(4.0, 10.0),
+        least=3.0,
+        gap=0.18,
+        most=0.6,
+        hairs=55,
+        thick=(0.12, 0.28),
+        round=0.6,
+        level=(0.25, 0.8),
+        wave=0.2,
+        rise=0.3,
+        edge=0.3,
+        light=1.2,
+        tint=(0.5, 1.4),
+        bright=0.8,
+    ),
+    coils=dict(
+        **{"try": 4000, "from": 0.0, "until": -0.25},
+        long=(3.0, 9.0),
+        least=3.0,
+        gap=0.4,
+        most=0.6,
+        hairs=200,
+        thick=(0.3, 0.62),
+        round=0.8,
+        level=(0.7, 1.05),
+        wave=0.12,
+        rise=0.3,
+        edge=0.3,
+        light=1.6,
+        tint=(0.5, 1.45),
+        bright=1.0,
+    ),
+    groove=(0.4, 0.8),  # how deep the parting is, and how wide
     # The light strands on top: how many places are tried, how light a line must be, where it ends, and how close together, thick and high they lie.
     locks=dict(
         **{"try": 5000, "from": 0.02, "until": -0.12},
         long=(6.0, 16.0),
         least=4.0,
+        beside=1.6,
         gap=0.14,
         hairs=24,
         thick=(0.05, 0.16),
@@ -46,7 +118,7 @@ TUNING = dict(
         light=2.4,
         stand=(0.5, 1.6, 0.06),
         face=0.0,
-        bright=0.95,
+        bright=0.7,
         tint=(0.4, 1.55),
     ),
     knot=dict(
@@ -63,10 +135,10 @@ TUNING = dict(
         light=2.4,
         stand=(0.5, 1.6, 0.06),
         face=0.0,
-        bright=0.95,
+        bright=0.7,
         tint=(0.4, 1.55),
     ),
-    ear=(1.6, 161.2),  # hair ends behind this z, below this y
+    ear=(1.6, 161.8, 160.9),  # hair ends behind this z, below this y
     bright=0.17,  # the light of hair as light as most of the drawn hair
     most=0.9,  # the lightest it was drawn, in the logarithm
     # The strands that hang free. One of those that were drawn hangs over the ear, which the drawn side view shows free. Beside the others hang more, moved a little, like a thin curtain.
@@ -78,9 +150,10 @@ TUNING = dict(
         ("B", (0.2, 0.0, -0.6), 0.5, 0.08),
     ],
     away=dict(n=120, bun=80, far=(0.15, 0.95), waves=(0.05, 0.22), wide=0.45, tint=(0.18, 0.4)),  # single hairs that got away
-    cell=0.35,
-    knee=0.85,  # and no strand is much lighter than this
-    shade=0.3,  # how much of the shade between hairs counts: the drawn light already has most of it
+    cell=0.2,
+    deep=1.5,  # so many cm under the outside, a hair has a third of the light left
+    knee=0.5,  # and no strand is much lighter than this
+    shade=0.6,  # how much of the shade between hairs counts: the drawn light already has most of it
 )
 R = np.random.default_rng(TUNING["seed"])
 LOOSE = np.random.default_rng(7)
@@ -97,7 +170,7 @@ class Cloud:
             self.more = sum(ridge(self, p + s * far * d) for s in (-1, 0, 1)) / 3
 
     def look(self, q, k=5):
-        far, j = self.tree.query(q, k=k)
+        far, j = self.tree.query(q, k=k, workers=-1)
         w = 1 / (far**2 + 0.003)
         w /= w.sum(1, keepdims=True)
         mix = lambda a: np.einsum("ij,ij...->i...", w, a[j])
@@ -112,7 +185,7 @@ class Cloud:
 
 def ridge(cloud, q, k=6):
     """How much lighter it is there than round about."""
-    far, j = cloud.tree.query(q, k=k)
+    far, j = cloud.tree.query(q, k=k, workers=-1)
     w = 1 / (far**2 + 0.003)
     return (w * cloud.more[j]).sum(1) / w.sum(1)
 
@@ -204,7 +277,89 @@ def strands(cloud, K, stop, weight, root=None):
     return dict(points=p, normal=nn, off=off, tint=tint, wide=R.uniform(*K["wide"], n), long=b[3] + f[3])
 
 
-def locks(cloud, K, stop, free, root=None):
+def pairs(cloud, K, stop):
+    """Lines that begin on both sides of the parting, one pair behind the other."""
+    n, k = K["pairs"], TUNING["points"]
+    z = np.repeat(np.linspace(*K["along"], n) + R.uniform(-0.15, 0.15, n), 2)
+    near = cloud.p[cloud.p[:, 1] > 164]
+    at = near[cKDTree(near[:, [0, 2]]).query(np.c_[part(z) + np.tile([-0.3, 0.3], n), z])[1]]
+    long = np.repeat(R.uniform(*K["long"], n), 2)
+    p, nn, li, gone = follow(cloud, at, long, stop)
+    return *spread([(p, p), (nn, nn), (li, li)], (np.zeros(2 * n), gone), k), gone
+
+
+def lines(cloud, K, stop, free, line, taken):
+    """Lines along the drawn hair, the lightest first, and none where another lies already."""
+    k, n = TUNING["points"], K["try"]
+    drawn = K["from"] > -1
+    good = np.flatnonzero((cloud.more > K["from"]) & (cloud.hair > 0.6) & free)
+    w = np.maximum(cloud.more[good] + 0.1, 0.02) if drawn else np.ones(len(good))
+    at = R.choice(good, min(n, len(good)), replace=False, p=w / w.sum())
+    n = len(at)
+    end = lambda q, hair: stop(q, hair) | (ridge(cloud, q, 12) < K["until"])
+    long = R.uniform(*K["long"], (2, n))
+    pull = 0.05 if drawn else 0.0
+    b = follow(cloud, cloud.p[at], long[0], end, True, line, pull)
+    f = follow(cloud, cloud.p[at], long[1], end, False, line, pull)
+    p, nn, li = spread(list(zip(b[:3], f[:3])), (b[3], f[3]), k)
+    long = b[3] + f[3]
+    score = ridge(cloud, p.reshape(-1, 3)).reshape(n, k).mean(1) * np.minimum(long, 12) ** 0.5 if drawn else R.random(n) * np.minimum(long, 9)
+    keep = []
+    for i in np.argsort(-score):
+        if long[i] < K["least"] or taken[cloud.tree.query(p[i])[1]].mean() > K["most"]:
+            continue
+        keep.append(i)
+        cover(cloud, p[i], K["gap"], taken)
+    return p[keep], nn[keep], li[keep], long[keep]
+
+
+def cover(cloud, line, gap, taken):
+    for near in cloud.tree.query_ball_point(line, gap):
+        taken[near] = True
+
+
+def shell(line, K, depth):
+    """Whole locks along these lines, apart from each other and raised: what gives her hair its size. `depth`: how far the canopy lies under the outside."""
+    p, nn, li, long = line
+    k, nn = TUNING["points"], unit(nn)
+    m, h = len(p), K["hairs"]
+    smooth = lambda a, s: gaussian_filter1d(a, s, axis=1, mode="nearest")
+    p, li = smooth(p, 1.0), smooth(li, 2.0)
+    li = 0.5 * li + 0.5 * li.mean(1, keepdims=True)
+    t = np.linspace(0, 1, k)[None]
+    nn = unit(smooth(nn, 1.5))
+    side = unit(np.cross(nn, unit(np.gradient(p, axis=1))))
+    # It rises from the canopy, goes over it in a wave, and goes back under.
+    up = np.sin(np.pi / 2 * np.minimum(1, np.minimum(t, 1 - t) / K["rise"])) ** 0.8
+    wave = K["wave"] * np.sin(2 * np.pi * R.uniform(0.1, 0.22, (m, 1)) * long[:, None] * t + R.uniform(0, 6.28, (m, 1)))
+    level = up * (R.uniform(*K["level"], (m, 1)) + wave) - 0.25 * (1 - up)
+    wide = R.uniform(*K["thick"], m)[:, None] * (0.35 + 0.65 * np.minimum(ramp(0, 0.3, t), ramp(1, 0.6, t)))
+    off = (level - 1) * depth(p.reshape(-1, 3)).reshape(m, k) - 0.7 * K["round"] * wide
+    # Its hairs lie in a few bundles that wind slowly round each other; some leave it.
+    c = 5
+    of = R.integers(0, c, (m, h))
+    go, turns = R.uniform(0, 6.28, (m, c)), R.uniform(0.3, 0.9, (m, 1)) * R.choice([-1, 1], (m, 1))
+    row = np.arange(m)[:, None]
+    ang = go[row, of][..., None] + 2 * np.pi * turns[..., None] * t[None] * (long[:, None, None] / 10)
+    own, far = R.uniform(0, 6.28, (m, h, 1)), 0.42 * np.sqrt(R.random((m, h, 1)))
+    far = np.where(R.random((m, h, 1)) < 0.08, far * 3, far)
+    each = R.uniform(0.7, 1.3, (m, c))[row, of][..., None]
+    x = 0.6 * np.cos(ang) + far * np.cos(own + 0.5 * ang)
+    z = 0.6 * np.sin(ang) + far * np.sin(own + 0.5 * ang)
+    q = p[:, None] + (x * wide[:, None])[..., None] * side[:, None] + (off[:, None] + z * K["round"] * wide[:, None])[..., None] * nn[:, None]
+    over = np.clip(0.5 + 0.5 * z, 0, 1) * np.exp(-((x / 1.1) ** 2))
+    tint = (
+        (TUNING["bright"] * np.exp(K["light"] * li.clip(-0.8, 0.7)) * K["bright"])[:, None]
+        * (K["edge"] + (1.4 - K["edge"]) * over)
+        * each
+        * R.uniform(*K["tint"], (m, h, 1))
+    )
+    print("locks:", m, "about", np.median(long).round(1), "cm")
+    flat = lambda a: a.reshape(m * h, *a.shape[2:])
+    return dict(points=flat(q), normal=flat(np.broadcast_to(nn[:, None], q.shape)), tint=flat(tint), wide=R.uniform(0.6, 1.0, m * h), long=np.repeat(long, h))
+
+
+def locks(cloud, K, stop, free, depth, root=None):
     """The light strands that lie on top: along the lightest lines of the drawing, thick in the middle, dark along their edges."""
     k, n = TUNING["points"], K["try"]
     line = root is None
@@ -252,7 +407,8 @@ def locks(cloud, K, stop, free, root=None):
     z = K["round"] * np.sqrt(np.clip(1 - x**2, 0, 1)) * R.uniform(0.6, 1, (m, h, 1))
     # Its ends go in under the others.
     tuck = np.maximum(ramp(0.3, 0, t) * hidden(p[:, 0])[:, None], ramp(0.6, 1, t))
-    off = K["lift"] * swell - K["tuck"] * tuck
+    # At its ends it is as low as the locks it lies on.
+    off = K["lift"] * swell - K["tuck"] * tuck - depth(p.reshape(-1, 3)).reshape(m, k) * ramp(0.2, 0, np.minimum(t, 1 - t))
     q = p[:, None] + (x * wide[:, None])[..., None] * side[:, None] + (off[:, None] + z * wide[:, None])[..., None] * nn[:, None]
     back = K["edge"] + (1 - K["edge"]) * np.exp(-((x / 0.75) ** 2))
     # Round the face they are the first thing one sees.
@@ -285,7 +441,7 @@ def shade(head, q):
 
     def one(d):
         far = np.zeros(len(p), np.float32)
-        for t in np.arange(0.35, 3.1, c):
+        for t in np.arange(0.25, 3.1, c):
             j = ((p + d * t - lo) / c).astype(int)
             ok = ((j >= 0) & (j < size)).all(1)
             far += np.where(ok, dens[np.ravel_multi_index(np.clip(j, 0, size - 1).T, size)], 0) * c
@@ -294,7 +450,18 @@ def shade(head, q):
 
     with ThreadPoolExecutor() as pool:
         a = list(pool.map(one, dirs))
-    ao = (sum(x for x, _ in a) / sum(w for _, w in a)).reshape(-1, len(some))
+    return fill_in(sum(x for x, _ in a) / sum(w for _, w in a), some, k)
+
+
+def between(what, q, n=7):
+    """what(points), worked out for some points of each hair, and in between for the others: it changes slowly."""
+    k = q.shape[1]
+    some = np.linspace(0, k - 1, n).round().astype(int)
+    return fill_in(what(q[:, some].reshape(-1, 3)), some, k)
+
+
+def fill_in(ao, some, k):
+    ao = ao.reshape(-1, len(some))
     j = np.searchsorted(some, np.arange(k), side="right").clip(1, len(some) - 1)
     w = (np.arange(k) - some[j - 1]) / (some[j] - some[j - 1])
     return ao[:, j - 1] * (1 - w) + ao[:, j] * w
@@ -347,6 +514,9 @@ class Hers:
         self.head, self.m = head, m
         self.skull = Cloud(m["PX"], m["PN"], m["PD"], m["PL"], m["PA"], m["PR"])
         self.ball = Cloud(m["BX"], m["BN"], m["BDir"], m["BL"], np.ones(len(m["BX"])), m["BR"])
+        # The same with the wide locks instead of the thin strands as ridges.
+        self.broad = Cloud(m["PX"], m["PN"], m["PD"], m["PL"], m["PA"], m["PW"])
+        self.coils = Cloud(m["BX"], m["BN"], m["BDir"], m["BL"], np.ones(len(m["BX"])), m["BW2"])
 
     def high(self, p):
         """How far the outside of the hair stands off the skin there."""
@@ -361,11 +531,32 @@ class Hers:
         """Over the head, out of the parting and into the bun."""
         stop = lambda q, hair: (hair < np.where(q[:, 2] < 1, 0.35, 0.5)) | (self.inbun(q) < 0.8) | self.atpart(q) | self.atear(q)
         free = ((self.inbun(self.skull.p) > 0.85) & ~self.atear(self.skull.p)).astype(float)
-        g = strands(self.skull, TUNING["over"], stop, free, True)
-        g["points"] = self.parted(g["points"] + g["normal"] * g["off"][..., None])
-        top = locks(self.skull, TUNING["locks"], stop, free > 0, True)
+        g = strands(self.skull, TUNING["canopy"], stop, free, True)
+        g["points"] = self.parted(g["points"] + g["normal"] * (g["off"] - self.gap(g["points"].reshape(-1, 3)).reshape(g["off"].shape))[..., None])
+        taken = np.zeros(len(self.skull.p), bool)
+        fan = pairs(self.broad, TUNING["fan"], stop)
+        for one in fan[0]:
+            cover(self.broad, one, TUNING["shell"]["gap"], taken)
+        shells = [shell(fan, TUNING["fan"], self.gap)]
+        for K in (TUNING["shell"], TUNING["fill"]):
+            shells.append(shell(lines(self.broad, K, stop, free > 0, False, taken), K, self.gap))
+        for a in shells:
+            a["points"] = self.parted(a["points"])
+        # The thin strands begin a little beside the parting: right at it they would stand up.
+        beside = lambda q, hair: stop(q, hair) | ((np.abs(q[:, 0] - part(q[:, 2])) < TUNING["locks"]["beside"]) & (q[:, 1] > 166))
+        top = locks(self.skull, TUNING["locks"], beside, free > 0, self.gap, True)
         top["points"] = self.parted(top["points"])
-        return g, top
+        return g, *shells, top
+
+    def gap(self, p):
+        """How far the canopy lies under the outside of her hair."""
+        K = TUNING["canopy"]
+        return np.minimum((1 - K["low"]) * np.maximum(self.high(p), 0), K["under"])
+
+    def depth(self, p):
+        """How far a point lies under the outside of the hair."""
+        ball = (1 - self.inbun(p)) * self.m["RB"].mean()
+        return np.maximum(np.maximum(self.high(p) - self.head.height(p), ball), 0)
 
     def parted(self, p):
         """The parting is a groove: hair begins at the skin there and rises on both sides."""
@@ -382,7 +573,8 @@ class Hers:
 
     def atear(self, q):
         """On and before the ears there is only skin."""
-        front, top = TUNING["ear"]
+        front, top, before = TUNING["ear"]
+        top = top + (before - top) * ramp(4.4, 5.2, q[:, 2])
         return (q[:, 2] > front) & (q[:, 1] < top) & (np.abs(q[:, 0]) > 5)
 
     def even(self, p):
@@ -391,13 +583,17 @@ class Hers:
             return np.ones(len(p))
         tree = cKDTree(np.concatenate([self.skull.p, self.ball.p]))
         gain = np.concatenate([self.m["PG"], self.m["BG"]])
-        far, j = tree.query(p, k=3)
+        far, j = tree.query(p, k=3, workers=-1)
         return np.exp(gain[j].mean(1) * ramp(2.0, 0.8, far[:, 0]))
 
     def bun(self):
-        g = strands(self.ball, TUNING["bun"], lambda q, hair: np.zeros(len(q), bool), 1.0)
-        g["points"] = g["points"] + g["normal"] * g["off"][..., None]
-        return g, locks(self.ball, TUNING["knot"], lambda q, hair: np.zeros(len(q), bool), True)
+        K, never = TUNING["ball"], lambda q, hair: np.zeros(len(q), bool)
+        g = strands(self.ball, K, never, 1.0)
+        g["points"] = g["points"] + g["normal"] * (g["off"] - K["low"])[..., None]
+        free = np.ones(len(self.ball.p), bool)
+        deep = lambda p: np.full(len(p), K["low"])
+        big = shell(lines(self.coils, TUNING["coils"], never, free, True, ~free), TUNING["coils"], deep)
+        return g, big, locks(self.ball, TUNING["knot"], never, True, deep)
 
     def under(self):
         """What lies below: dark, from the skin to the bun."""
@@ -406,7 +602,7 @@ class Hers:
         d = his.inside(more)
         nape = his.roots(self.head, K["scalp"])
         nape = nape[(nape[:, 1] < K["nape"]) & (nape[:, 2] < 1)]
-        p0 = np.concatenate([p0, more[(d > -0.25) & (d < 1.4) & (more[:, 2] > 3)][: K["young"]], nape])
+        p0 = np.concatenate([p0, more[(d > -0.25) & (d < 1.4) & (more[:, 2] > 3)][: K["young"]], nape, nape + R.normal(0, 0.1, nape.shape)])
         brow = (p0[:, 2] > 3) & (p0[:, 1] > 162)
         up = lambda p: p + self.head.normal(p) * self.high(p)[:, None]
         p0 = p0[((self.skull.look(up(p0))[4] > np.where(p0[:, 2] < 0, 0.12, 0.3)) | brow) & (self.inbun(p0) > 0.7)]
@@ -420,7 +616,7 @@ class Hers:
         layer = R.uniform(*K["layer"], n)[:, None] * ramp(-0.4, 2.2, t)
         q = p.reshape(-1, 3)
         h = self.head.height(q)
-        p = (q + self.head.normal(q) * (np.maximum(h * layer.ravel(), 0.1) - h)[:, None]).reshape(p.shape)
+        p = (q + self.head.normal(q) * (np.maximum(h * layer.ravel(), 0.1 + 0.15 * ramp(158, 156, q[:, 1])) - h)[:, None]).reshape(p.shape)
         p[:, 0] = p0
         sd = his.inside(p0)
         fine = 0.25 + 0.75 * np.clip(sd / 2.2, 0, 1)
@@ -449,8 +645,8 @@ if __name__ == "__main__":
     head = Head(sys.argv[1])
     m = dict(np.load(sys.argv[3]))
     her = Hers(head, m)
-    under, (over, top), (bun, knot) = her.under(), her.over(), her.bun()
-    parts = [under, over, top, bun, knot, *her.away(over, bun)]
+    under, over, bun = her.under(), her.over(), her.bun()
+    parts = [under, *over, *bun, *her.away({k: np.concatenate([o[k] for o in over[1:4]]) for k in ("points", "normal", "long")}, bun[1])]
     loose = TUNING["loose"]
     lines = {k[2:]: m[k] for k in m if k.startswith("s_")}
     hang = [traced(head, v, *m["m_" + k]) for k, v in lines.items() if k not in loose["skip"]]
@@ -469,10 +665,11 @@ if __name__ == "__main__":
     tint = np.concatenate([p["tint"] for p in parts])
     wide = np.concatenate([p["wide"] for p in parts])
     print([len(p["points"]) for p in parts], "longest step", np.linalg.norm(np.diff(q, axis=1), axis=-1).max().round(2))
-    tint = tint * her.even(q.reshape(-1, 3)).reshape(tint.shape)
+    tint = tint * between(lambda p: her.even(p), q)
     order = R.permutation(len(q))
     q, tint, wide = q[order], tint[order], wide[order]
-    ao = shade(head, q) ** TUNING["shade"] * tint
+    deep = np.exp(-her.depth(q.reshape(-1, 3)).reshape(tint.shape) / TUNING["deep"])
+    ao = shade(head, q) ** TUNING["shade"] * deep * tint
     ao = TUNING["knee"] * np.tanh(ao / TUNING["knee"])
     print("light", np.percentile(ao, [5, 25, 50, 75, 95, 99]).round(2))
     # style.pack makes a hair's width from these two.
