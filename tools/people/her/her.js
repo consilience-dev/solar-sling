@@ -62,7 +62,7 @@ const LOOK = {
   },
   scale: { height: 170, legs: 0.2, arms: 0, shoulders: -0.2, hands: -0.4, neck: -1 },
   asym: 0.6,
-  eyes: { color: '#33241b', inner: '#3e2c20', pupil: 0.27, ring: 1, red: 0.2 },
+  eyes: { color: '#1f7038', inner: '#8f9434', pupil: 0.27, ring: 1, red: 0.2 },
   hair: { style: 'bald', color: '#120c0a', brows: 1, lashes: 1.5 },
   skin: {
     tone: 3.1,
