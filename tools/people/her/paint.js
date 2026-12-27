@@ -24,7 +24,7 @@ export const TUNING = {
     [0.98, 159.88, 0.35, 0.22, 1, 0.46, 0.14],
     [4.75, 160.55, 0.85, 0.6, 0, 0.5, 0.15],
     [3.4, 160.3, 0.8, 1, -0.35, 0.56, 0],
-    [0, 152.9, 1.3, 0.7, 0.9, 0.5, 0.04],
+    [0, 152.9, 1.3, 0.7, -0.15, 0.56, 0],
   ],
   /** Between nose and lip the scanned skin is squeezed, and its pores turn into wrinkles: how wide, from where to where in height, how much of it goes (cm). */
   calm: { wide: [2.6, 1.7], low: [156.5, 156.9], high: [159.2, 158.7], much: 0.85 },
