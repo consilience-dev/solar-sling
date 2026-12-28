@@ -48,15 +48,21 @@ export async function pieces(url, THREE) {
   return { geometries, head };
 }
 
-/** Cuts a long piece into `n` along x that share their points, so that only what is in view is drawn. */
-export function slices(g, n, THREE) {
+/**
+ * Cuts a long piece into `n` along x that share their points, so that only what is in view is drawn. Triangles whose
+ * middle `drop(x, y, z)` says yes to are left out.
+ */
+export function slices(g, n, THREE, drop = null) {
   const at = g.attributes.position.array;
   const from = g.index.array;
   g.computeBoundingBox();
   const { min, max } = g.boundingBox;
   const lists = Array.from({ length: n }, () => []);
   for (let i = 0; i < from.length; i += 3) {
-    const x = (at[from[i] * 3] + at[from[i + 1] * 3] + at[from[i + 2] * 3]) / 3;
+    const mid = (c) =>
+      (at[from[i] * 3 + c] + at[from[i + 1] * 3 + c] + at[from[i + 2] * 3 + c]) / 3;
+    const x = mid(0);
+    if (drop?.(x, mid(1), mid(2))) continue;
     const k = Math.min(n - 1, Math.floor(((x - min.x) / (max.x - min.x)) * n));
     lists[k].push(from[i], from[i + 1], from[i + 2]);
   }

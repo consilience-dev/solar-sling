@@ -63,10 +63,13 @@ python tools/people/set/bake.py OUT               # bpy, numpy; about 30 minutes
 - **`look.js`**: what it is painted with. The groups of light are mixed live, so the alarm beats, the lamps die and the sun comes in at no cost. Floors and walls mirror the lamps by calculation.
 - **`set.js`**: `build()` returns the set and `play(t, eye, him, way)`, which puts everything where it is at second `t`: the blast, all that flies, the doors, the displays, the ice. **`film.js`** is the list of camera cuts.
 - **`play.js`**: joins the set and `scene/scene.js`. **`index.html`, `page.js`**: the page. Lay `set/` in the folder of the scene's page, with the five files of `bake.py` in it, and `set/index.html` over the scene's own.
+- **`lit.js`**: the light on him. It comes only from what is there: the lamps and red tubes round him, the open door, the window, the doorway at the far end, fire and the sun. There are no film lamps. A face that can't be read needs a nearer lamp, another camera, or `opens` in `shots.js`, which opens the camera's eye.
+- **`engine.js`**: the inside of the ship for the joined film, one shot after the other, live. The page around it has the clock and the sound. **`shots.js`** lists the cameras, his seconds and the state of the ship for every shot. **`parts.js`** joins what is kept outside this repository: his run, the seat of his small ship and the dead man in the gap.
+- **`hands.js`**: his hands and his breath on the glass. **`mirror.js`** and **`sunlight.js`**: what the glass mirrors, and the sun with its shadows.
 - **`crew.js`**: everybody else. They are the man's own body and uniform with other bones, under a hood that hides the face, so they cost little and need no faces. `WHO` lists who is there, when and where: change it to add people, or give an entry another body. It also has the wounds, the floating blood, and the spacesuit with the face plate that a drop bursts on. **Stand-ins** until the crew, the suits and the medic's outfit are designed.
 - **Times** are in `TUNING` of `set.js` (the laser passes the middle at 1.32 s, where the sound has its burst; the doors are shut at 2.82 s) and have to agree with the sound and with `scene/`.
 - **The door** stands at z = 47, as in `motion/stage.mjs`. No part of it may come past that, or his hands go into it.
-- **Not measured:** speed on a real graphics card. The page shows its frames a second and draws fewer dots when it is slow.
+- **Speed:** on a MacBook with an M5, at 1920 x 1080, each shot of the film takes 1 to 14 ms on the graphics chip and 1 to 9 ms in code (one 14) when measured alone. When the Mac is hot it takes about twice as long.
 
 ## The skin
 

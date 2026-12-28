@@ -1,0 +1,307 @@
+/**
+ * The cameras of the joined film for every picture that shows him, the hallway or the hall (numbers as in its sequence).
+ * Centimetres; the door is at z 47 and he runs towards +z. His side is on the left of the picture, so cameras at the
+ * windows stand at x below 0.
+ *
+ * `long`: seconds in the film. `t`: his own seconds, from and to: whichever part of his acting the picture shows. `clock`:
+ * the set's seconds, when they are not his. `keys`: [share of the picture, eye, aim, fov, roll], eased between. `him`:
+ * places count from where he is. `eyes`: the aim counts from between his eyes, or where they
+ * are in the middle of the picture (`still`). `sunny`: how strongly the sun lights him through his window. `flash`: a light
+ * from ahead on him, [share, colour, strength]. `sees`: what he looks at. `acted`: how much of the
+ * recorded acting is left in his face. `opens`: how far the camera's eye opens, [share, times], eased between. `alone`: he is
+ * not in the picture, and `without` neither. `rests`: from this second of the picture on he nearly stops. `hand`: how far the camera shakes in the hand (cm). The rest is as `forced` in play.js.
+ */
+const TORN = { frost: 0.35 };
+/** How fast his time goes once he rests. */
+const SLOW = 0.12;
+export const SHOTS = {
+  // The crowd. `run`: his part of a cast of crew/move, `crowd`: the others of it, both from second 0 at the beginning.
+  '1c': {
+    ...{
+      long: 2.6,
+      t: [0.2, 2.8],
+      clock: [-20, -17.4],
+      near: true,
+      state: { calm: 1 },
+      eyes: 'still',
+      sees: [22, 156, -770],
+      acted: 0,
+      opens: [[0, 1.7]],
+    },
+    ...{ run: { name: 'evening', x: -42, z: -900 }, crowd: { name: 'evening', z: -900 } },
+    keys: [[0, [-62, 148, -745], [14, -3, 0], 19]],
+  },
+  '13a': {
+    ...{ long: 2.6, t: [0.2, 2.8], clock: [-9, -6.4], without: true, crowd: { name: 'knee' } },
+    keys: [[0, [-20, 60, -500], [0, 120, 0], 50]],
+  },
+  // The camera runs ahead of him and looks back: he is alone against backs, and no face of the crew is in it.
+  '13b': {
+    ...{ long: 3.4, t: [0.2, 3.6], clock: [-6.4, -3], him: true, even: true },
+    ...{ run: { name: 'against', z: -6000 }, crowd: { name: 'against', z: -6000 } },
+    keys: [
+      [0, [-14, 120, 620], [0, 128, -5992], 32],
+      [1, [-8, 146, 230], [0, 134, -4632], 32],
+    ],
+  },
+  '16a': {
+    ...{ long: 2.2, t: [0.2, 2.4], clock: [-4, -1.8], him: true, eyes: true, near: true },
+    run: { name: 'running', z: -4700 },
+    keys: [
+      [0, [-70, 157, 190], [-6, -5, 0], 25],
+      [1, [-58, 158, 168], [-5, -4, 0], 25],
+    ],
+  },
+  // The whole hall, once, from where 24 shows it cut open: his doorway on the left, hers on the right, the bridge between.
+  17: {
+    ...{ long: 2.8, t: [5, 5], clock: [-4.4, -1.6], alone: true, open: true },
+    state: { glow: 0.45 },
+    keys: [
+      [0, [-980, 250, 1090], [260, 430, 480], 60],
+      [0.7, [-980, 250, 1090], [260, 330, 480], 60],
+    ],
+  },
+  // Low behind him, 16 to 6 m from the door, where 23b finds him again; she stands in the far doorway, free on the right.
+  18: {
+    ...{ long: 2.5, t: [0.2, 2.7], clock: [-1.6, 0.9], him: true, even: true },
+    ...{ run: { name: 'last', z: -1600 }, crowd: { name: 'last', z: -1600 } },
+    state: { glow: 0.45, waits: true },
+    keys: [
+      [0, [-115, 100, -450], [36, 160, -1050], 21],
+      [1, [-115, 100, -450], [36, 160, 0], 21],
+    ],
+  },
+  '23b': {
+    ...{
+      long: 1.2,
+      t: [2.42, 3.0],
+      run: { name: 'running', z: -1000 },
+      clock: [1.36, 2.3],
+      him: true,
+      eyes: true,
+      near: true,
+    },
+    flash: [
+      [0, '#ffffff', 26],
+      [0.22, '#ff8a5c', 13],
+      [0.6, '#ff3a1c', 6.5],
+      [1, '#ff3a1c', 4.5],
+    ],
+    keys: [
+      [0, [-34, 156, 122], [2, -2, 0], 27, 0],
+      [1, [-26, 155, 104], [2, -1, 0], 27, -0.087],
+    ],
+  },
+  24: {
+    ...{ long: 2.8, t: [5, 5], clock: [1.9, 4.7], alone: true, open: true },
+    keys: [[0, [-980, 250, 1090], [260, 330, 480], 60]],
+  },
+  // The wind drags him to the door; it shuts before him and leaves him on his knees.
+  26: {
+    ...{ long: 3, t: [44.85, 46.45], rests: 1.35, clock: [1.5, 4.5], pose: 50 },
+    // The bright hall is gone behind the door, and the eye gets used to the red hallway.
+    opens: [
+      [0.45, 1],
+      [0.75, 1.6],
+    ],
+    kneels: { z: -62, drag: 210, till: 1.1, sees: [0, 60, 200] },
+    keys: [
+      [0, [-140, 74, -470], [6, 92, 40], 36],
+      [0.45, [-136, 74, -452], [5, 88, 40], 36],
+      // Still on its way at the cut.
+      [1.2, [-88, 69, -230], [-26, 54, -8], 36],
+    ],
+  },
+  30: {
+    ...{ long: 3.5, t: [8, 11.5], alone: true, open: true },
+    state: { ...TORN, battery: 0, mirror: 0.6 },
+    // Its eye gets used to the dark while it looks up from the sunlit floor.
+    opens: [
+      [0.05, 1],
+      [0.45, 3.4],
+      [0.6, 3.4],
+      [1, 1.7],
+    ],
+    keys: [
+      [0, [-20, 166, 62], [0, -500, 700], 40],
+      [0.5, [-20, 166, 62], [0, 165, 1320], 40],
+      [1, [-20, 166, 62], [0, 900, 900], 40],
+    ],
+  },
+  29: {
+    ...{ long: 2.5, t: [5.75, 7.7], sunny: 4.2 },
+    state: { ...TORN, battery: 0, mirror: 0.45, cold: true },
+    keys: [
+      [0, [-140, 160, 150], [10, 152, 25], 24],
+      [1, [-128, 159, 138], [10, 152, 25], 24],
+    ],
+  },
+  31: {
+    ...{
+      long: 3.8,
+      t: [17.7, 19.8],
+      eyes: true,
+      near: true,
+      state: { ...TORN, battery: 0 },
+    },
+    keys: [
+      [0, [-52, 161, 148], [0, -2, 0], 17],
+      [1, [-39, 161, 150], [0, -2, 0], 17],
+    ],
+  },
+  32: {
+    ...{ long: 4.8, t: [21.5, 25], state: { ...TORN, mirror: 0.35 } },
+    opens: [
+      [0.12, 3],
+      [0.7, 1.7],
+      [0.85, 1],
+    ],
+    keys: [
+      [0, [-30, 165, 75], [0, 158, 1352], 34],
+      [0.12, [-30, 165, 75], [0, 158, 1352], 34],
+      [1, [-45, 160, 1198], [0, 158, 1352], 15],
+    ],
+  },
+  // Far away all at once: she stands small behind her window. The engine of Mira draws her on top.
+  '41b': {
+    ...{ long: 3.4, t: [25, 25], alone: true, state: { ...TORN, mirror: 0.35 } },
+    keys: [[0, [-45, 160, 1198], [0, 158, 1352], 22]],
+  },
+  34: {
+    ...{ long: 5.2, t: [23.5, 27.5], open: true },
+    state: { ...TORN, sun: 0.2, inside: 3.4, battery: 0.45, figure: true },
+    opens: [
+      [0.2, 1],
+      [0.85, 1.7],
+    ],
+    keys: [
+      [0, [-300, 180, 300], [0, 165, 47], 46],
+      [0.85, [-1180, 330, 683], [0, 170, 683], 46],
+      [1, [-1180, 330, 683], [0, 170, 683], 46],
+    ],
+  },
+  // Places in 49 and 50 are for where fall.js takes him.
+  49: {
+    ...{ long: 1.8, t: [43.05, 44.85] },
+    keys: [
+      [0, [-55, 96, -3080], [0, 118, -2300], 30],
+      [1, [-48, 82, -3120], [0, 84, -2750], 32, 0.06],
+    ],
+  },
+  50: {
+    ...{ long: 3.8, t: [44.85, 48.65], near: true },
+    opens: [
+      [0.1, 1],
+      [0.5, 1.7],
+    ],
+    keys: [
+      [0, [-62, 52, -3190], [-8, 40, -3000], 34, 0.16],
+      [0.5, [-58, 56, -3200], [-18, 40, -3040], 32, 0.13],
+      [1, [-46, 134, -3212], [-17, 142, -3080], 30, 0.04],
+    ],
+  },
+  '33a': {
+    ...{ long: 3.4, t: [21.6, 25], eyes: true, near: true, state: TORN },
+    keys: [[0, [-28, 161, 125], [0, -1, 0], 18]],
+  },
+  // Her window stands beside his shoulder, and gets lost behind him as the camera backs away.
+  '37b': {
+    ...{ long: 5, t: [26, 31] },
+    state: { ...TORN, mirror: 0.12, battery: 1.6, cloth: false, cold: true, figure: true },
+    keys: [
+      [0, [-78, 132, -250], [-6, 146, 20], 36],
+      [1, [-64, 84, -900], [0, 138, 20], 36],
+    ],
+  },
+  39: {
+    ...{ long: 2.6, t: [13.2, 15.8], eyes: true, near: true, state: TORN, hand: 1 },
+    keys: [
+      [0, [-28, 161, 125], [0, -2, 0], 20],
+      [1, [-24, 162, 119], [0, -2, 0], 20],
+    ],
+  },
+  '41c': {
+    ...{ long: 2.8, t: [17.2, 20], eyes: 'still', near: true, state: TORN },
+    keys: [[0, [-66, 161, 112], [0, -1, 0], 22]],
+  },
+  '45a': {
+    ...{ long: 1.5, t: [39.2, 40.9], near: true, state: { ...TORN, mirror: 0.33, cold: true } },
+    keys: [[0, [-95, 158, 5], [8, 151, 45], 32]],
+  },
+  42: {
+    ...{ long: 5, t: [33.2, 38.2], eyes: 'still', near: true, state: TORN },
+    keys: [[0, [-26, 161, 122], [0, 0, 0], 15.5]],
+  },
+};
+/** His second at share `k` of shot `id`, or after `sec` seconds of it. */
+export function secondOf(id, k, sec) {
+  return clockOf(SHOTS[id].t, k, sec, SHOTS[id].rests);
+}
+/** A clock from a to b. With `sec` it goes at its own pace; from `rests` seconds on it nearly stands. */
+const clockOf = ([a, b], k, sec, rests) => {
+  if (sec === undefined) return a + (b - a) * k;
+  if (a === b) return a;
+  if (rests === undefined || sec < rests) return a + sec;
+  return a + rests + (sec - rests) * SLOW;
+};
+/** The light of `list` ([share, colour, strength]) at share `k`: [colour, colour, how far between, strength]. */
+const along = (list, k) => {
+  const i = list.findLastIndex((q) => k >= q[0]);
+  const [a, b] = [list[i], list[i + 1] ?? list[i]];
+  const s = a === b ? 0 : (k - a[0]) / (b[0] - a[0]);
+  return { from: a[1], to: b[1], s, much: a[2] + (b[2] - a[2]) * s };
+};
+/** The number of `list` ([share, number]) at share `k`. */
+const opened = (list, k) => {
+  const i = Math.max(
+    0,
+    list.findLastIndex((q) => k >= q[0]),
+  );
+  const [a, b] = [list[i], list[i + 1] ?? list[i]];
+  return a === b ? a[1] : a[1] + (b[1] - a[1]) * ease(Math.max(0, (k - a[0]) / (b[0] - a[0])));
+};
+const ease = (x) => x * x * (3 - 2 * x);
+
+/**
+ * The camera and the seconds of shot `id` at share `k` of it: { t, forced }. `eyes` is the place between his eyes.
+ * With `sec`, the shot has run for that many seconds: the camera's way still fills the whole shot, but he and the set go
+ * at their own pace, however long it is.
+ */
+export function shotAt(id, k, { where, eyes, sec }) {
+  const s = SHOTS[id];
+  const t = secondOf(id, k, sec);
+  const i = Math.max(
+    0,
+    s.keys.findLastIndex((q) => k >= q[0]),
+  );
+  const [a, b] = [s.keys[i], s.keys[i + 1] ?? s.keys[i]];
+  const share = b === a ? 0 : (s.even ? (x) => x : ease)((k - a[0]) / (b[0] - a[0]));
+  const mix = (n) => a[n].map((v, c) => v + (b[n][c] - v) * share);
+  const [eye, aim] = [mix(1), mix(2)];
+  if (s.him) eye[2] += where(t)[2];
+  if (s.eyes)
+    aim.forEach((v, c) => {
+      aim[c] = v + eyes[c];
+    });
+  const { near = false, open = false, state, clean, sunny, alone, without, kneels } = s;
+  const crowd = s.crowd && { ...s.crowd, at: s.t[0] };
+  // Held by hand: never quite still, and never a jolt.
+  if (s.hand)
+    aim.forEach((v, c) => {
+      aim[c] = v + s.hand * (Math.sin(t * 5.1 + c * 2) * 0.5 + Math.sin(t * 8.7 + c * 4.1) * 0.25);
+    });
+  const flash = s.flash && along(s.flash, k);
+  return {
+    t,
+    forced: {
+      ...{ eye, aim, near, open, state, clean, flash, sunny, alone, without, kneels, crowd },
+      ...{ pose: s.pose ?? id, share: k },
+      ...{
+        fov: a[3] + (b[3] - a[3]) * share,
+        roll: (a[4] ?? 0) + ((b[4] ?? 0) - (a[4] ?? 0)) * share,
+      },
+      ...(s.opens ? { exposure: opened(s.opens, k) } : {}),
+      ...(s.clock ? { clock: clockOf(s.clock, k, sec) } : {}),
+    },
+  };
+}

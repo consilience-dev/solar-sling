@@ -95,34 +95,57 @@ def soft(m, at, size, paint, rng, square=0.45, crumple=0.05, rows=16):
 
 
 def rip(m, a, b, out, normal, rng, long=60.0, paint="torn", under=None, hot=0.0, steps=None, rows=5):
-    """Sheet metal torn off along the edge a to b: tongues of uneven length that curl and crumple, their tips molten."""
+    """Sheet metal torn off along the edge a to b. It bends as one plate, in a few wide curls that crumple; between them
+    the edge is low and ragged. A few cracks run in, and now and then one long strip was pulled out. The rim is molten in places."""
     a, b, out, normal = (np.asarray(q, float) for q in (a, b, out, normal))
     wide = np.linalg.norm(b - a)
-    nu = steps or int(np.clip(wide / 9, 4, 26))
-    nv = rows
-    f = swell(rng, 30, 7)
-    curl = rng.uniform(-1.3, 1.5)
-    # Deep notches between tongues.
-    reach = np.array([max(0.06, 0.5 + 0.5 * f(v(i * wide / nu, 0, 0) * 1.0) + rng.uniform(-0.3, 0.3)) for i in range(nu + 1)]) * long
-    lean = rng.uniform(-0.4, 0.4)
+    side = unit(b - a)
+    near = steps is None or steps > 6
+    nu = int(np.clip(wide / (4.5 if near else 14), 6, 60 if near else 16))
+    nv = max(rows, 3)
+    f, g_, tiny = swell(rng, 55, 6), swell(rng, 26, 7), swell(rng, 7, 6)
+    curl, lean = rng.uniform(-0.9, 1.5), rng.uniform(-0.35, 0.35)
+    # Where along the edge the tear went: even places are lost, uneven ones left a tongue.
+    place = np.array([i / nu for i in range(nu + 1)])
+    place[1:-1] += rng.uniform(-0.3, 0.3, nu - 1) / nu
+    big = np.array([f((s * wide, 0, 0)) for s in place])
+    reach = 0.10 + 0.55 * np.clip(big + 0.15, 0, 1.2) ** 1.6 + 0.05 * np.array([tiny((s * wide, 5, 0)) for s in place])
+    if rng.random() < 0.3:
+        # One long strip.
+        c, w = rng.uniform(0.15, 0.85), rng.uniform(5, 13) / wide
+        reach += rng.uniform(0.9, 1.9) * np.clip(1.4 - np.abs(place - c) / w, 0, 1)
+    for _ in range(rng.poisson(wide / 130)):
+        # A crack.
+        i = rng.integers(0, nu + 1)
+        reach[i] *= rng.uniform(0.0, 0.3)
+    reach = np.maximum(0.03, reach) * long
     g = np.zeros((nu + 1, nv + 1, 3))
-    for i in range(nu + 1):
-        own = curl + 0.5 * f(v(0, i * 9.0, 40))
-        p = a + (b - a) * i / nu
-        g[i, 0] = p
+    for i, s in enumerate(place):
+        own = (curl + 0.8 * g_((s * wide, 0, 40))) * (0.55 + 0.45 * min(1.5, reach[i] / long / 0.5))
+        g[i, 0] = a + (b - a) * s
         for j in range(1, nv + 1):
-            ang = own * (j / nv) ** 1.3
+            ang = own * (j / nv) ** 1.2
             step = reach[i] / nv
-            g[i, j] = g[i, j - 1] + step * (out * np.cos(ang) + normal * np.sin(ang) + unit(b - a) * lean * j / nv)
-            g[i, j] += normal * f(g[i, j]) * 1.8
-    edge = nv - 1 if hot else nv
+            g[i, j] = g[i, j - 1] + step * (out * np.cos(ang) + normal * np.sin(ang) + side * lean * j / nv)
+            g[i, j] += normal * (2.2 * g_(g[i, j]) + 0.7 * tiny(g[i, j])) * (j / nv)
+    # Which stretches of the rim still melt.
+    melts = np.array([f((s * wide, 90, 7)) for s in place]) > 0.45 - 0.5 * hot if hot else np.zeros(nu + 1, bool)
+    thick = 0.8 if near else 0.4
     for i in range(nu):
         for j in range(nv):
             c = [g[i, j], g[i + 1, j], g[i + 1, j + 1], g[i, j + 1]]
-            n = np.cross(c[1] - c[0], c[3] - c[0])
-            n = unit(n)
+            n = unit(np.cross(c[1] - c[0], c[3] - c[0]))
             for s, ink in ((1, paint), (-1, under or paint)):
-                m.face([q + n * 0.35 * s for q in c], "molten" if j >= edge and rng.random() < hot else ink, n * s)
+                m.face([q + n * thick / 2 * s for q in c], ink, n * s)
+        # The plate's own thickness, and on it the bead that melted.
+        n = unit(np.cross(g[i + 1, -1] - g[i, -1], g[i, -1] - g[i, -2]))
+        p, q = g[i, -1], g[i + 1, -1]
+        away = unit((p - g[i, -2]) + (q - g[i + 1, -2]))
+        h = thick * (0.9 if melts[i] else 0.5)
+        m.face([p - n * h, q - n * h, q + n * h, p + n * h], "molten" if melts[i] else paint, away)
+        if melts[i]:
+            for s in (1, -1):
+                m.face([p + n * h * s, q + n * h * s, q - away * 1.5 + n * h * s, p - away * 1.5 + n * h * s], "molten", n * s)
     return g
 
 
@@ -139,8 +162,8 @@ def cable(m, a, way, long, r, paint, rng, frayed=False):
         line.append(p)
     tube(m, line, r, paint, 5)
     if frayed:
-        for _ in range(4):
-            tube(m, [p, p + (d + rng.normal(size=3) * 0.3) * r * 3, p + (d + rng.normal(size=3) * 0.7) * r * 7], r * 0.22, "foil", 4)
+        for _ in range(7):
+            tube(m, [p - d * r, p + (d + rng.normal(size=3) * 0.2) * r * 2, p + (d + rng.normal(size=3) * 0.45) * r * rng.uniform(3, 6)], r * 0.1, "torn", 4)
 
 
 def girder(m, line, high, wide, paint):

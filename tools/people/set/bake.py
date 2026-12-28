@@ -15,6 +15,7 @@ import bmesh
 import numpy as np
 
 import shapes
+import whole as intact
 import wreck
 from forms import fine
 from parts import PAINTS, Mesh, v
@@ -114,7 +115,7 @@ def sun(way, strength, wide=0.02):
 
 
 def bake(targets, groups, soft=None):
-    """Light per corner of each target, for each group. A group is a list of (switch, strength)."""
+    """Light per corner of each target, for each group. A group is a list of (switch, strength[, "thrown"])."""
     got = {t.name: [] for t in targets}
     for t in targets:
         a = t.data.color_attributes.new("light", "FLOAT_COLOR", "CORNER")
@@ -125,7 +126,7 @@ def bake(targets, groups, soft=None):
         # Melted edges are many thousands of small lamps: they are slow, and their light is soft.
         bpy.context.scene.cycles.samples = min(rays, 48) if soft == g else rays
         for q, all_ in enumerate(groups):
-            for s, k in all_:
+            for s, k, *_ in all_:
                 if callable(s):
                     s(q == g)
                 else:
@@ -136,7 +137,9 @@ def bake(targets, groups, soft=None):
             t.select_set(True)
             bpy.context.view_layer.objects.active = t
             if switches:
-                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target="VERTEX_COLORS")
+                # "thrown": only the light that other things throw back.
+                passes = {"INDIRECT"} if "thrown" in switches[0] else {"DIRECT", "INDIRECT"}
+                bpy.ops.object.bake(type="DIFFUSE", pass_filter=passes, target="VERTEX_COLORS")
             d = np.zeros(len(t.data.loops) * 4, np.float32)
             if switches:
                 t.data.color_attributes["light"].data.foreach_get("color", d)
@@ -370,7 +373,7 @@ DEEP = 7
 
 
 def room():
-    """The great hall, sliced open: groups molten edges, sun with the sky, red, the lamps that still burn and her side."""
+    """The great hall, sliced open: groups molten edges, sky with what the sun lights, red, the lamps that still burn and her side."""
     clear()
     f = File()
     (his, l1, r1), (hers, l2, r2) = wreck.cliffs()
@@ -394,8 +397,12 @@ def room():
     s = sun(SUN, 9.0)
     world = bpy.context.scene.world.node_tree.nodes["Background"]
     world.inputs[0].default_value = (1, 1, 1, 1)
-    got = bake(obs, [[(hot, 3)], [(s, 1), (world.inputs[1], 0.06)], [(rd, 30)], [(lm, 7), (he, 6)]], soft=0)
+    # What the sun hits itself is not in here: the page works that out for each dot, from sunlight.js.
+    groups = [[(hot, 3)], [(world.inputs[1], 0.06)], [(rd, 30)], [(lm, 7), (he, 6)], [(s, 1, "thrown")]]
+    got = bake(obs, groups, soft=0)
     for o in obs:
+        light = got[o.name]
+        got[o.name] = np.stack([light[:, 0], light[:, 1] + light[:, 4], light[:, 2], light[:, 3]], 1)
         f.mesh(o.name, pack(o, got[o.name]))
     f.glow("room_lamp", join(l1, l2))
     f.glow("room_red", join(r1, r2))
@@ -413,6 +420,22 @@ def before():
     f.mesh("before", pack(a, got["before"]))
     f.glow("before_lamp", lamps)
     f.save(f"{OUT}/before.bin")
+
+
+def whole():
+    """The Main Hall before the laser, for the pictures that show it: groups roof and bridge, rooms, alarm, sun with the sky."""
+    clear()
+    f = File()
+    m, cool, warm, red = intact.hall()
+    a = build("whole", m, 0)
+    world = bpy.context.scene.world.node_tree.nodes["Background"]
+    world.inputs[0].default_value = (1, 1, 1, 1)
+    s = sun(SUN, 9.0)
+    lamps = [[(lamp("cool", cool), 6)], [(lamp("warm", warm), 6)], [(lamp("alarm", red), 30)], [(s, 1), (world.inputs[1], 0.06)]]
+    f.mesh("whole", pack(a, bake([a], lamps)["whole"]))
+    for k, x in (("cool", cool), ("warm", warm), ("red", red)):
+        f.glow(f"whole_{k}", x)
+    f.save(f"{OUT}/whole.bin")
 
 
 def loose():
@@ -440,7 +463,7 @@ def loose():
 
 
 os.makedirs(OUT, exist_ok=True)
-for job in (hall, end, room, before, loose):
+for job in (hall, end, room, before, whole, loose):
     if not ONLY or job.__name__ in ONLY:
         t = time.time()
         print(job.__name__, flush=True)

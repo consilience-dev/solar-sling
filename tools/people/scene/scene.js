@@ -3,6 +3,7 @@ import { him } from './him.js';
 import { EXPR } from './js/face.js';
 import { lights } from './lights.js';
 import { moves } from './moves.js';
+import { passing } from './passing.js';
 import { Line } from './talk.js';
 
 /** Plays the sealed door: only him, his face or all of him, to the recordings. */
@@ -19,6 +20,8 @@ const TUNING = {
   tick: 1 / 48,
   /** Warm-up, so that the stride and the hair have settled (s). */
   before: 1.2,
+  /** ahead() spreads it over this long (s). */
+  ahead: 0.5,
   pant: 0.5,
   /** From here on his breath is what is heard (s). His mouth stays open for it, and opens further with each gasp. */
   gasps: { from: 40.6, open: 0.09, jaw: 0.4, stretch: 0.45, lip: 0.35, falls: 0.16 },
@@ -111,6 +114,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
   const { lab, bow, cry, tongue } = await him(canvas, gfx, { webgl, progress });
   const { human, stage } = lab;
   const { face, motion: m } = human;
+  passing(human);
   const move = await moves(file);
   const line = new Line(lines.him, { beats: BEATS, stress: STRESS, tears: TEARS });
   const black = new THREE.DataTexture(new Uint8Array([20, 9, 11, 255]), 1, 1);
@@ -223,6 +227,8 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
   let whole = false;
   let turn = { ...NOWHERE };
   let now = 0;
+  let cut = null;
+  let away = false;
   const hitAt = (t) => Math.min(1, (env.impact[Math.floor(t * 50)] ?? 0) / 0.2);
   const talking = (t) =>
     line.sounds.reduce(
@@ -356,18 +362,19 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     strips.position.z = Math.round(m.pos.z / 200) * 200;
   }
 
-  /** Puts him where he is at `t`, as if he had played up to there. */
-  function jump(t) {
-    const from = t - TUNING.before;
+  /** Puts him where he is at `t`, as if he had played up to there for `before` seconds. */
+  function jump(t, before = TUNING.before) {
+    const from = t - before;
     cam.off = null;
     face.nextBlink = 0.7;
     now = from;
     to(t);
   }
-  function to(t) {
+  function to(t, unseen = false) {
     while (now < t - 1e-6) {
       const dt = Math.min(TUNING.tick, t - now);
       now += dt;
+      human.passing = unseen || now < t - 1e-6;
       act(now, dt);
       shine(now);
       look(now, dt);
@@ -380,10 +387,33 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     get now() {
       return now;
     },
+    /** True while he is not in the picture: then only the clock and the lamps go on. */
+    set away(yes) {
+      if (away && !yes) now = Number.NEGATIVE_INFINITY;
+      away = yes;
+    },
     /** Plays on to `t`. Jumps when that is behind or far ahead. */
     play(t) {
-      if (t < now - 0.02 || t > now + 0.5) jump(t);
+      if (away) {
+        now = t;
+        shine(t);
+      } else if (t < now - 0.02 || t > now + 0.5) jump(t);
       else to(t);
+    },
+    /**
+     * Gets him ready for a cut to `t`, `left` seconds before it. Called for every picture of the last half second, it
+     * spreads what play() would otherwise do at the cut. Not while he is still in the picture.
+     */
+    ahead(t, left) {
+      const from = t - TUNING.before;
+      // The same cut may come again when the film is played twice.
+      if (cut !== t || now > t) {
+        cut = t;
+        cam.off = null;
+        face.nextBlink = 0.7;
+        now = from;
+      }
+      to(t - TUNING.before * Math.min(1, left / TUNING.ahead), true);
     },
     /** Moves the camera round him: { yaw, pitch } in radians, and `zoom` as a share of its distance. */
     get turn() {

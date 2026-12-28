@@ -90,7 +90,7 @@ class Cliff:
             # The torn lip of the plate, and of the ceiling below.
             out = (0, 0, way)
             hot = 0.75 if rng.random() < 0.7 else 0.0
-            long = rng.uniform(16, 52) if fine_ else rng.uniform(30, 110)
+            long = min(150, (22 if fine_ else 40) * float(np.exp(rng.normal(0, 0.65))))
             rip(self.m, self.at(x + 0.4, top - 3.5, e0 - 1), self.at(x + w - 0.4, top - 3.5, e1 - 1), out, (0, rng.choice([-1, 1]), 0), rng, long, "torn", "dark", hot, None if fine_ else 5, 5 if fine_ else 3)
             if fine_:
                 rip(self.m, self.at(x + 0.4, top - 45, e0 - cut_), self.at(x + w - 0.4, top - 45, e1 - cut_), out, (0, -1, 0), rng, rng.uniform(20, 60), "wall", "torn", hot * 0.5)
@@ -466,12 +466,18 @@ def plant(rng, bare):
     m = Mesh()
     for k in range(19):
         a = k * 2.4 + rng.uniform(-0.2, 0.2)
-        s = rng.uniform(0.6, 1.1)
+        # Some were snapped short, and one side was stripped nearly bare.
+        s = rng.uniform(0.6, 1.1) * (rng.uniform(0.15, 0.5) if rng.random() < (0.75 if np.cos(a) > 0.2 else 0.25) else 1)
         leaf(m, v(np.cos(a) * 2, 2, np.sin(a) * 2), (np.cos(a), 0, np.sin(a)), (0, 1, 0), 46 * s * (0.7 + 0.03 * k), 5.6 * s, rng)
     if bare:
         soft(m, (0, -9, 0), (25, 22, 24), "soil", rng, 0.8, 0.16, 14)
         for _ in range(16):
             cable(m, v(*(rng.normal(size=3) * 5)) + v(0, -13, 0), (rng.normal() * 0.8, -1, rng.normal() * 0.8), rng.uniform(12, 30), 0.35, "soil", rng)
+        # The soil comes off in crumbs that trail behind.
+        for _ in range(150):
+            far = 16 + 95 * rng.random() ** 1.7
+            at = v(rng.normal() * (5 + far * 0.13), -9 - far, rng.normal() * (5 + far * 0.13))
+            soft(m, at, rng.uniform(0.7, 1.3, 3) * rng.uniform(0.6, 3.4) * (1 - far / 160), "soil", rng, 0.8, 0.25, 3)
     else:
         lathe(m, [(10, -26), (13.5, -8), (15, 0), (15.6, 1.5), (14.2, 1.5), (13.6, -2), (0, -3)], "lagging", n=30)
         lathe(m, [(0, -26), (10, -26)][::-1], "lagging", n=30)
