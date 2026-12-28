@@ -1,3 +1,12 @@
+// The light of the blast runs out over the planet as a ring. `from` is where the blast is, `now` how long ago and how bright.
+vec3 blastOnPlanet(vec3 d, vec3 sky, vec3 from, vec2 now) {
+  const vec3 mid = vec3(300.0, -900.0, 500.0); const float r = 690.0;
+  float b = dot(d, mid), h = b * b - dot(mid, mid) + r * r; if (h < 0.0) return sky;
+  vec3 p = d * (b - sqrt(h)), l = from - p; float far = length(l), front = 330.0 + 270.0 * now.x;
+  float lit = max(0.0, dot(normalize(p - mid), l / far)) * pow(390.0 / far, 1.4) * smoothstep(front + 50.0, front - 50.0, far);
+  float ring = exp(-pow((far - front) / 45.0, 2.0));
+  return sky + (sky + 0.02) * vec3(1.0, 0.62, 0.34) * now.y * (lit * 2.6 + ring * 1.3);
+}
 // The night side of the planet behind a shot with a long lens: dark, faint clouds, and a thin blue edge of air.
 vec3 nightSide(vec3 d, vec3 sky) {
   float a = acos(clamp(dot(d, uNight.xyz), -1.0, 1.0)) - uNight.w;

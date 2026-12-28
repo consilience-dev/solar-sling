@@ -1,6 +1,6 @@
 // Lays everything that is made of light over the picture: gas, fire, the shield, the beam, the blast.
 uniform sampler2D tWorld, tDepth, tSoft, tShade; uniform mat4 uUnproject; uniform vec3 uEye, uAhead, uSource, uEnd, uBlastAt, uShieldHit; uniform vec2 uRange;
-uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
+uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp, uShell; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
 vec3 shieldNow(vec3 o, vec3 d, float depth) {
   vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(10.5, 9.5, 25.0), oo = (o - c) / r, dd = d / r; float l = length(dd); dd /= l;
@@ -90,7 +90,21 @@ void main() {
       torn = max(0.0, torn - 0.35) * 1.5 * smoothstep(1.0, 0.55, s); float heat = exp(-uBlast * 1.35); vec3 tint = mix(vec3(0.55, 0.10, 0.03), mix(vec3(2.6, 0.75, 0.16), vec3(5.0, 4.2, 3.4), smoothstep(0.35, 1.0, heat)), smoothstep(0.0, 0.42, heat));
       c += tint * path * torn * (1.1 * heat + 0.16 * exp(-uBlast * 0.6)) * mix(0.07, 0.75, smoothstep(4.0, 45.0, h.x)) * uGas * smoothstep(2.6, 0.9, uBlast);
     }
-    float flash = exp(-uBlast * 9.0); c += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.95, 0.88), exp(-uBlast * 7.0)) * (3.0 * exp(-uBlast * 22.0) + flash * (60.0 * exp(-s * far * 0.10)) + 9.0 * exp(-uBlast * 2.4) * exp(-s * far * 0.16));
+    // A thin shell of light and dust runs out from it, brightest along its edge, and goes past us.
+    if (uBlast < 3.6) {
+      // Torn at its edge: some of it runs ahead.
+      float out0 = uShell * uBlast, out1 = out0 * (1.0 + 0.10 * fbm(mid / (length(mid) + 0.25 * out0) * 2.6 + 5.0, 4)); vec2 h1 = ballHit(o, d, uBlastAt, out1), g1 = ballHit(o, d, uBlastAt, out1 * 0.94);
+      float a1 = max(h1.x, 0.0), b1 = min(h1.y, depth);
+      if (h1.x < 1e8 && b1 > a1) {
+        float path = b1 - a1; if (g1.x < 1e8) path -= max(0.0, min(g1.y, b1) - max(g1.x, a1));
+        vec3 way = normalize(o + d * (h1.y < depth ? h1.y : a1) - uBlastAt);
+        // Seen face on it is hardly there. Once it is past us only its light is left for a moment.
+        float edge1 = min(path / (0.2 * out1 + 1.0), 1.4), past = max(0.0, out1 - length(o - uBlastAt));
+        float rays = (0.35 + 1.3 * smoothstep(0.3, 0.7, fbm(way * 2.2 + 3.0, 4) * 0.5 + 0.5)) * (0.6 + 0.7 * max(0.0, n1(way * 12.0)) + 0.35 * max(0.0, n1(way * 40.0)));
+        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 0.5, smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.45 - past / 9.0) * 0.62;
+      }
+    }
+    float flash = exp(-uBlast * 7.0); c += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.95, 0.88), exp(-uBlast * 7.0)) * (3.0 * exp(-uBlast * 22.0) + flash * (60.0 * exp(-s * far * 0.10)) + 9.0 * exp(-uBlast * 2.4) * exp(-s * far * 0.16));
   }
   outColor = vec4(min(c, vec3(300.0)) * uFade, 1.0);
 }

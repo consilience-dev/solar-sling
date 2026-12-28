@@ -2,6 +2,7 @@ import { type Matrix4, Vector3 } from 'three';
 import { derive, makeRng } from '@/core/prng';
 import {
   BEAM_WAY,
+  CHAIN_BLASTS,
   CUT,
   cutPoint,
   cutTime,
@@ -75,14 +76,25 @@ export interface Spray {
 const VACUUM = { mouth: 0.55, spread: 2.5, life: 0.42, long: 0.85 };
 /** The fuel goes up: how fast its fire flies apart, how large it grows, and how soon it is gone. */
 const FIREBALL = {
-  many: 14,
-  speed: [5, 18],
-  size: [28, 46],
-  life: [1.7, 2.5],
-  bright: 1.9,
+  many: 34,
+  /** Slow, because it is large. */
+  speed: [3, 11],
+  size: [32, 56],
+  life: [2.1, 2.9],
+  /** What goes up first burns longer by this much. */
+  longer: 0.8,
+  bright: 2.1,
+  /** It eats its way from the stern to the bow in so many seconds. */
+  takes: 1.5,
 } as const;
+/** The blasts that run through the right side before it: how much fire and how many sparks for each. */
+const LINK = { balls: 4, size: 8.5, life: [1, 1.7], bright: 1.5, sparks: 420 } as const;
+/** Where the last of the blasts goes off. */
+const BOW = CHAIN_BLASTS[CHAIN_BLASTS.length - 1]!.at;
+/** Dust and scraps that ride on the shell of light. */
+const SHELL = { many: 2600, speed: [19, 25], life: [2.6, 4.2], size: 0.03 } as const;
 /** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
-const SECOND = { many: 7, speed: [6, 16], size: [18, 32], life: [1.1, 1.8], bright: 3.2 } as const;
+const SECOND = { many: 8, speed: [6, 20], size: [22, 40], life: [1.1, 1.8], bright: 3.2 } as const;
 const SMOKE = { many: 18, size: [15, 24], life: [3.4, 4.6], bright: 0.12 } as const;
 /** Frozen air over the wound: at how many places along it, and for each how much and how slow. */
 const FROST = {
@@ -511,6 +523,31 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       ...{ speed, life, size, hot },
     });
 
+  // One blast lights the next, all the way through the right side.
+  for (const { at, from, size } of CHAIN_BLASTS) {
+    for (let i = 0; i < LINK.balls; i++) {
+      const way = v(0.7 + rng.normal() * 0.5, 0.5 + rng.normal() * 0.7, rng.normal() * 0.5);
+      ball({
+        ...{ at: at.clone().addScaledVector(way, 0.8), go: way.clone().multiplyScalar(4) },
+        ...{ from: from + i * 0.05, size: LINK.size * size * rng.range(0.7, 1.15) },
+        ...{ life: rng.range(...LINK.life), bright: LINK.bright, piece: -1 },
+      });
+    }
+    for (const way of [v(0.5, 1, 0.1), v(0.6, -0.9, 0)])
+      jet({
+        ...{ at, way, from, life: 1.6, long: 12 * size, mouth: 0.6, spread: 0.32, hot: 1 },
+        dense: 1.7,
+      });
+    spray({
+      ...{ at, way: v(0.5, 0.6, 0), from, during: 0.06, many: LINK.sparks, wide: 1.3 },
+      ...{ speed: [6, 46], life: [0.5, 2.2], size: 0.03, hot: 1 },
+    });
+  }
+  spray({
+    ...{ at: TANK, way: v(0, 1, 0), from: WHEN.blast, during: 0.03, many: SHELL.many, wide: 2 },
+    ...{ speed: SHELL.speed, life: SHELL.life, size: SHELL.size, hot: 1 },
+  });
+
   // The tank splits: a great white plume. Then its fuel and oxygen meet.
   jet({
     at: v(-0.4, 0.9, 9.6),
@@ -583,16 +620,18 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     hot: 0,
   });
   for (let i = 0; i < FIREBALL.many; i++) {
+    // A third of it goes up at once, at the tank.
+    const run = Math.max(0, (1.5 * i) / (FIREBALL.many - 1) - 0.5);
     const way = some(1).normalize();
     ball({
       ...{
-        at: TANK.clone().addScaledVector(way, 2.5),
+        at: TANK.clone().lerp(BOW, run).addScaledVector(way, 2.5),
         go: way.clone().multiplyScalar(rng.range(...FIREBALL.speed)),
       },
       ...{
-        from: WHEN.blast + rng.float() * 0.25,
+        from: WHEN.blast + FIREBALL.takes * run + rng.float() * 0.2,
         size: rng.range(...FIREBALL.size),
-        life: rng.range(...FIREBALL.life),
+        life: rng.range(...FIREBALL.life) + FIREBALL.longer * (1 - run),
       },
       ...{ bright: FIREBALL.bright, style: 'film', piece: -1 },
     });

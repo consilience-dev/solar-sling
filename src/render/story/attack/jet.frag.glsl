@@ -27,7 +27,8 @@ void main() {
     float reach = clamp(age * max(run * 2.4, far * 1.1) / far, 0.0, 1.0);
     float body = pow(smoothstep(1.0, 0.0, r + (torn - 0.5) * (hot > 0.5 ? 1.5 : 0.9)), hot > 0.5 ? 1.0 : 1.8) * smoothstep(1.0, 0.45, k / max(reach, 0.02) + (torn - 0.5) * 0.5);
     float thin = pow(mouth / w, hot > 0.5 ? 0.95 : 0.8);
-    float m = body * thin * strong * dense * (0.35 + 1.3 * torn);
+    // It has thinned out to nothing before the sides and the end of its box.
+    float m = body * thin * strong * dense * (0.35 + 1.3 * torn) * smoothstep(1.0, 0.75, r) * smoothstep(1.0, 0.7, k);
     if (hot > 0.5) {
       // A white-hot core close to the hole, tongues of orange further out.
       float heat = clamp((1.25 - 1.0 * k - 0.75 * r * r) * (0.30 + 1.15 * torn) * sqrt(strong), 0.0, 1.0); m *= smoothstep(0.12, 0.5, heat);

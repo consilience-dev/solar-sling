@@ -29,9 +29,9 @@ const TUNING = {
   hot: 2.4,
   /** Pieces that drift through the last two pictures: when, and where they are then. */
   seen: [
-    { at: SHOT.s60 + 1.9, place: [-62, 13, -30], size: 1.9, kind: 'block' },
-    { at: SHOT.s60 + 2.4, place: [-64, 27, -22], size: 1.5, kind: 'skin' },
-    { at: SHOT.s60 + 1.5, place: [-55, 23, -34], size: 1.3, kind: 'girder' },
+    { at: WHEN.blast + 3.35, place: [-30.9, 9.7, -29.8], size: 0.8, kind: 'block' },
+    { at: WHEN.blast + 3.95, place: [-38.3, 10, -15.8], size: 0.8, kind: 'skin' },
+    { at: WHEN.blast + 5.25, place: [-31.3, 6.1, -29.1], size: 0.7, kind: 'girder' },
     { at: SHOT.s62 + 1.2, place: [-32.6, 6.9, 0.4], size: 1.5, kind: 'block' },
     { at: SHOT.s62 + 2.6, place: [-33, 3, -9], size: 1.2, kind: 'rib' },
     { at: SHOT.s62 + 3, place: [-28.4, 3.4, 9.6], size: 1.6, kind: 'skin' },
@@ -39,6 +39,8 @@ const TUNING = {
     { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
+  /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
+  last: { at: WHEN.blast + 4.55, place: [-40.3, 5.4, -23.8], size: 0.8, color: '#0b0b0c' },
 } as const;
 
 type Rng = ReturnType<typeof makeRng>;
@@ -350,6 +352,14 @@ export function debris(): Debris {
       return make(way.multiplyScalar(speed), pick(TUNING.size), i, blocks);
     }),
   ];
+  const { last } = TUNING;
+  const burnt = plating({ color: last.color, cell: 0.5, wear: 0.3, metal: 0.2, rough: 0.9 });
+  burnt.vertexColors = true;
+  cooling(burnt, heat);
+  const way = v(...last.place)
+    .sub(TANK)
+    .divideScalar(last.at - WHEN.blast);
+  all.push(make(way, last.size, 1, [{ g: shapes[1]!.g, m: burnt }]));
   const turn = new Quaternion();
   return {
     group,

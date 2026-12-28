@@ -11,9 +11,11 @@ export const SHOT = {
   ...{ s6a: 30, s7b: 33.2, s8: 37.6, s9: 40.1, s10: 43.5, s11: 46, s12: 48.4 },
   ...{ s17: 74.6, s20: 83.1, s21: 85.1, s22: 87.1, s27: 98.9, s27b: 101.3 },
   ...{ s35: 135.3, s49: 191, s54: 209.6, s56: 213.6 },
-  ...{ s60: 227.4, s62: 236, s64: 244.1, end: 249.1 },
+  ...{ s60: 227.33, s62: 236, s64: 244.1, end: 249.1 },
 } as const;
 const S = SHOT;
+/** The blast that tears the ship apart: so long the blasts before it take to run through the right side. */
+const LAST = S.s60 + 0.05;
 export const WHEN = {
   /** The claw drops out of warp. */
   warp: S.s2b + 0.05,
@@ -49,14 +51,18 @@ export const WHEN = {
   launch: S.s54 - 0.9,
   last: S.s56 + 0.1,
   /** The ship has held together until now. Fuel sprays out, meets its oxygen, and that breaks the ship. */
-  plume: S.s60 - 0.7,
-  blast: S.s60 - 0.02,
-  /** What the first burst has torn open goes up in turn. */
-  second: S.s60 + 0.42,
-  breakAft: S.s60 - 0.02,
-  breakFore: S.s60 + 0.04,
+  plume: LAST - 0.68,
+  blast: LAST,
+  /** Then one blast lights the next, from the stern to the bow. */
+  chain: LAST + 0.22,
+  /** The largest of them, which tears the ship apart. */
+  second: LAST + 1.45,
+  breakAft: LAST + 0.5,
+  breakFore: LAST + 1.4,
   /** The last lamps. */
   dark: S.s62 + 3,
+  /** The shell of light and dust that the blast throws off passes the camera of shot 60. */
+  passes: S.s60 + 2.6,
   /** Light runs round the claw's ring once more. */
   again: S.s64 + 0.7,
   end: S.end,
@@ -271,6 +277,24 @@ export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
   out.multiply(back.makeTranslation(-d.about.x, -d.about.y, -d.about.z));
   return out.premultiply(shipPose(t, whole));
 }
+
+// ---- The end ----
+
+/** The blasts that run through the right side: when each goes, and where. Each is a little larger than the last. */
+const CHAIN = { many: 8, from: v(3.1, 0.5, 9), to: v(2.2, 0.6, -10.5), takes: 1.35, hurry: 0.8 };
+export const CHAIN_BLASTS = Array.from({ length: CHAIN.many }, (_, i) => {
+  const k = i / (CHAIN.many - 1);
+  const side = i % 2 ? 0.5 : -0.5;
+  return {
+    at: CHAIN.from
+      .clone()
+      .lerp(CHAIN.to, k)
+      .add(v(side, side * 0.7, 0)),
+    // They come faster and faster.
+    from: WHEN.chain + CHAIN.takes * k ** CHAIN.hurry,
+    size: 0.75 + 0.6 * k,
+  };
+});
 
 // ---- The camera ----
 
@@ -490,12 +514,14 @@ export const TAKES: readonly Take[] = [
     ],
   },
   {
-    ...{ shot: '60', from: S.s60, long: 5, shake: 0 },
+    // The claw's ring hangs over the picture and the planet lies under it, so that the light of the blast has a way to go.
+    ...{ shot: '60', from: S.s60, long: 6.1, shake: 0.12 },
     keys: [
-      [0, v(-78, 24, -36), v(-3, 14, 4), 46],
-      [1.8, v(-78, 24, -36), v(-3, 14, 4), 46],
-      [2.5, v(-82, 25.5, -39), v(-1, 16, 2), 48],
-      [5, v(-92, 28, -45), v(-4, 15, 0), 48],
+      [0, v(-41, 5, -29), v(-1, 13.6, 2), 64],
+      [2.55, v(-41.5, 5.3, -29.2), v(-1.4, 13.2, 1.4), 64],
+      [2.8, v(-43.6, 6, -30.6), v(-1, 14.2, 0.8), 65],
+      [3.5, v(-43.4, 6.2, -30.4), v(-1.6, 11.8, 0.6), 62],
+      [6.1, v(-46, 8.5, -31.5), v(-3, 8.6, 0.6), 57],
     ],
   },
   {
@@ -537,7 +563,7 @@ export const jolt = (t: number) => {
     0.4 * after(WHEN.beam, 0.4) +
     after(WHEN.pierce, 0.25) +
     0.8 * after(WHEN.inner, 0.5) +
-    2.6 * after(WHEN.blast + 2, 0.5)
+    2.6 * after(WHEN.passes, 0.45)
   );
 };
 /** How fast a number changes at a key, from the keys on either side of it. At the ends of a soft move it rests. */

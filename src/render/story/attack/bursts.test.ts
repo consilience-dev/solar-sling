@@ -8,6 +8,7 @@ import {
   camera,
   clawPose,
   cutPoint,
+  SHOT,
   shieldAt,
   TAKES,
   takeAt,
@@ -29,9 +30,10 @@ describe('the script of the attack', () => {
     for (let t = 0; t < WHEN.end; t += 0.25) expect(TAKES[takeAt(t)]).toBeDefined();
   });
 
-  it('holds no picture for longer than five seconds, and none runs into the next', () => {
+  it('holds no picture for longer than five seconds but the end of the ship, and none runs into the next', () => {
     for (const [i, k] of TAKES.entries()) {
-      expect(k.long).toBeLessThanOrEqual(5);
+      // The great blast needs its silence after it: six seconds, by the director's list of 28 December.
+      expect(k.long).toBeLessThanOrEqual(k.shot === '60' ? 6.1 : 5);
       expect(k.from + k.long).toBeLessThanOrEqual((TAKES[i + 1]?.from ?? WHEN.end) + 1e-9);
     }
   });
@@ -127,6 +129,15 @@ describe('bursts', () => {
     const shown = bursts().balls.filter((b) => isShown(b, 'mix') && b.style === 'film');
     expect(shown.length).toBeGreaterThan(4);
     for (const b of shown) expect(b.from).toBeGreaterThanOrEqual(WHEN.blast);
+  });
+
+  it('let the last fire eat its way through the ship and burn out before the wreck turns in silence', () => {
+    const last = bursts().balls.filter((b) => b.style === 'film' && b.size > 20);
+    const from = last.map((b) => b.from - WHEN.blast);
+    expect(Math.min(...from)).toBeLessThan(0.3);
+    expect(Math.max(...from)).toBeGreaterThan(1.2);
+    expect(Math.max(...last.map((b) => b.from + b.life))).toBeLessThan(SHOT.s60 + 5);
+    expect(WHEN.passes).toBeGreaterThan(WHEN.second);
   });
 
   it('keep the great balls of fire for the movie look', () => {

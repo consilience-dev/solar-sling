@@ -22,7 +22,7 @@ void main() {
   if (vLook.z < 0.2) {
     vec2 c = vAt * 2.0 - 1.0; float k = vLook.x; vec3 q = vec3(c * 0.42 / (0.7 + 0.5 * k), vLook.y + k * 0.12);
     float many = texture(tNoise, q).r * 0.6 + texture(tNoise, q * 2.7 + 0.3).r * 0.28 + texture(tNoise, q * 6.1 + 0.7).r * 0.12;
-    cover = smoothstep(0.0, 0.30, many + 0.30 - 0.95 * dot(c, c) - 0.45 * smoothstep(0.4, 1.0, k)) * smoothstep(0.0, 0.06, k);
+    cover = smoothstep(0.0, 0.30, many + 0.30 - 0.95 * dot(c, c) - 0.45 * smoothstep(0.4, 1.0, k)) * smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.7, length(c));
     light = (vec3(0.42, 0.14, 0.045) * pow(1.0 - k, 3.0) * many * many + vec3(0.030, 0.029, 0.033) * many) * cover; soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0);
   }
   outColor = vec4(light, cover) * soft;

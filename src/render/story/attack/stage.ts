@@ -79,6 +79,7 @@ import {
   awake,
   beamEnd,
   beamOn,
+  CHAIN_BLASTS,
   charge,
   clawPose,
   camera as film,
@@ -119,7 +120,7 @@ const TUNING = {
   bloomGain: 0.9,
   /** Share of the picture's size that gas and fire are drawn at. */
   soft: 0.5,
-  mostBalls: 48,
+  mostBalls: 90,
   /** The last of them is his. The others leave this long after one another. */
   boats: 7,
   apart: 0.42,
@@ -140,7 +141,18 @@ const TUNING = {
   /** The flash of its arrival is where the claw stands this long after. */
   warpSettles: 1,
   heart: { radius: 16, around: 160, down: 96 },
+  cool: { color: new Color(0.45, 0.65, 1.2), from: new Vector3(0.2, -1, -0.3).normalize() },
+  /** The last blast lights the claw: how strongly, how soon it is there, and how fast it fades. */
+  lights: { color: new Color(11, 6, 2.7), there: 0.3, fade: 1.3 },
+  /** How bright the blast's light is on the planet, and how fast it fades. */
+  onPlanet: { bright: 1.5, fade: 1.1 },
 };
+
+/** How fast the shell of light runs out, so that it is at the camera when the script says. */
+const SHELL_SPEED = (() => {
+  const look = film(WHEN.passes, { at: new Vector3(), to: new Vector3(), fov: 0 }, '60');
+  return look.at.distanceTo(TANK) / (WHEN.passes - WHEN.blast);
+})();
 
 const tex = (value: Texture | null = null) => ({ value });
 /** Soft noise that repeats, in a small box: two scales of it. */
@@ -198,8 +210,10 @@ const HIS = {
     [8.6, new Vector3(-15, 29, -17)],
     [13.75, new Vector3(-18, 33, -20)],
   ] as const,
-  /** How long the blast takes to reach it, how hard it throws it, and how soon that wears off. */
-  after: 1.9,
+  /** In the picture of the blast it flies between us and the fire: from where to where until the front reaches it. */
+  before: [new Vector3(-32.4, 6.3, -25), new Vector3(-31.6, 6.7, -24.6)],
+  /** Which way the blast throws it, how hard, and how soon that wears off. */
+  away: new Vector3(-0.75, 0.25, -0.75),
   thrown: 7,
   ease: 2.4,
   /** Turns it is thrown into, in radians a second. */
@@ -207,8 +221,8 @@ const HIS = {
   /** Where its lamp burns in the last picture. */
   end: new Vector3(5.6, 6.6, -89.7),
 } as const;
-const lastSeen = HIS.way[HIS.way.length - 1]![1];
-const thrownWay = lastSeen.clone().sub(TANK).normalize();
+/** When the front of the blast reaches it. */
+const HIT = WHEN.blast + HIS.before[1].distanceTo(TANK) / SHELL_SPEED;
 const hisTurn = new CatmullRomCurve3(
   HIS.way.map((k) => k[1]),
   false,
@@ -217,6 +231,13 @@ const hisTurn = new CatmullRomCurve3(
 /** Where his ship is at a time after it leaves. */
 export function hisPlace(t: number, out: Vector3): Vector3 {
   if (t > SHOT.s62 + 1) return out.copy(HIS.end);
+  if (t >= SHOT.s60 && t < SHOT.s62) {
+    // Dark and small before the fire, until the front has crossed the way to it.
+    const [from, to] = HIS.before;
+    const hit = Math.max(0, t - HIT);
+    out.copy(from).lerp(to, (t - SHOT.s60) / (HIT - SHOT.s60));
+    return out.addScaledVector(HIS.away, HIS.thrown * HIS.ease * (1 - Math.exp(-hit / HIS.ease)));
+  }
   const s = t - WHEN.last;
   const n = HIS.way.length;
   const i = Math.min(
@@ -227,9 +248,7 @@ export function hisPlace(t: number, out: Vector3): Vector3 {
     ),
   );
   const [a, b] = [HIS.way[i]![0], HIS.way[i + 1]![0]];
-  hisTurn.getPoint((i + Math.min(1, Math.max(0, (s - a) / (b - a)))) / (n - 1), out);
-  const hit = Math.max(0, t - WHEN.blast - HIS.after);
-  return out.addScaledVector(thrownWay, HIS.thrown * HIS.ease * (1 - Math.exp(-hit / HIS.ease)));
+  return hisTurn.getPoint((i + Math.min(1, Math.max(0, (s - a) / (b - a)))) / (n - 1), out);
 }
 const boatEnd = new Vector3();
 /** Where the boats stand in the hall, how long the run out of it takes, and how the next ones roll up from the back. */
@@ -247,7 +266,7 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
     hisPlace(t + 0.05, boatWay);
     if (boatWay.distanceTo(o.position) < 1e-4 || t < WHEN.last) boatWay.x = o.position.x - 1;
     o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
-    const hit = Math.max(0, t - WHEN.blast - HIS.after);
+    const hit = Math.max(0, t - HIT);
     const turned = HIS.spin * HIS.ease * (1 - Math.exp(-hit / HIS.ease));
     o.rotateX(-turned);
     o.rotateZ(
@@ -339,6 +358,8 @@ export class AttackStage {
   private readonly debris: Debris = debris();
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
   private readonly fill = new DirectionalLight(new Color(1.1, 0.34, 0.09), 1);
+  /** The planet's cool light on the claw. For a moment the blast's own light takes its place. */
+  private readonly cool = new DirectionalLight(TUNING.cool.color, 1);
   private readonly heart = new PointLight(new Color(1, 0.16, 0.05), 0, 0, 1.4);
   private readonly fire = new PointLight(new Color(1, 0.5, 0.2), 0, 0, 1.6);
   private readonly clawTime = { value: 0 };
@@ -420,8 +441,7 @@ export class AttackStage {
       claw: sun(new Color(6.6, 6.0, 5.4), TUNING.reach.claw, TUNING.shadow.claw),
     };
     this.fill.position.set(-1, 0.2, 0.55);
-    const cool = new DirectionalLight(new Color(0.45, 0.65, 1.2), 1);
-    cool.position.set(0.2, -1, -0.3);
+    const { cool } = this;
     near.add(this.suns.ship, this.suns.ship.target, this.fill, this.fire);
     near.add(new HemisphereLight(new Color(0.05, 0.07, 0.15), new Color(0.14, 0.2, 0.34), 1));
     far.add(this.suns.claw, this.suns.claw.target, cool, this.heart);
@@ -500,6 +520,7 @@ export class AttackStage {
       ...{ uShield: { value: 0 }, uLoad: { value: 0 }, uGone: { value: 0 }, uBlast: { value: 0 } },
       ...{ uShieldHit: { value: SHIELD_HIT }, uBlastAt: { value: TANK }, uGas: { value: 1 } },
       ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
+      uShell: { value: SHELL_SPEED },
       ...{ uWarpAt: { value: new Vector3() }, uWarpWay: { value: WARP_WAY } },
       ...{
         uGlow: { value: lights() },
@@ -625,11 +646,14 @@ export class AttackStage {
       new BoxGeometry(2, 2, 2),
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, side: BackSide, depthTest: false, depthWrite: false },
-        uniforms: { tSky: { value: seen.texture }, uNight: this.night },
+        uniforms: {
+          ...{ tSky: { value: seen.texture }, uNight: this.night },
+          ...{ uFrom: { value: TANK }, uNow: this.blastNow },
+        },
         vertexShader:
           'out vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); }',
-        fragmentShader: `uniform samplerCube tSky; uniform vec4 uNight; in vec3 vWay; out vec4 outColor;\n${noise}\n${night}
-          void main() { vec3 d = normalize(vWay), c = texture(tSky, d).rgb; outColor = vec4(uNight.w > 0.0 ? nightSide(d, c) : c, 1.0); }`,
+        fragmentShader: `uniform samplerCube tSky; uniform vec4 uNight; uniform vec3 uFrom; uniform vec2 uNow; in vec3 vWay; out vec4 outColor;\n${noise}\n${night}
+          void main() { vec3 d = normalize(vWay), c = texture(tSky, d).rgb; outColor = vec4(uNight.w > 0.0 ? nightSide(d, c) : uNow.y > 0.002 ? blastOnPlanet(d, c, uFrom, uNow) : c, 1.0); }`,
       }),
     );
     dome.frustumCulled = false;
@@ -682,6 +706,8 @@ export class AttackStage {
   private readonly tall = { value: 1080 };
   /** Where the planet's night side is for this shot, and how large, in radians. Size 0: the sky as it is. */
   private readonly night = { value: new Vector4() };
+  /** Seconds since the last blast, and how bright its light is on the planet. */
+  private readonly blastNow = { value: new Vector2(9, 0) };
   /** What polished things mirror. */
   mirror: Texture | null = null;
 
@@ -836,24 +862,35 @@ export class AttackStage {
     // His lamp, which still burns when all else is dark.
     if (this.mode.view === 'film' && t > WHEN.blast + 2) {
       const p = hisPlace(t, this.place);
-      glow[4]!.set(p.x, p.y, p.z, 0.7);
+      glow[4]!.set(p.x, p.y, p.z, t < SHOT.s62 ? 0.1 : 0.7);
       tint[4]!.set(1.5, 1.8, 2.2).multiplyScalar(0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5)));
     }
     u.uBlast.value = Math.max(0, blast);
     u.uGas.value = this.mode.style === 'real' ? 1 : 0.1;
+    this.blastFar(blast);
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
     if (blast > 0) {
-      fire.position.copy(TANK).add(this.place.set(0, 1.5, 0));
+      // It is where the latest of the blasts went off, and what burns behind it still lights the rest.
+      const gone = CHAIN_BLASTS.filter((b) => b.from <= t);
+      const last = gone[gone.length - 1];
+      const age = last ? t - last.from : blast;
+      fire.position.copy(last ? last.at : TANK).add(this.place.set(-1, 1.8, 0));
       fire.color.setRGB(1, 0.62, 0.34);
       fire.intensity =
         3800 * Math.exp(-blast * 2.2) +
+        (last ? 900 * last.size * Math.exp(-age * 2.6) : 0) +
         260 * Math.exp(-blast * 0.5) +
-        (second > 0 ? 3000 * Math.exp(-second * 4) : 0);
+        (second > 0 ? 2600 * Math.exp(-second * 3) : 0);
       glow[2]!.set(TANK.x, TANK.y, TANK.z, 5);
       tint[2]!.set(2.4, 0.9, 0.3).multiplyScalar(Math.exp(-blast * 0.9));
-      if (second > 0) {
-        glow[1]!.set(TANK.x, TANK.y + 1, TANK.z - 5, 5 + 26 * (1 - Math.exp(-second * 9)));
-        tint[1]!.set(9, 6.6, 4.4).multiplyScalar(Math.exp(-second * 6));
+      if (last) {
+        glow[1]!.set(
+          last.at.x,
+          last.at.y + 0.6,
+          last.at.z,
+          last.size * (3 + 7 * (1 - Math.exp(-age * 12))),
+        );
+        tint[1]!.set(8, 5.6, 3.4).multiplyScalar(Math.exp(-age * 5));
       }
     } else if (on > 0) {
       const isShield = t < WHEN.pierce;
@@ -875,6 +912,22 @@ export class AttackStage {
       .multiplyScalar(blast > 0 ? 2.5 * Math.exp(-blast * 2.5) : 0.25 * on);
     u.uFade.value = this.mode.view === 'film' ? 1 - smooth(WHEN.end - 0.9, WHEN.end - 0.1, t) : 1;
   }
+
+  /** The light of the last blast on what is far off: the planet and the claw. */
+  private blastFar(age: number): void {
+    const { cool, claw } = this;
+    const { lights, onPlanet } = TUNING;
+    // It stays bright as long as the fire grows.
+    const after = Math.max(0, age - (WHEN.second - WHEN.blast));
+    const bright = age > 0 ? onPlanet.bright * Math.exp(-after * onPlanet.fade) : 0;
+    this.blastNow.value.set(age, bright);
+    const k = age > 0 ? smooth(0, lights.there, age) * Math.exp(-after * lights.fade) : 0;
+    cool.color.copy(TUNING.cool.color).multiplyScalar(1 - Math.min(1, k * 2));
+    cool.color.add(this.warm.copy(lights.color).multiplyScalar(k));
+    cool.position.copy(TUNING.cool.from);
+    if (k > 0.02) cool.position.copy(TANK).sub(claw.position).normalize();
+  }
+  private readonly warm = new Color();
 
   /** Draws the claw longer than it is, along the way it comes. */
   private stretch(long: number): void {
