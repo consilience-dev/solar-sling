@@ -1,10 +1,20 @@
-import { CatmullRomCurve3, Group, Mesh, Quaternion, TubeGeometry, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  CatmullRomCurve3,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  type MeshStandardMaterial,
+  Quaternion,
+  TubeGeometry,
+  Vector3,
+} from 'three';
 import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { SHOT, TANK, WHEN } from './script';
 
-/** What a ship leaves behind that is not plates: bent girders, ribs with rags of skin on them, and cables. */
+/** What a ship leaves behind that is not plates: whole rooms, bent girders, ribs with rags of skin on them, cables. */
 const TUNING = {
   kinds: { skins: 6, girders: 7, ribs: 6, cables: 5 },
   /** Pieces that fly off anywhere, and how fast. */
@@ -12,17 +22,22 @@ const TUNING = {
   speed: [0.7, 5.5],
   spin: [0.05, 0.5],
   size: [0.7, 1.7],
+  /** Blocks of rooms broken out of the decks: how many kinds, how many fly, how fast. */
+  blocks: { kinds: 5, many: 12, speed: [0.9, 4.2] },
+  /** Torn ends glow and cool in about so many seconds: from white hot to dark red. */
+  cools: 4.2,
+  hot: 2.4,
   /** Pieces that drift through the last two pictures: when, and where they are then. */
   seen: [
-    { at: SHOT.s60 + 1.9, place: [-62, 13, -30], size: 1.9 },
-    { at: SHOT.s60 + 2.4, place: [-64, 27, -22], size: 1.5 },
-    { at: SHOT.s60 + 1.5, place: [-55, 23, -34], size: 1.3 },
-    { at: SHOT.s62 + 1.2, place: [-24, 6, -12], size: 1.5 },
-    { at: SHOT.s62 + 2.6, place: [-33, 3, -9], size: 1.2 },
-    { at: SHOT.s62 + 3, place: [-17, 14, 2], size: 1.6 },
-    { at: SHOT.s64 + 2, place: [-30, 12, -72], size: 1.3 },
-    { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7 },
-    { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1 },
+    { at: SHOT.s60 + 1.9, place: [-62, 13, -30], size: 1.9, kind: 'block' },
+    { at: SHOT.s60 + 2.4, place: [-64, 27, -22], size: 1.5, kind: 'skin' },
+    { at: SHOT.s60 + 1.5, place: [-55, 23, -34], size: 1.3, kind: 'girder' },
+    { at: SHOT.s62 + 1.2, place: [-24, 6, -12], size: 1.5, kind: 'block' },
+    { at: SHOT.s62 + 2.6, place: [-33, 3, -9], size: 1.2, kind: 'rib' },
+    { at: SHOT.s62 + 3, place: [-17, 14, 2], size: 1.6, kind: 'skin' },
+    { at: SHOT.s64 + 2, place: [-30, 12, -72], size: 1.3, kind: 'block' },
+    { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
+    { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
 } as const;
 
@@ -131,6 +146,133 @@ function skin(rng: Rng): Faces {
       if (rng.float() < 0.7) strut(at(i, k, -0.16), at(i + 1, k, -0.16), 0.06, f, 0.5);
   return f;
 }
+/** Some rooms of the decks, broken out as one: floors, walls, pipes, what stood in them, and hull on one side. */
+function block(rng: Rng): Faces {
+  const f = new Faces(false);
+  const [floors, bays] = [rng.int(2, 4), rng.int(3, 6)];
+  const [tall, long, half] = [0.62, 0.78, rng.range(0.75, 1.15)];
+  const at = (x: number, d: number, k: number) =>
+    v(x, (d - floors / 2) * tall, (k - bays / 2) * long);
+  // What is far from the middle is more likely gone.
+  const holds = (d: number, k: number) =>
+    Math.hypot((d + 0.5) / floors - 0.5, (k + 0.5) / bays - 0.5) < rng.range(0.42, 0.85);
+  const [up, along, out] = [v(0, 1, 0), v(0, 0, 1), v(-1, 0, 0)];
+  const box = (mid: Vector3, w: number, h: number, l: number, tone: number) => {
+    const [a, b] = [mid.x - w / 2, mid.x + w / 2];
+    const [c, d] = [mid.z - l / 2, mid.z + l / 2];
+    const y = mid.y;
+    f.slab([v(a, y, c), v(b, y, c), v(b, y, d), v(a, y, d)], up, h, Math.min(w, h, l) * 0.1, tone);
+  };
+  for (let d = 0; d <= floors; d++)
+    for (let k = 0; k < bays; k++) {
+      if (!holds(Math.min(d, floors - 1), k)) continue;
+      // The floor ends in a torn edge on the open side, with its beams sticking out.
+      const [e0, e1] = [half * rng.range(0.35, 1), half * rng.range(0.35, 1)];
+      f.slab(
+        [at(-half, d, k), at(e0, d, k), at(e1, d, k + 0.98), at(-half, d, k + 0.98)],
+        up,
+        0.045,
+        0.008,
+        rng.range(0.4, 0.85),
+      );
+      for (const s of [0.15, 0.5, 0.85]) {
+        const a = at(-half, d, k + s).setY((d - floors / 2) * tall - 0.035);
+        const bent = v(rng.normal() * 0.03, rng.normal() * 0.12, rng.normal() * 0.08);
+        const end = a.clone().setX(Math.max(e0, e1) + rng.float() * 0.45);
+        strut(a, end.add(bent), 0.045, f, rng.range(0.4, 0.8));
+      }
+      if (d === floors) continue;
+      const wall = half * rng.range(0.1, 0.95);
+      if (rng.float() < 0.8)
+        f.slab(
+          [
+            at(-half, d, k),
+            at(wall, d, k),
+            at(wall * rng.range(0.5, 1), d + 0.96, k),
+            at(-half, d + 0.96, k),
+          ],
+          along,
+          0.03,
+          0.006,
+          rng.range(0.5, 1),
+        );
+      // Its share of the hull: two layers of plate on ribs.
+      if (rng.float() < 0.85) {
+        const lift = rng.float() < 0.25 ? rng.range(0.05, 0.3) : 0;
+        const [x, tone] = [-half - 0.05, rng.range(0.75, 1.15)];
+        const q = [
+          at(x, d, k + 0.02),
+          at(x, d, k + 0.98),
+          at(x - lift, d + 0.98, k + 0.98),
+          at(x - lift, d + 0.98, k + 0.02),
+        ];
+        f.slab(q, out, 0.07, 0.014, tone);
+        const [m0, m1] = [rng.range(0.1, 0.4), rng.range(0.6, 0.9)];
+        const y = d + rng.range(0.15, 0.4);
+        f.slab(
+          [
+            at(x - 0.07, y, k + m0),
+            at(x - 0.07, y, k + m1),
+            at(x - 0.07 - lift, y + 0.4, k + m1),
+            at(x - 0.07 - lift, y + 0.4, k + m0),
+          ],
+          out,
+          0.04,
+          0.01,
+          tone * rng.range(0.6, 1.2),
+        );
+      }
+      strut(at(-half, d, k), at(-half, d + 1, k), 0.07, f, 0.6);
+      // Pipes under the ceiling, and lockers, tables and bunks that hold on to the floor.
+      for (let i = 0; i < 3; i++) {
+        const x = -half + 0.12 + i * 0.09;
+        const sag = v(0, -rng.float() * 0.12, 0);
+        strut(at(x, d + 0.86, k), at(x, d + 0.86, k + 1).add(sag), 0.026, f, rng.range(0.4, 1.1));
+      }
+      for (let i = rng.int(1, 4); i > 0; i--) {
+        const [w, h, l] = [rng.range(0.1, 0.3), rng.range(0.08, 0.34), rng.range(0.1, 0.36)];
+        const mid = at(rng.range(-half + 0.2, half * 0.35), d, k + rng.range(0.25, 0.75));
+        box(mid.setY(mid.y + 0.045), w, h, l, rng.range(0.45, 1.2));
+      }
+    }
+  return f;
+}
+/** Marks how near its torn ends each place of a piece is, 0 in its middle and 1 at its farthest. */
+function ends(g: BufferGeometry): BufferGeometry {
+  g.computeBoundingSphere();
+  const { center, radius } = g.boundingSphere!;
+  const at = g.getAttribute('position');
+  const p = new Vector3();
+  const far = new Float32Array(at.count);
+  for (let i = 0; i < at.count; i++)
+    far[i] = p.fromBufferAttribute(at, i).distanceTo(center) / radius;
+  g.setAttribute('aFar', new Float32BufferAttribute(far, 1));
+  return g;
+}
+/** Metal that was torn a moment ago: its ends glow, unevenly, and cool from white over orange to a dark red. */
+function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
+  const was = m.onBeforeCompile;
+  const key = m.customProgramCacheKey();
+  m.customProgramCacheKey = () => `${key} cooling`;
+  m.onBeforeCompile = (s, r) => {
+    was.call(m, s, r);
+    s.uniforms.uHeat = heat;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aFar; varying float vFar;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFar = aFar;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFar; uniform float uHeat;')
+      .replace(
+        '#include <opaque_fragment>',
+        `if (uHeat > 0.003) {
+          float rough = pf(vShip * 4.2) * 0.7 + pf(vShip * 11.0) * 0.3;
+          float hot = clamp((smoothstep(0.5, 1.0, vFar) * 0.6 + rough * 1.1 - 0.84) * 2.2, 0.0, 1.0) * uHeat;
+          outgoingLight += (mix(vec3(0.55, 0.02, 0.0), vec3(2.2, 0.5, 0.06), smoothstep(0.02, 0.3, hot)) + vec3(1.6, 1.3, 0.8) * smoothstep(0.45, 1.0, hot)) * smoothstep(0.004, 0.09, hot) * ${TUNING.hot.toFixed(1)} * hot;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+}
 /** A cable that whips out and curls. */
 function cable(rng: Rng): TubeGeometry {
   const p = v(0, 0, 0);
@@ -151,18 +293,30 @@ export function debris(): Debris {
   const steel = plating({ color: '#5b5d62', cell: 0.5, wear: 1, metal: 0.6, rough: 0.6 });
   steel.vertexColors = true;
   const rubber = plating({ color: '#17181b', cell: 0.6, wear: 0.4, metal: 0.1, rough: 0.7 });
+  const heat = { value: 0 };
+  cooling(steel, heat);
   const { skins, girders, ribs, cables } = TUNING.kinds;
   const shapes = [
-    ...Array.from({ length: skins }, () => ({ g: skin(rng).done(), m: steel })),
-    ...Array.from({ length: girders }, () => ({ g: girder(rng).done(), m: steel })),
-    ...Array.from({ length: ribs }, () => ({ g: rib(rng).done(), m: steel })),
+    ...Array.from({ length: skins }, () => ({ g: ends(skin(rng).done()), m: steel })),
+    ...Array.from({ length: girders }, () => ({ g: ends(girder(rng).done()), m: steel })),
+    ...Array.from({ length: ribs }, () => ({ g: ends(rib(rng).done()), m: steel })),
     ...Array.from({ length: cables }, () => ({ g: cable(rng).toNonIndexed(), m: rubber })),
   ];
+  // Rooms are drawn by their own lot, so that all the rest stays where it was.
+  const lot = makeRng(derive(0, 'attack-rooms'));
+  const blocks = Array.from({ length: TUNING.blocks.kinds }, () => ({
+    ...{ g: ends(block(lot).done()), m: steel },
+  }));
+  const kindOf = {
+    ...{ block: blocks, skin: shapes.slice(0, skins) },
+    ...{ girder: shapes.slice(skins, skins + girders) },
+    rib: shapes.slice(skins + girders, skins + girders + ribs),
+  };
   const group = new Group();
   const pick = (range: readonly [number, number]) =>
     range[0] + (range[1] - range[0]) * rng.float() ** 1.6;
-  const make = (go: Vector3, size: number, i: number) => {
-    const { g, m } = shapes[i % shapes.length]!;
+  const make = (go: Vector3, size: number, i: number, from: typeof shapes = shapes) => {
+    const { g, m } = from[i % from.length]!;
     const mesh = new Mesh(g, m);
     mesh.scale.setScalar(size);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -176,16 +330,22 @@ export function debris(): Debris {
       const way = v(rng.normal(), rng.normal(), rng.normal() * 1.3 - 0.3).normalize();
       return make(way.multiplyScalar(pick(TUNING.speed)), pick(TUNING.size), i);
     }),
-    ...TUNING.seen.map(({ at, place, size }, i) =>
+    ...TUNING.seen.map(({ at, place, size, kind }, i) =>
       make(
         v(...(place as readonly [number, number, number]))
           .sub(TANK)
           .divideScalar(at - WHEN.blast),
         size,
-        // The first are pieces of hull, the rest what comes.
-        i < 3 ? i : i * 5 + 1,
+        i,
+        kindOf[kind],
       ),
     ),
+    ...Array.from({ length: TUNING.blocks.many }, (_, i) => {
+      const way = v(lot.normal(), lot.normal(), lot.normal() * 1.3 - 0.3).normalize();
+      const [slow, fast] = TUNING.blocks.speed;
+      const speed = slow + (fast - slow) * lot.float() ** 1.6;
+      return make(way.multiplyScalar(speed), pick(TUNING.size), i, blocks);
+    }),
   ];
   const turn = new Quaternion();
   return {
@@ -194,6 +354,7 @@ export function debris(): Debris {
       const age = t - WHEN.blast;
       group.visible = age > 0;
       if (age <= 0) return;
+      heat.value = Math.exp(-age / TUNING.cools);
       for (const { mesh, go, axis, start, spin } of all) {
         mesh.position.copy(TANK).addScaledVector(go, age);
         mesh.quaternion.copy(start).premultiply(turn.setFromAxisAngle(axis, spin * age));

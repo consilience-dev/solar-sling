@@ -69,7 +69,7 @@ const VERTEX = `
     if (!frame && u > -0.03 && u < 1.03 && abs(off) < 1.05) {
       when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.03 + 0.5 * r.x * r.x;
       vec3 out0 = normalize(vec3(c.x - (c.x < -2.45 ? -4.4 : c.x > 2.6 ? 3.9 : 0.0), c.y + 0.1, 0.0) + 0.001);
-      if (lot > 0.91) { go = out0 * (0.5 + 2.2 * r.y * r.y) + s * 0.4; spin = 1.1; }
+      if (lot > 0.86) { go = out0 * (0.5 + 2.2 * r.y * r.y) + s * 0.4; spin = 1.1; }
       else {
         bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y); bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
       }
@@ -88,7 +88,7 @@ const VERTEX = `
       when = t0;
     }
     float age = max(0.0, uT - when); bLoose = step(1e-4, age);
-    vec3 axis = bLoose > 0.5 || bent <= 0.0 ? normalize(s + 0.01) : normalize(cross(bend, ${vec(CUT_RUN)}) + s * 0.004 + 1e-5); float a = age * spin * (0.4 + 2.2 * r.z) + (1.0 - bLoose) * bent * 0.55; float ca = cos(a), sa = sin(a), oc = 1.0 - ca;
+    vec3 axis = bLoose > 0.5 || bent <= 0.0 ? normalize(s + 0.01) : normalize(cross(bend, ${vec(CUT_RUN)}) + s * 0.004 + 1e-5); float a = age * spin * (0.4 + 2.2 * r.z) + (1.0 - bLoose) * bent * 0.75; float ca = cos(a), sa = sin(a), oc = 1.0 - ca;
     bTurn = mat3(oc * axis.x * axis.x + ca, oc * axis.x * axis.y + axis.z * sa, oc * axis.z * axis.x - axis.y * sa,
       oc * axis.x * axis.y - axis.z * sa, oc * axis.y * axis.y + ca, oc * axis.y * axis.z + axis.x * sa,
       oc * axis.z * axis.x + axis.y * sa, oc * axis.y * axis.z - axis.x * sa, oc * axis.z * axis.z + ca);
@@ -327,6 +327,7 @@ function firstPass(uniforms: Wound): ShaderMaterial {
 const ROOMS = [{ x: 0, y: 0, w: 0.98, h: 0.8, from: -8.6, to: 6.2 }];
 function guts(): Group {
   const rng = makeRng(derive(0, 'attack-guts'));
+  const fit = makeRng(derive(0, 'attack-rooms-inside'));
   const f = new Faces(false);
   const up = new Vector3(0, 1, 0);
   const hulls = [
@@ -379,6 +380,39 @@ function guts(): Group {
         ];
         f.slab(flat(x - half, x + half), up, 0.03, 0.006, rng.range(0.5, 1));
         if (d === floors - 1) continue;
+        // What is in the rooms: lockers and bunks, pipes under the ceiling, and beams that hang loose at the cut.
+        const box = (px: number, w: number, high: number, at: number, l: number) =>
+          f.slab(
+            [
+              new Vector3(px - w / 2, py + 0.03, at),
+              new Vector3(px + w / 2, py + 0.03, at),
+              new Vector3(px + w / 2, py + 0.03, at + l),
+              new Vector3(px - w / 2, py + 0.03, at + l),
+            ],
+            ...([up, high, 0.008, fit.range(0.35, 1.25)] as const),
+          );
+        for (let i = fit.int(3, 7); i > 0; i--)
+          box(
+            x + fit.range(-half, half) * 0.9,
+            fit.range(0.05, 0.2),
+            fit.range(0.05, 0.25),
+            z + fit.range(0.05, long * 0.6),
+            fit.range(0.06, 0.24),
+          );
+        for (let i = 0; i < 4; i++) {
+          const px = x + half * (-0.8 + i * 0.53) + fit.normal() * 0.04;
+          const [a, b] = [z, z + long].map((q) => new Vector3(px, py + tall * 0.9, q));
+          strut(a!, b!, fit.range(0.014, 0.03), f, fit.range(0.4, 1.1));
+        }
+        if (fit.float() < 0.7) {
+          const a = new Vector3(x + fit.range(-0.4, 0.4), py + tall, z + fit.range(0, long));
+          const hang = new Vector3(
+            fit.normal() * 0.16,
+            -tall * fit.range(0.3, 1),
+            fit.normal() * 0.2,
+          );
+          strut(a, a.clone().add(hang), fit.range(0.012, 0.03), f, fit.range(0.4, 0.9));
+        }
         const wall = (x0: number, x1: number, z0: number, z1: number) =>
           f.slab(
             [

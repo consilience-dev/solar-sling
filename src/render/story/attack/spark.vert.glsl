@@ -14,7 +14,7 @@ void main() {
   if (away < -a.z - 0.05) return;
   // Never thinner than a pixel: it gets dimmer instead.
   float ratio = projectionMatrix[1][1] / projectionMatrix[0][0]; float wide = iLife.z * projectionMatrix[1][1] / -a.z, least = 1.3 * uPixel;
-  float dim = min(1.0, wide / least); wide = max(wide, least); wide = min(wide, 0.03);
+  float dim = min(1.0, wide / least); wide = max(wide, least); wide = min(wide, 0.012);
   vec2 way = (pa - pb) * vec2(ratio, 1.0); float l = length(way); vec2 u = l > 1e-5 ? way / l : vec2(1.0, 0.0), n = vec2(-u.y, u.x);
   vec2 p = mix(pb, pa, position.x * 0.5 + 0.5) * vec2(ratio, 1.0) + u * position.x * wide + n * position.y * wide;
   gl_Position = vec4(p / vec2(ratio, 1.0), 0.0, 1.0); vAt = position.xy;

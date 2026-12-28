@@ -84,6 +84,20 @@ const FIREBALL = {
 /** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
 const SECOND = { many: 7, speed: [6, 16], size: [18, 32], life: [1.1, 1.8], bright: 3.2 } as const;
 const SMOKE = { many: 18, size: [15, 24], life: [3.4, 4.6], bright: 0.12 } as const;
+/** Frozen air over the wound: at how many places along it, and for each how much and how slow. */
+const FROST = {
+  along: 16,
+  each: 220,
+  during: 9,
+  speed: [0.25, 1.9],
+  life: [5, 13],
+  size: 0.011,
+} as const;
+/** What hangs about the wreck afterwards. */
+const WRECK = {
+  ice: { many: 6000, speed: [0.8, 9], life: [14, 26], size: 0.028 },
+  scrap: { many: 1600, speed: [0.8, 8], life: [6, 17], size: 0.022 },
+} as const;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** When we look at the burning ship from outside: from, to, and how many flames break out in that time. */
 const FLAMES = [
@@ -474,6 +488,28 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       style: 'film',
     });
   }
+
+  // The air of the rooms freezes as it comes out. It hangs over the wound in slow clouds that glitter in the sun.
+  for (let i = 0; i < FROST.along; i++) {
+    const u = (i + 0.5) / FROST.along;
+    for (const [at, way] of [
+      [cutPoint(u), v(-0.15, 1, 0)],
+      [exitPoint(u), v(-0.1, -1, 0)],
+    ] as const)
+      spray({
+        ...{ at, way, from: cutTime(u) + 0.3, during: FROST.during, many: FROST.each, wide: 1.1 },
+        ...{ speed: FROST.speed, life: FROST.life, size: FROST.size, hot: 0 },
+      });
+  }
+  // After the blast the same, and scrap no larger than a hand that still glows as it drifts off.
+  for (const [hot, { many, speed, life, size }] of [
+    [0, WRECK.ice],
+    [1, WRECK.scrap],
+  ] as const)
+    spray({
+      ...{ at: TANK.clone(), way: v(0, 1, 0), from: WHEN.blast + 0.1, during: 0.5, many, wide: 2 },
+      ...{ speed, life, size, hot },
+    });
 
   // The tank splits: a great white plume. Then its fuel and oxygen meet.
   jet({
