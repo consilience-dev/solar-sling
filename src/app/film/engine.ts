@@ -26,13 +26,22 @@ export interface Cue {
   level: number;
 }
 
+/** A line that the engine's own person says during a shot, once it is recorded. */
+export interface SpokenLine {
+  id: string;
+  /** The second of the shot at which its sound file begins. It can lie before the shot. */
+  at: number;
+  /** Its mouth track. */
+  track: unknown;
+}
+
 export interface Engine {
   /** The shots it can draw. */
   readonly shots: readonly string[];
   /** Gets everything for these shots onto the graphics chip, behind the start screen. */
   warm(ids: readonly string[]): Promise<void>;
   /** A shot begins. Quick: this happens between two pictures. */
-  enter(id: string, info: { dur: number }): void;
+  enter(id: string, info: { dur: number; voice?: SpokenLine[] }): void;
   /** Draws a shot `t` seconds after it began, `dt` seconds after the last picture. */
   draw(id: string, t: number, dt: number, cue: Cue): void;
   /** Its next shot begins in `left` seconds: called for each picture of the last half second before, to spread the work. */

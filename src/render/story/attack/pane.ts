@@ -33,6 +33,8 @@ const TUNING = {
     { wide: 0.12, out: -0.02, color: '#8b9098', metal: 0.75, rough: 0.34 },
     { wide: 0.2, out: 0.035, color: '#5d626b', metal: 0.6, rough: 0.5 },
   ],
+  /** All of it is built at twice its size or so, then made this much smaller: the pane is 93 by 72 cm. */
+  small: 0.58,
   bolts: 26,
   bolt: 0.017,
   /** The plates of the hull round it: how large, how far apart. */
@@ -73,13 +75,13 @@ export interface PaneView {
 export const PANES: Record<'1b' | '1d', { long: number; a: PaneView; b: PaneView }> = {
   '1b': {
     long: 2.4,
-    a: { at: [0.42, 0.1, 2.75], to: [0.06, 0, -0.45], fov: 28 },
-    b: { at: [0.24, 0.1, 2.72], to: [0.03, 0, -0.45], fov: 28 },
+    a: { at: [0.26, 0.06, 1.6], to: [0.035, 0, -0.3], fov: 28 },
+    b: { at: [0.15, 0.06, 1.58], to: [0.02, 0, -0.3], fov: 28 },
   },
   '1d': {
     long: 2.8,
-    a: { at: [0.2, 0.09, 2.7], to: [0.02, 0.02, -0.45], fov: 22 },
-    b: { at: [0.02, 0.09, 2.62], to: [0, 0.02, -0.45], fov: 22 },
+    a: { at: [0.12, 0.05, 1.56], to: [0.01, 0.01, -0.3], fov: 22 },
+    b: { at: [0.01, 0.05, 1.51], to: [0, 0.01, -0.3], fov: 22 },
   },
 };
 export function paneView(shot: '1b' | '1d', seconds: number): PaneView {
@@ -175,6 +177,7 @@ export function paneScene(): Scene {
   const room = new PointLight(TUNING.room, 1.1, 0, 2);
   room.position.set(0, 0.45, -0.5);
   scene.add(sun, below, room, new AmbientLight(new Color(0.16, 0.2, 0.3), 1));
+  scene.scale.setScalar(TUNING.small);
   return scene;
 }
 

@@ -3,9 +3,9 @@ import './film.css';
 import { FilmClock } from './clock';
 import type { CreateEngine, Cue, Engine, Mouth } from './engine';
 import { ChipTimer, type Report, report, type Sample } from './meter';
-import { layersOf, lineOf, type Plan, shotAt } from './plan';
+import { Mix } from './mix';
+import { layersOf, lineOf, linesIn, type Plan, shotAt } from './plan';
 import { Scale } from './scale';
-import { Voices } from './voices';
 
 /** The whole film in one page, live. Each engine draws on its own canvas, and only those of the current shot draw. */
 
@@ -50,14 +50,14 @@ const read = async <T>(file: string): Promise<T> => {
 };
 type MouthAt = (seconds: number) => Mouth;
 /** One mouth for each line that has a track. */
-async function readMouths(parts: Parts): Promise<Map<string, MouthAt>> {
+async function readMouths(parts: Parts): Promise<Map<string, { at: MouthAt; track: unknown }>> {
   if (!parts.mouths) return new Map();
   const url = new URL(parts.mouths.module, location.href).href;
   const [{ mouthOf }, tracks] = await Promise.all([
     import(/* @vite-ignore */ url) as Promise<{ mouthOf: (track: unknown) => MouthAt }>,
     read<Record<string, unknown>>(parts.mouths.tracks),
   ]);
-  return new Map(Object.entries(tracks).map(([id, track]) => [id, mouthOf(track)]));
+  return new Map(Object.entries(tracks).map(([id, track]) => [id, { at: mouthOf(track), track }]));
 }
 const clockText = (t: number) =>
   `${Math.floor(t / 60)}:${(Math.floor((t % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
@@ -69,7 +69,8 @@ async function start(): Promise<void> {
   const layers = new Map<string, Layer>();
   const failed: string[] = [];
   const names = Object.keys(parts.engines);
-  const webgl = query.has('webgl') || !('gpu' in navigator);
+  // Each engine draws with what suits it best, unless a test asks for WebGL.
+  const forced = query.has('webgl') || !('gpu' in navigator) ? { webgl: true } : {};
   const canDraw = (name: string, id: string) =>
     layers.get(name)?.engine.shots.includes(id) ?? false;
 
@@ -83,7 +84,7 @@ async function start(): Promise<void> {
       const url = new URL(parts.engines[name]!, location.href).href;
       const { create } = (await import(/* @vite-ignore */ url)) as { create: CreateEngine };
       const engine = await create({
-        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1), webgl },
+        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1), ...forced },
         onProgress: (share) => {
           load.value = (i + share) / names.length;
         },
@@ -111,8 +112,8 @@ async function start(): Promise<void> {
       stills.set(file, image);
     }),
   );
-  const voices = new Voices(plan);
-  await voices.load('./');
+  const mix = new Mix();
+  if (plan.mix) await mix.load(plan.mix);
   const mouths = await readMouths(parts);
 
   const scale = new Scale(query.has('full') || query.has('step'));
@@ -138,7 +139,7 @@ async function start(): Promise<void> {
   const cueAt = (engine: string, time: number): Cue => {
     const line = plan.voice.find((v) => time >= v.at && time < v.at + v.dur);
     const own = lineOf(plan.voice, engine, time);
-    const mouth = (own && mouths.get(own.id)?.(time - own.at + (own.from ?? 0))) ?? null;
+    const mouth = (own && mouths.get(own.id)?.at(time - own.at + (own.from ?? 0))) ?? null;
     return { mouth, speaking: line?.who ?? null, level: mouth?.level ?? (line ? 1 : 0) };
   };
   const enter = (next: number) => {
@@ -156,11 +157,15 @@ async function start(): Promise<void> {
         layer.engine.sleep();
       }
     size();
-    showing.forEach(({ layer }, i) => {
+    showing.forEach(({ name, layer }, i) => {
       layer.canvas.style.zIndex = String(i);
       layer.canvas.hidden = false;
       layer.isOn = true;
-      layer.engine.enter(shot.id, { dur: shot.dur });
+      const voice = linesIn(plan.voice, name, shot).flatMap((v) => {
+        const track = mouths.get(v.id)?.track;
+        return track ? [{ id: v.id, at: v.at - (v.from ?? 0) - shot.at, track }] : [];
+      });
+      layer.engine.enter(shot.id, { dur: shot.dur, ...(voice.length ? { voice } : {}) });
     });
     const has = parts.stills[shot.id]?.length;
     $('still').hidden = isLive || !has;
@@ -226,8 +231,8 @@ async function start(): Promise<void> {
   let before: Sample | null = null;
   const play = async (on: boolean) => {
     if (on && clock.now >= plan.length) clock.set(0);
-    if (on) await voices.play(clock.now);
-    else voices.stop();
+    if (on) await mix.play(clock.now);
+    else mix.stop();
     playing = on;
     before = null;
     last = performance.now();
@@ -332,7 +337,7 @@ async function start(): Promise<void> {
       const work = before.chip === null ? null : Math.max(before.chip, before.code);
       if (before.shot === shots[at]!.id && scale.picture(gap, work)) size();
     }
-    const time = clock.step(gap / 1000, voices.time);
+    const time = clock.step(gap / 1000, mix.time);
     if (time >= plan.length) {
       void play(false);
       clock.set(plan.length);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
-import { duckPoints, layersOf, lineOf, placeSound, shotAt } from './plan';
+import { layersOf, lineOf, linesIn, shotAt } from './plan';
 import { Scale } from './scale';
 
 const samples = (gaps: number[]): Sample[] =>
@@ -52,59 +52,10 @@ describe('whose lips move', () => {
     expect(lineOf(voice, 'inside', 4)?.id).toBe('D02');
     expect(lineOf(voice, 'inside', 8)).toBeUndefined();
     expect(lineOf(voice, 'outside', 2)).toBeUndefined();
-  });
-});
-
-describe('a sound', () => {
-  const hum = {
-    id: 'S01',
-    file: 'x',
-    at: 2,
-    until: 12,
-    level: 0.5,
-    fadeIn: 1,
-    fadeOut: 2,
-    loop: true,
-  };
-  it('fades in and out, and loops until it ends', () => {
-    expect(placeSound(hum, 3, 0)).toEqual({
-      ...{ start: 2, offset: 0, end: 12 },
-      points: [
-        { at: 2, gain: 0 },
-        { at: 3, gain: 0.5 },
-        { at: 10, gain: 0.5 },
-        { at: 12, gain: 0 },
-      ],
-    });
-  });
-  it('starts in its middle when the film does', () => {
-    const p = placeSound(hum, 3, 11)!;
-    expect(p.offset).toBe(0);
-    expect(p.points).toEqual([
-      { at: 11, gain: 0.25 },
-      { at: 12, gain: 0 },
-    ]);
-    expect(placeSound(hum, 3, 12)).toBeNull();
-    expect(placeSound({ id: 'S02', file: 'x', at: 1 }, 4, 3)).toMatchObject({ offset: 2, end: 5 });
-  });
-});
-
-describe('music under voices', () => {
-  const lines = [
-    { at: 2, dur: 1 },
-    { at: 3.2, dur: 1 },
-    { at: 8, dur: 1 },
-  ];
-  const duck = { attack: 0.1, release: 0.5 };
-  it('stays down between lines that follow closely, and comes back after them', () => {
-    const p = duckPoints(lines, 0.5, duck, 0);
-    expect(p.map((q) => q.gain)).toEqual([1, 1, 0.5, 0.5, 1, 1, 0.5, 0.5, 1]);
-    expect(p[3]!.at).toBeCloseTo(4.2);
-    expect(p[4]!.at).toBeCloseTo(4.7);
-  });
-  it('is down at once when the film starts inside a line', () => {
-    expect(duckPoints(lines, 0.5, duck, 2.5)[0]).toEqual({ at: 2.5, gain: 0.5 });
-    expect(duckPoints(lines, 0.5, duck, 20)).toEqual([{ at: 20, gain: 1 }]);
+    const shot = { id: '1c', at: 2, dur: 2, engine: 'inside' };
+    expect(linesIn(voice, 'inside', shot).map((v) => v.id)).toEqual(['D02']);
+    expect(linesIn(voice, 'mira', shot).map((v) => v.id)).toEqual(['D01']);
+    expect(linesIn(voice, 'outside', shot)).toEqual([]);
   });
 });
 
