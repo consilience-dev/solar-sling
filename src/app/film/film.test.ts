@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
-import { layersOf, lineOf, placeSound, shotAt } from './plan';
+import { duckPoints, layersOf, lineOf, placeSound, shotAt } from './plan';
 import { Scale } from './scale';
 
 const samples = (gaps: number[]): Sample[] =>
@@ -86,6 +86,25 @@ describe('a sound', () => {
     ]);
     expect(placeSound(hum, 3, 12)).toBeNull();
     expect(placeSound({ id: 'S02', file: 'x', at: 1 }, 4, 3)).toMatchObject({ offset: 2, end: 5 });
+  });
+});
+
+describe('music under voices', () => {
+  const lines = [
+    { at: 2, dur: 1 },
+    { at: 3.2, dur: 1 },
+    { at: 8, dur: 1 },
+  ];
+  const duck = { attack: 0.1, release: 0.5 };
+  it('stays down between lines that follow closely, and comes back after them', () => {
+    const p = duckPoints(lines, 0.5, duck, 0);
+    expect(p.map((q) => q.gain)).toEqual([1, 1, 0.5, 0.5, 1, 1, 0.5, 0.5, 1]);
+    expect(p[3]!.at).toBeCloseTo(4.2);
+    expect(p[4]!.at).toBeCloseTo(4.7);
+  });
+  it('is down at once when the film starts inside a line', () => {
+    expect(duckPoints(lines, 0.5, duck, 2.5)[0]).toEqual({ at: 2.5, gain: 0.5 });
+    expect(duckPoints(lines, 0.5, duck, 20)).toEqual([{ at: 20, gain: 1 }]);
   });
 });
 

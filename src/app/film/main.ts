@@ -135,7 +135,7 @@ async function start(): Promise<void> {
   const cueAt = (engine: string, time: number): Cue => {
     const line = plan.voice.find((v) => time >= v.at && time < v.at + v.dur);
     const own = lineOf(plan.voice, engine, time);
-    const mouth = (own && mouths.get(own.id)?.(time - own.at)) ?? null;
+    const mouth = (own && mouths.get(own.id)?.(time - own.at + (own.from ?? 0))) ?? null;
     return { mouth, speaking: line?.who ?? null, level: mouth?.level ?? (line ? 1 : 0) };
   };
   const enter = (next: number) => {

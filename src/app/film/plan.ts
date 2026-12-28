@@ -28,7 +28,15 @@ export interface SoundCue {
   fadeOut?: number;
   loop?: boolean;
 }
+/** While somebody speaks, music and sounds go down to these shares, within `attack` seconds, and come back in `release`. */
+export interface Duck {
+  music: number;
+  sounds: number;
+  attack: number;
+  release: number;
+}
 export interface Plan {
+  duck?: Duck;
   length: number;
   shots: Shot[];
   voice: Voice[];
@@ -75,4 +83,31 @@ export function placeSound(cue: SoundCue, length: number, now: number) {
   const times = [start, ...turns.sort((a, b) => a - b), ...(Number.isFinite(last) ? [last] : [])];
   const points = times.map((t) => ({ at: t, gain: Math.max(0, loud(t)) }));
   return { start, offset: loop ? into % length : into, end: last, points };
+}
+
+/** How loud music or sounds are while lines are spoken: points from `now` on, to be joined by straight lines. */
+export function duckPoints(
+  lines: readonly { at: number; dur: number }[],
+  to: number,
+  { attack, release }: Pick<Duck, 'attack' | 'release'>,
+  now: number,
+): { at: number; gain: number }[] {
+  // Lines that follow each other closely keep it down between them.
+  const held: { from: number; till: number }[] = [];
+  for (const { at, dur } of [...lines].sort((a, b) => a.at - b.at)) {
+    const last = held.at(-1);
+    if (last && at - attack < last.till + release) last.till = Math.max(last.till, at + dur);
+    else held.push({ from: at, till: at + dur });
+  }
+  const points = held.flatMap(({ from, till }) => [
+    { at: from - attack, gain: 1 },
+    { at: from, gain: to },
+    { at: till, gain: to },
+    { at: till + release, gain: 1 },
+  ]);
+  const next = points.findIndex((p) => p.at > now);
+  if (next < 0) return [{ at: now, gain: 1 }];
+  const [a, b] = [points[next - 1] ?? { at: now, gain: 1 }, points[next]!];
+  const share = b.at > a.at ? Math.max(0, (now - a.at) / (b.at - a.at)) : 1;
+  return [{ at: now, gain: a.gain + (b.gain - a.gain) * share }, ...points.slice(next)];
 }
