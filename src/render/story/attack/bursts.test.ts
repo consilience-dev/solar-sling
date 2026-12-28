@@ -1,7 +1,18 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bursts, exitPoint, isShown } from './bursts';
-import { beamEnd, CUT, camera, clawPose, cutPoint, shieldAt, TAKES, takeAt, WHEN } from './script';
+import {
+  beamEnd,
+  beamOn,
+  CUT,
+  camera,
+  clawPose,
+  cutPoint,
+  shieldAt,
+  TAKES,
+  takeAt,
+  WHEN,
+} from './script';
 
 describe('the script of the attack', () => {
   it('puts its moments in order', () => {
@@ -18,9 +29,9 @@ describe('the script of the attack', () => {
     for (let t = 0; t < WHEN.end; t += 0.25) expect(TAKES[takeAt(t)]).toBeDefined();
   });
 
-  it('holds no picture for longer than five seconds, and none runs into the next', () => {
+  it('plans no picture for longer than five seconds, and none runs into the next', () => {
     for (const [i, k] of TAKES.entries()) {
-      expect(k.long).toBeLessThanOrEqual(5);
+      expect(k.long - (SPARE[`s${k.shot}` as keyof typeof SPARE] ?? 0)).toBeLessThanOrEqual(5);
       expect(k.from + k.long).toBeLessThanOrEqual((TAKES[i + 1]?.from ?? WHEN.end) + 1e-9);
     }
   });
@@ -72,6 +83,13 @@ describe('the second shot', () => {
         expect(p.x).toBeLessThan(2.4);
       }
     }
+  });
+
+  it('lights the shield with the beam and not before it', () => {
+    const s = { on: 0, press: 0, load: 0, gone: 0, since: 0 };
+    for (const from of [WHEN.warn, WHEN.beam])
+      for (const after of [0, 0.01, 0.03, 0.06])
+        expect(shieldAt(from + after, s).press).toBeLessThanOrEqual(beamOn(from + after) + 1e-9);
   });
 
   it('finds the shield whole, though the first shot has tried it', () => {

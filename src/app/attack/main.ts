@@ -4,6 +4,7 @@ import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
 import { drawPane, paneScene, paneView } from '@/render/story/attack/pane';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
+import { clipLength, clips } from './clip';
 import { lineAt } from './lines';
 import { render as renderSound, Sound } from './sound';
 
@@ -100,7 +101,9 @@ async function start(): Promise<void> {
     drawPane(renderer, wall, paneView(shot, seconds), stage.camera.aspect);
     renderer.toneMapping = NoToneMapping;
   };
-  Object.assign(window, { attack: { stage, renderer, size, WHEN, renderSound, pane } });
+  Object.assign(window, {
+    attack: { stage, renderer, size, WHEN, renderSound, pane, clip: clips(stage), clipLength },
+  });
   $('wait').hidden = true;
   $('bar').hidden = false;
   if (query.has('step')) return;
