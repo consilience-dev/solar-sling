@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BALANCE as B } from '@/contracts/balance';
 import type { SystemSpec } from '@/contracts/system';
 import type { TransitInput, TransitState } from '@/contracts/transit';
+import { ShipMode } from '@/contracts/transit';
 import { C_SU, DT } from '@/contracts/units';
-import { atan2, atanh, cos, hypot, PI, sin, sinh } from '@/core';
+import { atan2, atanh, cos, cosh, hypot, PI, pow, sin, sinh } from '@/core';
 import { applyTransitResult, beginTransit, createRun } from '@/sim/run';
 import { config, FED, B as HUNGRY, makeMap } from '@/sim/run/test-fixtures';
 import { transitSim } from '@/sim/transit';
@@ -123,20 +124,32 @@ describe('layout', () => {
 });
 
 describe('what the hole does', () => {
-  it('sheds about 1.1 of rapidity in half a turn at 150 su against the spin, and gives it back with it', () => {
-    const turned = (heading: number) => {
-      const s = placed(150, 0, heading, 2.5);
-      const start = 2.5;
-      fly(s, 60, (now, out) => {
-        out.anchor = true;
-        out.reel = -B.transit.reelAuto / B.transit.reelK;
-        if (now.tSweep >= PI) now.outcome = 'exited';
-      });
-      return s.tWRel - start;
-    };
-    expect(turned(-PI / 2)).toBeLessThan(-1);
-    expect(turned(-PI / 2)).toBeGreaterThan(-1.3);
-    expect(turned(PI / 2)).toBeGreaterThan(1);
+  /** Holds the line at `radius` for a second, against the spin or with it. */
+  const holdFor = (radius: number, heading: number) => {
+    const s = placed(radius, 0, heading, 2.5);
+    fly(s, 1, (_, out) => {
+      out.anchor = true;
+      out.reel = -B.transit.reelAuto / B.transit.reelK;
+    });
+    return { dw: s.tWRel - 2.5, heat: s.heat };
+  };
+
+  it('brakes against the spin, harder and hotter the shorter the line, and speeds up with it', () => {
+    const [cool, hot] = [holdFor(168, -PI / 2), holdFor(130, -PI / 2)];
+    expect(cool.dw).toBeCloseTo(-0.18, 1);
+    expect(cool.heat).toBe(0);
+    expect(hot.dw).toBeLessThan(1.5 * cool.dw);
+    expect(hot.heat).toBeGreaterThan(0.08);
+    expect(holdFor(130, PI / 2).dw).toBeCloseTo(-hot.dw, 2);
+  });
+
+  it('keeps a hands-off line out of the burning gas', () => {
+    const s = placed(220, 0, -PI / 2, 3);
+    const seen = fly(s, 6, (_, out) => {
+      out.anchor = true;
+    });
+    expect(s.tRadius).toBeLessThan(175);
+    expect(seen.heat).toBe(0);
   });
 
   it('takes 0.5 of rapidity and 60% heat for the deepest safe pass through the flow', () => {
@@ -315,14 +328,32 @@ describe('the reference pilot', () => {
     expect(REFERENCE_PLANS.map((r) => r.w)).toEqual(DOCKS_FROM);
   });
 
-  it('lets line out as fast as the tether reels it in', () => {
-    const s = enter(noStars(), 1, 3);
-    const out: TransitInput = { anchor: false, steer: 0, boost: false };
-    policy.reset(s);
-    policy.act(s, out);
-    const { reelAuto, reelK } = B.transit;
-    expect(reelAuto + reelK * out.reel!).toBeCloseTo(0, 12);
-  });
+  /** The player's clock, without the slow motion of ordinary swings. */
+  const clock = (w: number) => {
+    const { paceTransit, paceGammaExp, paceTransitMax = Infinity } = B.run;
+    return Math.min(paceTransitMax, paceTransit * pow(cosh(w), paceGammaExp));
+  };
+
+  it.each([3, 3.3, B.run.maxW])(
+    'brakes for 7.5 to 12 real seconds and reels in, arriving at %s',
+    (w) => {
+      for (const lane of LANES) {
+        const s = enter(noStars(), lane, w);
+        policy.reset(s);
+        let seconds = 0;
+        let shortest = Infinity;
+        fly(s, STAGE_SECONDS, (now, out) => {
+          policy.act(now, out);
+          if (now.mode !== ShipMode.Tethered || now.tBody !== HOLE) return;
+          seconds += DT / clock(now.w);
+          shortest = Math.min(shortest, now.tRadius);
+        });
+        expect(seconds, LANE_NAMES[lane]).toBeGreaterThan(7.5);
+        expect(seconds, LANE_NAMES[lane]).toBeLessThan(12);
+        expect(shortest).toBeLessThan(140);
+      }
+    },
+  );
 
   it('gives the same flight twice', () => {
     const flight = () => transitSim.hash(dock(finales[3]!, 2, 3).s);
