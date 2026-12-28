@@ -115,6 +115,7 @@ export const SHOTS = {
       clock: [1.36, 2.3],
       him: true,
       eyes: true,
+      sees: [15, 170, 500],
       near: true,
     },
     flash: [

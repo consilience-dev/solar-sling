@@ -67,7 +67,7 @@ export const TUNING = {
   hatch: { at: [66, 390, -1290], wide: 58, long: 96, after: 0.16, rate: 1.15, dies: 0.55 },
   dust: { grains: 210, clouds: 22, falls: 330, area: [380, 620], z: -980 },
   /** Sheets that the wind left in the air: how many, how fast they sink (cm/s), how far they sway, and where they are (z). */
-  paper: { sheets: 19, sinks: 105, sways: 30, from: -24, deep: 215, still: 9 },
+  paper: { sheets: 19, sinks: 105, sways: 30, from: -24, deep: 215, still: 9, clear: [70, 150] },
   scraps: 46,
   motes: 46,
   soft: 520,
@@ -101,6 +101,12 @@ export function bounces(y, v, s, { bounce, floor = FLOOR }) {
     hits++;
   }
   return { y: floor, hits, since: left };
+}
+
+/** How large a flying sheet is drawn, 0 to 1, by how far it is from the lens (cm). */
+export function clears(far) {
+  const [none, whole] = TUNING.paper.clear;
+  return clamp((far - none) / (whole - none));
 }
 
 /** `k` is what look.js gives. Returns { group, play(t, eye), flash(t) }. */
@@ -486,7 +492,7 @@ export function damage(gfx, k) {
   let last = null;
   /** Where the door is for paper that hangs on it (cm). */
   const DOOR = 45.4;
-  function drops(t) {
+  function drops(t, eye) {
     const { sinks, sways, from, deep, still } = TUNING.paper;
     // Once all of it lies there is nothing left to work out.
     const s = Math.min(still, t - TUNING.stops);
@@ -536,6 +542,10 @@ export function damage(gfx, k) {
         );
         bend = air2 * (3 + 3 * Math.sin(w * 1.7 + i)) + 0.5;
       }
+      // What the wind blows past the lens never covers the picture.
+      const away = s < still ? clears(mesh.position.distanceTo(eye)) : 1;
+      mesh.visible = away > 0;
+      mesh.scale.setScalar(Math.max(0.01, away));
       const [w, h] = size;
       for (let j = 0; j < at.count; j++) {
         const [a, b] = [flat[j * 3] / w, flat[j * 3 + 1] / h];
@@ -593,7 +603,7 @@ export function damage(gfx, k) {
     buckled(t, eye);
     hangs(t, eye);
     sparks(t, eye);
-    drops(t);
+    drops(t, eye);
     soft.mesh.count = used;
     soft.mesh.visible = used > 0;
     if (used) soft.mesh.instanceMatrix.needsUpdate = soft.tint.needsUpdate = true;

@@ -881,7 +881,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     if (door.visible && seen.intersectsBox(panes[first ? 0 : 1]))
       glare.draw(stage, z, [pane1, pane2]);
   }
-  return { group, whole, play, shake, reflect, look: k };
+  return { group, whole, before, play, shake, reflect, look: k };
 }
 
 /** Her in the open doorway, small and against the light: a picture of her, as she is never larger than a finger in 18. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bounces, TUNING } from './damage.js';
+import { bounces, clears, TUNING } from './damage.js';
 import { DARK, dark } from './lit.js';
 import { SHOTS } from './shots.js';
 
@@ -57,4 +57,10 @@ describe('the first hit', () => {
       for (let s = 0; s < 5; s += 0.01) expect(dark(k, s)).toBeGreaterThanOrEqual(0);
     }
   });
+});
+
+it('lets no flying sheet of paper cover the lens', () => {
+  const page = 30; // cm, its longer side
+  for (let far = 1; far < 400; far++) expect((page * clears(far)) / far).toBeLessThan(0.25);
+  expect(clears(150)).toBe(1);
 });
