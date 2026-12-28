@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
-import { layersOf, lineOf, linesIn, shotAt } from './plan';
+import { layersOf, lineOf, linesIn, readied, shotAt } from './plan';
 import { windowOf } from './window';
 
 const samples = (gaps: number[]): Sample[] =>
@@ -36,6 +36,11 @@ describe('the plan', () => {
     expect([0, 2.99, 3, 5, 99].map((t) => shotAt(shots, t))).toEqual([0, 0, 1, 2, 2]);
   });
   it('puts the hull over Mira, and Mira over the hallway', () => {
+    // Mira's engine holds one shot. Asked for the next too early, it began both anew for every picture.
+    const of = (engine: string) => ({ id: 'x', at: 0, dur: 1, engine });
+    expect(readied(of('mira'), of('mira'))).toEqual([]);
+    expect(readied(of('inside'), of('inside+mira'))).toEqual(['inside', 'mira']);
+    expect(readied(of('inside'), of('inside'))).toEqual(['inside']);
     expect(shots.map(layersOf)).toEqual([['outside'], ['mira', 'outside'], ['inside', 'mira']]);
   });
 });

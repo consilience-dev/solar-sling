@@ -4,7 +4,7 @@ import { FilmClock } from './clock';
 import type { CreateEngine, Cue, Engine, Mouth } from './engine';
 import { ChipTimer, type Report, report, type Sample } from './meter';
 import { Mix } from './mix';
-import { layersOf, lineOf, linesIn, type Plan, shotAt } from './plan';
+import { layersOf, lineOf, linesIn, type Plan, readied, shotAt } from './plan';
 import { windowOf } from './window';
 
 /** The whole film in one page, live. Each engine draws on its own canvas, and only those of the current shot draw. */
@@ -246,7 +246,7 @@ async function start(): Promise<void> {
     }
     const [soon, left] = [shots[at + 1], shot.dur - t];
     if (soon && left < TUNING.ahead)
-      for (const name of layersOf(soon))
+      for (const name of readied(shot, soon))
         if (canDraw(name, soon.id))
           trying(soon.id, () => layers.get(name)!.engine.ahead?.(soon.id, left));
     sample.code = performance.now() - began;

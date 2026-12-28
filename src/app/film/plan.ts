@@ -38,6 +38,12 @@ export function layersOf(shot: Shot): string[] {
   return names[0] === 'outside' && names.length > 1 ? names.reverse() : names;
 }
 
+/** Engines that hold only one shot at a time. Getting the next one ready throws away the one in the picture. */
+const HOLDS_ONE = ['mira'];
+/** Which engines may get the next shot ready while this one still plays. */
+export const readied = (now: Shot, next: Shot): string[] =>
+  layersOf(next).filter((name) => !HOLDS_ONE.includes(name) || !layersOf(now).includes(name));
+
 const BREATH = 0.3;
 /** Whose lips move in the pictures of an engine. Everybody else is only heard. */
 const SPEAKS: Record<string, string> = { inside: 'HIM', mira: 'MIRA' };

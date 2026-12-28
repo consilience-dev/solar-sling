@@ -15,9 +15,11 @@ vec3 nightSide(vec3 d, vec3 sky) {
   float day = 0.55 + 0.45 * clamp(dot(normalize(d - uNight.xyz * dot(d, uNight.xyz)), along) * 9.0, -1.0, 1.0);
   vec3 air = mix(vec3(0.10, 0.24, 0.62), vec3(0.32, 0.62, 1.35), day);
   if (a > 0.0) return sky + air * (0.46 * exp(-a / 0.0009) + 0.085 * exp(-a / 0.0036));
-  vec3 q = d * 26.0; q += 0.35 * grad(q * 0.8).xyz;
-  float deep = -a, cloud = smoothstep(-0.12, 0.42, fbm(vec3(q.x, q.y * 2.6, q.z), 7));
-  float lit = exp(-deep / 0.016) * day + 0.05;
+  // Weather in long bands and swirls, with clear sea between, seen flat near the edge. The stars and the air's edge light it.
+  float big = sin(uNight.w), b = dot(d, uNight.xyz); vec3 p = (d * (b - sqrt(max(0.0, b * b - 1.0 + big * big))) - uNight.xyz) / big;
+  vec3 q = p * 46.0; q += 0.22 * grad(q * 0.7).xyz; float deep = -a;
+  float bank = fbm(q, 5) + 0.35 * fbm(q * 7.0 + 2.0, 6), cloud = smoothstep(-0.05, 0.55, bank) * (0.6 + 0.55 * smoothstep(-0.35, 0.45, fbm(q * 13.0 + 3.0, 5)));
+  float lit = 0.75 * exp(-deep / 0.02) * day + 0.34;
   vec3 ground = vec3(0.0022, 0.0045, 0.0105) + vec3(0.020, 0.034, 0.062) * cloud * lit * 3.6;
   // Towns: fine points of light, thick in the middle of a town and thin round it, never in a round patch.
   float where = n1(d * 70.0) + 0.6 * n1(d * 190.0) + 0.4 * n1(d * 520.0), near = smoothstep(0.25, 0.95, where);
