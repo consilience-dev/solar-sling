@@ -8,8 +8,9 @@ const LIMITS = { files: 256, fileBytes: 32 * MIB, totalBytes: 64 * MIB };
 
 /** The folder to check, `dist` unless another is named, as the prototype page's build does. */
 const folder = process.argv[2] ?? 'dist';
-/** The film holds whole sets and people. It goes up in several parts, so it may be larger: in MiB. */
+/** The film holds whole sets and people. It goes up in several parts, so it may be larger, in MiB, and have more files. */
 const most = Number(process.argv[3] ?? LIMITS.totalBytes / MIB);
+const isInParts = process.argv[3] !== undefined;
 const dist = join(import.meta.dirname, '..', folder);
 if (!existsSync(dist)) throw new Error(`${folder}/ is missing, run the build first`);
 const files = readdirSync(dist, { recursive: true, withFileTypes: true })
@@ -36,7 +37,8 @@ for (const f of files) {
     }
   }
 }
-if (files.length > LIMITS.files) problems.push(`${files.length} files, the limit is 256`);
+if (!isInParts && files.length > LIMITS.files)
+  problems.push(`${files.length} files, the limit is ${LIMITS.files}`);
 if (total > most * MIB) problems.push(`${folder}/ is larger than ${most} MiB`);
 
 for (const p of problems) console.error(p);
