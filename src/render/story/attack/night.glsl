@@ -1,0 +1,17 @@
+// The night side of the planet behind a shot with a long lens: dark, faint clouds, and a thin blue edge of air.
+vec3 nightSide(vec3 d, vec3 sky) {
+  float a = acos(clamp(dot(d, uNight.xyz), -1.0, 1.0)) - uNight.w;
+  // The sun is behind one end of the edge, so the air is brighter there.
+  vec3 along = normalize(cross(uNight.xyz, vec3(0.0, 1.0, 0.0)));
+  float day = 0.55 + 0.45 * clamp(dot(normalize(d - uNight.xyz * dot(d, uNight.xyz)), along) * 9.0, -1.0, 1.0);
+  vec3 air = mix(vec3(0.10, 0.24, 0.62), vec3(0.32, 0.62, 1.35), day);
+  if (a > 0.0) return sky + air * (0.46 * exp(-a / 0.0009) + 0.085 * exp(-a / 0.0036));
+  vec3 q = d * 26.0; q += 0.35 * grad(q * 0.8).xyz;
+  float deep = -a, cloud = smoothstep(-0.12, 0.42, fbm(vec3(q.x, q.y * 2.6, q.z), 7));
+  float lit = exp(-deep / 0.016) * day + 0.05;
+  vec3 ground = vec3(0.0022, 0.0045, 0.0105) + vec3(0.020, 0.034, 0.062) * cloud * lit * 3.6;
+  // Towns: fine points of light, thick in the middle of a town and thin round it, never in a round patch.
+  float where = n1(d * 70.0) + 0.6 * n1(d * 190.0) + 0.4 * n1(d * 520.0), near = smoothstep(0.25, 0.95, where);
+  float town = near * near * smoothstep(0.42 - 0.25 * near, 0.62, n1(d * 5200.0) + 0.35 * n1(d * 2100.0)) * (1.0 - 0.8 * cloud);
+  return ground + vec3(1.0, 0.56, 0.24) * town * 0.8 + air * (0.36 * exp(-deep / 0.0011) + 0.06 * exp(-deep / 0.006));
+}

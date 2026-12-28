@@ -173,3 +173,7 @@ button[aria-pressed="true"] {
 #table .is-slow {
   color: #ff9d8a;
 }
+
+#layers canvas.is-off {
+  opacity: 0;
+}

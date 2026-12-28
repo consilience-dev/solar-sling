@@ -161,17 +161,78 @@ export function enemyShip(): Group {
   ship.add(heart);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + 0.6;
-    const prong = loft([
-      { z: 0, w: 3, t: 4, b: 4, cut: 0.6, slope: 0.5, y: 13 },
-      { z: 26, w: 3, t: 3, b: 5, cut: 0.6, slope: 0.5, y: 27 },
-      { z: 50, w: 0.4, t: 0.5, b: 0.5, y: 14 },
-    ])
-      .applyMatrix4(new Matrix4().makeRotationZ(a))
-      .applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2))
-      .translate(0, 28, 0);
-    add(prong, inner);
+    const place = (g: BufferGeometry) =>
+      g
+        .applyMatrix4(new Matrix4().makeRotationZ(a))
+        .applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2))
+        .translate(0, 28, 0);
+    add(place(loft(PRONG.map((q) => ({ ...q, cut: 0.6, slope: 0.5 })))), inner);
+    for (const g of works(makeRng(derive(i, 'enemy-prong')))) add(place(g), bits);
   }
   return ship;
+}
+/** One of the prongs round the fire: out to its elbow, then in again. `y` is how far from the middle it is. */
+const PRONG = [
+  { z: 0, w: 3, t: 4, b: 4, y: 13 },
+  { z: 26, w: 3, t: 3, b: 5, y: 27 },
+  { z: 50, w: 0.4, t: 0.5, b: 0.5, y: 14 },
+] as const;
+const prongAt = (at: number) => {
+  const [p, q] = at < PRONG[1].z ? [PRONG[0], PRONG[1]] : [PRONG[1], PRONG[2]];
+  const u = (at - p.z) / (q.z - p.z);
+  const mix = (a: number, b: number) => a + (b - a) * u;
+  return { w: mix(p.w, q.w), under: mix(p.y - p.b, q.y - q.b) };
+};
+/** A bar from one point to another. */
+function bar(a: Vector3, b: Vector3, w: number, h = w): BufferGeometry {
+  const way = b.clone().sub(a);
+  const side = new Vector3(0, 1, 0).cross(way);
+  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+  side.normalize();
+  const up = way.clone().cross(side).normalize();
+  return loft([z(0, w, h), z(way.length(), w, h)]).applyMatrix4(
+    new Matrix4().makeBasis(side, up, way.clone().normalize()).setPosition(a),
+  );
+}
+/** The works on a prong's inner side, turned to the fire: ribs, cables that sag between them, rams and a joint. */
+function works(rng: ReturnType<typeof makeRng>): BufferGeometry[] {
+  const out: BufferGeometry[] = [];
+  const p = (x: number, at: number, off: number) => new Vector3(x, prongAt(at).under - off, at);
+  const ribs: number[] = [];
+  for (let at = 1.5; at < 45; at += rng.range(0.9, 2)) ribs.push(at);
+  for (const at of ribs) {
+    const { w } = prongAt(at);
+    const [wide, high] = [w * rng.range(0.7, 1.15), rng.range(0.25, 0.75) * (0.4 + w / 5)];
+    out.push(bar(p(-wide, at, high * 0.6), p(wide, at, high * 0.6), rng.range(0.14, 0.4), high));
+    // Boxes and stumps between them, never the same twice.
+    if (rng.float() < 0.75) {
+      const [x, tall] = [rng.range(-0.6, 0.6) * w, rng.range(0.3, 1.1) * (0.3 + w / 5)];
+      out.push(bar(p(x, at + 0.5, -0.1), p(x, at + 0.5, tall), rng.range(0.14, 0.5)));
+    }
+  }
+  // Cables run along it from rib to rib.
+  for (let k = 0; k < 6; k++) {
+    const x = rng.range(-0.8, 0.8);
+    const thick = rng.range(0.07, 0.17);
+    const last = Math.floor(ribs.length * rng.range(0.6, 1)) - 1;
+    for (let i = 0; i < last; i++) {
+      const [a, b] = [ribs[i]!, ribs[i + 1]!];
+      const mid = (a + b) / 2;
+      const at = (q: number, sag: number) => p(x * prongAt(q).w, q, 0.55 + sag);
+      const low = at(mid, rng.range(0.1, 0.45));
+      out.push(bar(at(a, 0), low, thick), bar(low, at(b, 0), thick));
+    }
+  }
+  // The elbow: a drum across it, and two rams that push it open.
+  const elbow = PRONG[1].z;
+  out.push(bar(p(-3.9, elbow, -1.2), p(3.9, elbow, -1.2), 1.7));
+  for (const x of [-2.1, 2.1]) {
+    out.push(bar(p(x, elbow - 13, 0.2), p(x, elbow - 5, 1.7), 0.75));
+    out.push(bar(p(x, elbow - 5, 1.7), p(x, elbow + 1, 0.3), 0.38));
+    out.push(bar(p(x, elbow + 12, 0.1), p(x, elbow + 4, 1.4), 0.55));
+    out.push(bar(p(x, elbow + 4, 1.4), p(x, elbow, 0.4), 0.28));
+  }
+  return out;
 }
 const z = (at: number, w: number, h: number) => ({ z: at, w, t: h, b: h, cut: 0.5, slope: 0.6 });
 /** The same part, seen in a mirror across its length, with its faces still looking out. */

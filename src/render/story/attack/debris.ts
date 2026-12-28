@@ -23,7 +23,7 @@ const TUNING = {
   spin: [0.05, 0.5],
   size: [0.7, 1.7],
   /** Blocks of rooms broken out of the decks: how many kinds, how many fly, how fast. */
-  blocks: { kinds: 5, many: 12, speed: [0.9, 4.2] },
+  blocks: { kinds: 5, many: 12, speed: [0.9, 4.2], turned: [3] },
   /** Torn ends glow and cool in about so many seconds: from white hot to dark red. */
   cools: 4.2,
   hot: 2.4,
@@ -32,9 +32,9 @@ const TUNING = {
     { at: SHOT.s60 + 1.9, place: [-62, 13, -30], size: 1.9, kind: 'block' },
     { at: SHOT.s60 + 2.4, place: [-64, 27, -22], size: 1.5, kind: 'skin' },
     { at: SHOT.s60 + 1.5, place: [-55, 23, -34], size: 1.3, kind: 'girder' },
-    { at: SHOT.s62 + 1.2, place: [-24, 6, -12], size: 1.5, kind: 'block' },
+    { at: SHOT.s62 + 1.2, place: [-32.6, 6.9, 0.4], size: 1.5, kind: 'block' },
     { at: SHOT.s62 + 2.6, place: [-33, 3, -9], size: 1.2, kind: 'rib' },
-    { at: SHOT.s62 + 3, place: [-17, 14, 2], size: 1.6, kind: 'skin' },
+    { at: SHOT.s62 + 3, place: [-28.4, 3.4, 9.6], size: 1.6, kind: 'skin' },
     { at: SHOT.s64 + 2, place: [-30, 12, -72], size: 1.3, kind: 'block' },
     { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
@@ -342,7 +342,10 @@ export function debris(): Debris {
     ),
     ...Array.from({ length: TUNING.blocks.many }, (_, i) => {
       const way = v(lot.normal(), lot.normal(), lot.normal() * 1.3 - 0.3).normalize();
-      const [slow, fast] = TUNING.blocks.speed;
+      const { speed: range, turned } = TUNING.blocks;
+      // Left alone, these would hang before the claw's heart when he looks at it from his window.
+      if ((turned as readonly number[]).includes(i)) way.negate();
+      const [slow, fast] = range;
       const speed = slow + (fast - slow) * lot.float() ** 1.6;
       return make(way.multiplyScalar(speed), pick(TUNING.size), i, blocks);
     }),

@@ -692,3 +692,30 @@ export function shieldAt(t: number, out: Shield): Shield {
   out.on *= come;
   return out;
 }
+
+/**
+ * Three shots look at the home ship from the claw through a very long lens, and would show it on pure black. They get
+ * the planet's night side behind it. `low` is how far under the aim its edge lies, `tilt` how it leans, in radians.
+ */
+const NIGHT = [
+  { shot: '4', at: 3.2, low: 0.022, tilt: -0.16 },
+  { shot: '7b', at: 2.2, low: 0.026, tilt: -0.2 },
+  { shot: '9', at: 3.2, low: 0.0072, tilt: -0.12 },
+] as const;
+/** How large the planet is in the sky, as half its angle. */
+const PLANET = Math.asin(690 / v(300, -900, 500).length());
+export const NIGHTS: ReadonlyMap<string, { planet: Vector3; size: number; way: Vector3 }> = new Map(
+  NIGHT.map(({ shot, at, low, tilt }) => {
+    const look: Look = { at: v(0, 0, 0), to: v(0, 0, 0), fov: 0 };
+    camera(TAKES.find((k) => k.shot === shot)!.from + at, look, shot);
+    const way = look.to.clone().sub(look.at).normalize();
+    const side = way
+      .clone()
+      .cross(v(0, 1, 0))
+      .normalize();
+    const down = way.clone().cross(side).applyAxisAngle(way, tilt);
+    const turned = PLANET + low;
+    const planet = way.clone().multiplyScalar(Math.cos(turned));
+    return [shot, { planet: planet.addScaledVector(down, Math.sin(turned)), size: PLANET, way }];
+  }),
+);

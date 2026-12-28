@@ -46,6 +46,8 @@ interface Layer {
   size: string;
 }
 
+/** Clear, not gone: a canvas that is taken off the page has to be set up again, and that stops the film for a moment. */
+const OFF = 'is-off';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const query = new URLSearchParams(location.search);
 const read = async <T>(file: string): Promise<T> => {
@@ -83,7 +85,7 @@ async function start(): Promise<void> {
   for (const [i, name] of names.entries()) {
     $('wait').textContent = `Getting everything ready: ${name}…`;
     const canvas = document.createElement('canvas');
-    canvas.hidden = true;
+    canvas.className = OFF;
     $('layers').append(canvas);
     try {
       const url = new URL(parts.engines[name]!, location.href).href;
@@ -166,7 +168,7 @@ async function start(): Promise<void> {
     } catch (e) {
       if (!broken.has(id)) console.warn(`Shot ${id} stopped`, e);
       broken.set(id, e instanceof Error ? e.message : String(e));
-      for (const { layer } of showing) layer.canvas.hidden = true;
+      for (const { layer } of showing) layer.canvas.className = OFF;
     }
   };
   let cut: Sample['cut'];
@@ -181,7 +183,7 @@ async function start(): Promise<void> {
     for (const { layer } of was)
       if (!showing.some((s) => s.layer === layer)) {
         layer.isOn = false;
-        layer.canvas.hidden = true;
+        layer.canvas.className = OFF;
         layer.engine.sleep();
       }
     const began = performance.now();
@@ -189,7 +191,7 @@ async function start(): Promise<void> {
     const sized = performance.now();
     showing.forEach(({ name, layer }, i) => {
       layer.canvas.style.zIndex = String(i);
-      layer.canvas.hidden = false;
+      layer.canvas.className = '';
       layer.isOn = true;
       const voice = linesIn(plan.voice, name, shot).flatMap((v) => {
         const track = mouths.get(v.id)?.track;

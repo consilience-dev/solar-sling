@@ -73,6 +73,7 @@ import heartVert from './heart.vert.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
 import jetVert from './jet.vert.glsl?raw';
 import layGlsl from './lay.glsl?raw';
+import night from './night.glsl?raw';
 import { people } from './people';
 import {
   awake,
@@ -83,6 +84,7 @@ import {
   camera as film,
   fireAt,
   type Look,
+  NIGHTS,
   SHIELD_HIT,
   SHOT,
   type Shield,
@@ -108,6 +110,8 @@ const TUNING = {
   /** Size of each side of the sky's box. */
   sky: 2048,
   stars: 7000,
+  /** Faint stars for shots with a long lens: how many for each, and how far round its aim, in radians. */
+  faint: { many: 420, wide: 0.07 },
   shadow: { ship: 2048, claw: 2048 },
   /** How far round the home ship things cast shadows, and round the claw. */
   reach: { ship: 27, claw: 430 },
@@ -128,6 +132,8 @@ const TUNING = {
   asleep: 0.1,
   /** What is left of its windows, and how strongly the fire in its gaps lights the plates beside them. */
   clawWindows: 0.45,
+  /** How strong its heart's red falls on the prongs that hold it: at rest, more as it charges, and its slow breath. */
+  breath: { rest: 2.2, more: 7, by: 0.35, each: 2.6 },
   gapLight: 0.9,
   /** The planet's light on its edges. */
   rim: new Color(0.075, 0.125, 0.23),
@@ -338,6 +344,7 @@ export class AttackStage {
   private readonly clawTime = { value: 0 };
   private readonly clawCharge = { value: 0 };
   private readonly clawAwake = { value: 1 };
+  private readonly clawBreath = { value: 0 };
   private readonly bursts = bursts();
   private readonly jets: InstancedBufferGeometry;
   private readonly balls: InstancedBufferGeometry;
@@ -534,10 +541,10 @@ export class AttackStage {
     m.customProgramCacheKey = () => `${key} claw`;
     m.onBeforeCompile = (s, renderer) => {
       was.call(m, s, renderer);
-      s.uniforms.uAwake = this.clawAwake;
+      Object.assign(s.uniforms, { uAwake: this.clawAwake, uBreath: this.clawBreath });
       s.uniforms.uWindows!.value *= TUNING.clawWindows;
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LIT}`)
+        .replace('#include <common>', `#include <common>\n${LIT}\nuniform float uBreath;`)
         .replace(
           '#include <lights_physical_fragment>',
           `{ // The fire in the gaps falls on the plates beside them, more here, less there.
@@ -547,6 +554,10 @@ export class AttackStage {
             totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * (diffuseColor.rgb * 3.0 + 0.1);
           }
           totalEmissiveRadiance *= lit(vShip);
+          { // The heart's own red falls on what is turned to it, and breathes.
+            float far = max(length(vShip), 16.0), turned = max(0.0, 0.25 + 0.75 * dot(normalize(vFace), -vShip / far));
+            totalEmissiveRadiance += uBreath * vec3(1.0, 0.13, 0.04) * turned * 256.0 / (far * far) * (diffuseColor.rgb * 5.0 + 0.03);
+          }
           { // The planet's light along its edges, so that it never sinks into the black.
             vec3 away = normalize(vViewPosition); float side = pow(1.0 - clamp(dot(normal, away), 0.0, 1.0), 2.5);
             float below = smoothstep(-0.5, 0.8, dot(normal, mat3(viewMatrix) * vec3(0.28, -0.84, 0.47)));
@@ -614,11 +625,11 @@ export class AttackStage {
       new BoxGeometry(2, 2, 2),
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, side: BackSide, depthTest: false, depthWrite: false },
-        uniforms: { tSky: { value: seen.texture } },
+        uniforms: { tSky: { value: seen.texture }, uNight: this.night },
         vertexShader:
           'out vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); }',
-        fragmentShader:
-          'uniform samplerCube tSky; in vec3 vWay; out vec4 outColor; void main() { outColor = vec4(texture(tSky, vWay).rgb, 1.0); }',
+        fragmentShader: `uniform samplerCube tSky; uniform vec4 uNight; in vec3 vWay; out vec4 outColor;\n${noise}\n${night}
+          void main() { vec3 d = normalize(vWay), c = texture(tSky, d).rgb; outColor = vec4(uNight.w > 0.0 ? nightSide(d, c) : c, 1.0); }`,
       }),
     );
     dome.frustumCulled = false;
@@ -639,6 +650,15 @@ export class AttackStage {
       const warm = rng.float();
       tint.push(bright * (1 - 0.35 * warm), bright * 0.82, bright * (0.55 + 0.45 * warm), bright);
     }
+    // A long lens sees so little of the sky that it would hold no star at all. It shows the faint ones as well.
+    for (const { way } of NIGHTS.values())
+      for (let i = 0; i < TUNING.faint.many; i++) {
+        p.set(rng.normal(), rng.normal(), rng.normal()).multiplyScalar(TUNING.faint.wide).add(way);
+        p.normalize();
+        at.push(p.x, p.y, p.z);
+        const bright = 0.05 + 1.6 * rng.float() ** 7;
+        tint.push(bright * 0.9, bright * 0.85, bright, -bright);
+      }
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(at, 3));
     g.setAttribute('aTint', new Float32BufferAttribute(tint, 4));
@@ -646,10 +666,11 @@ export class AttackStage {
       g,
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, depthTest: false, depthWrite: false, transparent: true },
-        ...{ blending: AdditiveBlending, uniforms: { uTall: this.tall } },
-        vertexShader: `in vec4 aTint; uniform float uTall; out vec3 vTint;
-          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(aTint.a)) * k); vTint = aTint.rgb * 1.5;
-            gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_PointSize = s; }`,
+        ...{ blending: AdditiveBlending, uniforms: { uTall: this.tall, uNight: this.night } },
+        vertexShader: `in vec4 aTint; uniform float uTall; uniform vec4 uNight; out vec3 vTint;
+          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); vTint = aTint.rgb * 1.5;
+            gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_PointSize = s;
+            if (uNight.w > 0.0 ? dot(normalize(position), uNight.xyz) > cos(uNight.w) : aTint.a < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
         fragmentShader:
           'in vec3 vTint; out vec4 outColor; void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; outColor = vec4(vTint * exp(-dot(q, q) * 3.0), 1.0); }',
       }),
@@ -659,6 +680,8 @@ export class AttackStage {
     scene.add(stars);
   }
   private readonly tall = { value: 1080 };
+  /** Where the planet's night side is for this shot, and how large, in radians. Size 0: the sky as it is. */
+  private readonly night = { value: new Vector4() };
   /** What polished things mirror. */
   mirror: Texture | null = null;
 
@@ -714,6 +737,9 @@ export class AttackStage {
 
   private aim(t: number, clock: number): void {
     const { look, mode, camera } = this;
+    const night = mode.view === 'film' && mode.shot ? NIGHTS.get(mode.shot) : undefined;
+    if (night) this.night.value.set(night.planet.x, night.planet.y, night.planet.z, night.size);
+    else this.night.value.w = 0;
     if (mode.view === 'film') film(t, look, mode.shot);
     else if (mode.view === 'claw') {
       clawPose(WHEN.beam, look.to, this.way);
@@ -758,6 +784,9 @@ export class AttackStage {
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
     this.clawAwake.value = this.mode.view === 'film' ? awake(t) : 1;
+    const { rest, more, by, each } = TUNING.breath;
+    const breath = 1 + by * Math.sin((this.clawTime.value * 2 * Math.PI) / each);
+    this.clawBreath.value = Math.max(0, rest + more * heat) * breath;
     heart.position.copy(this.claw.position);
     heart.intensity = 5200 * Math.max(0, 0.4 + 1.6 * heat);
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
