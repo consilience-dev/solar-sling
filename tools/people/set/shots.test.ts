@@ -104,4 +104,8 @@ describe('the shots of the hallway', () => {
     };
     for (let sec = 0; sec < 5.1; sec += 0.1) expect(moved(sec, sec + 0.1)).toBeGreaterThan(1);
   });
+
+  it('keeps the prints on the glass off his face where the camera is close to him', () => {
+    for (const id of ['31', '33a', '42']) expect(at(id, 1, 4).forced.state.prints).toBe(0);
+  });
 });
