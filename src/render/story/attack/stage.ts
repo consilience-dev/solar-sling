@@ -64,6 +64,7 @@ import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { boats, scorched } from './boats';
+import { bridge } from './bridge';
 import { type Ball, bursts, carried, isShown, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
@@ -356,6 +357,7 @@ export class AttackStage {
   private readonly soft = new Scene();
   private readonly bright = new Scene();
   private readonly boats = boats(TUNING.boats);
+  private readonly bridge = bridge();
   private readonly people = people();
   private readonly debris: Debris = debris();
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
@@ -407,7 +409,8 @@ export class AttackStage {
     // The ships.
     this.ship = breakableShip();
     near.add(this.ship.group, this.people.group, this.debris.group, ...this.boats);
-    let triangles = this.ship.triangles + this.people.triangles;
+    this.ship.group.add(this.bridge.group);
+    let triangles = this.ship.triangles + this.people.triangles + this.bridge.triangles;
     const enemy = enemyShip();
     // Its heart is drawn by itself, finer than the rest.
     for (const o of enemy.children.filter((o) => (o as Mesh).geometry?.type === 'SphereGeometry'))
@@ -1013,6 +1016,7 @@ export class AttackStage {
     const t = mode.view === 'film' ? time : 1;
     this.aim(t, clock);
     this.ship.update(t);
+    this.bridge.update(t);
     this.fx.uT.value = t;
     this.lightUp(t, clock);
     this.burn(t);
