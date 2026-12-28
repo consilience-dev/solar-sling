@@ -699,7 +699,7 @@ export function shieldAt(t: number, out: Shield): Shield {
  */
 const NIGHT = [
   { shot: '4', at: 3.2, low: 0.022, tilt: -0.16 },
-  { shot: '7b', at: 2.2, low: 0.026, tilt: -0.2 },
+  { shot: '7b', at: 2.2, low: 0.037, tilt: -0.2 },
   { shot: '9', at: 3.2, low: 0.0072, tilt: -0.12 },
 ] as const;
 /** How large the planet is in the sky, as half its angle. */

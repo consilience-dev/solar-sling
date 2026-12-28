@@ -2,11 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
 import { layersOf, lineOf, linesIn, shotAt } from './plan';
-import { Scale } from './scale';
 import { windowOf } from './window';
 
 const samples = (gaps: number[]): Sample[] =>
-  gaps.map((gap) => ({ shot: '1a', gap, code: 2, chip: null, scale: 1 }));
+  gaps.map((gap) => ({ shot: '1a', gap, code: 2, chip: null }));
 
 describe('the clock of the film', () => {
   it('runs evenly while the sound moves in jumps, and stays with it', () => {
@@ -67,40 +66,6 @@ describe('the meter', () => {
     expect(r.late).toBe(30);
     expect(r.dip).toBeGreaterThan(900);
     expect(report('1a', samples(Array(60).fill(16.7))).dip).toBe(0);
-  });
-});
-
-describe('the size of the picture', () => {
-  const play = (s: Scale, gap: number, chip: number | null, code = 2) => {
-    for (let i = 0; i < 200; i++) s.picture(gap, chip, code);
-    return s.now;
-  };
-  it('stays full while pictures come in time', () => {
-    const s = new Scale();
-    s.enter('1a');
-    expect(play(s, 16.7, 14)).toBe(1);
-    expect(play(s, 16.7, null)).toBe(1);
-  });
-  it('stays full at 50 pictures a second, and after a stop', () => {
-    const s = new Scale();
-    s.enter('40');
-    for (let i = 0; i < 200; i++) s.picture(i % 50 ? (i % 5 ? 16.7 : 33.4) : 250, 40, 2);
-    expect(s.now).toBe(1);
-  });
-  it('stays full when the code is what takes long', () => {
-    const s = new Scale();
-    s.enter('42');
-    expect(play(s, 33.4, null, 19)).toBe(1);
-    expect(play(s, 33.4, 9, 19)).toBe(1);
-  });
-  it('goes down when they do not, never under four fifths, and is remembered', () => {
-    const s = new Scale();
-    s.enter('1a');
-    expect(play(s, 40, 39)).toBe(0.8);
-    s.enter('2a');
-    expect(s.now).toBe(1);
-    s.enter('1a');
-    expect(s.now).toBe(0.8);
   });
 });
 

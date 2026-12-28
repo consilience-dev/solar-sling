@@ -14,7 +14,6 @@ export interface Sample {
   gap: number;
   code: number;
   chip: number | null;
-  scale: number;
   /** At a cut: how long the new size took, and the engines' own beginning. Both are part of `code`. */
   cut?: { size: number; enter: number };
 }
@@ -30,7 +29,6 @@ export interface Report {
   dip: number;
   code: number;
   chip: number | null;
-  scale: number;
 }
 
 const mean = (list: readonly number[]) => list.reduce((a, b) => a + b, 0) / (list.length || 1);
@@ -59,7 +57,6 @@ export function report(shot: string, samples: readonly Sample[]): Report {
     ...{ shot, pictures: gaps.length, fps: 1000 / (mean(gaps) || 1), slowest },
     ...{ worst: Math.max(0, ...gaps), late: gaps.filter((g) => g > TUNING.late).length, dip },
     ...{ code: mean(samples.map((s) => s.code)), chip: chips.length ? mean(chips) : null },
-    scale: Math.min(1, ...samples.map((s) => s.scale)),
   };
 }
 

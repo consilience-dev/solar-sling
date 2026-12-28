@@ -5,7 +5,6 @@ import type { CreateEngine, Cue, Engine, Mouth } from './engine';
 import { ChipTimer, type Report, report, type Sample } from './meter';
 import { Mix } from './mix';
 import { layersOf, lineOf, linesIn, type Plan, shotAt } from './plan';
-import { Scale } from './scale';
 import { windowOf } from './window';
 
 /** The whole film in one page, live. Each engine draws on its own canvas, and only those of the current shot draw. */
@@ -24,8 +23,6 @@ const TUNING = {
   quiet: 2500,
   /** The meter shows a new number this often, in milliseconds. */
   tell: 250,
-  /** In a picture of two engines the one at the back is drawn at this share. */
-  back: 1,
   /** A shot whose slowest second has fewer pictures than this is marked in the table. */
   goal: 55,
 } as const;
@@ -129,7 +126,6 @@ async function start(): Promise<void> {
   if (plan.mix) await mix.load(plan.mix);
   const mouths = await readMouths(parts);
 
-  const scale = new Scale(query.has('full') || query.has('step'));
   const clock = new FilmClock();
   const samples: Sample[] = [];
   let [at, playing, isWorded, full] = [-1, false, true, { w: 2, h: 2 }];
@@ -141,17 +137,15 @@ async function start(): Promise<void> {
     full = { w: Math.round(across), h: Math.round((across * 9) / 16) };
     size();
   };
-  /** In a picture of two engines the last one is in front. The hull round her window is sharp too. */
+  /** Every engine always draws at full size, also when a shot runs slowly: PG wants no picture softer to win speed. */
   const size = () => {
-    showing.forEach(({ name, layer }, i) => {
-      const isBack = i < showing.length - 1 && name !== 'mira';
-      const share = scale.now * (isBack ? TUNING.back : 1);
+    for (const { layer } of showing) {
       // A new size means new pictures in the chip's memory, so only when there is one.
-      const next = `${full.w} ${full.h} ${share}`;
-      if (layer.size === next) return;
+      const next = `${full.w} ${full.h}`;
+      if (layer.size === next) continue;
       layer.size = next;
-      layer.engine.resize(full.w, full.h, share);
-    });
+      layer.engine.resize(full.w, full.h, 1);
+    }
   };
 
   const cueAt = (engine: string, time: number): Cue => {
@@ -177,7 +171,6 @@ async function start(): Promise<void> {
     const shot = shots[at]!;
     const wanted = layersOf(shot);
     const isLive = wanted.every((name) => canDraw(name, shot.id));
-    scale.enter(shot.id);
     const was = showing;
     showing = isLive ? wanted.map((name) => ({ name, layer: layers.get(name)! })) : [];
     for (const { layer } of was)
@@ -218,7 +211,7 @@ async function start(): Promise<void> {
     if (next !== at) enter(next);
     const shot = shots[at]!;
     const t = time - shot.at;
-    const sample: Sample = { shot: shot.id, gap: 0, code: 0, chip: null, scale: scale.now };
+    const sample: Sample = { shot: shot.id, gap: 0, code: 0, chip: null };
     if (cut) sample.cut = cut;
     for (const { name, layer } of showing) {
       layer.chip?.begin();
@@ -260,7 +253,9 @@ async function start(): Promise<void> {
   });
   fit();
   // For tests and for the render service.
-  Object.assign(window, { film: { plan, draw, reports, samples, layers, fit, scale, broken } });
+  Object.assign(window, {
+    film: { plan, draw, reports, samples, layers, fit, broken, clock, mix },
+  });
   if (query.has('step')) {
     $('start').hidden = true;
     return;
@@ -310,17 +305,13 @@ async function start(): Promise<void> {
       for (const text of cells)
         tr.append(Object.assign(document.createElement(tag), { textContent: text }));
     };
-    row(
-      ['Shot', 'Average', 'Slowest second', 'Slowest picture', 'Dip', 'Chip', 'Code', 'Size'],
-      'th',
-    );
+    row(['Shot', 'Average', 'Slowest second', 'Slowest picture', 'Dip', 'Chip', 'Code'], 'th');
     for (const r of reports()) {
       const chip = r.chip === null ? 'not known' : `${r.chip.toFixed(1)} ms`;
       row(
         [
           ...[r.shot, r.fps.toFixed(1), r.slowest.toFixed(1), `${r.worst.toFixed(0)} ms`],
           ...[`${r.dip.toFixed(0)} ms`, chip, `${r.code.toFixed(1)} ms`],
-          `${Math.round(r.scale * 100)}%`,
         ],
         'td',
         r.slowest < TUNING.goal,
@@ -378,7 +369,7 @@ async function start(): Promise<void> {
     $('meter').textContent = [
       `Shot ${shot.id} (${how})`,
       `${mine.fps.toFixed(0)} pictures a second`,
-      `Slowest picture ${mine.worst.toFixed(0)} ms, size ${Math.round(scale.now * 100)}%`,
+      `Slowest picture ${mine.worst.toFixed(0)} ms, ${full.w} by ${full.h}`,
     ].join('\n');
   };
   const tick = (now: number) => {
@@ -390,7 +381,6 @@ async function start(): Promise<void> {
     if (before) {
       before.gap = gap;
       samples.push(before);
-      if (before.shot === shots[at]!.id && scale.picture(gap, before.chip, before.code)) size();
     }
     const time = clock.step(gap / 1000, mix.time);
     if (time >= plan.length) {
