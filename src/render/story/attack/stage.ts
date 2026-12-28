@@ -124,7 +124,7 @@ const TUNING = {
   soft: 0.5,
   /** How dark his ship is before the fire of the last blast. */
   scorched: 0.93,
-  mostBalls: 640,
+  mostBalls: 160,
   /** Sparks in bundles: how many of them, and how narrow and how wide a bundle is. */
   rays: { share: 0.8, narrow: 0.025, wide: 0.3 },
   /** The last of them is his. The others leave this long after one another. */
@@ -218,12 +218,12 @@ const HIS = {
   ] as const,
   /** In the picture of the blast it flies between us and the fire: from where to where until the front reaches it. */
   before: [new Vector3(-32.4, 6.3, -25), new Vector3(-31.6, 6.7, -24.6)],
-  /** Which way the blast throws it, how hard, and how soon that wears off. */
-  away: new Vector3(-0.75, 0.25, -0.75),
-  thrown: 7,
-  ease: 2.4,
+  /** It is drawn this much smaller there: that far behind it is, though it stands before all the fire. */
+  small: 0.4,
+  /** The blast throws it aside, and nothing stops it: this is where it is when the picture ends. */
+  aside: { at: SHOT.s60 + 6.1, place: new Vector3(-26.4, 11.6, -31.4) },
   /** Turns it is thrown into, in radians a second. */
-  spin: 2.6,
+  spin: 0.95,
   /** Where its lamp burns in the last picture. */
   end: new Vector3(5.6, 6.6, -89.7),
 } as const;
@@ -241,8 +241,8 @@ export function hisPlace(t: number, out: Vector3): Vector3 {
     // Dark and small before the fire, until the front has crossed the way to it.
     const [from, to] = HIS.before;
     const hit = Math.max(0, t - HIT);
-    out.copy(from).lerp(to, (t - SHOT.s60) / (HIT - SHOT.s60));
-    return out.addScaledVector(HIS.away, HIS.thrown * HIS.ease * (1 - Math.exp(-hit / HIS.ease)));
+    if (hit > 0) return out.copy(to).lerp(HIS.aside.place, hit / (HIS.aside.at - HIT));
+    return out.copy(from).lerp(to, (t - SHOT.s60) / (HIT - SHOT.s60));
   }
   const s = t - WHEN.last;
   const n = HIS.way.length;
@@ -273,7 +273,8 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
     if (boatWay.distanceTo(o.position) < 1e-4 || t < WHEN.last) boatWay.x = o.position.x - 1;
     o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
     const hit = Math.max(0, t - HIT);
-    const turned = HIS.spin * HIS.ease * (1 - Math.exp(-hit / HIS.ease));
+    const turned = HIS.spin * hit;
+    o.scale.setScalar(t >= SHOT.s60 ? HIS.small : 1);
     o.rotateX(-turned);
     o.rotateZ(
       turned * 0.6 - 0.7 * smooth(0.7, 1.7, t - WHEN.last) * (1 - smooth(2.6, 4, t - WHEN.last)),
@@ -545,6 +546,11 @@ export class AttackStage {
       ...{ uBloom: { value: TUNING.bloomGain * this.bloom.normalise }, uExposure: { value: 1 } },
       ...{ uFrame: { value: 0 }, uWindow: { value: 0 }, uGlass: { value: 0 } },
     });
+  }
+
+  /** The two real people on the bridge. Without them it has two simple figures. */
+  loadCrew(file: ArrayBuffer): void {
+    this.bridge.people(file);
   }
 
   /** The recorded fire. Without it the scene runs with jets and sparks only. */
@@ -880,7 +886,7 @@ export class AttackStage {
       tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.14);
     }
     // His lamp, which still burns when all else is dark.
-    if (this.mode.view === 'film' && t > WHEN.blast + 2) {
+    if (this.mode.view === 'film' && t > SHOT.s60) {
       const p = hisPlace(t, this.place);
       glow[4]!.set(p.x, p.y, p.z, t < SHOT.s62 ? 0.1 : 0.7);
       tint[4]!.set(1.5, 1.8, 2.2).multiplyScalar(0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5)));
@@ -985,6 +991,7 @@ export class AttackStage {
         if (age <= 0 || age >= j.life) continue;
         const k = age / j.life;
         carried(j.at, j.piece, poses, p);
+        if (j.go) p.addScaledVector(j.go, age);
         w.copy(j.way);
         if (j.piece >= 0) w.transformDirection(poses[j.piece]!);
         // Pressure falls as the room empties. Flames sputter as they run out of air.

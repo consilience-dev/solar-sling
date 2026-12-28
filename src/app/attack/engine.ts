@@ -34,6 +34,8 @@ export async function create({
   const stage = new AttackStage(renderer);
   onProgress?.(0.5);
   await stage.loadFire({ heat: `${base}fire-heat.webp`, cover: `${base}fire-cover.webp` });
+  const crew = await fetch(`${base}bridge-people.bin`).catch(() => null);
+  if (crew?.ok) stage.loadCrew(await crew.arrayBuffer());
   const wall = paneScene();
   wall.environment = stage.mirror;
   wall.environmentIntensity = TUNING.mirrored;

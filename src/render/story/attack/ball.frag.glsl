@@ -28,8 +28,8 @@ void main() {
     // The side towards the sun is lit, the folds behind it are dark.
     float next = texture(tNoise, q + vec3(vSunAt * 0.05, 0.0)).r * 0.6 + texture(tNoise, q * 2.7 + 0.3 + vec3(vSunAt * 0.09, 0.0)).r * 0.28 + 0.06;
     float sunny = clamp(0.35 + 0.35 * dot(c, vSunAt) + 1.9 * (many - next), 0.0, 1.0) * many;
-    cover = 0.85 * smoothstep(0.0, 0.42, many + 0.30 - 0.95 * dot(c, c) - 0.45 * smoothstep(0.4, 1.0, k)) * smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.7, length(c));
-    light = (vec3(0.42, 0.14, 0.045) * pow(1.0 - k, 3.0) * many * many + vec3(0.030, 0.029, 0.033) * many + vec3(0.20, 0.185, 0.17) * sunny) * cover; soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0);
+    cover = 0.8 * smoothstep(0.0, 0.5 + 0.7 * k, many + 0.32 - 0.95 * dot(c, c) - 0.25 * k) * smoothstep(0.0, 0.06, k) * smoothstep(1.0, 0.45, length(c)) * pow(1.0 - k, 1.1);
+    light = (vec3(1.5, 0.42, 0.10) * pow(1.0 - k, 5.0) * many * many + vec3(0.030, 0.029, 0.033) * many + vec3(0.20, 0.185, 0.17) * sunny) * cover; soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0);
   }
   outColor = vec4(light, cover) * soft;
 }

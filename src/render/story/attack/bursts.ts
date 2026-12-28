@@ -27,6 +27,8 @@ export interface Jet {
   way: Vector3;
   from: number;
   life: number;
+  /** How it moves, units a second, if it burns on something that flies. */
+  go?: Vector3;
   long: number;
   /** Half width at the hole, and how much wider for each unit of length. */
   mouth: number;
@@ -92,28 +94,34 @@ const FIREBALL = {
   takes: 1.5,
 } as const;
 /** The blasts that run through the right side before it: how much fire and how many sparks for each. */
-const LINK = { balls: 4, size: 8.5, life: [1, 1.7], bright: 1.5, sparks: 420 } as const;
+const LINK = { balls: 4, size: 8.5, life: [1, 1.7], bright: 1.5, sparks: 420, skip: 0.17 } as const;
 /** Where the last of the blasts goes off. */
 const BOW = CHAIN_BLASTS[CHAIN_BLASTS.length - 1]!.at;
 /** Dust and scraps that ride on the shell of light. */
 const SHELL = { many: 2600, speed: [19, 25], life: [2.6, 4.2], size: 0.03 } as const;
 /** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
 const SECOND = { many: 8, speed: [6, 20], size: [22, 40], life: [1.1, 1.8], bright: 3.2 } as const;
-const SMOKE = { many: 26, size: [19, 32], life: [3.9, 5.4], bright: 0.12 } as const;
-/** Burning wreckage that is thrown far out. Each piece drags fire behind it that turns to smoke. */
+const SMOKE = {
+  many: 26,
+  size: [15, 30],
+  speed: [1.5, 7],
+  apart: 0.35,
+  life: [3.4, 5.6],
+  bright: 0.12,
+} as const;
+/** Burning wreckage that is thrown far out. Each piece trails the fire that its own air feeds. */
 const TORCH = {
-  many: 14,
-  speed: [13, 27],
-  /** For so long it burns, and lets go of a puff every so many seconds. */
-  burns: [1.6, 2.8],
-  every: 0.055,
-  /** The film's first moments are a round white ball: the puffs start after them. */
-  skip: 0.17,
-  size: [5, 11],
-  life: [1.5, 2.4],
-  /** How much of its speed the puffs keep. */
-  drag: 0.35,
-  bright: 1.5,
+  many: 16,
+  /** Flames of each piece, and how far they point away from its wake. */
+  flames: 2,
+  askew: 0.13,
+  speed: [9, 25],
+  starts: [0.1, 1.5],
+  life: [1.6, 3.6],
+  long: [10, 26],
+  mouth: [0.32, 0.7],
+  spread: [0.14, 0.26],
+  dense: [3, 5.4],
   sparks: 90,
   /** None comes straight at the lens. */
   clear: 0.7,
@@ -678,10 +686,14 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     });
   }
   for (let i = 0; i < SMOKE.many; i++) {
-    const at = v(rng.range(1, 2.8), rng.range(-0.8, 1.4), -13 + (i / (SMOKE.many - 1)) * 24);
+    // Nothing holds it back: it flies straight away from the ship and thins out as it goes.
+    const at = v(rng.range(-1, 2.8), rng.range(-0.8, 1.4), -12 + (i / (SMOKE.many - 1)) * 22);
+    const go = some(1)
+      .normalize()
+      .multiplyScalar(rng.range(...SMOKE.speed));
+    go.z += at.z * SMOKE.apart;
     ball({
-      ...{ at, go: v(rng.range(1.4, 2.6), rng.range(0.4, 1.4), rng.range(-2.6, 1.4)) },
-      ...{ from: WHEN.blast + 0.8 + rng.float() * 0.5, size: rng.range(...SMOKE.size) },
+      ...{ at, go, from: WHEN.blast + 0.5 + rng.float() * 0.7, size: rng.range(...SMOKE.size) },
       ...{ life: rng.range(...SMOKE.life), bright: SMOKE.bright, style: 'film', piece: -1 },
     });
   }
@@ -694,34 +706,20 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     const way = some(1).normalize();
     while (way.dot(LENS) > TORCH.clear) way.copy(some(1).normalize());
     const at = v(rng.range(-1, 2.5), rng.range(-0.5, 1), rng.range(-9, 10));
-    const [speed, burns] = [rng.range(...TORCH.speed), rng.range(...TORCH.burns)];
-    const [from, size] = [
-      WHEN.blast + 0.1 + rng.float() * TORCH.burns[0],
-      rng.range(...TORCH.size),
-    ];
-    const puffs = Math.round(burns / TORCH.every);
-    for (let k = 0; k < puffs; k++) {
-      const after = k * TORCH.every;
-      ball({
-        ...{
-          at: at
-            .clone()
-            .addScaledVector(way, speed * after)
-            .add(some(0.35)),
-          piece: -1,
-        },
-        ...{ go: way.clone().multiplyScalar(speed * TORCH.drag), from: from + after },
-        ...{ size: size * rng.range(0.5, 1.25) * (1 - (0.55 * k) / puffs), style: 'film' },
-        ...{
-          skip: TORCH.skip,
-          life: rng.range(...TORCH.life),
-          bright: TORCH.bright * (1 - (0.6 * k) / puffs),
-        },
+    const speed = rng.range(...TORCH.speed);
+    const from = WHEN.blast + rng.range(...TORCH.starts);
+    // It burns out of its torn side, more or less away from where it goes, and turns as it flies.
+    for (let k = 0; k < TORCH.flames; k++)
+      jets.push({
+        ...{ at, go: way.clone().multiplyScalar(speed), piece: -1, seed: rng.float() * 50 },
+        way: way.clone().negate().add(some(TORCH.askew)).normalize(),
+        ...{ from, life: rng.range(...TORCH.life), long: rng.range(...TORCH.long) },
+        ...{ mouth: rng.range(...TORCH.mouth), spread: rng.range(...TORCH.spread) },
+        ...{ hot: 1, dense: rng.range(...TORCH.dense) },
       });
-    }
     spray({
       ...{ at, way, from, during: 0.25, many: TORCH.sparks, wide: 0.08, hot: 1, size: 0.035 },
-      ...{ speed: [speed * 0.7, speed * 1.25], life: [0.8, 3] },
+      ...{ speed: [speed * 0.55, speed * 1.1], life: [0.8, 3] },
     });
   }
   for (const { at: place, after, size } of LATER) {
@@ -734,7 +732,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
           from: from + i * 0.07,
         },
         ...{ size: size * rng.range(0.6, 1.1), life: rng.range(1, 1.7), bright: LINK.bright },
-        skip: TORCH.skip,
+        skip: LINK.skip,
       });
     spray({
       ...{ at, way: v(-0.3, 1, 0.2), from, during: 0.08, many: LINK.sparks, wide: 1.4 },

@@ -214,7 +214,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         '#include <begin_vertex>\ntransformed = bTurn * position + bShift;',
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${OPEN}`)
+      .replace('#include <common>', `#include <common>\n${OPEN}\n${EMBERS}`)
       .replace(
         'if (gTorn < 0.62) discard;',
         `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0;
@@ -240,17 +240,22 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
-          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.07);
+          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.16);
           float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
           // The fire went over all of it: black, with streaks away from the tears, and bare only where a plate shielded another.
           float lick = pf(vec3(vShip.xy * 1.7, vShip.z * 0.35) + 5.0), char1 = smoothstep(${n(WHEN.blast)}, ${n(WHEN.blast + 1)}, uT) * mix(${n(TUNING.charred.least)}, ${n(TUNING.charred.most)}, smoothstep(0.30, 0.62, 0.6 * lick + 0.4 * burnt));
           outgoingLight *= 1.0 - char1;
-          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + vec3(2.7, 0.52, 0.07) * (hot1 * (0.35 + burnt) + 0.6 * vein) * cool;
+          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0)));
         }
         #include <opaque_fragment>`,
       );
   };
 }
+
+/** Hot metal by its heat, 0 to 1: dark red over most of it, orange, and white-yellow only where it is deepest. */
+const EMBERS = `vec3 embers(float h) {
+  return (mix(vec3(0.40, 0.013, 0.0), vec3(2.2, 0.40, 0.035), smoothstep(0.12, 0.6, h)) + vec3(4.0, 3.0, 1.4) * smoothstep(0.7, 1.15, h)) * smoothstep(0.02, 0.22, h);
+}`;
 
 /** All that shines on the ship: windows, lines, engines. They flash when the beam comes, and go out behind it. */
 function lamps(uniforms: Wound): ShaderMaterial {
@@ -267,7 +272,7 @@ function lamps(uniforms: Wound): ShaderMaterial {
         // Half of those beside the cut go with it. The right side holds a while, then goes dark from the stern to the nose.
         float dies = ${n(WHEN.blast)} + 1.5 * lot;
         if (c.x > 2.6) dies = mix(${n(WHEN.rightDark)}, ${n(WHEN.rightOut)}, clamp((12.0 - c.z) / 22.0, 0.0, 1.0)) + 0.35 * lot;
-        else if (c.z < -7.0) dies = ${n(WHEN.blast + 2)} + lot * ${n(WHEN.dark - WHEN.blast - 2)};
+        else if (c.z < -7.0) dies = ${n(WHEN.blast + 1)} + 1.6 * lot;
         else if (c.x > -2.45 && lot < 0.5) dies = at + 0.2 + 3.0 * lot * lot;
         float flick = step(0.5, fract(sin(floor(uT * 11.0) * 91.7 + lot * 77.0) * 4375.5));
         float on = uT < dies - 0.5 ? 1.0 : uT < dies ? flick : 0.0;
@@ -283,6 +288,8 @@ function lamps(uniforms: Wound): ShaderMaterial {
           on = lot < 0.55 ? step(uT, at + 0.4) : uT < out1 ? 0.75 + 0.25 * step(0.25, fract(sin(floor(uT * 9.0 + lot * 9.0) * 91.7 + lot * 77.0) * 4375.5)) : 0.0;
         }
         on *= 1.0 - bLoose;
+        // Without its reactor nothing is lit for long.
+        on *= step(uT, ${n(WHEN.blast + 1.2)} + 1.5 * lot);
         // The alarm: most windows turn red, from the nose back, and breathe together.
         float red = step(engine, 0.5) * step(${n(WHEN.alarm)} + 1.8 * step(lot, 0.14) + (c.z + 12.0) * 0.1 + 0.25 * fract(lot * 13.0), uT);
         float glow = dot(color, vec3(0.3, 0.5, 0.2)) * (1.05 + 0.35 * sin((uT - ${n(WHEN.alarm)}) * 4.2 - c.z * 0.12));

@@ -19,11 +19,11 @@ const TUNING = {
   kinds: { skins: 6, girders: 7, ribs: 6, cables: 5 },
   /** Pieces that fly off anywhere, and how fast. */
   many: 34,
-  speed: [0.7, 5.5],
+  speed: [1.8, 9],
   spin: [0.05, 0.5],
   size: [0.7, 1.7],
   /** Blocks of rooms broken out of the decks: how many kinds, how many fly, how fast. */
-  blocks: { kinds: 5, many: 12, speed: [0.9, 4.2], turned: [3] },
+  blocks: { kinds: 5, many: 12, speed: [2, 7.5], turned: [3] },
   /** Torn ends glow and cool in about so many seconds: from white hot to dark red. */
   cools: 4.2,
   hot: 2.4,
@@ -40,7 +40,7 @@ const TUNING = {
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
   /** How black the fire left the pieces, at least and at most. */
-  charred: [0.08, 0.82],
+  charred: [0, 0.62],
   /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
   last: { at: WHEN.blast + 4.55, place: [-40.3, 5.4, -23.8], size: 0.8, color: '#0b0b0c' },
 } as const;
@@ -272,8 +272,9 @@ function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
         outgoingLight *= 1.0 - mix(${TUNING.charred[0].toFixed(2)}, ${TUNING.charred[1].toFixed(2)}, smoothstep(0.35, 0.7, pf(vShip * vec3(1.1, 1.1, 0.5) + 2.0) + 0.3 * (vFar - 0.4)));
         if (uHeat > 0.003) {
           float rough = pf(vShip * 4.2) * 0.7 + pf(vShip * 11.0) * 0.3;
-          float hot = clamp((smoothstep(0.5, 1.0, vFar) * 0.6 + rough * 1.1 - 0.84) * 2.2, 0.0, 1.0) * uHeat;
-          outgoingLight += (mix(vec3(0.55, 0.02, 0.0), vec3(2.2, 0.5, 0.06), smoothstep(0.02, 0.3, hot)) + vec3(1.6, 1.3, 0.8) * smoothstep(0.45, 1.0, hot)) * smoothstep(0.004, 0.09, hot) * ${TUNING.hot.toFixed(1)} * hot;
+          // Thick parts keep their heat, thin ones are dark at once.
+          float hot = clamp((smoothstep(0.5, 1.0, vFar) * 0.6 + rough * 1.1 - 0.84) * 2.2, 0.0, 1.0) * pow(uHeat, 0.6 + 2.6 * pf(vShip * 1.7 + 4.0));
+          outgoingLight += (mix(vec3(0.42, 0.014, 0.0), vec3(2.0, 0.36, 0.03), smoothstep(0.08, 0.5, hot)) + vec3(2.6, 2.0, 1.0) * smoothstep(0.55, 0.95, hot)) * smoothstep(0.004, 0.09, hot) * ${TUNING.hot.toFixed(1)} * hot;
         }
         #include <opaque_fragment>`,
       );

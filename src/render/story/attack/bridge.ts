@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
+import { type CrewMember, crewMember, readCrew } from './bridge-crew';
 import { type Bone, skinOf } from './people';
 import { piecePose, SHOT, smooth, WHEN } from './script';
 import { wornMetal } from './worn';
@@ -67,6 +68,8 @@ const TUNING = {
   alarm: new Color(1.15, 0.16, 0.08),
   /** The officer bends over the desk, and looks up when they speak: how far, from when in the shot, in how long. */
   officer: { bent: 0.62, up: 0.2, nod: 0.5, speaks: 0.45, takes: 0.55 },
+  /** The real people take a little longer to turn, and are drawn for so long before and after the shots that show them (s). */
+  real: { officer: 1.1, captain: 1.4, spare: 0.5 },
 } as const;
 
 type Rng = ReturnType<typeof makeRng>;
@@ -344,6 +347,8 @@ function sheet(y: number, more: number, down: boolean): ShapeGeometry {
 export interface Bridge {
   group: Group;
   triangles: number;
+  /** Real people instead of the two simple figures, from their own file. */
+  people(file: ArrayBuffer): void;
   update(t: number): void;
 }
 export function bridge(): Bridge {
@@ -438,6 +443,8 @@ export function bridge(): Bridge {
   for (const { whole } of [captain, officer]) whole.scale.setScalar(TUNING.tall);
   group.add(captain.whole, officer.whole);
 
+  const real: Partial<Record<'captain' | 'officer', CrewMember>> = {};
+
   let triangles = 0;
   group.traverse((o) => {
     const g = (o as Mesh).geometry;
@@ -451,6 +458,18 @@ export function bridge(): Bridge {
   const white = new Color(1, 1, 1);
   return {
     ...{ group, triangles },
+    people(file) {
+      for (const part of readCrew(file)) {
+        const simple = { captain, officer }[part.role].whole;
+        const one = crewMember(part);
+        one.whole.position.copy(simple.position);
+        one.whole.rotation.copy(simple.rotation);
+        one.whole.scale.copy(simple.scale);
+        simple.removeFromParent();
+        group.add(one.whole);
+        real[part.role] = one;
+      }
+    },
     update(t) {
       // The last blast leaves nothing of it.
       group.visible = t < WHEN.blast;
@@ -462,6 +481,12 @@ export function bridge(): Bridge {
       const { bent, up, nod, speaks, takes } = TUNING.officer;
       const from = SHOT.s5a + speaks;
       const k = smooth(from, from + takes, t);
+      const { real: slow } = TUNING;
+      const isNear = t > SHOT.s5a - slow.spare && t < SHOT.s6a + slow.spare;
+      for (const one of [real.captain, real.officer]) if (one) one.whole.visible = isNear;
+      if (real.officer) real.officer.turned.value = smooth(from, from + slow.officer, t);
+      if (real.captain)
+        real.captain.turned.value = smooth(from + takes, from + takes + slow.captain, t);
       officer.upper.rotation.x = bent + (up - bent) * k;
       officer.head.rotation.x = nod - (nod + 0.12) * k;
       officer.head.rotation.y = -0.35 * k;

@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three';
+import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bursts, exitPoint, isShown } from './bursts';
 import {
@@ -8,12 +8,15 @@ import {
   camera,
   clawPose,
   cutPoint,
+  PIECES,
+  piecePose,
   SHOT,
   shieldAt,
   TAKES,
   takeAt,
   WHEN,
 } from './script';
+import { hisPlace } from './stage';
 
 describe('the script of the attack', () => {
   it('puts its moments in order', () => {
@@ -114,6 +117,38 @@ describe('the claw', () => {
   });
 });
 
+describe('the wreck in empty space', () => {
+  it('flies apart straight on: nothing slows it, and its parts leave the middle', () => {
+    const at = (piece: number, after: number) =>
+      new Vector3().setFromMatrixPosition(piecePose(piece, WHEN.blast + after, new Matrix4()));
+    for (let i = 0; i < PIECES.length; i++) {
+      const way = [2, 4, 6].map((s) => at(i, s));
+      const [first, then] = [way[1]!.distanceTo(way[0]!), way[2]!.distanceTo(way[1]!)];
+      expect(then, PIECES[i]).toBeGreaterThan(first * 0.9);
+    }
+  });
+
+  it('is white from the first picture of the last blast', () => {
+    expect(WHEN.blast).toBeLessThan(SHOT.s60);
+  });
+
+  it('leaves his ship in the picture to its end, before all the fire', () => {
+    const look = { at: new Vector3(), to: new Vector3(), fov: 0 };
+    for (const after of [0.1, 1.5, 3, 4.5, 6]) {
+      const t = SHOT.s60 + after;
+      camera(t, look, '60');
+      const eye = new PerspectiveCamera(look.fov, 16 / 9, 0.1, 1000);
+      eye.position.copy(look.at);
+      eye.lookAt(look.to);
+      eye.updateMatrixWorld();
+      const his = hisPlace(t, new Vector3());
+      const seen = his.clone().project(eye);
+      expect(Math.max(Math.abs(seen.x), Math.abs(seen.y)), `${after} s`).toBeLessThan(0.95);
+      expect(his.distanceTo(look.at)).toBeLessThan(20);
+    }
+  });
+});
+
 describe('bursts', () => {
   it('are the same every time, so that the scene can be wound back', () => {
     expect(JSON.stringify(bursts())).toBe(JSON.stringify(bursts()));
@@ -143,18 +178,19 @@ describe('bursts', () => {
     expect(WHEN.passes).toBeGreaterThan(WHEN.second);
   });
 
-  it('throw burning wreckage out that drags its fire behind it, in the last blast alone', () => {
-    const drawn = bursts().balls.filter((b) => b.skip && b.piece < 0);
-    expect(drawn.length).toBeGreaterThan(200);
-    for (const b of drawn) {
-      expect(b.from).toBeGreaterThan(WHEN.blast);
-      // Away from the ship, never back into it.
-      expect(b.go.length()).toBeGreaterThan(3);
+  it('throw burning wreckage out that trails its fire behind it, in the last blast alone', () => {
+    const flying = bursts().jets.filter((j) => j.go);
+    expect(flying.length).toBeGreaterThan(20);
+    for (const { from, go, way } of flying) {
+      expect(from).toBeGreaterThan(WHEN.blast);
+      expect(way.dot(go!.clone().normalize())).toBeLessThan(-0.7);
     }
-    // No more at once than the stage has room for.
+  });
+
+  it('never have more balls of fire at once than the stage has room for', () => {
     const { balls } = bursts();
     for (let t = WHEN.blast; t < SHOT.s62; t += 0.1)
-      expect(balls.filter((b) => t > b.from && t < b.from + b.life).length).toBeLessThan(640);
+      expect(balls.filter((b) => t > b.from && t < b.from + b.life).length).toBeLessThan(160);
   });
 
   it('let the sparks of the great blasts leave in bundles, not evenly like a firework', () => {

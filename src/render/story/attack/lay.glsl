@@ -94,7 +94,7 @@ void main() {
     if (uBlast < 3.6) {
       // Torn at its edge: some of it runs ahead.
       float out0 = uShell * uBlast; vec3 side = mid / (length(mid) + 0.25 * out0);
-      float ahead = fbm(side * 2.6 + 5.0, 4), whole = smoothstep(-0.12, 0.38, fbm(side * 3.1 + vec3(0.0, 0.0, 9.0 + uBlast * 0.25), 4)), out1 = out0 * (1.0 + 0.12 * ahead); vec2 h1 = ballHit(o, d, uBlastAt, out1), g1 = ballHit(o, d, uBlastAt, out1 * mix(0.86, 0.96, whole));
+      float ahead = fbm(side * 2.6 + 5.0, 4), whole = smoothstep(-0.12, 0.38, fbm(side * 3.1 + vec3(0.0, 0.0, 9.0 + uBlast * 0.25), 4)), out1 = out0 * (1.0 + 0.22 * ahead); vec2 h1 = ballHit(o, d, uBlastAt, out1), g1 = ballHit(o, d, uBlastAt, out1 * mix(0.86, 0.96, whole));
       float a1 = max(h1.x, 0.0), b1 = min(h1.y, depth);
       if (h1.x < 1e8 && b1 > a1) {
         float path = b1 - a1; if (g1.x < 1e8) path -= max(0.0, min(g1.y, b1) - max(g1.x, a1));
@@ -104,7 +104,7 @@ void main() {
         // Seen face on it is hardly there. Once it is past us only its light is left for a moment.
         float edge1 = min(path / (0.2 * out1 + 1.0), 1.4), past = max(0.0, out1 - length(o - uBlastAt));
         float rays = (0.35 + 1.3 * smoothstep(0.3, 0.7, fbm(way * 2.2 + 3.0, 4) * 0.5 + 0.5)) * (0.6 + 0.7 * max(0.0, n1(way * 12.0)) + 0.35 * max(0.0, n1(way * 40.0)));
-        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 0.5, smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.45 - past / 9.0) * mix(0.05 + 0.95 * whole * whole, 0.16, smoothstep(0.0, 4.0, past)) * (0.25 + 1.0 * fire1);
+        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 0.5, smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.75 - past / 9.0) * smoothstep(1.0, 0.82, length(mid) / out1 + 0.10 * n1(side * 7.0)) * mix(1.15 * whole * whole * whole, 0.16, smoothstep(0.0, 4.0, past)) * (0.25 + 1.0 * fire1);
       }
     }
     float flash = exp(-uBlast * 7.0); c += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.95, 0.88), exp(-uBlast * 7.0)) * (3.0 * exp(-uBlast * 22.0) + flash * (60.0 * exp(-s * far * 0.10)) + 9.0 * exp(-uBlast * 2.4) * exp(-s * far * 0.16));

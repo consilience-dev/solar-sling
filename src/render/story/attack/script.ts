@@ -15,7 +15,7 @@ export const SHOT = {
 } as const;
 const S = SHOT;
 /** The blast that tears the ship apart: so long the blasts before it take to run through the right side. */
-const LAST = S.s60 + 0.05;
+const LAST = S.s60 - 0.02;
 export const WHEN = {
   /** The claw drops out of warp. */
   warp: S.s2b + 0.05,
@@ -198,7 +198,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakFore,
     v(0.03, 0.22, -0.3),
     v(0.06, 0.02, 0.03),
-    v(0.1, 0.5, -1.7),
+    v(0.4, 1.5, -4.6),
     v(0.05, 0.05, 0.1),
   ),
   drift(
@@ -206,7 +206,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakAft,
     v(0, -0.16, -0.12),
     v(-0.055, 0.012, 0.03),
-    v(-0.9, -1.2, -2.2),
+    v(-1.6, -3.4, -1.4),
     v(-0.16, 0.12, 0.2),
   ),
   drift(
@@ -214,7 +214,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakAft,
     v(0.06, 0.12, 0.32),
     v(0.08, -0.05, 0.02),
-    v(0.6, 0.2, 2.6),
+    v(1.2, 0.5, 5.4),
     v(0.3, 0.1, 0.1),
   ),
   drift(
@@ -222,7 +222,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakAft + 0.5,
     v(-0.3, -0.06, -0.1),
     v(0.01, 0.045, 0.06),
-    v(-2.4, 0.5, -1.6),
+    v(-5.2, 1.6, -3.1),
     v(0.1, 0.22, 0.24),
   ),
   drift(
@@ -230,7 +230,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakAft + 0.8,
     v(0.34, 0.1, -0.05),
     v(0.02, -0.05, -0.05),
-    v(2.6, 1.1, -1.8),
+    v(6.4, 3.2, -2.2),
     v(-0.1, -0.16, 0.2),
   ),
   drift(
@@ -238,7 +238,7 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakAft,
     v(0.06, 0.12, 0.32),
     v(0.08, -0.05, 0.02),
-    v(0.9, 0.8, 9),
+    v(1.8, 2.2, 15),
     v(0.22, 0.14, 0.3),
   ),
 ];
