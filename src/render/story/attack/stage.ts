@@ -63,7 +63,7 @@ import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { boats } from './boats';
+import { boats, scorched } from './boats';
 import { type Ball, bursts, carried, isShown, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
@@ -120,6 +120,8 @@ const TUNING = {
   bloomGain: 0.9,
   /** Share of the picture's size that gas and fire are drawn at. */
   soft: 0.5,
+  /** How dark his ship is before the fire of the last blast. */
+  scorched: 0.93,
   mostBalls: 90,
   /** The last of them is his. The others leave this long after one another. */
   boats: 7,
@@ -1014,6 +1016,7 @@ export class AttackStage {
     this.fx.uT.value = t;
     this.lightUp(t, clock);
     this.burn(t);
+    scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
       const speck = b.getObjectByName('speck')!;

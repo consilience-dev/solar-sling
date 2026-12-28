@@ -28,6 +28,9 @@ const TUNING = {
   speck: new Color(2.4, 4, 6),
 };
 
+/** How black the boats are all over, once the last blast has gone over them: 0 to 1. */
+export const scorched = { value: 0 };
+
 /** Dirt behind the arms and round the engines. */
 function sooty(m: MeshStandardMaterial): Material {
   const was = m.onBeforeCompile;
@@ -37,9 +40,12 @@ function sooty(m: MeshStandardMaterial): Material {
   m.onBeforeCompile = (s, renderer) => {
     was.call(m, s, renderer);
     const { from, to } = TUNING.soot;
+    s.uniforms.uScorched = scorched;
+    s.fragmentShader = `uniform float uScorched;\n${s.fragmentShader}`;
     s.fragmentShader = s.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
       `diffuseColor.rgb *= 1.0 - 0.8 * smoothstep(${from.toFixed(2)}, ${to.toFixed(2)}, vShip.z + 1.6 * (pf(vShip * vec3(3.0, 3.0, 0.7)) - 0.5));
+      diffuseColor.rgb *= 1.0 - uScorched * (0.6 + 0.4 * pf(vShip * 2.2));
       #include <roughnessmap_fragment>`,
     );
   };
