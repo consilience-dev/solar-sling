@@ -77,7 +77,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   const pose = s.line.pose.bind(s.line);
   s.line.pose = (t) => {
     const p = pose(t);
-    if (acted < 1) p.face.forEach((v, i) => (p.face[i] = v * acted));
+    if (acted < 1) p.face.set(p.face.map((v) => v * acted));
     return p;
   };
   const say = voice(s.line);
