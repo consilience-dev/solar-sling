@@ -19,6 +19,11 @@ export const TUNING = {
   melted: 7,
   far: 40000,
   haze: 3000,
+  /** Printed paper: how pale it is, and how much of its print shows on the back. */
+  sheet: 1.25,
+  through: 0.14,
+  /** How bright steam and smoke are in their hollows and on their backs. */
+  puff: [0.55, 1.3],
   mirrors: 5,
   /** Her small battery lamp, on the frame over her window on her side (cm). It is all that lights her, here and in her own shots. */
   battery: [95, 219, 1362],
@@ -42,6 +47,26 @@ export const TUNING = {
     fog: 0.15,
     /** How much paler breath is than plain dust. */
     pale: 0.7,
+  },
+  /**
+   * The print of a hand: pads of a finger and of the palm. Where on the line of the finger or the palm (0 to 1), how far to
+   * the side, half as wide, half as long (cm), how strong. `smear`: how many times longer a pad is below where the hand slid
+   * off, and `slid` how strong that is.
+   */
+  print: {
+    finger: [
+      [0.02, 0, 0.86, 1.5, 0.74],
+      [0.33, 0, 0.9, 1.45, 0.72],
+      [0.64, 0, 0.88, 1.35, 0.74],
+      [0.93, 0, 0.98, 1.2, 1.1],
+    ],
+    palm: [
+      [0.92, 0, 3.7, 1.5, 0.95],
+      [0.16, -2.1, 2.0, 3.0, 0.9],
+      [0.08, 2.0, 2.0, 2.9, 0.9],
+    ],
+    smear: 1.7,
+    slid: 0.3,
   },
 };
 
@@ -419,7 +444,7 @@ export function look(gfx) {
   /** Everything on his side. `deck` mirrors more and carries his shadow; `end` is what is lit by the displays. */
   const hall = (
     most,
-    { deck = false, end = false, far = false, moving = false, turned = false } = {},
+    { deck = false, end = false, far = false, moving = false, turned = false, print = null } = {},
   ) =>
     plain(
       Fn(() => {
@@ -460,6 +485,17 @@ export function look(gfx) {
           .mul(deck ? 0.62 : 1)
           .toVar();
         const ink = b.ink.mul(grain.r.mul(0.3).add(0.85)).mul(small.g.mul(0.16).add(0.92)).toVar();
+        if (print) {
+          // Its print is on one side and shines through a little. Paper that turns from the lamps under the roof is darker.
+          const seen = texture(print, attribute('page', 'vec2')).rgb;
+          ink.mulAssign(
+            mix(vec3(1), seen, T.frontFacing.select(1, TUNING.through)).mul(TUNING.sheet),
+          );
+          const up = dot(n, vec3(-0.3, 0.8, -0.52))
+            .mul(0.5)
+            .add(0.5);
+          light.mulAssign(up.mul(up).mul(1.05).add(0.16));
+        }
         const v = normalize(cameraPosition.sub(p)).toVar();
         const r = reflect(v.negate(), n).toVar();
         const f0 = mix(vec3(deck ? 0.13 : 0.045), ink, b.metal).toVar();
@@ -776,7 +812,8 @@ export function look(gfx) {
       const ring = float(0).toVar();
       const print = float(0).toVar();
       if (marks) {
-        for (let h = 0; h < 6; h++) {
+        // The first two hands are his own, now. The others are what they left.
+        for (let h = 0; h < 2; h++) {
           const d = float(1e3).toVar();
           // Only the pads of the fingers and the rim of the palm lie on the glass, and that fades out softly.
           const pads = float(0).toVar();
@@ -792,7 +829,6 @@ export function look(gfx) {
             pads.assign(max(pads, pad));
           }
           const now = marks.hands.element(h).x;
-          const left = marks.hands.element(h).y;
           touch.assign(max(touch, pads.mul(now)));
           ring.assign(
             max(
@@ -802,14 +838,37 @@ export function look(gfx) {
                 .mul(now),
             ),
           );
-          print.assign(
-            max(
-              print,
-              smoothstep(0.7, -2.4, d)
-                .mul(a.g.mul(0.5).add(b.g.mul(0.25)).add(0.2))
-                .mul(left),
-            ),
-          );
+        }
+        // Skin leaves its pads, not its outline: a finger is one soft print, fainter at its joints, then a row under the fingers and
+        // the two balls of the hand with a hollow between them. Where it slid off, a short smear hangs below.
+        const P = TUNING.print;
+        const pad = (q, wide, long) => {
+          const low = max(q.y, q.y.div(-P.smear));
+          const near = vec2(q.x.div(wide), q.z.div(long));
+          const slid = vec2(q.x.div(wide), low.div(long));
+          return exp(dot(near, near).mul(-0.9)).add(exp(dot(slid, slid).mul(-1.6)).mul(P.slid));
+        };
+        for (let h = 2; h < 6; h++) {
+          const got = float(0).toVar();
+          for (let k = 0; k < 6; k++) {
+            const s = marks.strokes.element(h * 6 + k);
+            const way = s.zw.sub(s.xy).toVar();
+            const far = length(way).max(0.1).toVar();
+            way.divAssign(far);
+            const q = p.xy.sub(s.xy).toVar();
+            // Across the finger and along it, and how high above the place.
+            const [x, y] = [q.x.mul(way.y).sub(q.y.mul(way.x)).toVar(), dot(q, way).toVar()];
+            for (const [at, side, wide, long, much] of k ? P.finger : P.palm) {
+              const o = y.sub(far.mul(at));
+              const across = x.sub(side);
+              const high = q.y.sub(s.w.sub(s.y).mul(at)).add(way.x.mul(side));
+              got.addAssign(pad(vec3(across, high, o), wide, long).mul(much));
+            }
+          }
+          // Grease, not paint: more where the skin was damp, with gaps.
+          const grease = b.g.mul(0.8).add(c.g.mul(0.7)).add(a.r.mul(0.3)).clamp(0.12, 1);
+          const lies = smoothstep(0.3, 1.05, got);
+          print.assign(max(print, lies.mul(grease).mul(marks.hands.element(h).y)));
         }
       }
       // Breath: a thin film of drops on the pane, most of it by his mouth and less and less outwards, without an edge. None
@@ -1018,16 +1077,22 @@ export function look(gfx) {
     const c = T.varying(attribute('tint', 'vec4'));
     const q = T.uv().sub(0.5).mul(2);
     const r = length(q);
-    const cloud = texture(
+    const own = vec2(c.r.mul(3.7).add(c.a), c.b.mul(5.1));
+    const cloud = texture(noise, T.uv().mul(0.45).add(own)).r;
+    // Wisps: the cloud is eaten away from its rim, and what is left has light and dark sides that drift through it.
+    const wisp = texture(
       noise,
       T.uv()
-        .mul(0.45)
-        .add(vec2(c.r.mul(3.7).add(c.a), c.b.mul(5.1))),
+        .mul(1.05)
+        .add(own.mul(1.7))
+        .add(vec2(cloud.mul(0.3), u.time.mul(-0.05))),
     ).r;
+    const thick = r.oneMinus().add(cloud.sub(0.5).mul(1.1)).add(wisp.sub(0.5).mul(0.75));
     const shape = streak
       ? smoothstep(1, 0, abs(q.y)).mul(smoothstep(1, 0.2, abs(q.x)))
-      : smoothstep(1, 0.1, r.add(cloud.sub(0.5).mul(0.9)));
-    m.colorNode = c.rgb;
+      : smoothstep(0.12, 1, thick).mul(smoothstep(1, 0.75, r));
+    const body = streak ? 1 : mix(TUNING.puff[0], TUNING.puff[1], smoothstep(0.25, 0.75, wisp));
+    m.colorNode = c.rgb.mul(body);
     m.opacityNode = shape.mul(c.a);
     if (streak) m.blending = THREE.AdditiveBlending;
     mesh.frustumCulled = false;

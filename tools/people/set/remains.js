@@ -4,6 +4,7 @@
  * stands at the window and when he runs back. Centimetres and the seconds of set.js. All of it follows from the second.
  */
 import { bounces, TUNING as HARM } from './damage.js';
+import { sheet } from './sheets.js';
 
 const TUNING = {
   /** The wind has them from this second on, and they lie there until he sits in his ship. */
@@ -11,26 +12,29 @@ const TUNING = {
   /** What light reaches the things: tubes, lamps, turning lamps, and the glass and the open door. */
   light: [0.2, 0.24, 0.1, 0.1],
   /**
-   * Which thing of loose.bin, where it comes to rest [x, y, z], how it lies there (radians), how fast the wind takes it
+   * Which thing of loose.bin or which printed page, where it comes to rest [x, y, z], how it lies there (radians), how fast the wind takes it
    * (cm/s), and how high it is when the wind stops (cm). The way to the hangar gets emptier with every step.
    */
   things: [
     { mesh: 'chair_0', at: [148, 27, -168], turn: [0.25, 0.7, 1.52], fast: 420, high: 34 },
-    { mesh: 'plant_4', at: [-168, 32, -78], turn: [0.35, 0.6, 1.36], fast: 520, high: 22 },
+    { mesh: 'plant_4', at: [-170, 17, -124], turn: [0.15, 0.75, -1.4], fast: 520, high: 22 },
     { mesh: 'bag_11', at: [92, 14, -352], turn: [1.4, 0.8, 0.1], fast: 260, high: 6 },
     { mesh: 'mug_14', at: [112, 4.6, -205], turn: [1.5, 0.4, 0.6], fast: 700, high: 60 },
     { mesh: 'tablet_15', at: [38, 1, -262], turn: [0, 0.6, 0], fast: 600, high: 48 },
     { mesh: 'bag_12', at: [-104, 13, -548], turn: [1.5, 2.2, 0], fast: 240, high: 4 },
-    { mesh: 'paper0_16', at: [-62, 2.6, -505], turn: [0, 0.4, 0], fast: 700, high: 20 },
-    { mesh: 'paper1_17', at: [-84, 2.6, -470], turn: [0, 2.0, 0], fast: 700, high: 30 },
-    { mesh: 'paper2_18', at: [-36, 2.6, -562], turn: [0, 1.2, 0], fast: 700, high: 24 },
+    { page: 1, at: [-62, 0.6, -505], turn: [0, 0.4, 0], fast: 700, high: 20 },
+    { page: 2, at: [-84, 0.6, -470], turn: [0, 2.0, 0], fast: 700, high: 30 },
+    { page: 3, at: [-36, 0.6, -562], turn: [0, 1.2, 0], fast: 700, high: 24 },
     { mesh: 'bag_13', at: [122, 12, -742], turn: [1.35, 1.7, 0.2], fast: 200, high: 4 },
-    { mesh: 'paper0_16', at: [70, 2.6, -690], turn: [0, 2.7, 0], fast: 700, high: 30 },
+    { page: 4, at: [70, 0.6, -690], turn: [0, 2.7, 0], fast: 700, high: 30 },
     { mesh: 'mug_14', at: [-96, 4.6, -812], turn: [1.5, 1.9, 0.6], fast: 500, high: 10 },
-    { mesh: 'paper1_17', at: [44, 2.6, -905], turn: [0, 0.2, 0], fast: 700, high: 20 },
+    { page: 5, at: [44, 0.6, -905], turn: [0, 0.2, 0], fast: 700, high: 20 },
   ],
   /** Soil out of the pot: how much, and how far round it (cm). */
-  soil: { grains: 70, at: [-128, 0.6, -86], wide: 46 },
+  soil: { grains: 110, at: [-156, 0.4, -132], wide: 44, light: 0.2 },
+  /** Leaves are paler than what bake.py gives them, and the lamps shine through them. The pot is darker. */
+  leaf: { ink: 0.6, light: 0.8, red: 0.36 },
+  pot: 0.75,
   /** Cloth that the door has caught in its edge. */
   caught: [{ mesh: 'cloth1_8', at: [-184, 42, 30], turn: [0.1, 0.15, 0.2], size: 0.66 }],
   /** His place of work, in the bay where he leans on the wall in 1c: until the ship is hit all lies on its shelf. */
@@ -65,13 +69,28 @@ const chance = (i, k) => {
   return s - Math.floor(s);
 };
 
-/** `k` is what look.js gives, `loose` the pieces of loose.bin. Returns { group, play(t) }. */
-export function remains({ THREE }, k, loose) {
+/** `k` is what look.js gives, `loose` the pieces of loose.bin, `printed` the skin of paper. Returns { group, play(t) }. */
+export function remains({ THREE }, k, loose, printed) {
   const group = new THREE.Group();
   const work = new THREE.Group();
   const lie = new THREE.Group();
   group.add(work, lie);
   const lit = new Map();
+  /** Paints the leaves of a plant and its pot anew. Returns how much more light a corner gets. */
+  const leaves = (g) => {
+    const from = g.attributes.paint;
+    const paint = new THREE.BufferAttribute(new Float32Array(from.count * 4), 4);
+    const leaf = [];
+    for (let i = 0; i < from.count; i++) {
+      const [r, gr, b, rough] = [from.getX(i), from.getY(i), from.getZ(i), from.getW(i)];
+      leaf.push(gr > r);
+      const s = leaf[i] ? TUNING.leaf.ink : TUNING.pot;
+      // Under red lamps a leaf shows only by what is not green in it.
+      paint.setXYZW(i, (leaf[i] ? r + (gr - r) * TUNING.leaf.red : r) * s, gr * s, b * s, rough);
+    }
+    g.setAttribute('paint', paint);
+    return (i) => (leaf[i] ? TUNING.leaf.light : 1);
+  };
   /** A piece of loose.bin with the light of the hallway in place of the sun. */
   const piece = (name) => {
     if (lit.has(name)) return lit.get(name);
@@ -80,12 +99,13 @@ export function remains({ THREE }, k, loose) {
     for (const n of ['position', 'facing', 'paint']) g.setAttribute(n, from.attributes[n]);
     g.setIndex(from.index);
     const { glow } = from.attributes;
+    const green = name.startsWith('plant') ? leaves(g) : () => 1;
     const light = new Float32Array(glow.count * 4);
     // Corners that see little of the sky see little of the lamps.
     for (let i = 0; i < glow.count; i++) {
       const open = 0.35 + 0.65 * glow.getX(i);
       light.set(
-        TUNING.light.map((v) => Math.sqrt(v) * open),
+        TUNING.light.map((v) => Math.sqrt(v) * open * green(i)),
         i * 4,
       );
     }
@@ -94,8 +114,10 @@ export function remains({ THREE }, k, loose) {
     return g;
   };
   const skin = k.hall(1, { turned: true });
-  const add = (g, into, at, turn = [0, 0, 0], size = 1) => {
-    const m = new THREE.Mesh(g, skin);
+  /** A printed page that lies on its back. */
+  const page = (i) => k.solid(sheet({ THREE }, i).rotateX(-Math.PI / 2), 'paper', TUNING.light);
+  const add = (g, into, at, turn = [0, 0, 0], size = 1, material = skin) => {
+    const m = new THREE.Mesh(g, material);
     m.position.set(...at);
     m.rotation.set(...turn, 'YXZ');
     m.scale.setScalar(size);
@@ -104,7 +126,9 @@ export function remains({ THREE }, k, loose) {
   };
   const things = TUNING.things.map((one) => ({
     ...one,
-    m: add(piece(one.mesh), lie, one.at, one.turn),
+    m: one.page
+      ? add(page(one.page), lie, one.at, one.turn, 1, printed)
+      : add(piece(one.mesh), lie, one.at, one.turn),
   }));
   const caught = TUNING.caught.map((c) => ({
     ...c,
@@ -113,7 +137,11 @@ export function remains({ THREE }, k, loose) {
 
   const { soil } = TUNING;
   const crumbs = new THREE.InstancedMesh(
-    k.solid(new THREE.IcosahedronGeometry(1, 0), 'soil', TUNING.light),
+    k.solid(
+      new THREE.IcosahedronGeometry(1, 0),
+      'soil',
+      TUNING.light.map((v) => v * soil.light),
+    ),
     k.hall(1, { moving: true }),
     soil.grains,
   );

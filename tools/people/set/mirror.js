@@ -72,6 +72,7 @@ export function mirror({ THREE, T }) {
     seen.projectionMatrixInverse.copy(seen.projectionMatrix).invert();
 
     stage.thin?.(TUNING.share, seen);
+    stage.sees?.(seen);
     renderer.getDrawingBufferSize(size).multiplyScalar(TUNING.share).round();
     target.setSize(size.x, size.y);
     const was = hide.map((o) => o.visible);

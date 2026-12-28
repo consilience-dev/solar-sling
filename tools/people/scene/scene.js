@@ -1,5 +1,5 @@
 import { BEATS, BREATHS, STRESS, SWALLOW, TEARS, TREMBLE } from './acting.js';
-import { begins } from './begins.js';
+import { begins, behind } from './begins.js';
 import { him } from './him.js';
 import { EXPR } from './js/face.js';
 import { lights } from './lights.js';
@@ -21,8 +21,6 @@ const TUNING = {
   tick: 1 / 48,
   /** Warm-up, so that the stride and the hair have settled (s). */
   before: 1.2,
-  /** ahead() spreads it over this long (s). */
-  ahead: 0.5,
   pant: 0.5,
   /** From here on his breath is what is heard (s). His mouth stays open for it, and opens further with each gasp. */
   gasps: { from: 40.6, open: 0.09, jaw: 0.4, stretch: 0.45, lip: 0.35, falls: 0.16 },
@@ -229,6 +227,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
   let turn = { ...NOWHERE };
   let now = 0;
   let cut = null;
+  let lead = 1;
   let away = false;
   const hitAt = (t) => Math.min(1, (env.impact[Math.floor(t * 50)] ?? 0) / 0.2);
   const talking = (t) =>
@@ -402,7 +401,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
       else to(t);
     },
     /**
-     * Gets him ready for a cut to `t`, `left` seconds before it. Called for every picture of the last half second, it
+     * Gets him ready for a cut to `t`, `left` seconds before it. Called for every picture of the last second or half second, it
      * spreads what play() would otherwise do at the cut. Not while he is still in the picture.
      */
     ahead(t, left) {
@@ -412,8 +411,9 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
         cam.off = null;
         face.nextBlink = 0.7;
         now = from;
+        lead = Math.max(left, TUNING.tick);
       }
-      to(t - TUNING.before * Math.min(1, left / TUNING.ahead), true);
+      to(t - behind(left, lead, TUNING.before), true);
     },
     /** Moves the camera round him: { yaw, pitch } in radians, and `zoom` as a share of its distance. */
     get turn() {

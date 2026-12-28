@@ -1,4 +1,5 @@
 import { CHANCE, chance as lives, RIBS } from './lit.js';
+import { pages, sheet, sizeOf } from './sheets.js';
 
 /**
  * What the hits do to the ship round him: sparks that bounce off the floor, steam from a joint, a cable that hangs down,
@@ -31,14 +32,14 @@ export const TUNING = {
     { t: 52.75, at: [228, 300, -4910], n: 80, way: [-150, 0, -60], wide: 190, burns: 1.1 },
   ],
   spark: { most: 330, bounce: 0.36, slides: 0.55, drag: 0.7, long: 0.022, thick: 0.75, light: 0.4 },
-  /** Steam from a joint: place, way, how far it reaches (cm), from and to which second. */
+  /** Steam from a joint: place, way, how far it reaches (cm), from and to which second, how lit. */
   steam: [
     { at: [246, 212, -855], way: [-0.92, -0.2, -0.34], far: 230, from: 41, to: 60 },
     { at: [-246, 120, -2690], way: [0.9, 0.36, -0.25], far: 210, from: 43, to: 60 },
-    { at: [246, 196, -4560], way: [-0.8, 0.3, -0.5], far: 170, from: 50, to: 60 },
-    { at: [246, 226, -5140], way: [-0.8, -0.1, -0.6], far: 190, from: 50, to: 60 },
+    { at: [246, 196, -4560], way: [-0.8, 0.3, -0.5], far: 170, from: 50, to: 60, dim: 0.6 },
+    { at: [246, 226, -5140], way: [-0.8, -0.1, -0.6], far: 190, from: 50, to: 60, dim: 0.6 },
   ],
-  jet: { puffs: 130, rate: 1.5, small: 15, big: 88, thick: 0.115 },
+  jet: { puffs: 130, rate: 1.5, small: 15, big: 88, thick: 0.13, bright: 0.95 },
   /** Cables that came down: where they hang from, how long, how far the end swings (cm), and how fast (a second). */
   cables: [
     { at: [30, 402, -1000], long: 236, swings: 26, rate: 0.42, turn: 0.4, from: 40, to: 60 },
@@ -65,7 +66,8 @@ export const TUNING = {
   /** The panel of the roof: its hinge, size, how long after the hit it comes loose (s), and how it swings. */
   hatch: { at: [66, 390, -1290], wide: 58, long: 96, after: 0.16, rate: 1.15, dies: 0.55 },
   dust: { grains: 210, clouds: 22, falls: 330, area: [380, 620], z: -980 },
-  paper: { sheets: 13, size: [21, 29.7], sinks: 105, sways: 34 },
+  /** Sheets that the wind left in the air: how many, how fast they sink (cm/s), how far they sway, and where they are (z). */
+  paper: { sheets: 19, sinks: 105, sways: 30, from: -24, deep: 215, still: 9 },
   scraps: 46,
   motes: 46,
   soft: 520,
@@ -114,6 +116,9 @@ export function damage(gfx, k) {
   };
   const skin = k.hall(1);
   const loose = k.hall(1, { moving: true });
+  const print = pages(gfx);
+  const printed = k.hall(1, { moving: true, print });
+  printed.side = THREE.DoubleSide;
   const o = new THREE.Object3D();
   const [p, q, to, up, out] = Array.from({ length: 5 }, () => new THREE.Vector3());
 
@@ -157,8 +162,8 @@ export function damage(gfx, k) {
   };
 
   function steams(t, eye) {
-    const { puffs, rate, small, big, thick } = TUNING.jet;
-    TUNING.steam.forEach(({ at, way, far, from, to: till }, j) => {
+    const { puffs, rate, small, big, thick, bright } = TUNING.jet;
+    TUNING.steam.forEach(({ at, way, far, from, to: till, dim = 1 }, j) => {
       if (t < from || t > till || Math.abs(at[2] - eye.z) > 1900) return;
       for (let i = 0; i < puffs; i++) {
         const c = (n) => chance(i + j * 100 + 7, n);
@@ -175,7 +180,7 @@ export function damage(gfx, k) {
           small + (big - small) * s ** 0.8 * (0.7 + 0.6 * c(6)),
           c(7) * 6 + s,
           thick * (1 - s) ** 1.3 * smooth(s * 6),
-          1.5,
+          bright * dim,
         );
       }
     });
@@ -462,11 +467,13 @@ export function damage(gfx, k) {
   }
 
   // Paper and scraps that the wind carried to the door.
-  const sheets = Array.from({ length: TUNING.paper.sheets }, () => {
-    const [w, h] = TUNING.paper.size;
-    const g = new THREE.PlaneGeometry(w, h, 6, 8);
+  const sheets = Array.from({ length: TUNING.paper.sheets }, (_, i) => {
+    // The one that hangs on the door is a whole page.
+    const size = i ? sizeOf(i) : [18, 25.5];
+    const g = sheet(gfx, i, size);
     const at = g.attributes.position;
-    return { mesh: add(k.solid(g, 'paper', DIM), loose), g, at, flat: Float32Array.from(at.array) };
+    const mesh = add(k.solid(g, 'paper', DIM), printed);
+    return { mesh, at, size, flat: Float32Array.from(at.array) };
   });
   const bits = new THREE.InstancedMesh(
     k.solid(new THREE.IcosahedronGeometry(1, 0), 'plate', DIM),
@@ -475,14 +482,19 @@ export function damage(gfx, k) {
   );
   bits.frustumCulled = false;
   group.add(bits);
+  /** The second that the paper and the scraps are at now. */
+  let last = null;
   /** Where the door is for paper that hangs on it (cm). */
   const DOOR = 45.4;
   function drops(t) {
-    const { sinks, sways } = TUNING.paper;
-    const s = t - TUNING.stops;
+    const { sinks, sways, from, deep, still } = TUNING.paper;
+    // Once all of it lies there is nothing left to work out.
+    const s = Math.min(still, t - TUNING.stops);
     const on = s > -1.4 && t < 60;
+    if (on && s === last) return;
+    last = on ? s : null;
     bits.visible = on;
-    sheets.forEach(({ mesh, at, flat }, i) => {
+    sheets.forEach(({ mesh, at, flat, size }, i) => {
       mesh.visible = on;
       if (!on) return;
       const c = (n) => chance(i + 611, n);
@@ -501,7 +513,7 @@ export function damage(gfx, k) {
       } else {
         const x0 = free ? (c(1) - 0.5) * 340 : -46;
         const y0 = free ? 60 + 210 * c(2) : 156;
-        const z0 = free ? -20 - 330 * c(3) : DOOR - 6;
+        const z0 = free ? from - deep * c(3) : DOOR - 6;
         // It sails on a little, and then only sinks, from side to side.
         const sails = 60 * (1 - Math.exp(-Math.max(0, s) / 0.16));
         const speed = sinks * (0.75 + 0.6 * c(4));
@@ -524,13 +536,16 @@ export function damage(gfx, k) {
         );
         bend = air2 * (3 + 3 * Math.sin(w * 1.7 + i)) + 0.5;
       }
-      const [w, h] = TUNING.paper.size;
+      const [w, h] = size;
       for (let j = 0; j < at.count; j++) {
         const [a, b] = [flat[j * 3] / w, flat[j * 3 + 1] / h];
         // One old crease, and a curl of the air. On the floor and on the door the corners stand up a little.
         at.setZ(
           j,
-          bend * ((a + b * 0.4) ** 2 * 4 - 0.4) + 0.25 * Math.abs(a) + 1.6 * clamp(a + b - 0.6),
+          flat[j * 3 + 2] +
+            bend * ((a + b * 0.4) ** 2 * 4 - 0.4) +
+            0.25 * Math.abs(a) +
+            1.6 * clamp(a + b - 0.6),
         );
       }
       at.needsUpdate = true;
@@ -594,5 +609,5 @@ export function damage(gfx, k) {
     }
     return best;
   }
-  return { group, play, flash };
+  return { group, play, flash, printed };
 }

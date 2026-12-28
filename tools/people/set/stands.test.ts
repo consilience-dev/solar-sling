@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { secondIn, standing } from './stands.js';
+import { remembered, secondIn, standing } from './stands.js';
 
 const cast = {
   ...{ name: 'thrown', x: 5, z: -1040 },
@@ -22,5 +22,13 @@ describe('where he stands', () => {
     expect(secondIn(0.52, cast)).toBeCloseTo(0.52);
     expect(secondIn(1.52, cast)).toBeCloseTo(0.82);
     expect(secondIn(2, { name: 'evening', from: 0.5 })).toBe(1.5);
+  });
+
+  it('works out a moment once, and anew for another second or cast', () => {
+    const asked: string[] = [];
+    const pose = remembered((second: number, name: string) => asked.push(`${name} ${second}`));
+    for (const second of [1, 1, 1, 2, 1]) pose(second, 'running');
+    pose(1, 'thrown');
+    expect(asked).toEqual(['running 1', 'running 2', 'running 1', 'thrown 1']);
   });
 });

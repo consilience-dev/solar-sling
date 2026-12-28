@@ -8,6 +8,7 @@ import { voice } from '../voice.js';
 import { crew } from './crew.js';
 import { film } from './film.js';
 import { finish } from './finish.js';
+import { gaze } from './gaze.js';
 import { hands } from './hands.js';
 import { lit } from './lit.js';
 import { build } from './set.js';
@@ -86,6 +87,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   const left = hands(gfx, s.lab, path, env.breath);
   const set = await build(gfx, { ...left, base: `${HOME}set/` });
   const { stage } = s;
+  stage.sees = gaze(gfx, s.lab.human.eyes);
   const plain = stage.scene.children.find(
     (c) => c.children?.[0]?.geometry?.parameters?.width === 1600,
   );
@@ -98,6 +100,8 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   const shot = film(where, TUNING.end);
   const { camera } = stage;
   const [eye, aim, him] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** Where the set has him when he is not in the picture: the floor mirrors him nowhere. */
+  const gone = new THREE.Vector3(1e5, -1e5, 0);
   let view = 'film';
   let turn = { yaw: 0, pitch: 0 };
   let close = null;
@@ -291,7 +295,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
         );
         state.flash = { colour, much: much * TUNING.flashes, at };
       }
-      set.play(when, eye, him, way, state);
+      set.play(when, eye, c.alone || c.without ? gone : him, way, state);
       s.lab.human.group.visible = !c.alone && !c.without;
       others.play(c.crowd ? t - c.crowd.at : when, c.crowd ?? 'none');
       light(t, close);
@@ -300,6 +304,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
     draw() {
       touch.play();
       set.reflect(stage);
+      stage.sees(camera);
       stage.render();
     },
   };

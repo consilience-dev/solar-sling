@@ -21,3 +21,13 @@ export function standing(o, second, cast) {
   const k = slips ? Math.min(1, Math.max(0, (second - slips.at) / slips.takes)) : 0;
   return [o.x + x + (slips?.far ?? 0) * k * k * (3 - 2 * k), o.y, o.z + z, o.yaw];
 }
+
+/** `work(second, name)`, worked out once for as long as the same moment of the same cast is asked for again. */
+export function remembered(work) {
+  let last = null;
+  return (second, name) => {
+    if (last?.second !== second || last.name !== name)
+      last = { second, name, got: work(second, name) };
+    return last.got;
+  };
+}

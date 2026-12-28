@@ -3,6 +3,7 @@ import { damage, TUNING as HARM } from './damage.js';
 import { edge } from './edge.js';
 import { TUNING as LOOK, look } from './look.js';
 import { mirror } from './mirror.js';
+import { nightSky } from './night-sky.js';
 import { pieces, slices } from './pieces.js';
 import { remains } from './remains.js';
 
@@ -187,6 +188,18 @@ function lock(g, shut, on) {
   g.globalAlpha = 1;
 }
 
+/** The triangles of a lamp's mesh that lie wholly before `z`. */
+function upTo(THREE, mesh, z) {
+  const g = mesh.index ? mesh.toNonIndexed() : mesh;
+  const p = g.attributes.position.array;
+  const at = [];
+  for (let i = 0; i < p.length; i += 9)
+    if (Math.max(p[i + 2], p[i + 5], p[i + 8]) < z) at.push(...p.subarray(i, i + 9));
+  const o = new THREE.BufferGeometry();
+  o.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  return o;
+}
+
 /** `marks` and `breath` come from hands.js. */
 export async function build(gfx, { base = './set/', marks, breath } = {}) {
   const { THREE } = gfx;
@@ -233,6 +246,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   show(of(end, 'enddeck'), k.hall(most(end, 'enddeck'), { deck: true, end: true }), last);
   show(of(end, 'end_strip'), paint.strip, last);
   show(of(end, 'end_lamp'), paint.lamp, last);
+  // The tube of the rib where the last bay begins: the files hold only its light. The stretches have the same one.
+  show(upTo(THREE, of(hallway, 'hall_strip'), 20 - SPAN), paint.strip, last).position.z =
+    D - LOOK.bay + SPAN;
   group.add(last);
   // The far end of his run: the same bay turned round, its door open, and nothing but white behind it.
   const doorway = new THREE.Group();
@@ -388,6 +404,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   const shaft = show(new THREE.PlaneGeometry(wide * 2 * reach, high), k.beam(on, reach));
   shaft.renderOrder = 4;
   const sky = k.heavens();
+  const abyss = under(THREE);
   group.add(sky);
 
   // Everything that is not bolted down.
@@ -417,7 +434,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   });
 
   const harm = damage(gfx, k);
-  const left = remains(gfx, k, loose);
+  const left = remains(gfx, k, loose, harm.printed);
   group.add(harm.group, left.group);
   const mist = k.puffs(PUFFS, false);
   const dust = k.puffs(260, true);
@@ -428,9 +445,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   );
   const seen = new THREE.Frustum();
   const through = new THREE.Matrix4();
-  const her = someone(THREE);
+  const her = await someone(THREE, base);
   const waiting = await standing(THREE, base);
-  group.add(her, waiting);
+  group.add(her.mesh, waiting, abyss);
   const cloths = CLOTHS.map((c) => cloth(THREE, k, group, c));
   // Hundreds of small scraps that hang in the hall and catch the sun.
   const scrapKinds = Object.keys(loose.geometries).filter((n) => n.startsWith('chip_'));
@@ -666,8 +683,10 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       cloth: true,
       glow: 0,
     },
-    /** Whether somebody stands behind her window. */
+    /** Whether she stands behind her window: true, or how far she stands to the side (cm), to be seen from there. */
     figure: false,
+    /** Whether the planet's night side lies under the gap: its dark edge, a thin blue line and stars. */
+    night: false,
     /** Whether she stands in her open doorway. */
     waits: false,
   });
@@ -689,6 +708,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       cold,
       cloth: hangs,
       figure,
+      night,
       glow,
       waits,
       flash: shot2,
@@ -829,7 +849,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     blow(t, eye);
     harm.play(t, eye);
     left.play(t);
-    her.visible = figure;
+    her.mesh.visible = figure !== false;
+    abyss.visible = night;
+    if (figure !== false) her.play(t, eye, figure === true ? 0 : figure);
     waiting.visible = waits;
     for (const c of cloths) {
       c.mesh.visible = hangs && !whole.visible;
@@ -853,7 +875,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     if (door.visible && seen.intersectsBox(panes[first ? 0 : 1]))
       glare.draw(stage, z, [pane1, pane2]);
   }
-  return { group, play, shake, reflect, look: k };
+  return { group, whole, play, shake, reflect, look: k };
 }
 
 /** Her in the open doorway, small and against the light: a picture of her, as she is never larger than a finger in 18. */
@@ -872,29 +894,69 @@ async function standing(THREE, base) {
   return o;
 }
 
-/** Her, from so far away that she is only a dark shape before the light: hair to the shoulders, one hand on the glass. */
-function someone(THREE) {
-  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.009, 0.008) });
-  const g = new THREE.Group();
-  const add = (geo, at, scale = [1, 1, 1], tilt = [0, 0, 0]) => {
-    const o = new THREE.Mesh(geo, m);
-    o.position.set(...at);
-    o.scale.set(...scale);
-    o.rotation.set(...tilt);
-    g.add(o);
+/**
+ * The night side of the planet, as the pictures outside show it, far behind the torn hall: how far (cm), the height it covers
+ * (degrees), what nightSky() is told, and how bright it is.
+ */
+const NIGHT = {
+  ...{ far: 30000, covers: 62, at: [0, 165, 700], dots: [2048, 1024], bright: 1 },
+  view: { fov: 24, low: 0.12, tilt: -0.14 },
+};
+function under(THREE) {
+  const { far, covers, at, dots, bright, view } = NIGHT;
+  const map = new THREE.CanvasTexture(nightSky(...dots, view));
+  map.colorSpace = THREE.SRGBColorSpace;
+  const high = 2 * far * Math.tan((covers * Math.PI) / 360);
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry((high * dots[0]) / dots[1], high),
+    new THREE.MeshBasicMaterial({
+      map,
+      color: new THREE.Color().setScalar(bright),
+      depthWrite: false,
+    }),
+  );
+  m.position.set(at[0] + far, at[1], at[2]);
+  m.rotation.y = -Math.PI / 2;
+  m.renderOrder = -8;
+  m.visible = false;
+  return m;
+}
+
+/**
+ * Her behind her window, from so far away that she is only a dark shape before the light. It is the outline of the real one,
+ * and never quite still: `sway` is how far her weight goes from side to side (cm) and how fast.
+ */
+const FIGURE = {
+  file: 'mira-window-outline.png',
+  ...{ high: 90, wide: 67.5, low: 88, x: 0, z: 1380 },
+  ink: [0.035, 0.028, 0.026],
+  sway: { far: 0.9, rate: 0.9, leans: 0.006 },
+};
+async function someone(THREE, base) {
+  const { file, high, wide, low, x, z, ink, sway } = FIGURE;
+  const map = await new THREE.TextureLoader().loadAsync(`${base}plates/${file}`);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(wide, high).translate(0, high / 2, 0),
+    new THREE.MeshBasicMaterial({
+      map,
+      // Single hairs at the rim: a soft edge, and never a hard cut.
+      transparent: true,
+      depthWrite: false,
+      color: new THREE.Color(...ink),
+    }),
+  );
+  mesh.rotation.y = Math.PI;
+  mesh.visible = false;
+  /** At second `t`, turned to `eye`, so far `aside`. */
+  const play = (t, eye, aside) => {
+    const s = Math.sin(t * sway.rate);
+    mesh.position.set(x + aside + sway.far * s, low, z);
+    mesh.rotation.y = Math.atan2(eye.x - mesh.position.x, eye.z - z);
+    mesh.rotation.z = sway.leans * s;
   };
-  const ball = new THREE.SphereGeometry(1, 20, 16);
-  add(ball, [0, 160, 0], [8, 11.5, 9.5]);
-  add(ball, [0, 160, 4], [10.5, 12, 10]);
-  add(new THREE.CylinderGeometry(5, 6, 14, 14), [0, 146, 1]);
-  add(ball, [0, 137, 1], [20, 7, 10]);
-  add(new THREE.CylinderGeometry(19, 15, 46, 20), [0, 115, 1], [1, 1, 0.6]);
-  add(new THREE.CylinderGeometry(15, 19, 100, 20), [0, 45, 1], [1, 1, 0.65]);
-  add(new THREE.CylinderGeometry(4, 5, 30, 10), [-21, 122, -4], [1, 1, 1], [0.35, 0, -0.1]);
-  add(new THREE.CylinderGeometry(3, 4, 30, 10), [-20, 121, -20], [1, 1, 1], [-1.0, 0, 0]);
-  add(ball, [-20, 136, -32], [5, 9, 1.6]);
-  g.position.set(3, 0, 1388);
-  return g;
+  return { mesh, play };
 }
 
 /**

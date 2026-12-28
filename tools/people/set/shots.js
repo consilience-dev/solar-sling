@@ -205,15 +205,15 @@ export const SHOTS = {
   },
   34: {
     ...{ long: 5.2, t: [23.5, 27.5], open: true },
-    state: { ...TORN, sun: 0.2, inside: 3.4, battery: 0.45, figure: true },
+    state: { ...TORN, sun: 0.2, inside: 3.4, battery: 1.4, figure: 34, night: true },
     opens: [
       [0.2, 1],
       [0.85, 1.7],
     ],
+    // The last place lies after the cut, so that the camera never comes to rest.
     keys: [
       [0, [-300, 180, 300], [0, 165, 47], 46],
-      [0.85, [-1180, 330, 683], [0, 170, 683], 46],
-      [1, [-1180, 330, 683], [0, 170, 683], 46],
+      [1.25, [-1148, 336, 746], [0, 170, 776], 46],
     ],
   },
   // Places in 49 and 50 are for where fall.js takes him.
@@ -254,11 +254,21 @@ export const SHOTS = {
       [1, [-64, 84, -900], [0, 138, 20], 36],
     ],
   },
+  // Behind his shoulder. His face is on the glass, and her lit window stands beside it.
   39: {
-    ...{ long: 2.6, t: [13.2, 15.8], eyes: true, near: true, state: TORN, hand: 1 },
+    // Nothing on the glass, neither print nor breath, may lie over his mouth: one reads his words there.
+    ...{ long: 2.6, t: [13.2, 15.8], near: true, hand: 1, clean: true, sees: [0, 160, 1352] },
+    state: {
+      ...TORN,
+      mirror: 0.55,
+      battery: 1.8,
+      cold: true,
+      cloth: false,
+      figure: true,
+    },
     keys: [
-      [0, [-28, 161, 125], [0, -2, 0], 20],
-      [1, [-24, 162, 119], [0, -2, 0], 20],
+      [0, [-51, 160, -34], [-5, 157, 78], 30],
+      [1, [-50, 160, -31], [-5, 157, 78], 30],
     ],
   },
   '41c': {
@@ -270,7 +280,7 @@ export const SHOTS = {
       long: 1.5,
       t: [39.2, 40.9],
       near: true,
-      state: { ...TORN, mirror: 0.22, cold: true, prints: 5, battery: 1.8 },
+      state: { ...TORN, mirror: 0.22, cold: true, prints: 3, battery: 1.8 },
     },
     keys: [[0, [-95, 158, 5], [8, 151, 45], 32]],
   },

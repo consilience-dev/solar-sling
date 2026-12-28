@@ -15,7 +15,7 @@ const TUNING = {
   /** When a shot is warmed, these shares of it are drawn. */
   warm: [0.02, 0.6],
   /** His hair and clothes are stepped ahead for a shot from so long before it (s). */
-  ahead: 0.5,
+  ahead: 1,
 };
 const HOME = new URL('../', import.meta.url).href;
 
@@ -87,7 +87,7 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
     part?.leave();
     [part, now] = [null, null];
   }
-  /** The page calls this for every picture of the last half second before shot `id`: he plays towards it in small steps. */
+  /** The page calls this for every picture of the last second before shot `id`: he plays towards it in small steps. */
   function ahead(id, left) {
     if (now !== null && !SHOTS[now]?.alone) return;
     if (left > TUNING.ahead) return;

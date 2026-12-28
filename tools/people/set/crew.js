@@ -12,7 +12,7 @@ import { DROPS } from '../crew/move/casts.js';
 import { make } from '../crew/move/index.js';
 import { STAND } from '../crew/move/stand.js';
 import { things } from '../crew/move/things.js';
-import { placed, secondIn, standing } from './stands.js';
+import { placed, remembered, secondIn, standing } from './stands.js';
 import { stuff } from './stuff.js';
 
 /** Everybody in the casts that the film uses. */
@@ -50,8 +50,10 @@ export async function crew(gfx, lab, path, base = new URL('../crew/', import.met
     stand: STAND,
     bodies: { ...BODIES, him: { ...BODIES.him, own: Array.from(spare.slice(OWN)) } },
   });
+  // His pose, his place and what he looks at ask for the same moment, three times in every picture.
+  const moved = remembered((second, name) => movers.at(second, name, ['him'])[0]);
   function him(second, cast, p) {
-    const [o] = movers.at(secondIn(second, cast), placed(cast).name, ['him']);
+    const o = moved(secondIn(second, cast), placed(cast).name);
     if (o) p.set(o.p.subarray(0, OWN));
     return standing(o, second, cast);
   }

@@ -6,3 +6,6 @@
 export function begins({ cut, now }, t) {
   return cut !== t || now > t || !Number.isFinite(now);
 }
+
+/** How far before the cut he should be, `left` seconds before it: `before` when it was first asked for, at `lead`, 0 at the cut. */
+export const behind = (left, lead, before) => before * Math.min(1, Math.max(0, left / lead));
