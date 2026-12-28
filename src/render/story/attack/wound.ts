@@ -96,6 +96,8 @@ const VERTEX = `
     if (bLoose > 0.5) bTurn = bTurn * mat3(r.x < 0.4 ? 0.22 : 1.0, 0.7 * s.y, 0.4 * s.z, 0.6 * s.x, r.x >= 0.4 && r.x < 0.75 ? 0.22 : 1.0, 0.0, 0.0, 0.5 * s.y, r.x >= 0.75 ? 0.3 : 0.8);
     // Most of what the blast tears off is hardly more than dust. A few pieces are large.
     if (bLoose > 0.5 && when >= ${n(WHEN.blast)}) bTurn *= s.z < 0.35 ? 0.16 + 0.2 * r.y : s.z < 0.8 ? 0.6 : 1.0;
+    // The bridge's own tower stands where these slabs would be, until the last blast.
+    if (abs(c.x + 0.45) < 1.05 && c.y > 1.8 && c.y < 3.2 && abs(c.z - 7.0) < 2.0 && uT < ${n(WHEN.blast)}) bTurn = mat3(0.0);
     mat4 m = uPieces[int(aPiece + 0.5)];
     bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
   }`;
@@ -282,7 +284,9 @@ function lamps(uniforms: Wound): ShaderMaterial {
         // The hall for the boats keeps its white light.
         vec3 hall1 = abs(c - ${vec(TUNING.hall.at)}); if (hall1.x < 1.75 && hall1.y < 0.48 && hall1.z < 2.2) { red = 0.0; on = step(uT, ${n(WHEN.breakAft)}); flash = 0.0; }
         vLight = mix(color, vec3(1.9, 0.085, 0.045) * glow, red) * on * (c.x > 2.6 ? 1.0 + 0.9 * red : 1.0) * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
+        // The tower under the bridge has walls and windows of its own.
+        if (abs(c.x + 0.45) < 1.1 && c.y > 1.75 && abs(c.z - 6.9) < 2.0) vLight = vec3(0.0);
+        gl_Position = dot(vLight, vec3(1.0)) == 0.0 && c.y > 1.75 && uT < ${n(WHEN.blast)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
       }`,
     fragmentShader: `${OPEN.replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
       void main() { if (openAt(vShip, 0.5) < 1.0) discard; outColor = vec4(vLight + 0.004, 1.0); }`,

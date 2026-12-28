@@ -969,7 +969,7 @@ export function warship(
           .reverse()
           .map((p) => p.setY(p.y - 0.03 * r)),
       ],
-      14,
+      48,
     );
     const g = bowl.toNonIndexed().rotateX(tip).rotateY(turn);
     g.computeVertexNormals();

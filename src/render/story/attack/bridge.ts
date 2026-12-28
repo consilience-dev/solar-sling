@@ -1,7 +1,8 @@
 import {
   BoxGeometry,
+  BufferGeometry,
   Color,
-  type CylinderGeometry,
+  Float32BufferAttribute,
   Group,
   type Material,
   Matrix4,
@@ -14,9 +15,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
-import { plating } from '../study/hull';
 import { type Bone, skinOf } from './people';
 import { piecePose, SHOT, smooth, WHEN } from './script';
+import { wornMetal } from './worn';
 
 /**
  * The bridge on top of the ship's tower: a room behind tall windows, with the captain and an officer in it.
@@ -45,11 +46,22 @@ const TUNING = {
   bar: 0.1,
   /** The two in it are drawn a little larger than they are, so that they read from outside. */
   tall: 1.18,
+  /** The tower under it, from the top down: how high, how much wider than the room, and how far back it reaches. */
+  tower: [
+    [-0.7, 0.9, 1],
+    [-1.7, 0.8, 1],
+    [-6.2, 0.98, 2.6],
+    [-14, 1.2, 5.4],
+  ] as const,
+  /** Rows of windows in the tower's walls: how high, and how many of the places have one. */
+  slits: { rows: [-3, -5.1, -8, -10.6], share: 0.42, wide: 0.62, high: 0.42 },
+  rail: { high: 0.9, each: 1.6, thick: 0.045 },
   light: {
-    wall: new Color(1.05, 0.72, 0.42),
+    wall: new Color(1.9, 1.32, 0.8),
     ceiling: new Color(4.2, 3.1, 2),
-    screen: new Color(0.35, 0.95, 1.5),
+    screen: new Color(0.42, 1.1, 1.75),
     amber: new Color(1.7, 0.85, 0.28),
+    slit: new Color(1.9, 1.3, 0.72),
   },
   /** What the alarm leaves of all this light. */
   alarm: new Color(1.15, 0.16, 0.08),
@@ -173,6 +185,140 @@ function shell(rng: Rng): { hull: BoxGeometry[]; bars: BoxGeometry[]; panes: Box
   return { hull, bars: frame, panes };
 }
 
+type Quad = readonly [Vector3, Vector3, Vector3, Vector3];
+/** Flat faces, each with its own normal. Corners go round against the clock, seen from outside. */
+function faces(quads: readonly Quad[]): BufferGeometry {
+  const [at, way]: [number[], number[]] = [[], []];
+  for (const [a, b, c, d] of quads) {
+    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    for (const p of [a, b, c, a, c, d]) {
+      at.push(p.x, p.y, p.z);
+      way.push(n.x, n.y, n.z);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(at, 3));
+  g.setAttribute('normal', new Float32BufferAttribute(way, 3));
+  g.setAttribute('uv', new Float32BufferAttribute(new Array((at.length / 3) * 2).fill(0), 2));
+  return g;
+}
+
+interface Tower {
+  walls: BufferGeometry[];
+  dark: BufferGeometry[];
+  lit: BufferGeometry[];
+}
+/** The tower: closed walls with ribs, pipes and rows of windows that lie in frames. */
+function tower(rng: Rng): Tower {
+  const { plan, tower: levels, slits } = TUNING;
+  const [walls, dark, lit]: [BufferGeometry[], BufferGeometry[], BufferGeometry[]] = [[], [], []];
+  const corner = (i: number, level: number) => {
+    const [[x, z], [y, wide, back]] = [plan[i]!, levels[level]!];
+    return v(x * wide, y, z > 0 ? z * back : z * wide);
+  };
+  const quads: Quad[] = [];
+  for (let i = 0; i + 1 < plan.length; i++)
+    for (let j = 0; j + 1 < levels.length; j++) {
+      const q: Quad = [corner(i, j + 1), corner(i, j), corner(i + 1, j), corner(i + 1, j + 1)];
+      const out = q[1].clone().sub(q[0]).cross(q[3].clone().sub(q[0])).normalize();
+      const isOut = out.dot(q[0].clone().add(q[2]).setY(0)) > 0;
+      if (!isOut) out.negate();
+      quads.push(isOut ? q : [q[3], q[2], q[1], q[0]]);
+      const at = (k: number, h: number, far: number) =>
+        q[1].clone().lerp(q[2], k).lerp(q[0].clone().lerp(q[3], k), h).addScaledVector(out, far);
+      const long = q[0].distanceTo(q[3]);
+      // Ribs from the foot to the top, a band where the wall bends, and pipes that run between them.
+      const ribs = Math.max(1, Math.round(long / 3.4));
+      for (let r = 0; r <= ribs; r++) {
+        const k = 0.02 + (0.96 * r) / ribs;
+        walls.push(beam(at(k, 0, 0.12), at(k, 1, 0.12), 0.34, 0.5));
+        if (j > 0 && r < ribs && rng.float() < 0.5) {
+          const p = k + (rng.range(0.25, 0.75) * 0.96) / ribs;
+          const next = p + 0.25 / long;
+          dark.push(beam(at(p, 0, 0.1), at(p, 1, 0.1), 0.13, 0.13));
+          dark.push(beam(at(next, 0.1, 0.08), at(next, 0.8, 0.08), 0.08, 0.08));
+        }
+      }
+      walls.push(beam(at(0, 1, 0.1), at(1, 1, 0.1), 0.55, 0.3));
+      const [top, foot] = [q[1].y, q[0].y];
+      for (const row of slits.rows) {
+        if (row > top - 0.5 || row < foot + 0.5) continue;
+        const h = (top - row) / (top - foot);
+        for (let r = 0; r < ribs; r++) {
+          if (rng.float() > slits.share) continue;
+          const first = 0.02 + (0.96 * (r + 0.28)) / ribs;
+          for (let w = 0; w < 3; w++) {
+            const k = first + (w * (slits.wide + 0.16)) / long;
+            const put = (wide: number, high: number, far: number) => {
+              const [e, u] = [wide / long / 2, high / 2 / (top - foot)];
+              const f: Quad = [
+                at(k - e, h + u, far),
+                at(k - e, h - u, far),
+                at(k + e, h - u, far),
+                at(k + e, h + u, far),
+              ];
+              return faces([isOut ? f : [f[3], f[2], f[1], f[0]]]);
+            };
+            dark.push(put(slits.wide + 0.13, slits.high + 0.13, 0.03));
+            if (rng.float() < 0.8) lit.push(put(slits.wide, slits.high, 0.045));
+          }
+        }
+      }
+    }
+  walls.push(faces(quads));
+  return { walls, dark, lit };
+}
+
+/** A rail round the roof. */
+function rails(): BufferGeometry[] {
+  const { plan, roof, rail } = TUNING;
+  const out: BufferGeometry[] = [];
+  for (let i = 0; i + 1 < plan.length; i++) {
+    const [[ax, az], [bx, bz]] = [plan[i]!, plan[i + 1]!];
+    const [a, b] = [v(ax * 1.05, roof, az * 1.05), v(bx * 1.05, roof, bz * 1.05)];
+    const many = Math.max(1, Math.round(a.distanceTo(b) / rail.each));
+    for (let k = 0; k <= many; k++) {
+      const p = a.clone().lerp(b, k / many);
+      out.push(beam(p, p.clone().setY(roof + rail.high), rail.thick, rail.thick));
+    }
+    for (const h of [0.5, 1]) {
+      const y = roof + rail.high * h;
+      out.push(beam(a.clone().setY(y), b.clone().setY(y), rail.thick, rail.thick));
+    }
+  }
+  return out;
+}
+
+/** Gives a glowing surface a pattern of its own, worked out from where a place is (`vAt`) and from its `uv` (`vOn`). */
+function drawn(m: MeshBasicMaterial, key: string, code: string): MeshBasicMaterial {
+  m.customProgramCacheKey = () => `bridge ${key}`;
+  m.onBeforeCompile = (s) => {
+    const own = '#include <common>\nvarying vec3 vAt; varying vec2 vOn;';
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', own)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vOn = uv;');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `${own} float one(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }`,
+      )
+      .replace('#include <color_fragment>', code);
+  };
+  return m;
+}
+/** The back wall: panels, brighter under each lamp and dim toward its corners. */
+const WALL = `vec2 q = vAt.xy; float lit1 = 0.0;
+  for (int i = -1; i <= 1; i++) { vec2 e = q - vec2(float(i) * 4.0, 3.5); lit1 += 0.75 / (1.0 + 1.1 * dot(e, e)); }
+  vec2 cell = vec2(q.x / 1.1, q.y / 0.85), f = abs(fract(cell) - 0.5); float seam1 = smoothstep(0.5, 0.465, max(f.x, f.y));
+  diffuseColor.rgb *= (0.10 + lit1) * (0.35 + 0.65 * seam1) * (0.75 + 0.4 * one(floor(cell))) * smoothstep(7.4, 4.2, abs(q.x));`;
+/** A screen: lines of text, a curve and a few marks, all a little different from the next. */
+const SCREEN = `float who = floor((vAt.x + 20.0) / 1.45), row = floor(vOn.y * 14.0);
+  float text = step(0.25, fract(vOn.y * 14.0)) * step(fract(vOn.x * 2.0 + 0.04), 0.25 + 0.6 * one(vec2(row, who + floor(vOn.x * 2.0)))) * step(0.3, one(vec2(floor(vOn.x * 34.0), row + who)));
+  float wave = 0.32 + 0.12 * sin(vOn.x * 9.0 + who) + 0.07 * sin(vOn.x * 31.0 + who * 2.0), curve = smoothstep(0.035, 0.0, abs(vOn.y - wave));
+  float rim = step(0.03, min(min(vOn.x, 1.0 - vOn.x), min(vOn.y, 1.0 - vOn.y)));
+  float shown = mix(curve + 0.35 * step(vOn.y, wave) + 0.12 * step(0.9, fract(vOn.x * 8.0)), text, one(vec2(who, 4.0)) < 0.3 ? 1.0 : step(0.52, vOn.y));
+  diffuseColor.rgb *= rim * (0.13 + 1.15 * shown);`;
+
 /** A flat sheet with the outline of the room, a little wider. */
 function sheet(y: number, more: number, down: boolean): ShapeGeometry {
   const s = new Shape();
@@ -210,31 +356,38 @@ export function bridge(): Bridge {
     return m;
   };
   const { light, roof, plan } = TUNING;
-  const add = (m: Material, ...g: (BoxGeometry | ShapeGeometry | CylinderGeometry)[]) => {
-    const mesh = new Mesh(mergeGeometries(g.map((one) => one.toNonIndexed()))!, m);
+  const add = (m: Material, ...g: BufferGeometry[]) => {
+    const flat = g.map((one) => (one.index ? one.toNonIndexed() : one));
+    const mesh = new Mesh(mergeGeometries(flat)!, m);
     mesh.castShadow = mesh.receiveShadow = !(m instanceof MeshBasicMaterial);
     group.add(mesh);
     return mesh;
   };
   const { hull, bars, panes } = shell(rng);
-  const plate = { color: '#9aa3af', cell: 6, wear: 0.35, rough: 0.5, metal: 0.45 };
-  add(plating(plate), ...hull, sheet(roof - 0.1, 1.05, false), new BoxGeometry(13, 1.6, 10.5));
+  const under = tower(rng);
+  const metal = wornMetal({ color: '#8b929c', metalness: 0.62, roughness: 0.4 }, 0.5);
+  const floor = new BoxGeometry(13, 1.6, 10.5);
+  add(metal, ...hull, ...under.walls, sheet(roof - 0.1, 1.05, false), floor);
+  const pipes = wornMetal({ color: '#3a3e45', metalness: 0.5, roughness: 0.5 }, 0.6);
+  add(pipes, ...under.dark, ...rails());
+  add(lit(light.slit), ...under.lit);
   add(new MeshStandardMaterial({ color: '#23262c', roughness: 0.5, metalness: 0.7 }), ...bars);
   const dark = new MeshStandardMaterial({ color: '#15171c', roughness: 0.6, metalness: 0.3 });
 
   // The room. Its walls hold the light that the lamps in it would give, softest at the floor.
   const [, back] = plan[0]!;
   const wall = new BoxGeometry(13.6, 3.4, 0.2, 24, 8, 1).translate(0, 1.7, back - 0.3);
-  add(lit(light.wall), wall);
+  add(drawn(lit(light.wall), 'wall', WALL), wall);
   add(dark, sheet(0.82, 0.96, false), sheet(3.6, 0.99, true));
   const desks: BoxGeometry[] = [];
   const screens: BoxGeometry[] = [];
+  const keys: BoxGeometry[] = [];
   const ambers: BoxGeometry[] = [];
   for (let x = -6; x < 6; x += 1.45) {
     const wide = rng.range(0.8, 1.25);
     const panel = new BoxGeometry(wide, rng.range(0.5, 1.1), 0.08);
     panel.translate(x + 0.5, rng.range(1.7, 2.3), back - 0.46);
-    (rng.float() < 0.7 ? screens : ambers).push(panel);
+    screens.push(panel);
     // Posts that part the wall.
     desks.push(new BoxGeometry(0.16, 3.4, 0.3).translate(x - 0.25, 1.7, back - 0.5));
   }
@@ -250,10 +403,11 @@ export function bridge(): Bridge {
       isFront ? 1.74 : 1.67,
       isFront ? -3.3 + rng.range(-0.3, 0.3) : 2.5 + rng.range(-1.5, 1.5),
     );
-    (rng.float() < 0.6 ? screens : ambers).push(g);
+    (rng.float() < 0.6 ? keys : ambers).push(g);
   }
   add(dark, ...desks);
-  add(lit(light.screen), ...screens);
+  add(drawn(lit(light.screen), 'screen', SCREEN), ...screens);
+  add(lit(light.screen), ...keys);
   add(lit(light.amber), ...ambers);
   add(
     lit(light.ceiling),

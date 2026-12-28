@@ -19,7 +19,7 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { plating } from '../study/hull';
 import type { PaneView } from './pane-view';
-import worn from './worn.glsl?raw';
+import { type Frame, wornMetal } from './worn';
 
 /**
  * Her window from outside, close enough for a face, in metres. The middle of the pane is the origin and outside is +z.
@@ -47,70 +47,12 @@ const TUNING = {
   room: new Color(1, 0.82, 0.6),
 } as const;
 
-/**
- * Metal with years of wear on it. The steps of the frame are known to it: their edges are rubbed bare and dirt sits in
- * their corners. `old` is how much of all this shows.
- */
-function wornMetal(p: { color: string; metalness: number; roughness: number }, old: number) {
-  const m = new MeshStandardMaterial(p);
-  const { pane, frame } = TUNING;
-  const steps = frame.map((_, i) => frame.slice(0, i + 1).reduce((s, f) => s + f.wide, 0));
-  const n = (x: number) => x.toFixed(4);
-  m.customProgramCacheKey = () => `worn ${old}`;
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vOld; varying float vFlat;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>\nvOld = (modelMatrix * vec4(position, 1.0)).xyz / ${n(TUNING.small)}; vFlat = abs(normal.z);`,
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying vec3 vOld; varying float vFlat;\n${worn}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        const float old = ${n(old)}; vec3 P = vOld;
-        float away = paneFar(P.xy, vec3(${n(pane.w)}, ${n(pane.h)}, ${n(pane.round)}));
-        float big = wf(P * 2.3, 4), mid = wf(P * 11.0 + 3.0, 5), fine = wf(P * 75.0, 4), level = smoothstep(0.6, 0.95, vFlat), cuts = scratches(P) * old * level;
-        vec3 steps = vec3(${steps.map(n).join(', ')});
-        // The raised edge of each step is rubbed bare, in places far in.
-        vec3 rim = abs(vec3(away) - steps); float edge = min(min(rim.y, rim.z), rim.x);
-        float chips = smoothstep(0.70, 0.75, wf(P * 21.0 + 9.0, 5) + 0.16 * smoothstep(0.05, 0.0, edge) + 0.10 * (big - 0.5));
-        float bare = old * max(chips, smoothstep(0.008, 0.002, edge + 0.026 * (mid - 0.29)) * mix(0.35, 1.0, level));
-        // Dirt gathers where one step meets the wall of the next, and runs down from there.
-        float corner = smoothstep(0.022, 0.0, min(abs(away - steps.x + 0.006), abs(away - steps.y + 0.006)) - 0.012 * mid);
-        float runs = smoothstep(0.52, 0.8, wn(vec3(P.x * 46.0, P.y * 2.2, 2.0)) * 0.75 + 0.45 * big) * step(P.y, 0.75);
-        float dirt = old * clamp(0.9 * corner + 0.5 * runs + 0.8 * smoothstep(0.45, 0.68, big + 0.35 * (mid - 0.45)), 0.0, 1.0);
-        diffuseColor.rgb *= 0.55 + 0.95 * mid;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.248, 0.245) * (0.6 + 0.8 * fine), bare);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.036, 0.030, 0.025) * (0.6 + 0.8 * mid), dirt * (1.0 - 0.55 * bare));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.49, 0.48), cuts * 0.26);`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(mix(roughnessFactor + 0.5 * (mid - 0.45), 0.36 + 0.25 * fine, max(bare, 0.5 * cuts)) + 0.35 * dirt, 0.18, 1.0);`,
-      )
-      .replace(
-        '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>
-        metalnessFactor = mix(metalnessFactor, 0.85, max(bare, 0.4 * cuts)) * (1.0 - 0.8 * dirt);`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        // Dents, grain, the step where paint has come off, and the scratches.
-        float rise = (0.0050 * mid + 0.0007 * fine - 0.0010 * bare) * old * ${n(TUNING.small)};
-        vec3 dx1 = dFdx(-vViewPosition), dy1 = dFdy(-vViewPosition), r1 = cross(dy1, normal), r2 = cross(normal, dx1); float det1 = dot(dx1, r1);
-        vec3 slope = sign(det1) * (dFdx(rise) * r1 + dFdy(rise) * r2); normal = normalize(abs(det1) * normal - slope);`,
-      );
-  };
-  return m;
-}
-
+/** What the wear needs to know of the frame: the pane, and where each of its steps ends. */
+const STEPS: Frame = {
+  pane: [TUNING.pane.w, TUNING.pane.h, TUNING.pane.round],
+  steps: TUNING.frame.map((_, i) => TUNING.frame.slice(0, i + 1).reduce((s, f) => s + f.wide, 0)),
+  small: TUNING.small,
+};
 function rounded(w: number, h: number, r: number, path: Path): Path {
   path.moveTo(-w + r, -h).lineTo(w - r, -h);
   path.absarc(w - r, -h + r, r, -Math.PI / 2, 0, false).lineTo(w, h - r);
@@ -144,14 +86,14 @@ export function paneScene(): Scene {
   const { pane, plates, deep, frame } = TUNING;
   let from = 0;
   for (const { wide, out, color, metal, rough, old } of frame) {
-    const m = wornMetal({ color, metalness: metal, roughness: rough }, old);
+    const m = wornMetal({ color, metalness: metal, roughness: rough }, old, STEPS);
     add(ring(from, from + wide, out + deep), m, 0, 0, -deep);
     from += wide;
   }
   // Bolts sit on the outer ring, evenly round it.
   const steel = plating({ color: '#a4a8ae', metal: 0.9, rough: 0.3, cell: 3, seam: 0, wear: 0.2 });
-  const ring2 = wornMetal({ color: '#777a80', metalness: 0.7, roughness: 0.45 }, 0.8);
-  const fresh = wornMetal({ color: '#a8aaae', metalness: 0.55, roughness: 0.35 }, 0.25);
+  const ring2 = wornMetal({ color: '#777a80', metalness: 0.7, roughness: 0.45 }, 0.8, STEPS);
+  const fresh = wornMetal({ color: '#a8aaae', metalness: 0.55, roughness: 0.35 }, 0.25, STEPS);
   const black = new MeshStandardMaterial({ color: '#050506', roughness: 1 });
   const at = from - frame[2].wide / 2;
   const line = rounded(pane.w + at, pane.h + at, pane.round + at, new Path());
