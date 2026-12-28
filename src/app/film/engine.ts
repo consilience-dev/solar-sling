@@ -35,13 +35,22 @@ export interface SpokenLine {
   track: unknown;
 }
 
+export interface ShotInfo {
+  /** How long it lasts, in seconds. */
+  dur: number;
+  voice?: SpokenLine[];
+  /** Her window seen from outside: the camera at the first and the last picture, eye and aim, in cm from its middle. */
+  window?: { from: [Point, Point]; to: [Point, Point]; fov: number };
+}
+export type Point = [number, number, number];
+
 export interface Engine {
   /** The shots it can draw. */
   readonly shots: readonly string[];
   /** Gets everything for these shots onto the graphics chip, behind the start screen. */
   warm(ids: readonly string[]): Promise<void>;
   /** A shot begins. Quick: this happens between two pictures. */
-  enter(id: string, info: { dur: number; voice?: SpokenLine[] }): void;
+  enter(id: string, info: ShotInfo): void;
   /** Draws a shot `t` seconds after it began, `dt` seconds after the last picture. */
   draw(id: string, t: number, dt: number, cue: Cue): void;
   /** Its next shot begins in `left` seconds: called for each picture of the last half second before, to spread the work. */

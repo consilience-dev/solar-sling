@@ -6,6 +6,7 @@ import { ChipTimer, type Report, report, type Sample } from './meter';
 import { Mix } from './mix';
 import { layersOf, lineOf, linesIn, type Plan, shotAt } from './plan';
 import { Scale } from './scale';
+import { windowOf } from './window';
 
 /** The whole film in one page, live. Each engine draws on its own canvas, and only those of the current shot draw. */
 
@@ -24,7 +25,7 @@ const TUNING = {
   /** The meter shows a new number this often, in milliseconds. */
   tell: 250,
   /** In a picture of two engines the one at the back is drawn at this share. */
-  back: 0.5,
+  back: 1,
   /** A shot whose slowest second has fewer pictures than this is marked in the table. */
   goal: 55,
 } as const;
@@ -195,7 +196,10 @@ async function start(): Promise<void> {
         return track ? [{ id: v.id, at: v.at - (v.from ?? 0) - shot.at, track }] : [];
       });
       trying(shot.id, () =>
-        layer.engine.enter(shot.id, { dur: shot.dur, ...(voice.length ? { voice } : {}) }),
+        layer.engine.enter(shot.id, {
+          ...{ dur: shot.dur, ...(voice.length ? { voice } : {}) },
+          ...windowOf(shot.id),
+        }),
       );
     });
     cut = { size: sized - began, enter: performance.now() - sized };

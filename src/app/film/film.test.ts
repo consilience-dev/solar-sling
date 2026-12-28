@@ -3,6 +3,7 @@ import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
 import { layersOf, lineOf, linesIn, shotAt } from './plan';
 import { Scale } from './scale';
+import { windowOf } from './window';
 
 const samples = (gaps: number[]): Sample[] =>
   gaps.map((gap) => ({ shot: '1a', gap, code: 2, chip: null, scale: 1 }));
@@ -80,11 +81,11 @@ describe('the size of the picture', () => {
     expect(play(s, 16.7, 14)).toBe(1);
     expect(play(s, 16.7, null)).toBe(1);
   });
-  it('goes down when one in three is late', () => {
+  it('stays full at 50 pictures a second, and after a stop', () => {
     const s = new Scale();
     s.enter('40');
-    for (let i = 0; i < 200; i++) s.picture(i % 3 ? 16.7 : 33.4, 40, 2);
-    expect(s.now).toBeLessThan(0.7);
+    for (let i = 0; i < 200; i++) s.picture(i % 50 ? (i % 5 ? 16.7 : 33.4) : 250, 40, 2);
+    expect(s.now).toBe(1);
   });
   it('stays full when the code is what takes long', () => {
     const s = new Scale();
@@ -92,13 +93,20 @@ describe('the size of the picture', () => {
     expect(play(s, 33.4, null, 19)).toBe(1);
     expect(play(s, 33.4, 9, 19)).toBe(1);
   });
-  it('goes down when they do not, never under half, and is remembered', () => {
+  it('goes down when they do not, never under four fifths, and is remembered', () => {
     const s = new Scale();
     s.enter('1a');
-    expect(play(s, 40, 39)).toBe(0.5);
+    expect(play(s, 40, 39)).toBe(0.8);
     s.enter('2a');
     expect(s.now).toBe(1);
     s.enter('1a');
-    expect(s.now).toBe(0.5);
+    expect(s.now).toBe(0.8);
+  });
+});
+
+describe('her window from outside', () => {
+  it('tells every engine the same camera, in cm', () => {
+    expect(windowOf('1b').window?.from[0]).toEqual([26, 6, 160]);
+    expect(windowOf('2a')).toEqual({});
   });
 });

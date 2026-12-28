@@ -28,7 +28,7 @@ void main() {
   // Light on clear glass adds to what is behind it.
   // Her face and shoulders are bright, so less of it is seen before them.
   if (uGlass > 0.0) {
-    outColor.rgb /= 1.0 + 5.0 * max(outColor.r, max(outColor.g, outColor.b)); // stars are only a hint
+    outColor.rgb /= 1.0 + 3.0 * max(outColor.r, max(outColor.g, outColor.b)); // stars are only a hint
     vec2 p = vec2((vUv.x - 0.5) * uAspect, 1.0 - vUv.y);
     float wide = 0.2 + 0.28 * smoothstep(0.5, 0.85, p.y), her = smoothstep(1.25, 0.8, abs(p.x) / wide) * smoothstep(0.12, 0.28, p.y);
     outColor = vec4(outColor.rgb * uGlass * (1.0 - 0.75 * her), 0.0);

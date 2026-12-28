@@ -1,6 +1,7 @@
 import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
 import type { Engine, EngineOptions } from '@/app/film/engine';
-import { drawPane, PANES, paneScene, paneView } from '@/render/story/attack/pane';
+import { drawPane, paneScene } from '@/render/story/attack/pane';
+import { PANES, paneView } from '@/render/story/attack/pane-view';
 import { momentOf, SHOT, TAKES } from '@/render/story/attack/script';
 import { AttackStage } from '@/render/story/attack/stage';
 

@@ -1,7 +1,8 @@
 import '@fontsource-variable/exo-2';
 import './attack.css';
 import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
-import { drawPane, paneScene, paneView } from '@/render/story/attack/pane';
+import { drawPane, paneScene } from '@/render/story/attack/pane';
+import { paneView } from '@/render/story/attack/pane-view';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
 import { lineAt } from './lines';
