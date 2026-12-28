@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FilmClock } from './clock';
 import { report, type Sample } from './meter';
-import { layersOf, shotAt } from './plan';
+import { layersOf, lineOf, placeSound, shotAt } from './plan';
 import { Scale } from './scale';
 
 const samples = (gaps: number[]): Sample[] =>
@@ -37,6 +37,55 @@ describe('the plan', () => {
   });
   it('puts the hull over Mira, and Mira over the hallway', () => {
     expect(shots.map(layersOf)).toEqual([['outside'], ['mira', 'outside'], ['inside', 'mira']]);
+  });
+});
+
+describe('whose lips move', () => {
+  const voice = [
+    { id: 'D01', file: null, at: 1, dur: 2, who: 'MIRA' },
+    { id: 'D02', file: null, at: 3.4, dur: 2, who: 'HIM' },
+    { id: 'D04', file: null, at: 7, dur: 2, who: 'OFFICER' },
+  ];
+  it('gives each engine only the words of the person it draws', () => {
+    expect(lineOf(voice, 'mira', 2)?.id).toBe('D01');
+    expect(lineOf(voice, 'inside', 2)).toBeUndefined();
+    expect(lineOf(voice, 'inside', 4)?.id).toBe('D02');
+    expect(lineOf(voice, 'inside', 8)).toBeUndefined();
+    expect(lineOf(voice, 'outside', 2)).toBeUndefined();
+  });
+});
+
+describe('a sound', () => {
+  const hum = {
+    id: 'S01',
+    file: 'x',
+    at: 2,
+    until: 12,
+    level: 0.5,
+    fadeIn: 1,
+    fadeOut: 2,
+    loop: true,
+  };
+  it('fades in and out, and loops until it ends', () => {
+    expect(placeSound(hum, 3, 0)).toEqual({
+      ...{ start: 2, offset: 0, end: 12 },
+      points: [
+        { at: 2, gain: 0 },
+        { at: 3, gain: 0.5 },
+        { at: 10, gain: 0.5 },
+        { at: 12, gain: 0 },
+      ],
+    });
+  });
+  it('starts in its middle when the film does', () => {
+    const p = placeSound(hum, 3, 11)!;
+    expect(p.offset).toBe(0);
+    expect(p.points).toEqual([
+      { at: 11, gain: 0.25 },
+      { at: 12, gain: 0 },
+    ]);
+    expect(placeSound(hum, 3, 12)).toBeNull();
+    expect(placeSound({ id: 'S02', file: 'x', at: 1 }, 4, 3)).toMatchObject({ offset: 2, end: 5 });
   });
 });
 

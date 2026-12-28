@@ -1,4 +1,4 @@
-import type { Plan } from './plan';
+import { type Plan, placeSound } from './plan';
 
 /** The recorded voices and sounds. Their clock is the film's clock. */
 
@@ -40,29 +40,48 @@ export class Voices {
     ]);
     const start = this.context.currentTime + TUNING.lead;
     this.began = start - from;
-    for (const c of [...this.plan.voice, ...this.plan.sounds]) {
+    for (const v of this.plan.voice) {
+      const buffer = v.file && this.buffers.get(v.file);
+      if (!buffer || v.at + v.dur <= from) continue;
+      const source = this.source(buffer);
+      const into = Math.max(0, from - v.at);
+      this.ear(source, v.fx).connect(this.context.destination);
+      source.start(this.began + Math.max(v.at, from), (v.from ?? 0) + into, v.dur - into);
+    }
+    for (const c of this.plan.sounds) {
       const buffer = c.file && this.buffers.get(c.file);
-      if (!buffer || c.at + buffer.duration <= from) continue;
-      const source = this.context.createBufferSource();
-      source.buffer = buffer;
-      this.path(source, 'gain' in c ? c.gain : 1, 'fx' in c ? c.fx : undefined);
-      source.start(this.began + Math.max(c.at, from), Math.max(0, from - c.at));
-      this.playing.push(source);
+      const place = buffer && placeSound(c, buffer.duration, from);
+      if (!buffer || !place) continue;
+      const source = this.source(buffer);
+      source.loop = c.loop ?? false;
+      const { gain } = this.volume(source);
+      place.points.forEach((p, i) => {
+        const when = this.began! + p.at;
+        if (i === 0) gain.setValueAtTime(p.gain, when);
+        else gain.linearRampToValueAtTime(p.gain, when);
+      });
+      source.start(this.began + place.start, place.offset);
+      if (Number.isFinite(place.end)) source.stop(this.began + place.end);
     }
   }
-  private path(source: AudioNode, gain = 1, fx?: string): void {
+  private source(buffer: AudioBuffer): AudioBufferSourceNode {
+    const source = new AudioBufferSourceNode(this.context, { buffer });
+    this.playing.push(source);
+    return source;
+  }
+  /** What lies between a sound and the speakers. */
+  private volume(source: AudioNode): GainNode {
+    const node = this.context.createGain();
+    source.connect(node).connect(this.context.destination);
+    return node;
+  }
+  private ear(source: AudioNode, fx?: string): AudioNode {
+    if (fx !== 'ear') return source;
     const { context } = this;
-    let end = source;
-    if (fx === 'ear')
-      for (const [type, frequency] of [
-        ['highpass', TUNING.ear.low],
-        ['lowpass', TUNING.ear.high],
-      ] as const) {
-        const filter = new BiquadFilterNode(context, { type, frequency });
-        end.connect(filter);
-        end = filter;
-      }
-    end.connect(new GainNode(context, { gain })).connect(context.destination);
+    const { low, high } = TUNING.ear;
+    return source
+      .connect(new BiquadFilterNode(context, { type: 'highpass', frequency: low }))
+      .connect(new BiquadFilterNode(context, { type: 'lowpass', frequency: high }));
   }
 
   stop(): void {

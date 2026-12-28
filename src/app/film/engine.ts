@@ -3,10 +3,23 @@
  * shots it can on the canvas it is given, whenever it is told to. It has no clock, no loop and no sound of its own.
  */
 
+/** The mouth of a voice at a moment: one object, written anew for each picture. joined/mouth/README.md says what is in it. */
+export interface Mouth {
+  face: Record<string, number>;
+  tongue: Record<string, number>;
+  brow: Record<string, number>;
+  lips: number;
+  bite: number;
+  breath: number;
+  speaking: number;
+  level: number;
+  force: number;
+}
+
 /** What is said at a moment of the film. */
 export interface Cue {
-  /** The row of the mouth track for this moment, if somebody speaks who is seen. */
-  mouth: readonly number[] | null;
+  /** For an engine whose own person speaks: that mouth. Null for everybody else's words, and while nobody speaks. */
+  mouth: Mouth | null;
   /** Who speaks, as film.json names them. */
   speaking: string | null;
   /** How loud the voice is, from 0 to 1. */

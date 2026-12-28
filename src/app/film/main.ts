@@ -1,9 +1,9 @@
 import '@fontsource-variable/exo-2';
 import './film.css';
 import { FilmClock } from './clock';
-import type { CreateEngine, Cue, Engine } from './engine';
+import type { CreateEngine, Cue, Engine, Mouth } from './engine';
 import { ChipTimer, type Report, report, type Sample } from './meter';
-import { layersOf, type Plan, shotAt } from './plan';
+import { layersOf, lineOf, type Plan, shotAt } from './plan';
 import { Scale } from './scale';
 import { Voices } from './voices';
 
@@ -31,6 +31,8 @@ const TUNING = {
 interface Parts {
   engines: Record<string, string>;
   stills: Record<string, string[]>;
+  /** The module that works a mouth out from a track, and the tracks by the name of their line. */
+  mouths?: { module: string; tracks: string };
 }
 interface Layer {
   canvas: HTMLCanvasElement;
@@ -46,6 +48,17 @@ const read = async <T>(file: string): Promise<T> => {
   if (!answer.ok) throw new Error(`${file} is missing`);
   return answer.json() as Promise<T>;
 };
+type MouthAt = (seconds: number) => Mouth;
+/** One mouth for each line that has a track. */
+async function readMouths(parts: Parts): Promise<Map<string, MouthAt>> {
+  if (!parts.mouths) return new Map();
+  const url = new URL(parts.mouths.module, location.href).href;
+  const [{ mouthOf }, tracks] = await Promise.all([
+    import(/* @vite-ignore */ url) as Promise<{ mouthOf: (track: unknown) => MouthAt }>,
+    read<Record<string, unknown>>(parts.mouths.tracks),
+  ]);
+  return new Map(Object.entries(tracks).map(([id, track]) => [id, mouthOf(track)]));
+}
 const clockText = (t: number) =>
   `${Math.floor(t / 60)}:${(Math.floor((t % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
 
@@ -97,6 +110,7 @@ async function start(): Promise<void> {
   );
   const voices = new Voices(plan);
   await voices.load('./');
+  const mouths = await readMouths(parts);
 
   const scale = new Scale(query.has('full') || query.has('step'));
   const clock = new FilmClock();
@@ -118,9 +132,11 @@ async function start(): Promise<void> {
     });
   };
 
-  const cueAt = (time: number): Cue => {
+  const cueAt = (engine: string, time: number): Cue => {
     const line = plan.voice.find((v) => time >= v.at && time < v.at + v.dur);
-    return { mouth: null, speaking: line?.who ?? null, level: line ? 1 : 0 };
+    const own = lineOf(plan.voice, engine, time);
+    const mouth = (own && mouths.get(own.id)?.(time - own.at)) ?? null;
+    return { mouth, speaking: line?.who ?? null, level: mouth?.level ?? (line ? 1 : 0) };
   };
   const enter = (next: number) => {
     at = next;
@@ -156,10 +172,9 @@ async function start(): Promise<void> {
     const t = time - shot.at;
     const began = performance.now();
     const sample: Sample = { shot: shot.id, gap: 0, code: 0, chip: null, scale: scale.now };
-    const cue = cueAt(time);
-    for (const { layer } of showing) {
+    for (const { name, layer } of showing) {
       layer.chip?.begin();
-      layer.engine.draw(shot.id, t, passed, cue);
+      layer.engine.draw(shot.id, t, passed, cueAt(name, time));
       layer.chip?.end((ms) => {
         sample.chip = (sample.chip ?? 0) + ms;
       });
@@ -295,11 +310,10 @@ async function start(): Promise<void> {
       shot.id,
       samples.filter((s) => s.shot === shot.id),
     );
-    const chip = mine.chip === null ? '' : `, graphics chip ${mine.chip.toFixed(1)} ms`;
     const how = showing.length ? showing.map((s) => s.name).join(' and ') : 'still picture';
     $('meter').textContent = [
       `Shot ${shot.id} (${how})`,
-      `${mine.fps.toFixed(0)} pictures a second${chip}`,
+      `${mine.fps.toFixed(0)} pictures a second`,
       `Slowest picture ${mine.worst.toFixed(0)} ms, size ${Math.round(scale.now * 100)}%`,
     ].join('\n');
   };

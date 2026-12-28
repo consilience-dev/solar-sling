@@ -5,7 +5,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, parse } from 'node:path';
 
 const root = join(import.meta.dirname, '..');
 const from = process.argv[2];
@@ -23,7 +23,7 @@ vite();
 vite('--mode', 'outside');
 
 const film = join(from, 'film');
-for (const folder of ['voice', 'sounds', 'engines'])
+for (const folder of ['voice', 'sound', 'engines'])
   if (existsSync(join(film, folder)))
     cpSync(join(film, folder), join(to, folder), { recursive: true });
 const engines = Object.fromEntries(
@@ -36,6 +36,16 @@ const plan = JSON.parse(readFileSync(join(film, 'film.json'), 'utf8'));
 const lines = readFileSync(join(from, 'sequence.md'), 'utf8').matchAll(/^- (D\w+): [A-Z]+ (.+)$/gm);
 const words = new Map([...lines].map(([, id, text]) => [id, text]));
 for (const v of plan.voice) v.words ??= words.get(v.id);
+// The plan may name a file without its ending. What isn't there yet stays silent.
+const silent = [];
+for (const c of [...plan.voice, ...plan.sounds]) {
+  if (!c.file) continue;
+  const path = join(film, c.file);
+  const inside = existsSync(dirname(path)) ? readdirSync(dirname(path)) : [];
+  const found = inside.find((n) => n === basename(path) || parse(n).name === basename(path));
+  if (!found) silent.push(c.id);
+  c.file = found ? `${dirname(c.file)}/${found}` : null;
+}
 writeFileSync(join(to, 'film.json'), JSON.stringify(plan));
 // Only shots without an engine need a still.
 const { shots } = plan;
@@ -51,9 +61,14 @@ for (const { id, engine } of shots) {
   stills[id] = best.sort().map((n) => `stills/${n}`);
   for (const n of best) cpSync(join(from, 'stills', n), join(to, 'stills', n));
 }
-writeFileSync(join(to, 'parts.json'), JSON.stringify({ engines, stills }));
+// Mouths follow the recordings, once there are tracks for them.
+const tracks = join(film, 'voice', 'tracks.json');
+const mouths = existsSync(tracks) ? { module: 'mouth.js', tracks: 'voice/tracks.json' } : undefined;
+if (mouths) cpSync(join(from, 'mouth', 'mouth.js'), join(to, 'mouth.js'));
+writeFileSync(join(to, 'parts.json'), JSON.stringify({ engines, stills, mouths }));
 const bare = Object.entries(stills).filter(([, s]) => !s.length);
 console.log(
   `Engines: ${Object.keys(engines).join(', ')}. No still yet: ${bare.map(([id]) => id).join(', ') || 'none'}`,
 );
+if (silent.length) console.log(`Named in the plan, but no file yet: ${silent.join(', ')}`);
 execFileSync('node', ['tools/check-dist.mjs', 'dist-film'], { cwd: root, stdio: 'inherit' });
