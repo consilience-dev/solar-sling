@@ -31,6 +31,8 @@ const TUNING = {
 interface Parts {
   engines: Record<string, string>;
   stills: Record<string, string[]>;
+  /** Engines that draw with WebGL although the browser has WebGPU. */
+  webgl?: string[];
   /** The module that works a mouth out from a track, and the tracks by the name of their line. */
   mouths?: { module: string; tracks: string };
 }
@@ -73,14 +75,12 @@ async function start(): Promise<void> {
   const layers = new Map<string, Layer>();
   const failed: string[] = [];
   const names = Object.keys(parts.engines);
-  // Each engine draws with what suits it best, unless a test asks for WebGL.
-  const forced = query.has('webgl') || !('gpu' in navigator) ? { webgl: true } : {};
+  // Each engine draws with what suits it best, unless a test or the film's parts ask for WebGL.
+  const isOld = query.has('webgl') || !('gpu' in navigator);
   const canDraw = (name: string, id: string) =>
     layers.get(name)?.engine.shots.includes(id) ?? false;
 
-  // One after another: each needs the whole graphics chip while it gets ready.
-  for (const [i, name] of names.entries()) {
-    $('wait').textContent = `Getting everything ready: ${name}…`;
+  const begin = async (name: string, i: number, webgl: boolean) => {
     const canvas = document.createElement('canvas');
     canvas.className = OFF;
     $('layers').append(canvas);
@@ -88,7 +88,7 @@ async function start(): Promise<void> {
       const url = new URL(parts.engines[name]!, location.href).href;
       const { create } = (await import(/* @vite-ignore */ url)) as { create: CreateEngine };
       const engine = await create({
-        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1), ...forced },
+        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1), ...(webgl ? { webgl } : {}) },
         onProgress: (share) => {
           load.value = (i + share) / names.length;
         },
@@ -106,10 +106,25 @@ async function start(): Promise<void> {
         size: '',
       });
     } catch (e) {
+      canvas.remove();
+      throw e;
+    }
+  };
+
+  // One after another: each needs the whole graphics chip while it gets ready.
+  for (const [i, name] of names.entries()) {
+    $('wait').textContent = `Getting everything ready: ${name}…`;
+    try {
+      const isWebgl = isOld || Boolean(parts.webgl?.includes(name));
+      await begin(name, i, isWebgl).catch((e) => {
+        if (isWebgl) throw e;
+        console.warn(`The engine ${name} did not start with WebGPU, so it gets WebGL`, e);
+        return begin(name, i, true);
+      });
+    } catch (e) {
       // The film plays on without it, with stills.
       console.warn(`The engine ${name} did not start`, e);
       failed.push(name);
-      canvas.remove();
     }
     load.value = (i + 1) / names.length;
   }

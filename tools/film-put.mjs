@@ -29,6 +29,8 @@ const engines = Object.fromEntries(
     .filter((name) => existsSync(join(to, 'engines', name, 'engine.js')))
     .map((name) => [name, `engines/${name}/engine.js`]),
 );
+/** An engine with a file named `webgl` beside it draws with WebGL. */
+const webgl = Object.keys(engines).filter((name) => existsSync(join(to, 'engines', name, 'webgl')));
 
 // The words stand in the plan, one line each: "- D01: MIRA You still awake?"
 const plan = JSON.parse(readFileSync(join(film, 'film.json'), 'utf8'));
@@ -62,7 +64,7 @@ for (const { id, engine } of shots) {
   stills[id] = best.map((n) => `stills/${n}`);
   for (const n of best) cpSync(join(from, 'stills', n), join(to, 'stills', n));
 }
-writeFileSync(join(to, 'parts.json'), JSON.stringify({ engines, stills, mouths }));
+writeFileSync(join(to, 'parts.json'), JSON.stringify({ engines, webgl, stills, mouths }));
 
 const minutes = `${Math.floor(length / 60)}:${String(Math.round(length % 60)).padStart(2, '0')}`;
 console.log(`${shots.length} shots, ${minutes}. Engines: ${Object.keys(engines).join(', ')}.`);
