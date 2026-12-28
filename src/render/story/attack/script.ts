@@ -6,30 +6,13 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
  * Between the shots listed in TAKES the film is inside the ship.
  */
 /** When each picture of the joined film starts that shows the ships from outside. When the film changes, change it here. */
-const PLAN = {
+export const SHOT = {
   ...{ s1a: 0, s1b: 3, s1d: 8, s2a: 10.8, s2b: 12.3, s3: 13.5, s4: 17.7, s5a: 22.2, s5b: 25.4 },
   ...{ s6a: 30, s7b: 33.2, s8: 37.6, s9: 40.1, s10: 43.5, s11: 46, s12: 48.4 },
   ...{ s17: 74.6, s20: 83.1, s21: 85.1, s22: 87.1, s27: 98.9, s27b: 101.3 },
   ...{ s35: 135.3, s49: 191, s54: 209.6, s56: 213.6 },
   ...{ s60: 227.4, s62: 236, s64: 244.1, end: 249.1 },
-};
-/**
- * Voices run over these pictures, and a recording may take longer than planned. Each has this many seconds more than the
- * plan, about 40 in a hundred, and all that follows comes later by as much.
- */
-export const SPARE: Partial<Record<keyof typeof PLAN, number>> = {
-  ...{ s1a: 1.2, s3: 1.7, s4: 1.8, s5a: 1.3, s5b: 1.8, s8: 1, s9: 1.4, s11: 1, s12: 1.8 },
-  ...{ s27: 1, s27b: 0.6, s35: 1.9, s62: 1.4 },
-};
-export const SHOT = (() => {
-  let later = 0;
-  const out = { ...PLAN };
-  for (const k of Object.keys(PLAN) as (keyof typeof PLAN)[]) {
-    out[k] += later;
-    later += SPARE[k] ?? 0;
-  }
-  return out;
-})();
+} as const;
 const S = SHOT;
 export const WHEN = {
   /** The claw drops out of warp. */
@@ -41,7 +24,7 @@ export const WHEN = {
   /** The windows turn red, one after another from the nose back. */
   alarm: S.s12 + 0.4,
   /** It rises until it hangs high over the ship, so that its next shot comes down from above. */
-  rise: S.s12 + 5 + SPARE.s12!,
+  rise: S.s12 + 5,
   risen: S.s20 - 1,
   /** Then for the shot that counts. */
   charge: S.s17,
@@ -59,7 +42,7 @@ export const WHEN = {
   rightOut: S.s27 + 1.7,
   /** Fire runs through the wound toward the fuel at the stern. */
   spread: S.s35,
-  spreadEnd: S.s35 + 4.4 + SPARE.s35!,
+  spreadEnd: S.s35 + 4.4,
   /** Something large goes off inside: in the story, behind the man who runs. */
   inner: S.s49,
   /** Six small ships leave the hangar one after another, and his after them. */
@@ -325,7 +308,7 @@ const RACE = Array.from({ length: 7 }, (_, i): Key => {
   const a = -2.1 + i * 0.36;
   return [i * 0.3, onRing(S.s9, a, 120, -135), onRing(S.s9, a + 0.32, 225, 0), 58];
 });
-const PLANNED: readonly Take[] = [
+export const TAKES: readonly Take[] = [
   {
     ...{ shot: '1a', from: S.s1a, long: 3, shake: 0.04, isEased: true },
     keys: [
@@ -531,12 +514,15 @@ const PLANNED: readonly Take[] = [
     ],
   },
 ];
-/** The pictures with the time they have to spare: the camera takes as much longer over its way. */
-export const TAKES: readonly Take[] = PLANNED.map((k) => {
-  const long = k.long + (SPARE[`s${k.shot}` as keyof typeof SHOT] ?? 0);
-  const keys = k.keys.map(([at, ...rest]): Key => [(at * long) / k.long, ...rest]);
-  return { ...k, long, keys };
-});
+/**
+ * The moment of the script to draw, `seconds` into a picture that lasts `dur`. A picture lasts as long as the voice over
+ * it needs. Its story is slowed or hurried to fit, so that each picture still ends where the next one goes on.
+ */
+export function momentOf(shot: string, seconds: number, dur: number): number {
+  const take = TAKES.find((k) => k.shot === shot);
+  if (!take) throw new Error(`No picture ${shot} is seen from outside`);
+  return take.from + (seconds * take.long) / dur;
+}
 export const takeAt = (t: number) => TAKES.findLastIndex((k) => t >= k.from);
 const wave = (t: number, k: number) =>
   Math.sin(t * 1.7 + k * 5.1) * 0.6 +

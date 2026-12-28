@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Solar Sling: the opening scene</title>
+    <meta name="claude:search" content="The opening scene of the space game Solar Sling as one film that is drawn live in the browser. A huge dark ship attacks a home ship. Start it, pause, move through time, jump between shots, and see how many pictures a second each shot reaches." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main id="screen" aria-label="The film">
+      <div id="layers"></div>
+      <img id="still" alt="" hidden />
+      <p id="card" hidden></p>
+      <p id="words" aria-live="off"></p>
+    </main>
+    <section id="start">
+      <h1>Solar Sling</h1>
+      <p id="wait" role="status">Getting everything ready…</p>
+      <progress id="load" max="1" value="0" aria-label="Loading"></progress>
+      <button id="go" type="button" hidden>Start the film</button>
+      <p id="missing"></p>
+    </section>
+    <aside id="meter" hidden></aside>
+    <section id="table" hidden></section>
+    <nav id="bar" hidden>
+      <button id="play" type="button">Pause</button>
+      <input id="seek" type="range" min="0" step="0.05" value="0" aria-label="Time" />
+      <output id="now"></output>
+      <button id="says" type="button" aria-pressed="true">Words</button>
+      <button id="speed" type="button" aria-pressed="true">Speed</button>
+      <button id="list" type="button" aria-pressed="false">All shots</button>
+    </nav>
+    <script type="module" src="../src/app/film/main.ts"></script>
+  </body>
+</html>

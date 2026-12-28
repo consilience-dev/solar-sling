@@ -1,0 +1,78 @@
+import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
+import type { Engine, EngineOptions } from '@/app/film/engine';
+import { drawPane, PANES, paneScene, paneView } from '@/render/story/attack/pane';
+import { momentOf, SHOT, TAKES } from '@/render/story/attack/script';
+import { AttackStage } from '@/render/story/attack/stage';
+
+/** Everything seen from outside the ships, as an engine for the film page. */
+
+const TUNING = {
+  /** How bright the reflection of space is in her window. */
+  glass: 0.5,
+  mirrored: 0.5,
+  /** Shots seen through his window. */
+  framed: ['62'],
+  /** While it gets ready it draws each shot at these shares of its length, this small. */
+  tries: [0.1, 0.5, 0.95],
+  small: { w: 320, h: 180 },
+} as const;
+type PaneShot = keyof typeof PANES;
+const PANE_FROM: Record<PaneShot, number> = { '1b': SHOT.s1b, '1d': SHOT.s1d };
+const isPane = (id: string): id is PaneShot => id in PANES;
+
+export async function create({ canvas, base, onProgress }: EngineOptions): Promise<Engine> {
+  const renderer = new WebGLRenderer({
+    ...{ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' },
+  });
+  renderer.debug.checkShaderErrors = false;
+  const stage = new AttackStage(renderer);
+  onProgress?.(0.5);
+  await stage.loadFire({ heat: `${base}fire-heat.webp`, cover: `${base}fire-cover.webp` });
+  const wall = paneScene();
+  wall.environment = stage.mirror;
+  wall.environmentIntensity = TUNING.mirrored;
+
+  let dur = 1;
+  const resize = (w: number, h: number, scale: number) => {
+    const [x, y] = [Math.round(w * scale), Math.round(h * scale)];
+    renderer.setSize(x, y, false);
+    stage.resize(x, y);
+  };
+  const draw = (id: string, t: number) => {
+    const { mode } = stage;
+    Object.assign(mode, { view: 'film', style: 'mix' });
+    if (isPane(id)) {
+      // Space mirrored in the glass, then the hull round it. Mira's canvas lies below and shows through the glass.
+      const moment = (t * PANES[id].long) / dur;
+      Object.assign(mode, { shot: undefined, window: 0, glass: TUNING.glass });
+      stage.draw(PANE_FROM[id] + moment);
+      renderer.toneMapping = AgXToneMapping;
+      drawPane(renderer, wall, paneView(id, moment), stage.camera.aspect, true);
+      renderer.toneMapping = NoToneMapping;
+      return;
+    }
+    const isFramed = (TUNING.framed as readonly string[]).includes(id);
+    Object.assign(mode, { shot: id, window: isFramed ? 1 : 0, glass: 0 });
+    stage.draw(momentOf(id, t, dur));
+  };
+  const engine: Engine = {
+    shots: [...Object.keys(PANES), ...TAKES.map((k) => k.shot).filter((k) => !isPane(k))],
+    async warm(ids) {
+      const { small, tries } = TUNING;
+      resize(small.w, small.h, 1);
+      for (const [i, id] of ids.entries()) {
+        dur = isPane(id) ? PANES[id].long : TAKES.find((k) => k.shot === id)!.long;
+        for (const share of tries) draw(id, share * dur);
+        onProgress?.(0.5 + (0.5 * (i + 1)) / ids.length);
+        await new Promise((done) => setTimeout(done));
+      }
+    },
+    enter(_, info) {
+      dur = info.dur;
+    },
+    draw,
+    sleep() {},
+    resize,
+  };
+  return engine;
+}

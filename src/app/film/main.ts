@@ -1,0 +1,351 @@
+import '@fontsource-variable/exo-2';
+import './film.css';
+import { FilmClock } from './clock';
+import type { CreateEngine, Cue, Engine } from './engine';
+import { ChipTimer, type Report, report, type Sample } from './meter';
+import { layersOf, type Plan, shotAt } from './plan';
+import { Scale } from './scale';
+import { Voices } from './voices';
+
+/** The whole film in one page, live. Each engine draws on its own canvas, and only those of the current shot draw. */
+
+const TUNING = {
+  /** The most pixels across that anything is drawn at, and how many for each pixel of the page. */
+  wide: 1920,
+  dpr: 2,
+  /** This long before a cut the next engine starts to get ready, in seconds. */
+  ahead: 0.5,
+  /** No step of movement is longer than this, in seconds. */
+  longest: 0.1,
+  /** The bar goes away after the mouse has been still for so long, in milliseconds. */
+  quiet: 2500,
+  /** The meter shows a new number this often, in milliseconds. */
+  tell: 250,
+  /** In a picture of two engines the one at the back is drawn at this share. */
+  back: 0.5,
+  /** A shot whose slowest second has fewer pictures than this is marked in the table. */
+  goal: 55,
+} as const;
+
+/** Beside the page: which engines there are, and the stills that stand in for the rest. */
+interface Parts {
+  engines: Record<string, string>;
+  stills: Record<string, string[]>;
+}
+interface Layer {
+  canvas: HTMLCanvasElement;
+  engine: Engine;
+  chip: ChipTimer | null;
+  isOn: boolean;
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const query = new URLSearchParams(location.search);
+const read = async <T>(file: string): Promise<T> => {
+  const answer = await fetch(file);
+  if (!answer.ok) throw new Error(`${file} is missing`);
+  return answer.json() as Promise<T>;
+};
+const clockText = (t: number) =>
+  `${Math.floor(t / 60)}:${(Math.floor((t % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`;
+
+async function start(): Promise<void> {
+  const [plan, parts] = await Promise.all([read<Plan>('film.json'), read<Parts>('parts.json')]);
+  const { shots } = plan;
+  const load = $<HTMLProgressElement>('load');
+  const layers = new Map<string, Layer>();
+  const failed: string[] = [];
+  const names = Object.keys(parts.engines);
+  const canDraw = (name: string, id: string) =>
+    layers.get(name)?.engine.shots.includes(id) ?? false;
+
+  // One after another: each needs the whole graphics chip while it gets ready.
+  for (const [i, name] of names.entries()) {
+    $('wait').textContent = `Getting everything ready: ${name}…`;
+    const canvas = document.createElement('canvas');
+    canvas.hidden = true;
+    $('layers').append(canvas);
+    try {
+      const url = new URL(parts.engines[name]!, location.href).href;
+      const { create } = (await import(/* @vite-ignore */ url)) as { create: CreateEngine };
+      const engine = await create({
+        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1) },
+        onProgress: (share) => {
+          load.value = (i + share) / names.length;
+        },
+      });
+      const mine = shots.filter((s) => s.engine.split('+').includes(name)).map((s) => s.id);
+      if (!query.has('step')) await engine.warm(mine.filter((id) => engine.shots.includes(id)));
+      const gl = canvas.getContext('webgl2');
+      layers.set(name, { canvas, engine, chip: gl ? new ChipTimer(gl) : null, isOn: false });
+    } catch (e) {
+      // The film plays on without it, with stills.
+      console.warn(`The engine ${name} did not start`, e);
+      failed.push(name);
+      canvas.remove();
+    }
+    load.value = (i + 1) / names.length;
+  }
+  const stills = new Map<string, HTMLImageElement>();
+  await Promise.all(
+    [...new Set(Object.values(parts.stills).flat())].map(async (file) => {
+      const image = new Image();
+      image.src = file;
+      await image.decode().catch(() => undefined);
+      stills.set(file, image);
+    }),
+  );
+  const voices = new Voices(plan);
+  await voices.load('./');
+
+  const scale = new Scale(query.has('full') || query.has('step'));
+  const clock = new FilmClock();
+  const samples: Sample[] = [];
+  let [at, playing, isWorded, full] = [-1, false, true, { w: 2, h: 2 }];
+  let showing: { name: string; layer: Layer }[] = [];
+
+  const fit = () => {
+    const box = $('screen').getBoundingClientRect();
+    const across = Math.min(TUNING.wide, box.width * Math.min(devicePixelRatio, TUNING.dpr));
+    full = { w: Math.round(across), h: Math.round((across * 9) / 16) };
+    size();
+  };
+  /** In a picture of two engines the last one is in front. The hull round her window is sharp too. */
+  const size = () => {
+    showing.forEach(({ name, layer }, i) => {
+      const isBack = i < showing.length - 1 && name !== 'mira';
+      layer.engine.resize(full.w, full.h, scale.now * (isBack ? TUNING.back : 1));
+    });
+  };
+
+  const cueAt = (time: number): Cue => {
+    const line = plan.voice.find((v) => time >= v.at && time < v.at + v.dur);
+    return { mouth: null, speaking: line?.who ?? null, level: line ? 1 : 0 };
+  };
+  const enter = (next: number) => {
+    at = next;
+    const shot = shots[at]!;
+    const wanted = layersOf(shot);
+    const isLive = wanted.every((name) => canDraw(name, shot.id));
+    scale.enter(shot.id);
+    const was = showing;
+    showing = isLive ? wanted.map((name) => ({ name, layer: layers.get(name)! })) : [];
+    for (const { layer } of was)
+      if (!showing.some((s) => s.layer === layer)) {
+        layer.isOn = false;
+        layer.canvas.hidden = true;
+        layer.engine.sleep();
+      }
+    size();
+    showing.forEach(({ layer }, i) => {
+      layer.canvas.style.zIndex = String(i);
+      layer.canvas.hidden = false;
+      layer.isOn = true;
+      layer.engine.enter(shot.id, { dur: shot.dur });
+    });
+    const has = parts.stills[shot.id]?.length;
+    $('still').hidden = isLive || !has;
+    $('card').hidden = isLive || Boolean(has);
+    $('card').textContent = `Shot ${shot.id} is not drawn yet`;
+  };
+  /** Draws the film at a time. Gives back the sample that this picture's times go into. */
+  const draw = (time: number, passed: number): Sample => {
+    const next = shotAt(shots, time);
+    if (next !== at) enter(next);
+    const shot = shots[at]!;
+    const t = time - shot.at;
+    const began = performance.now();
+    const sample: Sample = { shot: shot.id, gap: 0, code: 0, chip: null, scale: scale.now };
+    const cue = cueAt(time);
+    for (const { layer } of showing) {
+      layer.chip?.begin();
+      layer.engine.draw(shot.id, t, passed, cue);
+      layer.chip?.end((ms) => {
+        sample.chip = (sample.chip ?? 0) + ms;
+      });
+    }
+    if (!showing.length) {
+      const list = parts.stills[shot.id] ?? [];
+      const file = list[Math.min(list.length - 1, Math.floor((t / shot.dur) * list.length))];
+      const still = $<HTMLImageElement>('still');
+      if (file && still.dataset.file !== file) {
+        still.dataset.file = file;
+        still.src = stills.get(file)!.src;
+      }
+    }
+    const [soon, left] = [shots[at + 1], shot.dur - t];
+    if (soon && left < TUNING.ahead)
+      for (const name of layersOf(soon))
+        if (canDraw(name, soon.id)) layers.get(name)!.engine.ahead?.(soon.id, left);
+    sample.code = performance.now() - began;
+    return sample;
+  };
+
+  const reports = (): Report[] =>
+    shots
+      .map((s) =>
+        report(
+          s.id,
+          samples.filter((q) => q.shot === s.id),
+        ),
+      )
+      .filter((r) => r.pictures > 1);
+  addEventListener('resize', () => {
+    fit();
+    if (!playing) draw(clock.now, 0);
+  });
+  fit();
+  // For tests and for the render service.
+  Object.assign(window, { film: { plan, draw, reports, samples, layers, fit, scale } });
+  if (query.has('step')) {
+    $('start').hidden = true;
+    return;
+  }
+
+  const seek = $<HTMLInputElement>('seek');
+  seek.max = String(plan.length);
+  let last = 0;
+  let before: Sample | null = null;
+  const play = async (on: boolean) => {
+    if (on && clock.now >= plan.length) clock.set(0);
+    if (on) await voices.play(clock.now);
+    else voices.stop();
+    playing = on;
+    before = null;
+    last = performance.now();
+    $('play').textContent = on ? 'Pause' : 'Play';
+  };
+  const go = (time: number) => {
+    clock.set(Math.min(plan.length - 0.01, Math.max(0, time)));
+    before = null;
+    if (playing) void play(true);
+    else draw(clock.now, 0);
+  };
+  const press = (id: string, on: boolean) => $(id).setAttribute('aria-pressed', String(on));
+
+  const showTable = () => {
+    const table = document.createElement('table');
+    const row = (cells: string[], tag: 'th' | 'td', isSlow = false) => {
+      const tr = table.insertRow();
+      tr.classList.toggle('is-slow', isSlow);
+      for (const text of cells)
+        tr.append(Object.assign(document.createElement(tag), { textContent: text }));
+    };
+    row(
+      ['Shot', 'Average', 'Slowest second', 'Slowest picture', 'Dip', 'Chip', 'Code', 'Size'],
+      'th',
+    );
+    for (const r of reports()) {
+      const chip = r.chip === null ? 'not known' : `${r.chip.toFixed(1)} ms`;
+      row(
+        [
+          ...[r.shot, r.fps.toFixed(1), r.slowest.toFixed(1), `${r.worst.toFixed(0)} ms`],
+          ...[`${r.dip.toFixed(0)} ms`, chip, `${r.code.toFixed(1)} ms`],
+          `${Math.round(r.scale * 100)}%`,
+        ],
+        'td',
+        r.slowest < TUNING.goal,
+      );
+    }
+    $('table').replaceChildren(table);
+  };
+
+  $('play').addEventListener('click', () => void play(!playing));
+  seek.addEventListener('input', () => go(Number(seek.value)));
+  $('says').addEventListener('click', () => {
+    isWorded = !isWorded;
+    press('says', isWorded);
+  });
+  $('speed').addEventListener('click', () => {
+    $('meter').hidden = !$('meter').hidden;
+    press('speed', !$('meter').hidden);
+  });
+  $('list').addEventListener('click', () => {
+    $('table').hidden = !$('table').hidden;
+    press('list', !$('table').hidden);
+    showTable();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.target instanceof HTMLButtonElement || e.target === seek || !$('start').hidden) return;
+    if (e.key === ' ') void play(!playing);
+    else if (e.key === 'ArrowLeft') go(shots[Math.max(0, at - 1)]!.at);
+    else if (e.key === 'ArrowRight') go(shots[Math.min(shots.length - 1, at + 1)]!.at);
+    else return;
+    e.preventDefault();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && playing) void play(false);
+  });
+  let moved = 0;
+  addEventListener('pointermove', () => {
+    moved = performance.now();
+  });
+
+  let told = 0;
+  const tell = (now: number) => {
+    told = now;
+    seek.value = String(clock.now);
+    $('now').textContent = clockText(clock.now);
+    $('bar').classList.toggle('is-quiet', playing && now - moved > TUNING.quiet);
+    const line = isWorded && plan.voice.find((v) => clock.now >= v.at && clock.now < v.at + v.dur);
+    const words = line ? (line.words ?? '') : '';
+    if ($('words').textContent !== words) $('words').textContent = words;
+    const shot = shots[at]!;
+    const mine = report(
+      shot.id,
+      samples.filter((s) => s.shot === shot.id),
+    );
+    const chip = mine.chip === null ? '' : `, graphics chip ${mine.chip.toFixed(1)} ms`;
+    const how = showing.length ? showing.map((s) => s.name).join(' and ') : 'still picture';
+    $('meter').textContent = [
+      `Shot ${shot.id} (${how})`,
+      `${mine.fps.toFixed(0)} pictures a second${chip}`,
+      `Slowest picture ${mine.worst.toFixed(0)} ms, size ${Math.round(scale.now * 100)}%`,
+    ].join('\n');
+  };
+  const tick = (now: number) => {
+    requestAnimationFrame(tick);
+    if (!playing) return;
+    const gap = Math.max(0, now - last);
+    last = now;
+    for (const { layer } of showing) layer.chip?.collect();
+    if (before) {
+      before.gap = gap;
+      samples.push(before);
+      const work = before.chip === null ? null : Math.max(before.chip, before.code);
+      if (before.shot === shots[at]!.id && scale.picture(gap, work)) size();
+    }
+    const time = clock.step(gap / 1000, voices.time);
+    if (time >= plan.length) {
+      void play(false);
+      clock.set(plan.length);
+      $('table').hidden = false;
+      press('list', true);
+      showTable();
+      return;
+    }
+    before = draw(time, Math.min(TUNING.longest, gap / 1000));
+    if (now - told > TUNING.tell) tell(now);
+  };
+
+  $('wait').textContent = 'Ready.';
+  load.hidden = true;
+  const ready = shots.filter((s) => layersOf(s).every((name) => canDraw(name, s.id))).length;
+  $('missing').textContent =
+    ready === shots.length
+      ? ''
+      : `${ready} of ${shots.length} shots play live. The others show a still picture for now.${failed.length ? ` Did not start: ${failed.join(', ')}.` : ''}`;
+  $('go').hidden = false;
+  $('go').focus();
+  $('go').addEventListener('click', () => {
+    $('start').hidden = true;
+    $('bar').hidden = false;
+    $('meter').hidden = false;
+    clock.set(Number(query.get('t') ?? 0));
+    void play(true).then(() => requestAnimationFrame(tick));
+  });
+}
+start().catch((e: unknown) => {
+  $('wait').textContent = `This did not start: ${e instanceof Error ? e.message : String(e)}`;
+  throw e;
+});

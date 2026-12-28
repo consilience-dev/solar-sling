@@ -29,9 +29,9 @@ describe('the script of the attack', () => {
     for (let t = 0; t < WHEN.end; t += 0.25) expect(TAKES[takeAt(t)]).toBeDefined();
   });
 
-  it('plans no picture for longer than five seconds, and none runs into the next', () => {
+  it('holds no picture for longer than five seconds, and none runs into the next', () => {
     for (const [i, k] of TAKES.entries()) {
-      expect(k.long - (SPARE[`s${k.shot}` as keyof typeof SPARE] ?? 0)).toBeLessThanOrEqual(5);
+      expect(k.long).toBeLessThanOrEqual(5);
       expect(k.from + k.long).toBeLessThanOrEqual((TAKES[i + 1]?.from ?? WHEN.end) + 1e-9);
     }
   });

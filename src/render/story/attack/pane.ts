@@ -178,18 +178,20 @@ export function paneScene(): Scene {
   return scene;
 }
 
-/** Draws the hull round the pane. What is clear in the picture is the pane. */
+/** Draws the hull round the pane. What is clear in the picture is the pane, or keeps what was drawn there before. */
 export function drawPane(
   renderer: WebGLRenderer,
   scene: Scene,
   view: PaneView,
   aspect: number,
+  isOver = false,
 ): void {
   const camera = new PerspectiveCamera(view.fov, aspect, 0.05, 40);
   camera.position.set(...view.at);
   camera.lookAt(new Vector3(...view.to));
   renderer.setRenderTarget(null);
   renderer.setClearColor(0x000000, 0);
-  renderer.clear();
+  if (isOver) renderer.clearDepth();
+  else renderer.clear();
   renderer.render(scene, camera);
 }

@@ -1,0 +1,39 @@
+/**
+ * What the film page asks of each engine. An engine is a module of its own, with its own copy of three.js. It draws the
+ * shots it can on the canvas it is given, whenever it is told to. It has no clock, no loop and no sound of its own.
+ */
+
+/** What is said at a moment of the film. */
+export interface Cue {
+  /** The row of the mouth track for this moment, if somebody speaks who is seen. */
+  mouth: readonly number[] | null;
+  /** Who speaks, as film.json names them. */
+  speaking: string | null;
+  /** How loud the voice is, from 0 to 1. */
+  level: number;
+}
+
+export interface Engine {
+  /** The shots it can draw. */
+  readonly shots: readonly string[];
+  /** Gets everything for these shots onto the graphics chip, behind the start screen. */
+  warm(ids: readonly string[]): Promise<void>;
+  /** A shot begins. Quick: this happens between two pictures. */
+  enter(id: string, info: { dur: number }): void;
+  /** Draws a shot `t` seconds after it began, `dt` seconds after the last picture. */
+  draw(id: string, t: number, dt: number, cue: Cue): void;
+  /** Its next shot begins in `left` seconds: called for each picture of the last half second before, to spread the work. */
+  ahead?(id: string, left: number): void;
+  /** Others draw now. */
+  sleep(): void;
+  /** The size of the page's picture in pixels, and the share of it to draw at. */
+  resize(width: number, height: number, scale: number): void;
+}
+
+export interface EngineOptions {
+  canvas: HTMLCanvasElement;
+  /** The address of the folder with the engine's own files, with a slash at its end. */
+  base: string;
+  onProgress?(share: number): void;
+}
+export type CreateEngine = (options: EngineOptions) => Promise<Engine>;

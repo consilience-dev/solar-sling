@@ -12,6 +12,7 @@ dist-voyage/
 dist-run/
 dist-bodies/
 dist-attack/
+dist-film/
 out/
 *.log
 .DS_Store

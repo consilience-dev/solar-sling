@@ -310,6 +310,10 @@ export interface Mode {
   turn: { x: number; y: number; zoom: number };
   /** Keeps to the camera of one picture, for a clip of it. */
   shot?: string;
+  /** Seen through a window: how much of its frame shows. */
+  window?: number;
+  /** Seen as a reflection in clear glass: how bright it is. */
+  glass?: number;
 }
 
 export class AttackStage {
@@ -503,7 +507,7 @@ export class AttackStage {
         uAspect: { value: 1 },
       },
       ...{ uBloom: { value: TUNING.bloomGain * this.bloom.normalise }, uExposure: { value: 1 } },
-      uFrame: { value: 0 },
+      ...{ uFrame: { value: 0 }, uWindow: { value: 0 }, uGlass: { value: 0 } },
     });
   }
 
@@ -967,6 +971,8 @@ export class AttackStage {
     }
     this.bloom.render(renderer, this.light);
     this.finish.uniforms.uFrame.value = this.frame++;
+    this.finish.uniforms.uWindow.value = mode.window ?? 0;
+    this.finish.uniforms.uGlass.value = mode.glass ?? 0;
     this.finish.render(renderer, null);
   }
 }

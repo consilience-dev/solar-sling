@@ -1,11 +1,23 @@
 // Light to picture, with the game's own film curve.
 uniform sampler2D tWorld, tBloom; uniform float uBloom, uExposure, uAspect; uniform int uFrame;
+/** Seen through his window: how much of its frame shows, out of focus. As a reflection in glass: how bright it is. */
+uniform float uWindow, uGlass;
 in vec2 vUv; out vec4 outColor;
 #include <common>
 #include <agx>
+// The opening of his window, in shares of the picture from its top left: the frame leans in from the left, then runs along below.
+float opening(vec2 p) {
+  float left = p.y < 0.5 ? 0.10 - 0.07 * p.y : 0.065 + 0.346 * (p.y - 0.5);
+  float below = p.x < 0.42 ? 0.763 + 0.462 * (p.x - 0.156) : 0.885 + 0.026 * (p.x - 0.42);
+  return smoothstep(-0.035, 0.035, min((p.x - left) * uAspect, below - p.y));
+}
 void main() {
-  vec3 c = max(texture(tWorld, vUv).rgb, 0.0) + uBloom * texture(tBloom, vUv).rgb; vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0) / length(vec2(uAspect, 1.0)) * 2.0;
+  vec2 at = uGlass > 0.0 ? vec2(1.0 - vUv.x, vUv.y) : vUv;
+  vec3 c = max(texture(tWorld, at).rgb, 0.0) + uBloom * texture(tBloom, at).rgb; vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0) / length(vec2(uAspect, 1.0)) * 2.0;
   c = agxTonemap(c * uExposure * (1.0 - 0.25 * smoothstep(0.35, 1.0, length(q))), 1.3, 1.12);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + float(uFrame % 64) * 5.588238, vec2(0.06711056, 0.00583715)))) - 0.5;
   outColor = vec4(linearToSrgb(c) + grain / 255.0, 1.0);
+  if (uWindow > 0.0) outColor.rgb = mix(vec3(0.02, 0.024, 0.035), outColor.rgb, mix(1.0, opening(vec2(vUv.x, 1.0 - vUv.y)), uWindow));
+  // Light on clear glass adds to what is behind it.
+  if (uGlass > 0.0) outColor = vec4(outColor.rgb * uGlass, 0.0);
 }

@@ -43,6 +43,7 @@
     "bodies:build": "vite build --config vite.bodies.config.ts && node tools/check-dist.mjs dist-bodies",
     "attack": "vite --config vite.attack.config.ts",
     "attack:build": "vite build --config vite.attack.config.ts && node tools/check-dist.mjs dist-attack",
+    "film:build": "node tools/film-build.mjs",
     "attack:frames": "npm run -s attack:build && node tools/attack-frames.mjs",
     "balance": "tsx tools/balance.ts",
     "certify": "tsx tools/certify.ts",
