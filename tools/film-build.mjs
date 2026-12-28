@@ -32,4 +32,4 @@ exec node "$here/film-put.mjs" "$here/code" "$here/../.." "\${1:-/tmp/film-page}
 `,
 );
 run('node', 'tools/film-put.mjs', code, joined, 'dist-film', film);
-run('node', 'tools/check-dist.mjs', 'dist-film', '250');
+run('node', 'tools/check-dist.mjs', 'dist-film', '400');

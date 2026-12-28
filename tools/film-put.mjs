@@ -18,7 +18,7 @@ import { join } from 'node:path';
 const [code, from, to, film = join(from ?? '', 'film')] = process.argv.slice(2);
 if (!to) throw new Error('Usage: film-put.mjs CODE JOINED OUT [FILM]');
 /** Shots that the plan gives to two engines, but that one draws alone. */
-const ALONE = { 34: 'inside' };
+const ALONE = { 18: 'inside', 34: 'inside' };
 
 rmSync(to, { recursive: true, force: true });
 cpSync(code, to, { recursive: true });
