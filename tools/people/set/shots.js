@@ -211,10 +211,11 @@ export const SHOTS = {
       [0.2, 1],
       [0.85, 1.7],
     ],
-    // The last place lies after the cut, so that the camera never comes to rest.
+    // Out there within 3.3 s, so that there is time to find her; then on slowly, never at rest.
+    pace: { drifts: 0.12, from: 0.06, to: 0.62 },
     keys: [
       [0, [-300, 180, 300], [0, 165, 47], 46],
-      [1.25, [-1148, 336, 746], [0, 170, 776], 46],
+      [1, [-1060, 320, 700], [0, 170, 700], 46],
     ],
   },
   // Places in 49 and 50 are for where fall.js takes him.
@@ -324,6 +325,14 @@ const ease = (x) => x * x * (3 - 2 * x);
  * With `sec`, the shot has run for that many seconds: the camera's way still fills the whole shot, but he and the set go
  * at their own pace, however long it is.
  */
+/** How far the camera is on its way at share `k` of it: a soft start and end, evenly, or its big move first and then a drift. */
+function paced({ even, pace }, k) {
+  if (even) return k;
+  if (!pace) return ease(k);
+  const { drifts, from, to } = pace;
+  return drifts * k + (1 - drifts) * ease(Math.min(1, Math.max(0, (k - from) / (to - from))));
+}
+
 export function shotAt(id, k, { where, eyes, sec }) {
   const s = SHOTS[id];
   const t = secondOf(id, k, sec);
@@ -332,7 +341,7 @@ export function shotAt(id, k, { where, eyes, sec }) {
     s.keys.findLastIndex((q) => k >= q[0]),
   );
   const [a, b] = [s.keys[i], s.keys[i + 1] ?? s.keys[i]];
-  const share = b === a ? 0 : (s.even ? (x) => x : ease)((k - a[0]) / (b[0] - a[0]));
+  const share = b === a ? 0 : paced(s, (k - a[0]) / (b[0] - a[0]));
   const mix = (n) => a[n].map((v, c) => v + (b[n][c] - v) * share);
   const [eye, aim] = [mix(1), mix(2)];
   if (s.him) eye[2] += where(t)[2];

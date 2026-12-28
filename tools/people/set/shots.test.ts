@@ -81,4 +81,27 @@ describe('the shots of the hallway', () => {
     expect(of('17').keys.at(-1)?.slice(1)).toEqual(of('24').keys[0]?.slice(1));
     expect(of('17').clock?.[1]).toBeLessThan(1.32);
   });
+
+  it('shows her window in 34 early enough to be found, and never stands still', () => {
+    /** Where her window's middle lies across the picture, 0 in the middle and 1 at its edge. */
+    const across = (sec: number) => {
+      const { eye, aim, fov } = at('34', sec, 5.2).forced as unknown as Record<
+        'eye' | 'aim',
+        Vec
+      > & { fov: number };
+      const [dx, dy, dz] = [aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]];
+      const flat = Math.hypot(dx, dz);
+      const [px, py, pz] = [-eye[0], 157 - eye[1], 1353 - eye[2]];
+      const side = (px * dz - pz * dx) / flat;
+      const deep = (px * dx + py * dy + pz * dz) / Math.hypot(dx, dy, dz);
+      return Math.abs(side) / deep / (Math.tan((fov * Math.PI) / 360) * (16 / 9));
+    };
+    expect(across(3.2)).toBeLessThan(0.9);
+    expect(across(5.2)).toBeLessThan(0.9);
+    const moved = (a: number, b: number) => {
+      const [p, q] = [at('34', a, 5.2).forced.eye, at('34', b, 5.2).forced.eye];
+      return Math.hypot(...p.map((v: number, c: number) => v - (q[c] ?? 0)));
+    };
+    for (let sec = 0; sec < 5.1; sec += 0.1) expect(moved(sec, sec + 0.1)).toBeGreaterThan(1);
+  });
 });
