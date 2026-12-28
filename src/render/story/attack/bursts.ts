@@ -74,7 +74,16 @@ export interface Spray {
 /** With no air to hold it together a flame is narrow at the tear, spreads at once, and is soon gone. */
 const VACUUM = { mouth: 0.55, spread: 2.5, life: 0.42, long: 0.85 };
 /** The fuel goes up: how fast its fire flies apart, how large it grows, and how soon it is gone. */
-const FIREBALL = { many: 11, speed: [9, 24], size: [26, 46], life: [1.3, 2], bright: 1.7 } as const;
+const FIREBALL = {
+  many: 14,
+  speed: [5, 18],
+  size: [28, 46],
+  life: [1.7, 2.5],
+  bright: 1.9,
+} as const;
+/** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
+const SECOND = { many: 7, speed: [6, 16], size: [18, 32], life: [1.1, 1.8], bright: 3.2 } as const;
+const SMOKE = { many: 18, size: [15, 24], life: [3.4, 4.6], bright: 0.12 } as const;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** When we look at the burning ship from outside: from, to, and how many flames break out in that time. */
 const FLAMES = [
@@ -552,6 +561,28 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       ...{ bright: FIREBALL.bright, style: 'film', piece: -1 },
     });
   }
+  for (let i = 0; i < SECOND.many; i++) {
+    const way = some(1).normalize();
+    ball({
+      ...{ at: v(rng.range(-1, 4), rng.range(0, 2), rng.range(-1, 9)), piece: -1, style: 'film' },
+      ...{ go: way.multiplyScalar(rng.range(...SECOND.speed)), bright: SECOND.bright },
+      ...{ from: WHEN.second + rng.float() * 0.08, size: rng.range(...SECOND.size) },
+      life: rng.range(...SECOND.life),
+    });
+  }
+  for (let i = 0; i < SMOKE.many; i++) {
+    const at = v(rng.range(1, 2.8), rng.range(-0.8, 1.4), -13 + (i / (SMOKE.many - 1)) * 24);
+    ball({
+      ...{ at, go: v(rng.range(1.4, 2.6), rng.range(0.4, 1.4), rng.range(-2.4, -0.8)) },
+      ...{ from: WHEN.blast + 0.12 + rng.float() * 0.3, size: rng.range(...SMOKE.size) },
+      ...{ life: rng.range(...SMOKE.life), bright: SMOKE.bright, style: 'film', piece: -1 },
+    });
+  }
+  for (const reach of [0.5, 1.1])
+    spray({
+      ...{ at: v(1.5, 1, 4), way: v(0, 1, 0), from: WHEN.second, during: 0.06, many: 900, wide: 2 },
+      ...{ speed: [10 * reach, 80 * reach], life: [0.8, 3.5], size: 0.05, hot: 1 },
+    });
   // What is trapped in the wreck still burns, and goes out piece by piece.
   for (let i = 0; i < 14; i++) {
     const at = v(rng.range(-1.2, 1.2), rng.range(-0.6, 0.9), -5.4 - rng.float() * 1.6);

@@ -30,9 +30,9 @@ export const WHEN = {
   charge: S.s17,
   beam: S.s21 + 0.2,
   /** The shield opens where the beam meets it. The beam goes on through the hole while the rest still goes out. */
-  shieldFails: S.s21 + 1.05,
-  pierce: S.s21 + 1.25,
-  shieldGone: S.s21 + 1.5,
+  shieldFails: S.s21 + 1.15,
+  pierce: S.s21 + 1.35,
+  shieldGone: S.s21 + 1.6,
   /** It runs along the ship. */
   sweep: S.s22 - 0.1,
   sweepEnd: S.s22 + 3.2,
@@ -51,6 +51,8 @@ export const WHEN = {
   /** The ship has held together until now. Fuel sprays out, meets its oxygen, and that breaks the ship. */
   plume: S.s60 - 0.7,
   blast: S.s60 - 0.02,
+  /** What the first burst has torn open goes up in turn. */
+  second: S.s60 + 0.42,
   breakAft: S.s60 - 0.02,
   breakFore: S.s60 + 0.04,
   /** The last lamps. */
@@ -379,8 +381,8 @@ export const TAKES: readonly Take[] = [
   {
     ...{ shot: '6a', from: S.s6a, long: 1.2, shake: 0.03 },
     keys: [
-      [0, byClaw(S.s6a, 20, -30, -150), byClaw(S.s6a, 0, 12, 0), 52],
-      [1.2, byClaw(S.s6a, 19, -29, -144), byClaw(S.s6a, 0, 12, 0), 52],
+      [0, byClaw(S.s6a, 20, -30, -150), byClaw(S.s6a, 0, 7, 0), 34],
+      [1.2, byClaw(S.s6a, 19, -29, -144), byClaw(S.s6a, 0, 7, 0), 34],
     ],
   },
   {
@@ -669,7 +671,7 @@ export function shieldAt(t: number, out: Shield): Shield {
     out.on = Math.exp(-rest / 1.3) * (1 - smooth(4, 6, rest));
   } else {
     out.press = 1 - smooth(WHEN.pierce, WHEN.pierce + 0.15, t);
-    out.load = 0.25 + 0.75 * smooth(from, WHEN.shieldFails + 0.2, t);
+    out.load = 0.25 + 0.75 * smooth(from, WHEN.shieldFails, t);
     out.gone = clamp01((t - WHEN.shieldFails) / (WHEN.shieldGone - WHEN.shieldFails));
     out.on = 1;
   }

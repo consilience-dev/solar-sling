@@ -1,4 +1,4 @@
-uniform sampler2D tDepth, tHeat, tCover; uniform vec2 uSize, uRange;
+uniform sampler2D tDepth, tHeat, tCover; uniform highp sampler3D tNoise; uniform vec2 uSize, uRange;
 in vec2 vAt; flat in vec4 vLook; in float vAway;
 out vec4 outColor;
 vec2 film(float i) {
@@ -10,11 +10,20 @@ void main() {
   float z = texture(tDepth, gl_FragCoord.xy / uSize).r, n = uRange.x, f = uRange.y;
   float away = z >= 1.0 ? 1e6 : n * f / (f - z * (f - n));
   float soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0) * smoothstep(1.0, 0.8, vLook.x);
+  // The film was cut square: its haze must not show the edge.
+  vec2 rim = abs(vAt * 2.0 - 1.0); soft *= smoothstep(1.0, 0.72, max(rim.x, rim.y)) * smoothstep(1.15, 0.85, length(rim));
   // The film keeps its light on a scale of doublings. Hot is white, then yellow, orange, red, soot.
   float lum = (exp2(s.r * 10.32) - 1.0) / 8.0 * vLook.z; float t = log2(1.0 + lum) / 6.0;
   vec3 tint = mix(mix(vec3(1.0, 0.14, 0.02), vec3(1.0, 0.38, 0.07), smoothstep(0.02, 0.36, t)), vec3(1.0, 0.74, 0.40), smoothstep(0.36, 0.95, t));
   vec3 light = tint * min(lum, 26.0) * 0.85 + vec3(0.016, 0.014, 0.016) * s.g;
   // It thins out as it grows: soon the stars show through it.
-  float cover = s.g * mix(0.6, 0.95, smoothstep(0.0, 0.25, t)) * mix(1.0, 0.12, smoothstep(0.25, 0.85, vLook.x)); light *= mix(1.0, 0.35, smoothstep(0.4, 1.0, vLook.x));
+  float cover = s.g * mix(0.6, 0.95, smoothstep(0.0, 0.25, t)) * mix(1.0, 0.12, smoothstep(0.45, 0.95, vLook.x)); light *= mix(1.0, 0.35, smoothstep(0.5, 1.0, vLook.x));
+  // Smoke: it only glows a little, but it hides what is behind it.
+  if (vLook.z < 0.2) {
+    vec2 c = vAt * 2.0 - 1.0; float k = vLook.x; vec3 q = vec3(c * 0.42 / (0.7 + 0.5 * k), vLook.y + k * 0.12);
+    float many = texture(tNoise, q).r * 0.6 + texture(tNoise, q * 2.7 + 0.3).r * 0.28 + texture(tNoise, q * 6.1 + 0.7).r * 0.12;
+    cover = smoothstep(0.0, 0.30, many + 0.30 - 0.95 * dot(c, c) - 0.45 * smoothstep(0.4, 1.0, k)) * smoothstep(0.0, 0.06, k);
+    light = (vec3(0.42, 0.14, 0.045) * pow(1.0 - k, 3.0) * many * many + vec3(0.030, 0.029, 0.033) * many) * cover; soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0);
+  }
   outColor = vec4(light, cover) * soft;
 }

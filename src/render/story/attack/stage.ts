@@ -129,6 +129,8 @@ const TUNING = {
   /** What is left of its windows, and how strongly the fire in its gaps lights the plates beside them. */
   clawWindows: 0.45,
   gapLight: 0.9,
+  /** The planet's light on its edges. */
+  rim: new Color(0.075, 0.125, 0.23),
   /** The flash of its arrival is where the claw stands this long after. */
   warpSettles: 1,
   heart: { radius: 16, around: 160, down: 96 },
@@ -540,7 +542,12 @@ export class AttackStage {
             float some = smoothstep(0.35, 0.75, pf(vShip * 0.055)) * (0.5 + pf(vShip * 0.4));
             totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * (diffuseColor.rgb * 3.0 + 0.1);
           }
-          totalEmissiveRadiance *= lit(vShip);\n#include <lights_physical_fragment>`,
+          totalEmissiveRadiance *= lit(vShip);
+          { // The planet's light along its edges, so that it never sinks into the black.
+            vec3 away = normalize(vViewPosition); float side = pow(1.0 - clamp(dot(normal, away), 0.0, 1.0), 2.5);
+            float below = smoothstep(-0.5, 0.8, dot(normal, mat3(viewMatrix) * vec3(0.28, -0.84, 0.47)));
+            totalEmissiveRadiance += vec3(${TUNING.rim.toArray().join(', ')}) * side * (0.25 + 0.75 * below) * min(diffuseColor.rgb * 7.0, vec3(1.0));
+          }\n#include <lights_physical_fragment>`,
         );
     };
     return m;
@@ -786,6 +793,7 @@ export class AttackStage {
     }
 
     const blast = t - WHEN.blast;
+    const second = blast - (WHEN.second - WHEN.blast);
     // His ship's fire, to find it by against the hull.
     if (this.mode.view === 'film' && t > WHEN.last && t < WHEN.blast) {
       const p = hisPlace(t - 0.06, this.place);
@@ -804,9 +812,16 @@ export class AttackStage {
     if (blast > 0) {
       fire.position.copy(TANK).add(this.place.set(0, 1.5, 0));
       fire.color.setRGB(1, 0.62, 0.34);
-      fire.intensity = 3800 * Math.exp(-blast * 2.2) + 260 * Math.exp(-blast * 0.5);
+      fire.intensity =
+        3800 * Math.exp(-blast * 2.2) +
+        260 * Math.exp(-blast * 0.5) +
+        (second > 0 ? 3000 * Math.exp(-second * 4) : 0);
       glow[2]!.set(TANK.x, TANK.y, TANK.z, 5);
       tint[2]!.set(2.4, 0.9, 0.3).multiplyScalar(Math.exp(-blast * 0.9));
+      if (second > 0) {
+        glow[1]!.set(TANK.x, TANK.y + 1, TANK.z - 5, 5 + 26 * (1 - Math.exp(-second * 9)));
+        tint[1]!.set(9, 6.6, 4.4).multiplyScalar(Math.exp(-second * 6));
+      }
     } else if (on > 0) {
       const isShield = t < WHEN.pierce;
       fire.position

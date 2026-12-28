@@ -23,9 +23,10 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     float edge = uGone > 0.0 ? patchy * exp(-max(hole, 0.0) / 0.045) * smoothstep(-0.2, 0.35, n1(p * 9.0 + 2.0)) * smoothstep(1.0, 0.55, uGone) : 0.0;
     // Cracks run ahead of the tear, away from the hit, forking as they go.
     vec2 round1 = normalize(g + 1e-4); float split = abs(n1(vec3(round1 * (3.2 + 2.4 * far), 7.0) + 0.22 * vec3(n1(p * 9.0), n1(p * 9.0 + 3.0), 0.0)));
-    float thread = uGone > 0.0 ? patchy * pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.1, 0.4, n1(p * 5.0 + 8.0)) * exp(-max(hole, 0.0) / 0.30) * smoothstep(1.0, 0.4, uGone) : 0.0;
+    float thread = uGone > 0.0 ? patchy * pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.1, 0.4, n1(p * 5.0 + 8.0)) * exp(-max(hole, 0.0) / 0.30) * smoothstep(1.0, 0.4, uGone)
+      : pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.25, 0.3, n1(p * 5.0 + 8.0)) * smoothstep(0.0, 0.25, (uLoad - 0.72) * 5.0 - far) * 2.2;
     vec3 tint = mix(vec3(0.16, 0.55, 1.6), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
-    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white) * fleck * rim * (0.13 + 0.75 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy;
+    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white + 0.5 * smoothstep(0.6, 1.0, uLoad) * exp(-far * far * 2.2)) * fleck * rim * (0.13 + 0.75 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy;
   }
   return sum * uShield;
 }

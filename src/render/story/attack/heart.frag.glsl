@@ -27,7 +27,7 @@ void main() {
   float crack = max(c1, c2), spill = exp(-big.x / (0.05 + 0.10 * open)) * open * open;
   // Seen from the side a crack hides its own light.
   float deep = smoothstep(0.12, 0.95, mu);
-  vec3 red = mix(vec3(1.0, 0.045, 0.008), vec3(1.0, 0.13, 0.02), smoothstep(0.3, 1.0, crack * open));
+  vec3 red = mix(vec3(1.0, 0.030, 0.005), vec3(1.0, 0.085, 0.013), smoothstep(0.3, 1.0, crack * open));
   vec3 c = red * (8.0 * sqrt(power)) * (crack + 0.018 * spill) * deep;
   float rough = n1(q * 9.0) * 0.6 + n1(q * 21.0) * 0.4, bank = smoothstep(0.0, 0.10, big.x);
   float sun = max(0.0, dot(normalize(vWorld), uSun) + 0.35 * rough);
