@@ -20,7 +20,12 @@ type PaneShot = keyof typeof PANES;
 const PANE_FROM: Record<PaneShot, number> = { '1b': SHOT.s1b, '1d': SHOT.s1d };
 const isPane = (id: string): id is PaneShot => id in PANES;
 
-export async function create({ canvas, base, onProgress }: EngineOptions): Promise<Engine> {
+/** `stage` is there for measurements: the page never needs it. */
+export async function create({
+  canvas,
+  base,
+  onProgress,
+}: EngineOptions): Promise<Engine & { stage: AttackStage }> {
   const renderer = new WebGLRenderer({
     ...{ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' },
   });
@@ -55,7 +60,8 @@ export async function create({ canvas, base, onProgress }: EngineOptions): Promi
     Object.assign(mode, { shot: id, window: isFramed ? 1 : 0, glass: 0 });
     stage.draw(momentOf(id, t, dur));
   };
-  const engine: Engine = {
+  return {
+    stage,
     shots: [...Object.keys(PANES), ...TAKES.map((k) => k.shot).filter((k) => !isPane(k))],
     async warm(ids) {
       const { small, tries } = TUNING;
@@ -74,5 +80,4 @@ export async function create({ canvas, base, onProgress }: EngineOptions): Promi
     sleep() {},
     resize,
   };
-  return engine;
 }

@@ -7,6 +7,8 @@ const TUNING = {
   ear: { low: 320, high: 3600 },
   /** Sound is planned this far ahead when it starts, in seconds. */
   lead: 0.06,
+  /** The film waits this long for the sound to start, in milliseconds. */
+  patience: 600,
 } as const;
 
 export class Voices {
@@ -31,7 +33,11 @@ export class Voices {
 
   async play(from: number): Promise<void> {
     this.stop();
-    await this.context.resume();
+    // Without a real click the browser may never let the sound start. The film plays on without it.
+    await Promise.race([
+      this.context.resume(),
+      new Promise((done) => setTimeout(done, TUNING.patience)),
+    ]);
     const start = this.context.currentTime + TUNING.lead;
     this.began = start - from;
     for (const c of [...this.plan.voice, ...this.plan.sounds]) {
