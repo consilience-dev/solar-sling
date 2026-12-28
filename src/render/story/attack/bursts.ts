@@ -1,6 +1,16 @@
 import { type Matrix4, Vector3 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { BEAM_WAY, cutPoint, cutTime, pieceOf, SHIELD_HIT, TANK, WHEN } from './script';
+import {
+  BEAM_WAY,
+  CUT,
+  cutPoint,
+  cutTime,
+  fireAt,
+  pieceOf,
+  SHIELD_HIT,
+  TANK,
+  WHEN,
+} from './script';
 
 /** Every flame, puff, spray of sparks and ball of fire of the scene, with its place and time, made once. */
 
@@ -62,13 +72,18 @@ export interface Spray {
 }
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+/** When we look at the burning ship from outside: from, to, and how many flames break out in that time. */
+const FLAMES = [
+  [WHEN.sweepEnd + 0.2, WHEN.rightOut + 1, 15],
+  [WHEN.spread - 2.5, WHEN.spreadEnd, 9],
+  [WHEN.launch - 2, WHEN.last + 3.5, 18],
+] as const;
 
-/** Where the beam comes out again, on the far side: the outer hull if it stands behind this place, or the middle one. */
+/** Where the beam comes out again: through the bottom of the middle hull, between the two others. */
+const KEEL = -1.15;
 export function exitPoint(u: number): Vector3 {
   const p = cutPoint(u);
-  const to = (x: number) => p.clone().addScaledVector(BEAM_WAY, (x - p.x) / BEAM_WAY.x);
-  const far = to(-6.3);
-  return far.z > -9 ? far : to(-1.9);
+  return p.addScaledVector(BEAM_WAY, (KEEL - p.y) / BEAM_WAY.y);
 }
 
 export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
@@ -144,7 +159,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   });
   jet({
     at: out,
-    way: v(-1, -0.12, -0.3),
+    way: v(-0.25, -1, -0.2),
     from: WHEN.pierce + 0.35,
     life: 3.6,
     long: 15,
@@ -179,7 +194,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   });
   spray({
     at: out,
-    way: v(-1, -0.12, -0.3),
+    way: v(-0.25, -1, -0.2),
     from: WHEN.pierce + 0.4,
     during: 3,
     many: 900,
@@ -215,7 +230,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     const [a, b] = [cutPoint(u), exitPoint(u)];
     const t = cutTime(u);
     const up = v(rng.normal() * 0.25 - 0.15, 1, rng.normal() * 0.25);
-    const side = v(-1, rng.normal() * 0.2 - 0.1, rng.normal() * 0.25);
+    const side = v(rng.normal() * 0.2 - 0.1, -1, rng.normal() * 0.25);
     jet({
       at: a,
       way: up,
@@ -319,7 +334,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
         style: 'film',
       });
       ball({
-        at: b.clone().add(v(-0.8, 0, 0)),
+        at: b.clone().add(v(0, -0.8, 0)),
         go: side.clone().multiplyScalar(1.1),
         from: t + 0.2,
         size: rng.range(6, 9.5),
@@ -328,36 +343,55 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     }
   }
 
-  // While it holds together it burns: flames from the cut, and now and then something inside goes.
-  const holds = WHEN.breakAft - WHEN.sweepEnd;
-  for (let i = 0; i < 22; i++) {
-    const u = rng.float();
-    const isFar = i % 2 === 0;
-    const at = isFar ? exitPoint(u) : cutPoint(u);
-    const way = isFar
-      ? v(-1, rng.normal() * 0.25, rng.normal() * 0.25)
-      : v(rng.normal() * 0.25, 1, rng.normal() * 0.25);
-    const from = WHEN.sweepEnd + 0.4 + (i / 22) * (holds - 1.4);
-    const isBang = i % 5 === 2;
+  // While it holds together it burns: flames from the cut whenever we look, and now and then something inside goes.
+  for (const [start, end, many] of FLAMES)
+    for (let i = 0; i < many; i++) {
+      const u = rng.float();
+      const isFar = i % 3 === 0;
+      const at = isFar ? exitPoint(u) : cutPoint(u);
+      const way = v(rng.normal() * 0.25, isFar ? -1 : 1, rng.normal() * 0.25);
+      const from = start + (i / many) * (end - start);
+      const isBang = i % 5 === 2;
+      jet({
+        ...{ at, way, from, life: rng.range(2.2, 4.4), long: rng.range(3, isBang ? 10 : 6) },
+        ...{ mouth: 0.24, spread: isBang ? 0.26 : 0.14, hot: i % 4 === 3 ? 0 : 1, dense: 1.5 },
+      });
+      if (!isBang) continue;
+      spray({
+        ...{ at, way, from, during: 0.15, many: 420, wide: 0.8, speed: [4, 28], life: [0.5, 2.2] },
+        ...{ size: 0.024, hot: 1 },
+      });
+    }
+
+  // The fire runs back through the wound: one room after another goes, each a little harder than the last.
+  const [run, steps] = [WHEN.spreadEnd - WHEN.spread, 17];
+  for (let i = 0; i < steps; i++) {
+    const k = i / (steps - 1);
+    const from = WHEN.spread + k * run;
+    const z = fireAt(from);
+    const u = Math.min(1, Math.max(0, (CUT.from.z - z) / (CUT.from.z - CUT.to.z)));
+    const at = cutPoint(u);
+    // Beyond the end of the wound it breaks out between the plates.
+    if (z > CUT.from.z) at.set(rng.range(-0.9, 0.9), 1.45, z);
+    const way = v(rng.normal() * 0.2, 1, 0.35 + rng.normal() * 0.15);
     jet({
-      ...{ at, way, from, life: rng.range(2.2, 4.4), long: rng.range(3, isBang ? 10 : 6) },
-      ...{ mouth: 0.24, spread: isBang ? 0.26 : 0.14, hot: i % 4 === 3 ? 0 : 1, dense: 1.5 },
+      ...{ at, way, from, life: rng.range(1.4, 2.4), long: 3 + 4.5 * k + rng.float(), mouth: 0.3 },
+      ...{ spread: 0.24, hot: 1, dense: 1.8 },
     });
-    if (!isBang) continue;
     spray({
-      ...{ at, way, from, during: 0.15, many: 420, wide: 0.8, speed: [4, 28], life: [0.5, 2.2] },
-      ...{ size: 0.024, hot: 1 },
+      ...{ at, way, from, during: 0.2, many: 130, wide: 0.7, speed: [3, 17], life: [0.4, 1.7] },
+      ...{ size: 0.02, hot: 1 },
     });
     ball({
-      ...{ at: at.clone().addScaledVector(way, 0.9), go: way.clone(), from },
-      ...{ size: rng.range(6, 9), style: 'film' },
+      ...{ at: at.clone().add(v(0, -0.15, 0)), go: v(0, 0.4, 0.5), from },
+      ...{ size: 2.2 + 1.6 * k, life: rng.range(1.2, 1.9), style: 'real' },
     });
   }
 
   // The large one, deep inside: it blows out through the cut on both sides.
   for (const [at, way] of [
     [cutPoint(0.3), v(0.15, 1, 0.2)],
-    [exitPoint(0.36), v(-1, 0.1, 0.15)],
+    [exitPoint(0.36), v(-0.1, -1, 0.15)],
   ] as const) {
     const from = WHEN.inner;
     jet({

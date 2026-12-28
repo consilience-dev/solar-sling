@@ -11,13 +11,13 @@ describe('the lines over the attack', () => {
   it('fall where the picture needs them', () => {
     expect(lineAt(WHEN.warp)).toBeUndefined();
     expect(lineAt(WHEN.warnCharge + 0.5)?.says).toContain('weapons');
-    expect(lineAt(WHEN.warn)).toBeUndefined();
-    expect(lineAt(WHEN.charge + 1.5)?.says).toContain('charging');
+    expect(lineAt(WHEN.warn + 0.1)).toBeUndefined();
+    expect(lineAt(WHEN.beam - 2.5)?.says).toContain('charging');
   });
 
   it('leave a silence after each call', () => {
     const calls = LINES.filter((l) => /Unknown ship|say again/.test(l.says));
     expect(calls.length).toBe(2);
-    for (const l of calls) expect(lineAt(l.at + l.long + 1)).toBeUndefined();
+    for (const l of calls) expect(lineAt(l.at + l.long + 0.3)).toBeUndefined();
   });
 });

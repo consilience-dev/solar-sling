@@ -23,13 +23,29 @@ import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
-import { CUT, CUT_FACE, CUT_RUN, PIECES, pieceOf, piecePose, TANK, WHEN } from './script';
+import {
+  BREAKS,
+  CUT,
+  CUT_FACE,
+  CUT_RUN,
+  FIRE,
+  PIECES,
+  pieceOf,
+  piecePose,
+  TANK,
+  WHEN,
+} from './script';
 import { weld } from './weld';
 
 /** The home ship as something that can be cut, broken and blown to its plates, all from the time alone. */
 
+/** The brightest that sunlight may be on the hull. */
+const TUNING = { glint: 2.2 } as const;
+
 const n = (x: number) => x.toFixed(4);
 const vec = (p: Vector3) => `vec3(${p.toArray().map(n).join(', ')})`;
+/** How far back the fire inside has come. */
+const FRONT = `mix(${n(FIRE.from)}, ${n(FIRE.to)}, clamp((uT - ${n(WHEN.spread)}) / ${n(WHEN.spreadEnd - WHEN.spread)}, 0.0, 1.0))`;
 
 /** Moves each bit of the ship. Must be the same for its look, its lamps and its shadow. */
 const VERTEX = `
@@ -156,12 +172,23 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       .replace('* ember * ember * 1.6;', '* ember * ember * 2.6 * gHot;')
       .replace(
         '#include <opaque_fragment>',
-        `// The inside, seen through a tear: decks, and fire behind them that dies as the air runs out.
-        if (!gl_FrontFacing && vLoose < 0.5 && uT > ${n(WHEN.pierce)}) {
+        `// Light that polished plates throw back may be bright, but not as bright as a lamp.
+        outgoingLight = min(outgoingLight, vec3(${n(TUNING.glint)}) + totalEmissiveRadiance);
+        // The inside, seen through a tear: decks, and fire behind them. It smoulders, until it runs back to the stern.
+        if (!gl_FrontFacing && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && (abs(vShip.x) < 2.3 || uT > ${n(WHEN.blast)})) {
           float burn = smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
           float deck = smoothstep(0.30, 0.36, abs(fract(vShip.y * 2.2) - 0.5));
           float blaze = pf(vShip * 1.3 + vec3(0.0, 0.0, uT * 0.7));
-          outgoingLight = outgoingLight * 0.35 + vec3(2.6, 0.62, 0.09) * burn * smoothstep(0.42, 0.85, blaze) * 1.7 * (1.0 - 0.85 * deck) * mix(1.0, 0.25, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.blast - 1)}, uT));
+          outgoingLight = outgoingLight * 0.35 + vec3(2.6, 0.62, 0.09) * burn * smoothstep(0.42, 0.85, blaze) * 1.7 * (1.0 - 0.85 * deck) * mix(1.0, 0.35, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.rightDark)}, uT));
+          float past = ${FRONT} - vShip.z; float ran = step(${n(WHEN.spread)}, uT) * smoothstep(-0.6, 0.5, past);
+          outgoingLight += vec3(3.4, 0.95, 0.16) * ran * smoothstep(0.30, 0.75, blaze) * (0.5 + 2.4 * exp(-max(past, 0.0) * 0.55)) * (1.0 - 0.8 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+        }
+        // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
+        if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
+          float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
+          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.07);
+          float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
+          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + vec3(2.7, 0.52, 0.07) * (hot1 * (0.35 + burnt) + 0.6 * vein) * cool;
         }
         #include <opaque_fragment>`,
       );
@@ -180,11 +207,13 @@ function lamps(uniforms: Wound): ShaderMaterial {
         float age = uT - at;
         // A line of windows goes white as the beam runs past inside.
         float flash = exp(-abs(age) * 7.0) * step(0.4, lot) * step(${n(WHEN.pierce)}, uT) + 1.5 * exp(-pow((uT - ${n(WHEN.pierce + 0.12)} - 0.02 * abs(c.z - 6.4)) * 14.0, 2.0)) * step(abs(c.z - 6.0), 5.0);
-        float side = c.x > 2.6 ? 2.2 : 0.0;
-        float dies = min(at + 0.2 + 1.6 * lot * lot + side, c.z < -5.6 ? ${n(WHEN.blast + 4)} + lot * ${n(WHEN.dark - WHEN.blast - 4)} : ${n(WHEN.breakAft)} + 3.0 * lot);
-        if (c.z < -7.0) dies = ${n(WHEN.blast + 3)} + lot * ${n(WHEN.dark - WHEN.blast - 3)};
+        // Half of those beside the cut go with it. The right side holds a while, then goes dark from the stern to the nose.
+        float dies = ${n(WHEN.blast)} + 1.5 * lot;
+        if (c.x > 2.6) dies = mix(${n(WHEN.rightDark)}, ${n(WHEN.rightOut)}, clamp((12.0 - c.z) / 22.0, 0.0, 1.0)) + 0.35 * lot;
+        else if (c.z < -7.0) dies = ${n(WHEN.blast + 2)} + lot * ${n(WHEN.dark - WHEN.blast - 2)};
+        else if (c.x > -2.45 && lot < 0.5) dies = at + 0.2 + 3.0 * lot * lot;
         float flick = step(0.5, fract(sin(floor(uT * 11.0) * 91.7 + lot * 77.0) * 4375.5));
-        float on = uT < dies - 0.9 ? 1.0 : uT < dies ? flick : 0.0;
+        float on = uT < dies - 0.5 ? 1.0 : uT < dies ? flick : 0.0;
         // The shield draws on the lamps while it holds.
         float drawn = step(${n(WHEN.beam)}, uT) * step(uT, ${n(WHEN.pierce)}) + step(${n(WHEN.warn)}, uT) * step(uT, ${n(WHEN.warnEnd + 0.9)});
         on *= 1.0 - 0.45 * drawn * flick * step(lot, 0.6);
@@ -192,12 +221,15 @@ function lamps(uniforms: Wound): ShaderMaterial {
         on *= 1.0 - 0.8 * step(${n(WHEN.warp + 0.1)}, uT) * step(uT, ${n(WHEN.warp + 0.1)} + 0.9 * lot) * flick;
         if (engine > 0.5) { on = 1.0 - smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1.4)}, uT) * (0.6 + 0.4 * flick); on *= step(uT, ${n(WHEN.pierce + 2)}); flash = 0.0; }
         // Rooms inside: dark to the eye until the cut opens them. Some keep their light for a while.
-        if (abs(c.x) < 0.95 && abs(c.y) < 0.72 || c.x < -3.5 && c.x > -5.2 && abs(c.y + 0.55) < 0.5 && c.z < 1.0) {
+        if (abs(c.x) < 0.95 && abs(c.y) < 0.72) {
           float out1 = ${n(WHEN.breakAft)} + 4.0 * lot; flash *= 0.3;
           on = lot < 0.55 ? step(uT, at + 0.4) : uT < out1 ? 0.75 + 0.25 * step(0.25, fract(sin(floor(uT * 9.0 + lot * 9.0) * 91.7 + lot * 77.0) * 4375.5)) : 0.0;
         }
         on *= 1.0 - bLoose;
-        vLight = color * on * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
+        // The alarm: most windows turn red, from the nose back, and breathe together.
+        float red = step(engine, 0.5) * step(${n(WHEN.alarm)} + 1.8 * step(lot, 0.14) + (c.z + 12.0) * 0.1 + 0.25 * fract(lot * 13.0), uT);
+        float glow = dot(color, vec3(0.3, 0.5, 0.2)) * (1.05 + 0.35 * sin((uT - ${n(WHEN.alarm)}) * 4.2 - c.z * 0.12));
+        vLight = mix(color, vec3(1.9, 0.085, 0.045) * glow, red) * on * (c.x > 2.6 ? 1.0 + 0.9 * red : 1.0) * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
       }`,
     fragmentShader: `${OPEN.replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
@@ -240,10 +272,7 @@ function firstPass(uniforms: Wound): ShaderMaterial {
 }
 
 /** Decks, beams and pipes inside, which show where the ship breaks. */
-const ROOMS = [
-  { x: 0, y: 0, w: 0.98, h: 0.8, from: -8.6, to: 6.2 },
-  { x: -4.35, y: -0.55, w: 0.85, h: 0.62, from: -5, to: 0.6 },
-];
+const ROOMS = [{ x: 0, y: 0, w: 0.98, h: 0.8, from: -8.6, to: 6.2 }];
 function guts(): Group {
   const rng = makeRng(derive(0, 'attack-guts'));
   const f = new Faces(false);

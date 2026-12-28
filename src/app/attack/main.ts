@@ -1,6 +1,7 @@
 import '@fontsource-variable/exo-2';
 import './attack.css';
-import { WebGLRenderer } from 'three';
+import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
+import { drawPane, paneScene, paneView } from '@/render/story/attack/pane';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
 import { lineAt } from './lines';
@@ -86,7 +87,17 @@ async function start(): Promise<void> {
     stage.draw(t);
     await nextFrame();
   }
-  Object.assign(window, { attack: { stage, renderer, size, WHEN, renderSound } });
+  let wall: ReturnType<typeof paneScene> | undefined;
+  /** The hull round her window, with a clear hole for the pane. */
+  const pane = (shot: '1b' | '1d', seconds: number) => {
+    wall ??= paneScene();
+    wall.environment ??= stage.mirror;
+    wall.environmentIntensity = 0.5;
+    renderer.toneMapping = AgXToneMapping;
+    drawPane(renderer, wall, paneView(shot, seconds), stage.camera.aspect);
+    renderer.toneMapping = NoToneMapping;
+  };
+  Object.assign(window, { attack: { stage, renderer, size, WHEN, renderSound, pane } });
   $('wait').hidden = true;
   $('bar').hidden = false;
   if (query.has('step')) return;
@@ -203,7 +214,7 @@ async function start(): Promise<void> {
       shown = now;
       $('now').textContent = clockText(time);
       $('take').textContent =
-        stage.mode.view === 'film' ? TAKES[Math.max(0, takeAt(time))]!.name : '';
+        stage.mode.view === 'film' ? `Shot ${TAKES[Math.max(0, takeAt(time))]!.shot}` : '';
       const line = isWorded && stage.mode.view === 'film' ? lineAt(time) : undefined;
       $('who').textContent = line?.who ?? '';
       $('says').textContent = line?.says ?? '';

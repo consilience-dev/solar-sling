@@ -14,7 +14,6 @@ const TUNING = {
   drive: 2.2,
   beam: 0.19,
   hit: 0.6,
-  radio: 0.16,
   lock: 0.035,
   blast: 1.25,
   hum: 0.035,
@@ -34,47 +33,39 @@ const TUNING = {
 
 /** The halls going one after another as the beam runs: when, and how hard. */
 const HALLS = [
-  [51.9, 0.54],
-  [52.25, 0.5],
-  [52.62, 0.44],
-  [52.87, 0.64],
-  [53.18, 0.43],
-  [53.55, 0.6],
-  [53.83, 0.3],
-  [54.07, 0.4],
-  [54.35, 0.46],
-  [54.6, 0.57],
-  [54.98, 0.6],
-  [55.44, 0.41],
-  [55.79, 0.36],
+  [66.35, 0.54],
+  [66.69, 0.5],
+  [67.04, 0.44],
+  [67.29, 0.64],
+  [67.58, 0.43],
+  [67.94, 0.6],
+  [68.21, 0.3],
+  [68.44, 0.4],
+  [68.71, 0.46],
+  [68.95, 0.57],
+  [69.32, 0.6],
+  [69.76, 0.41],
+  [70.1, 0.36],
 ] as const;
 /** The hull's long falling groans: when, how loud, and how high in hertz. The last of them are over the wreck. */
 const GROANS = [
-  [56.9, 0.41, 78.1],
-  [58.41, 0.41, 67.1],
-  [59.62, 0.3, 54.6],
-  [61.53, 0.3, 83.7],
-  [62.87, 0.27, 74.7],
-  [64.59, 0.46, 70.9],
-  [66.4, 0.29, 84.1],
-  [68.2, 0.9, 78.6],
-  [69.1, 0.7, 57.6],
-  [69.4, 0.9, 61.8],
-  [70.3, 0.7, 80.7],
-  [76.9, 0.34, 78.1],
-  [78.5, 0.36, 67.1],
-  [79.8, 0.32, 54.6],
-  [81.7, 0.32, 83.7],
-  [83.1, 0.3, 70.9],
-  [84.9, 0.28, 61.8],
-  [86.4, 0.22, 54.6],
+  [71.1, 0.41, 78.1],
+  [72.6, 0.41, 67.1],
+  [73.8, 0.3, 54.6],
+  [78.2, 0.46, 70.9],
+  [79.6, 0.34, 61.8],
+  [102.6, 0.5, 78.6],
+  [103.9, 0.6, 57.6],
+  [105.3, 0.7, 61.8],
+  [181.5, 0.34, 78.1],
+  [183.1, 0.36, 67.1],
+  [184.4, 0.32, 54.6],
+  [186.3, 0.32, 83.7],
+  [187.7, 0.3, 70.9],
+  [189.5, 0.28, 61.8],
+  [191, 0.22, 54.6],
 ] as const;
 
-/** The radio left open after each of the captain's calls: when, and for how long. */
-const CHANNEL = [
-  [21.2, 2.5],
-  [28.8, 1.4],
-] as const;
 /** The double buzz as the claw takes aim, in seconds after it starts to gather fire. */
 const LOCK = [0, 0.9, 1.6, 2.1] as const;
 
@@ -197,24 +188,7 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
   open.connect(out);
   open.connect(hall);
 
-  // Stand-ins until the recorded ones come: the open channel after each call, and the warning that we are aimed at.
-  for (const [at, long] of CHANNEL)
-    hiss(
-      out,
-      at,
-      'bandpass',
-      [
-        [0, 1500],
-        [long, 1300],
-      ],
-      [
-        [0, 0.0005],
-        [0.05, TUNING.radio],
-        [long - 0.1, TUNING.radio],
-        [long, 0.0005],
-      ],
-      1.6,
-    );
+  // A stand-in until the recorded one comes: the warning that we are aimed at.
   for (const after of LOCK)
     for (const beat of [0, 0.13])
       tone(
@@ -413,7 +387,7 @@ export function render(seconds: number = WHEN.end): Promise<AudioBuffer> {
   // Room after room, and the air that rushes out.
   for (const [at, k] of HALLS) thud(at, k);
   for (const [at, k, f] of GROANS) groan(at, k, f);
-  const rush = WHEN.breakAft - WHEN.pierce;
+  const rush = WHEN.rightOut - WHEN.pierce;
   hiss(
     hull,
     WHEN.pierce,

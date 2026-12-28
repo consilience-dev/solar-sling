@@ -1,38 +1,63 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 
 /**
- * What happens when, in seconds, and where, in the home ship's own frame: one unit is 10 m, its nose toward -z. All of it
- * is worked out from the time alone, so the scene can be stopped, wound back and looked at from anywhere.
+ * What happens when, in seconds of the joined film, and where, in the home ship's own frame: one unit is 10 m, its nose
+ * toward -z. All of it is worked out from the time alone, so it can be stopped, wound back and looked at from anywhere.
+ * Between the shots listed in TAKES the film is inside the ship.
  */
+/** When each picture of the joined film starts that shows the ships from outside. When the film changes, change it here. */
+export const SHOT = {
+  ...{ s1a: 0, s1b: 3, s1d: 8, s2a: 10.8, s2b: 12.3, s3: 13.5, s4: 17.7, s5a: 22.2, s5b: 25.4 },
+  ...{ s6a: 30, s7b: 33.2, s8: 37.6, s9: 40.1, s10: 43.5, s11: 46, s12: 48.4 },
+  ...{ s17: 74.6, s20: 83.1, s21: 85.1, s22: 87.1, s27: 98.9, s27b: 102.5 },
+  ...{ s35: 130.3, s49: 187, s54: 204.6, s56: 208.6 },
+  ...{ s60: 222.4, s62: 231, s64: 239.1, end: 244.1 },
+} as const;
+const S = SHOT;
 export const WHEN = {
   /** The claw drops out of warp. */
-  warp: 6,
+  warp: S.s2b + 0.05,
   /** Its heart gathers fire for one short shot, a warning, which the shield stands. */
-  warnCharge: 31.2,
-  warn: 35.2,
-  warnEnd: 36.7,
+  warnCharge: S.s8,
+  warn: S.s10 + 0.35,
+  warnEnd: S.s11 - 0.2,
+  /** The windows turn red, one after another from the nose back. */
+  alarm: S.s12 + 0.4,
+  /** It rises until it hangs high over the ship, so that its next shot comes down from above. */
+  rise: S.s12 + 5,
+  risen: S.s20 - 1,
   /** Then for the shot that counts. */
-  charge: 45.6,
-  beam: 49.2,
+  charge: S.s17,
+  beam: S.s21 + 0.2,
   /** The shield opens where the beam meets it. The beam goes on through the hole while the rest still goes out. */
-  shieldFails: 50.35,
-  pierce: 50.6,
-  shieldGone: 52.1,
+  shieldFails: S.s21 + 1.05,
+  pierce: S.s21 + 1.25,
+  shieldGone: S.s21 + 2.6,
   /** It runs along the ship. */
-  sweep: 51.9,
-  sweepEnd: 55.9,
-  beamEnd: 56.2,
-  /** The ship holds together and burns. Something large goes off inside it: in the story, behind the man who runs. */
-  inner: 64.6,
-  /** Then the ship gives way behind the hangar, and in front of it. */
-  breakAft: 68,
-  breakFore: 69.2,
-  /** Fuel sprays out. Then it and its oxygen meet. */
-  plume: 72,
-  blast: 73.5,
+  sweep: S.s22 - 0.1,
+  sweepEnd: S.s22 + 3.2,
+  beamEnd: S.s22 + 3.5,
+  /** The lamps of the right side fail, one after another. */
+  rightDark: S.s27 + 0.3,
+  rightOut: S.s27 + 1.7,
+  /** Fire runs through the wound toward the fuel at the stern. */
+  spread: S.s35,
+  spreadEnd: S.s35 + 4.4,
+  /** Something large goes off inside: in the story, behind the man who runs. */
+  inner: S.s49,
+  /** Six small ships leave the hangar one after another, and his after them. */
+  launch: S.s54 - 0.9,
+  last: S.s56 + 0.1,
+  /** The ship has held together until now. Fuel sprays out, meets its oxygen, and that breaks the ship. */
+  plume: S.s60 - 0.7,
+  blast: S.s60 - 0.02,
+  breakAft: S.s60 - 0.02,
+  breakFore: S.s60 + 0.04,
   /** The last lamps. */
-  dark: 83.6,
-  end: 90,
+  dark: S.s62 + 3,
+  /** Light runs round the claw's ring once more. */
+  again: S.s64 + 0.7,
+  end: S.end,
 } as const;
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -65,6 +90,9 @@ const WARP = {
   stretch: 16,
   relax: 0.06,
 };
+/** How it rises: round the ship, always facing it, by this angle. */
+const RISE = { round: v(-0.703, 0, 0.711).normalize(), by: 0.65 } as const;
+const lift = new Quaternion();
 const euler = new Euler();
 const turn = new Vector3();
 /** Where the claw is. Its fire, from which the beam comes, is in its middle. */
@@ -76,6 +104,9 @@ export function clawPose(t: number, at: Vector3, way: Quaternion): void {
   at.addScaledVector(WARP_WAY, -behind);
   turn.copy(CLAW.turn[0]).lerp(CLAW.turn[1], u);
   way.setFromEuler(euler.set(turn.x, turn.y, turn.z, 'YXZ'));
+  lift.setFromAxisAngle(RISE.round, RISE.by * smooth(WHEN.rise, WHEN.risen, t));
+  at.applyQuaternion(lift);
+  way.premultiply(lift);
 }
 /** How much longer than it is the claw seems, along its way, as it comes. */
 export const warpStretch = (t: number) =>
@@ -123,6 +154,8 @@ export const SHIELD_HIT = (() => {
 export const PIECES = ['nose', 'middle', 'stern', 'left', 'right', 'engines'] as const;
 const FORE = -5.6;
 const AFT = 7.4;
+/** Where along the ship it breaks. */
+export const BREAKS = [FORE, AFT] as const;
 /** Which part a bit belongs to, by its middle. `chance` 0 to 1 makes the edges ragged. */
 export function pieceOf(x: number, y: number, z: number, chance: number): number {
   const jag = (chance - 0.5) * 1.8 + 0.5 * Math.sin(x * 2.3 + y * 3.1);
@@ -207,15 +240,16 @@ const q = new Quaternion();
 const shift = new Vector3();
 const back = new Matrix4();
 /**
- * The air that rushes out pushes the ship over: it slowly starts to roll, and to turn its nose. In radians a second,
- * once `ease` seconds of pushing have passed.
+ * The air that rushes out pushes the ship over: it leans a little, by so many radians, and comes to rest in about
+ * `ease` seconds.
  */
-const PUSH = { about: v(0, 0, -1), spin: v(-0.006, 0.007, -0.017), ease: 5 };
+const PUSH = { about: v(0, 0, -1), turn: v(-0.012, 0.014, -0.045), ease: 14 };
 const whole = new Matrix4();
 /** How the ship as a whole has turned. */
 export function shipPose(t: number, out: Matrix4): Matrix4 {
-  const { about, spin, ease } = PUSH;
-  turn.copy(spin).multiplyScalar(coast(t - WHEN.pierce, ease));
+  const { about, ease } = PUSH;
+  const s = Math.max(0, t - WHEN.pierce) / ease;
+  turn.copy(PUSH.turn).multiplyScalar(1 - (1 + s) * Math.exp(-s));
   const angle = turn.length();
   q.identity();
   if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);
@@ -243,111 +277,238 @@ export interface Look {
   to: Vector3;
   fov: number;
 }
+/** One moment of a camera: seconds into the shot, where it stands, what it looks at, angle of view. */
+type Key = readonly [number, Vector3, Vector3, number];
 interface Take {
+  /** Its number in the joined film. */
+  shot: string;
   from: number;
-  /** What it shows, for the list under the picture. */
-  name: string;
-  /** Where it starts and ends: place, what it looks at, angle of view. */
-  a: readonly [Vector3, Vector3, number];
-  b: readonly [Vector3, Vector3, number];
+  long: number;
+  keys: readonly Key[];
   /** How unsteady the hand is that holds it. */
   shake: number;
+  /** Starts and stops softly. Without it, it glides on over the cut. */
+  isEased?: boolean;
 }
+/** A place told from the claw as it stands at a time: across, up, and forward from its heart. */
+const byClaw = (t: number, x: number, y: number, z: number) => {
+  const [at, way] = [new Vector3(), new Quaternion()];
+  clawPose(t, at, way);
+  return v(x, y, z).applyQuaternion(way).add(at);
+};
+/** A place beside the home ship, as the claw sees it: so far across. */
+const beside = (t: number, x: number) => byClaw(t, x, 0, 0).sub(byClaw(t, 0, 0, 0));
+/** A place on the claw's ring, `a` radians round from its top, `r` from its heart. */
+const onRing = (t: number, a: number, r: number, z: number) =>
+  byClaw(t, Math.sin(a) * r, Math.cos(a) * r, z);
+/** Runs round with the lights of the ring, then whips to the ship. */
+const RACE = Array.from({ length: 7 }, (_, i): Key => {
+  const a = -2.1 + i * 0.36;
+  return [i * 0.3, onRing(S.s9, a, 120, -135), onRing(S.s9, a + 0.32, 225, 0), 58];
+});
 export const TAKES: readonly Take[] = [
   {
-    ...{ from: 0, name: 'A quiet day', shake: 0.1 },
-    a: [v(-26, 7, -36), v(1, 1.5, -4), 34],
-    b: [v(-30, 5.5, -29), v(1, 1.8, -2), 34],
+    ...{ shot: '1a', from: S.s1a, long: 3, shake: 0.04, isEased: true },
+    keys: [
+      [0, v(10.6, 0.5, -8.6), v(4.6, 0, -3.6), 30],
+      [1, v(11.2, 0.7, -10.2), v(4.4, 0, -4.4), 30],
+      [3, v(9, 9, -43), v(1, -4.4, -2), 40],
+    ],
   },
   {
-    ...{ from: 4.2, name: 'Out of warp', shake: 0.15 },
-    a: [v(-46, -5, -52), v(120, 38, 104), 52],
-    b: [v(-43, -5, -50), v(120, 41, 106), 50],
+    // What the glass of her window mirrors. The hull round it is in pane.ts.
+    ...{ shot: '1b', from: S.s1b, long: 2.4, shake: 0 },
+    keys: [
+      [0, v(26, 6, 30), v(126, 0, 133), 44],
+      [2.4, v(26, 6, 30), v(126, 0, 131), 44],
+    ],
   },
   {
-    ...{ from: 9.8, name: 'Face to face', shake: 0.08 },
-    a: [v(2686, 718, 1901), v(608, 170, 511), 12.5],
-    b: [v(2650, 700, 1960), v(608, 166, 511), 11],
+    ...{ shot: '1d', from: S.s1d, long: 2.8, shake: 0 },
+    keys: [
+      [0, v(26, 6, 30), v(126, 2, 131), 36],
+      [2.8, v(26, 6, 30), v(126, 2, 129), 36],
+    ],
   },
   {
-    ...{ from: 15.6, name: 'The captain calls', shake: 0.08 },
-    a: [v(-13, 6.4, -9), v(0.4, 3.2, 3.4), 34],
-    b: [v(-7.4, 4.9, -0.6), v(0.5, 3.6, 4.6), 32],
+    ...{ shot: '2a', from: S.s2a, long: 1.5, shake: 0.08 },
+    keys: [
+      [0, v(-2.9, 2.5, -9.5), v(26, 7.6, 48), 50],
+      [1.5, v(-2.6, 2.6, -7.6), v(26, 8, 48), 50],
+    ],
   },
   {
-    ...{ from: 21.4, name: 'No answer', shake: 0.05 },
-    a: [v(430, 60, 470), v(570, 215, 560), 60],
-    b: [v(438, 70, 462), v(566, 205, 560), 57],
+    ...{ shot: '2b', from: S.s2b, long: 1.2, shake: 0.2 },
+    keys: [
+      [0, v(-2.6, 2.6, -7.6), v(26, 8, 48), 50],
+      [0.06, v(-2.6, 2.6, -7.6), v(26, 8, 48), 50],
+      [0.35, v(-6, 3.5, -13.6), v(24, 9, 44), 56],
+      [1.2, v(-6.3, 3.6, -14.2), v(24, 9.2, 44), 56],
+    ],
   },
   {
-    ...{ from: 23.6, name: 'It calls again', shake: 0.1 },
-    a: [v(-9, 5.2, -30), v(60, 21, 66), 40],
-    b: [v(-7.6, 4.6, -27), v(60, 23, 66), 37],
+    ...{ shot: '3', from: S.s3, long: 4.2, shake: 0.05, isEased: true },
+    keys: [
+      [0, v(-10, 1.9, -13), v(0.2, -0.3, 2.2), 19],
+      [3.3, v(-10, 2, -12.6), v(1.4, 5.2, 3), 22],
+      [4.2, v(-10, 2, -12.5), v(1.5, 5.5, 3), 21.6],
+    ],
   },
   {
-    ...{ from: 28.2, name: 'Still nothing', shake: 0.05 },
-    a: [v(760, 262, 640), v(80, 20, 70), 26],
-    b: [v(748, 258, 634), v(80, 20, 70), 24],
+    ...{ shot: '4', from: S.s4, long: 4.5, shake: 0.06 },
+    keys: [
+      [0, byClaw(S.s4, 300, -60, -500), v(0, 0, 0), 6.6],
+      [4.5, byClaw(S.s4, 388, -60, -500), v(0, 0, 0), 5],
+    ],
   },
   {
-    ...{ from: 31, name: 'It takes aim', shake: 0.15 },
-    a: [v(-92, -7, -118), v(170, 2, 178), 48],
-    b: [v(-58, -5, -84), v(205, 62, 208), 31],
+    ...{ shot: '5a', from: S.s5a, long: 3.2, shake: 0.06 },
+    keys: [
+      [0, v(-13, 6.4, -9), v(0.4, 3.2, 3.4), 32],
+      [3.2, v(-8, 5, -1.6), v(0.5, 3.4, 4.8), 29],
+    ],
   },
   {
-    ...{ from: 35, name: 'A warning shot', shake: 0.5 },
-    a: [v(-30, 7, -35), v(3, 3.6, -1), 36],
-    b: [v(-28, 7, -32), v(2, 3, 1), 35],
+    ...{ shot: '5b', from: S.s5b, long: 4.6, shake: 0.05 },
+    keys: [
+      [0, v(-3.6, 2.1, 2.2), v(0.3, 3.3, 6.1), 38],
+      [4.6, v(-3.7, 3.5, 2.1), v(0.3, 4.5, 6.1), 38],
+    ],
   },
   {
-    ...{ from: 38.4, name: 'The shield holds', shake: 0.15 },
-    a: [v(-31, -3, -27), v(8, 6, 6), 44],
-    b: [v(-28, -3.5, -31), v(8, 7, 6), 44],
+    ...{ shot: '6a', from: S.s6a, long: 1.2, shake: 0.03 },
+    keys: [
+      [0, byClaw(S.s6a, 20, -30, -150), byClaw(S.s6a, 0, 12, 0), 52],
+      [1.2, byClaw(S.s6a, 19, -29, -144), byClaw(S.s6a, 0, 12, 0), 52],
+    ],
   },
   {
-    ...{ from: 45.8, name: 'It charges again', shake: 0.12 },
-    a: [v(240, 60, 330), v(545, 215, 545), 58],
-    b: [v(300, 80, 360), v(550, 200, 550), 50],
+    ...{ shot: '7b', from: S.s7b, long: 4.4, shake: 0.04 },
+    keys: [
+      [0, byClaw(S.s7b, -72, 47, -300), beside(S.s7b, 48), 6.4],
+      [4.4, byClaw(S.s7b, -69, 45, -285), beside(S.s7b, 40), 5],
+    ],
   },
   {
-    ...{ from: 49, name: 'The shield breaks', shake: 0.7 },
-    a: [v(-29, 8, -31), v(1.5, 3, 0.5), 37],
-    b: [v(-23, 7.5, -22), v(1, 2, 3.5), 36],
+    ...{ shot: '8', from: S.s8, long: 2.5, shake: 0.1, isEased: true },
+    keys: [
+      [0, v(240, 60, 330), v(545, 215, 545), 58],
+      [2.5, v(345, 105, 395), v(556, 190, 552), 46],
+    ],
   },
   {
-    ...{ from: 51.6, name: 'The laser cuts through', shake: 1 },
-    a: [v(-17, 7.5, 0), v(-1, 0.4, 4), 44],
-    b: [v(-16, 7, -20), v(-0.5, 0.3, -5), 46],
+    ...{ shot: '9', from: S.s9, long: 3.4, shake: 0.1 },
+    keys: [
+      ...RACE,
+      [2.15, onRing(S.s9, 0.1, 100, 40), v(0, 1, 0), 5],
+      [3.4, onRing(S.s9, 0.12, 98, 60), v(0, 1, 0), 1.9],
+    ],
   },
   {
-    ...{ from: 55.7, name: 'It holds together', shake: 0.3 },
-    a: [v(-22, 10, -26), v(0, 0.4, -2), 42],
-    b: [v(-28, 7, -20), v(0, 0.6, -1), 42],
+    ...{ shot: '10', from: S.s10, long: 2.5, shake: 0.12 },
+    keys: [
+      [0, v(-30, 7, -35), v(3, 3.6, -1), 36],
+      [2.5, v(-28, 7, -32), v(2, 3, 1), 35],
+    ],
   },
   {
-    ...{ from: 59.3, name: 'The crew', shake: 0.1 },
-    a: [v(-8.2, 2.6, -11.6), v(-1.6, 0.5, -3.6), 40],
-    b: [v(-8.8, 2.9, -8.6), v(-1.4, 0.4, -2), 40],
+    ...{ shot: '11', from: S.s11, long: 2.4, shake: 0.08 },
+    keys: [
+      [0, v(-5.4, 9, -17), v(3, 4.6, 2), 50],
+      [2.4, v(-3.4, 9.3, -13), v(3.7, 4.6, 5.4), 52],
+    ],
   },
   {
-    ...{ from: 63.9, name: 'It still holds', shake: 0.4 },
-    a: [v(-29, 7, -19), v(0, 0.6, -1), 42],
-    b: [v(-31, 6, -15), v(0, 0.8, 0), 42],
+    ...{ shot: '12', from: S.s12, long: 4.6, shake: 0.06 },
+    keys: [
+      [0, v(-9.4, 0.1, -14.6), v(-4.4, -0.45, -4), 40],
+      [4.6, v(-9.6, 0.1, -5), v(-4.6, -0.5, 4.6), 40],
+    ],
   },
   {
-    ...{ from: 67.7, name: 'It breaks apart', shake: 0.6 },
-    a: [v(-27, 10, -14), v(-1, 0.6, 1), 42],
-    b: [v(-33, 9, -14), v(-1, 0.8, 2), 42],
+    ...{ shot: '20', from: S.s20, long: 2, shake: 0.1 },
+    keys: [
+      [0, v(-53.7, -46, -37.6), v(-7, 8.6, -2.4), 27],
+      [2, v(-51, -43.7, -35.7), v(-7, 8.6, -2.4), 27],
+    ],
   },
   {
-    ...{ from: 72.8, name: 'The fuel goes up', shake: 1.2 },
-    a: [v(-44, 13, -36), v(0, 1, 3), 40],
-    b: [v(-58, 15, -46), v(0, 2, 0), 42],
+    ...{ shot: '21', from: S.s21, long: 2, shake: 0.2 },
+    keys: [
+      [0, v(-2.4, 3.2, -19), v(0.9, 3.4, 4), 46],
+      [2, v(-2.2, 2.7, -16.6), v(0.9, 3.5, 4), 46],
+    ],
   },
   {
-    ...{ from: 79.1, name: 'What is left', shake: 0.15 },
-    a: [v(-20, 7, -48), v(4, 0, -14), 44],
-    b: [v(-24, 9, -56), v(4, 4, -12), 44],
+    ...{ shot: '22', from: S.s22, long: 1.5, shake: 0.4 },
+    keys: [
+      [0, v(-13, 12, 2), v(0.2, 0.7, 4.4), 46],
+      [1.5, v(-14, 11.5, -7), v(0.2, 0.7, 0), 47],
+    ],
+  },
+  {
+    ...{ shot: '27', from: S.s27, long: 2.4, shake: 0.08 },
+    keys: [
+      [0, v(16.5, 3.6, -17.5), v(2.3, 0, -2.4), 42],
+      [2.4, v(18.5, 4.4, -13.5), v(2.3, 0, -1.2), 42],
+    ],
+  },
+  {
+    // The dark enemy over the wounded ship: for a cut from 27, if the film wants both.
+    ...{ shot: '27b', from: S.s27b, long: 2, shake: 0.06 },
+    keys: [
+      [0, v(-53.7, -46, -37.6), v(-7, 8.6, -2.4), 27],
+      [2, v(-51, -43.7, -35.7), v(-7, 8.6, -2.4), 27],
+    ],
+  },
+  {
+    ...{ shot: '35', from: S.s35, long: 4.7, shake: 0.12 },
+    keys: [
+      [0, v(4.2, 4, -12), v(0.8, 0.7, -5.4), 46],
+      [4.7, v(4.6, 4.4, 1), v(0.8, 1.3, 9), 48],
+    ],
+  },
+  {
+    ...{ shot: '54', from: S.s54, long: 2, shake: 0.1 },
+    keys: [
+      [0, v(-10.6, -3.6, -4), v(-4.6, 1.6, 3.6), 66],
+      [2, v(-10.9, -3.6, -4.8), v(-4.9, 1.6, 2.8), 66],
+    ],
+  },
+  {
+    ...{ shot: '56', from: S.s56, long: 3.3, shake: 0.1 },
+    keys: [
+      [0, v(-15.4, -2.2, -1.6), v(-6.2, -0.3, 2.4), 44],
+      [0.6, v(-15.8, -2.1, -2), v(-8.6, -0.1, 1.7), 46],
+      [1.15, v(-16.6, -1.8, -2.2), v(-14.6, 0.1, 0.2), 56],
+      [1.7, v(-18, -0.6, -2), v(-17.8, 1.2, -4.4), 56],
+      [2.3, v(-20.8, 3, -2.6), v(-17, 3.7, -8.2), 54],
+      [3.3, v(-23.4, 6, -5), v(-10, 5, -8.6), 58],
+    ],
+  },
+  {
+    ...{ shot: '60', from: S.s60, long: 5, shake: 0 },
+    keys: [
+      [0, v(-78, 24, -36), v(-3, 14, 4), 46],
+      [1.8, v(-78, 24, -36), v(-3, 14, 4), 46],
+      [2.5, v(-82, 25.5, -39), v(-1, 16, 2), 48],
+      [5, v(-92, 28, -45), v(-4, 15, 0), 48],
+    ],
+  },
+  {
+    ...{ shot: '62', from: S.s62, long: 3.6, shake: 0.08 },
+    keys: [
+      [0, v(-24.0, -30.0, -34.0), v(3.0, 7.0, 0.0), 30],
+      [2.1, v(-41.0, -23.5, -28.0), v(-12.0, 19.7, 2.0), 30],
+      [3.6, v(-44.0, -22.5, -28.0), v(-15.6, 21.0, 2.0), 29],
+    ],
+  },
+  {
+    ...{ shot: '64', from: S.s64, long: 5, shake: 0 },
+    keys: [
+      [0, v(-47.0, -12.0, -100.0), v(53.8, 80.6, 0.8), 50],
+      [5, v(-62.0, -18.0, -123.0), v(53.8, 80.6, 0.8), 50],
+    ],
   },
 ];
 export const takeAt = (t: number) => TAKES.findLastIndex((k) => t >= k.from);
@@ -359,40 +520,102 @@ const wave = (t: number, k: number) =>
 export const jolt = (t: number) => {
   const after = (at: number, fade: number) => (t < at ? 0 : Math.exp(-(t - at) / fade));
   return (
-    0.9 * after(WHEN.warp, 0.35) +
+    0.9 * after(WHEN.warp, 0.2) +
     0.5 * after(WHEN.warn, 0.4) +
     0.4 * after(WHEN.beam, 0.4) +
-    after(WHEN.pierce, 0.5) +
+    after(WHEN.pierce, 0.25) +
     0.8 * after(WHEN.inner, 0.5) +
-    0.6 * after(WHEN.breakAft, 0.6) +
-    2.2 * after(WHEN.blast + 0.1, 0.9)
+    2.6 * after(WHEN.blast + 2, 0.5)
   );
 };
+/** How fast a number changes at a key, from the keys on either side of it. At the ends of a soft move it rests. */
+function rate(keys: readonly Key[], i: number, isEased: boolean, of: (k: Key) => number): number {
+  const [a, b, c] = [keys[i - 1], keys[i]!, keys[i + 1]];
+  if (!a || !c) {
+    if (isEased) return 0;
+    const [p, q] = a ? [a, b] : [b, c!];
+    return (of(q) - of(p)) / (q[0] - p[0]);
+  }
+  const [r0, r1] = [(of(b) - of(a)) / (b[0] - a[0]), (of(c) - of(b)) / (c[0] - b[0])];
+  // Where it stops or turns round it stops for a moment, so that it never overshoots.
+  return r0 * r1 <= 0 ? 0 : (2 * r0 * r1) / (r0 + r1);
+}
 export function camera(t: number, out: Look): Look {
   const i = Math.max(0, takeAt(t));
-  const take = TAKES[i]!;
-  const end = TAKES[i + 1]?.from ?? WHEN.end;
-  const u = clamp01((t - take.from) / (end - take.from));
-  out.at.copy(take.a[0]).lerp(take.b[0], u);
-  out.to.copy(take.a[1]).lerp(take.b[1], u);
-  out.fov = take.a[2] + (take.b[2] - take.a[2]) * u;
+  const { keys, from, long, shake, isEased = false } = TAKES[i]!;
+  const s = Math.min(long, Math.max(0, t - from));
+  const k = Math.min(
+    keys.length - 2,
+    Math.max(
+      0,
+      keys.findLastIndex((q) => s >= q[0]),
+    ),
+  );
+  const [a, b] = [keys[k]!, keys[k + 1]!];
+  const wide = b[0] - a[0];
+  const u = clamp01((s - a[0]) / wide);
+  const read = (of: (q: Key) => number) => {
+    const [p, q] = [of(a), of(b)];
+    const [m, n] = [rate(keys, k, isEased, of) * wide, rate(keys, k + 1, isEased, of) * wide];
+    const [u2, u3] = [u * u, u * u * u];
+    return (
+      p * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + q * (3 * u2 - 2 * u3) + n * (u3 - u2)
+    );
+  };
+  for (const [n, p] of [[1, out.at] as const, [2, out.to] as const])
+    p.set(
+      read((q) => q[n].x),
+      read((q) => q[n].y),
+      read((q) => q[n].z),
+    );
+  out.fov = read((q) => q[3]);
   const far = out.at.distanceTo(out.to);
-  const s = take.shake * 0.0022 * far;
-  out.to.x += s * wave(t, 1);
-  out.to.y += s * wave(t, 2);
-  const j = 0.004 * far * jolt(t);
+  // The narrower the view, the steadier the hand has to be.
+  const lens = out.fov / 40;
+  const hand = shake * 0.0022 * far * lens;
+  out.to.x += hand * wave(t, 1);
+  out.to.y += hand * wave(t, 2);
+  const j = 0.004 * far * jolt(t) * lens;
   out.to.x += j * Math.sin(t * 47);
   out.to.y += j * Math.sin(t * 61 + 1);
   return out;
 }
 
-/** From 0 to 1: how much fire the heart has gathered. */
+/** How far back the fire inside has come: a place along the ship. */
+export const FIRE = { from: -8, to: 9 } as const;
+export const fireAt = (t: number) =>
+  FIRE.from + (FIRE.to - FIRE.from) * clamp01((t - WHEN.spread) / (WHEN.spreadEnd - WHEN.spread));
+
+/** How much of the claw's ring is lit, from its root round to its tip. Its great shot leaves it dark, until the end. */
+export const awake = (t: number) =>
+  1 - smooth(WHEN.beamEnd, WHEN.beamEnd + 2, t) + smooth(WHEN.again, WHEN.end - 1.5, t);
+
+/** What `charge` is while its fire is spent, and before it wakes. */
+const SPENT = -0.345;
+const EMBER = -0.285;
+/** From 0 to 1: how much fire the heart has gathered. Below 0 it is dark. */
 export const charge = (t: number) => {
   const hump = (from: number, full: number, end: number, fade: number) =>
     Math.max(0, smooth(from, full, t) - smooth(end, end + fade, t));
-  return Math.max(
-    hump(WHEN.warnCharge, WHEN.warn, WHEN.warnEnd, 1.6),
-    hump(WHEN.charge, WHEN.beam, WHEN.beamEnd, 1.2),
+  // The short rest after its warning, and the long one after the shot that counts, up to one spark.
+  const spent =
+    smooth(WHEN.warnEnd, WHEN.warnEnd + 0.8, t) * (1 - smooth(WHEN.rise, WHEN.charge, t)) +
+    smooth(WHEN.beamEnd, WHEN.beamEnd + 1.5, t) *
+      (1 -
+        0.12 * smooth(S.s54 + 0.7, S.s54 + 1.1, t) -
+        0.88 * smooth(WHEN.end - 1.5, WHEN.end - 1, t));
+  const spark = hump(S.s54 + 0.7, S.s54 + 0.85, S.s54 + 1, 0.8);
+  // Before it wakes it is an ember.
+  const ember = 1 - smooth(WHEN.warnCharge, WHEN.warnCharge + 1.2, t);
+  return (
+    EMBER * ember +
+    Math.max(
+      hump(WHEN.warnCharge, WHEN.warn, WHEN.warnEnd, 0.7),
+      hump(WHEN.charge, WHEN.beam, WHEN.beamEnd, 1.2),
+      0.9 * smooth(WHEN.end - 1.5, WHEN.end - 1, t),
+    ) +
+    SPENT * spent +
+    0.26 * spark
   );
 };
 const shot = (t: number, from: number, to: number) =>

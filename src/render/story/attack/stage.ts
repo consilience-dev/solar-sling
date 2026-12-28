@@ -4,6 +4,7 @@ import {
   BackSide,
   BoxGeometry,
   BufferGeometry,
+  CatmullRomCurve3,
   Color,
   CubeCamera,
   CustomBlending,
@@ -19,6 +20,7 @@ import {
   InstancedBufferGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
+  type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -70,13 +72,16 @@ import jetVert from './jet.vert.glsl?raw';
 import layGlsl from './lay.glsl?raw';
 import { people } from './people';
 import {
+  awake,
   beamEnd,
   beamOn,
   charge,
   clawPose,
   camera as film,
+  fireAt,
   type Look,
   SHIELD_HIT,
+  SHOT,
   type Shield,
   SUN,
   shieldAt,
@@ -108,7 +113,16 @@ const TUNING = {
   /** Share of the picture's size that gas and fire are drawn at. */
   soft: 0.5,
   mostBalls: 48,
-  boats: 6,
+  /** The last of them is his. The others leave this long after one another. */
+  boats: 7,
+  apart: 0.42,
+  /** How far to the side of the hangar they keep. */
+  berth: 17,
+  /** From this far on they no longer grow smaller. */
+  speck: 90,
+  /** The claw's lights: how many groups to each radian of its ring, and how bright they are while it sleeps. */
+  lamps: 7,
+  asleep: 0.1,
   /** The flash of its arrival is where the claw stands this long after. */
   warpSettles: 1,
 };
@@ -184,15 +198,79 @@ function boats(): Mesh[] {
   });
 }
 const boatWay = new Vector3();
+/**
+ * The way of his ship, the last: seconds after it leaves, and where. It passes us, turns back toward the Titan and
+ * climbs until it hangs high over the wound, far off, but where it can be seen through the open roof.
+ */
+const HIS = {
+  way: [
+    [-1, new Vector3(-5.6, -0.55, 2.9)],
+    [0, new Vector3(-6, -0.55, 2.9)],
+    [0.6, new Vector3(-10.4, -0.3, 1.8)],
+    [1.5, new Vector3(-17, 0.8, -2.6)],
+    [2.15, new Vector3(-19.6, 3.2, -7.6)],
+    [2.9, new Vector3(-17.4, 6.4, -11)],
+    [5.2, new Vector3(-13, 19, -14)],
+    [8.6, new Vector3(-15, 29, -17)],
+    [13.75, new Vector3(-18, 33, -20)],
+  ] as const,
+  /** How long the blast takes to reach it, how hard it throws it, and how soon that wears off. */
+  after: 1.9,
+  thrown: 7,
+  ease: 2.4,
+  /** Turns it is thrown into, in radians a second. */
+  spin: 2.6,
+  /** Where its lamp burns in the last picture. */
+  end: new Vector3(2.1, 6.1, -84.8),
+} as const;
+const lastSeen = HIS.way[HIS.way.length - 1]![1];
+const thrownWay = lastSeen.clone().sub(TANK).normalize();
+const hisTurn = new CatmullRomCurve3(
+  HIS.way.map((k) => k[1]),
+  false,
+  'centripetal',
+);
+/** Where his ship is at a time after it leaves. */
+export function hisPlace(t: number, out: Vector3): Vector3 {
+  if (t > SHOT.s62 + 1) return out.copy(HIS.end);
+  const s = t - WHEN.last;
+  const n = HIS.way.length;
+  const i = Math.min(
+    n - 2,
+    Math.max(
+      0,
+      HIS.way.findLastIndex((k) => s >= k[0]),
+    ),
+  );
+  const [a, b] = [HIS.way[i]![0], HIS.way[i + 1]![0]];
+  hisTurn.getPoint((i + Math.min(1, Math.max(0, (s - a) / (b - a)))) / (n - 1), out);
+  const hit = Math.max(0, t - WHEN.blast - HIS.after);
+  return out.addScaledVector(thrownWay, HIS.thrown * HIS.ease * (1 - Math.exp(-hit / HIS.ease)));
+}
 /** Where a boat is: out of the hangar in the left flank, then away past the camera's side. False before it leaves. */
 function flyBoat(o: Object3D, i: number, t: number): boolean {
-  const s = t - (WHEN.sweepEnd + 2.4 + i * 0.75);
+  if (i === TUNING.boats - 1) {
+    // One is left when the others go.
+    if (t < WHEN.launch || t > SHOT.s62) return false;
+    hisPlace(t, o.position);
+    hisPlace(t + 0.05, boatWay);
+    if (boatWay.distanceTo(o.position) < 1e-4 || t < WHEN.last) boatWay.x = o.position.x - 1;
+    o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
+    const hit = Math.max(0, t - WHEN.blast - HIS.after);
+    const turned = HIS.spin * HIS.ease * (1 - Math.exp(-hit / HIS.ease));
+    o.rotateX(-turned);
+    o.rotateZ(
+      turned * 0.6 - 0.7 * smooth(0.7, 1.7, t - WHEN.last) * (1 - smooth(2.6, 4, t - WHEN.last)),
+    );
+    return true;
+  }
+  const s = t - (WHEN.launch + i * TUNING.apart);
   if (s < 0) return false;
   const path = (q: number, out: Vector3) => {
     const run = 1.1 * q + 1.15 * q * q;
     const side = 1.4 + 3.2 * q;
     return out.set(
-      -6.2 - side * 1.2 - 0.22 * run,
+      -6.2 - TUNING.berth * (1 - Math.exp(-(side * 1.2 + 0.22 * run) / TUNING.berth)),
       -0.55 - 0.12 * run + 0.3 * Math.sin(i * 2.4) * q,
       2.9 + ((i % 3) - 1) * 0.9 - run * (0.85 + 0.05 * (i % 4)),
     );
@@ -201,8 +279,17 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
   path(s + 0.05, boatWay);
   o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
   o.rotateZ(Math.sin(s * 1.3 + i) * 0.5);
+  // Far off they stay points of light.
+  o.scale.setScalar(Math.max(1, o.position.length() / TUNING.speck));
   return true;
 }
+
+/** How bright the lights are at a place on the claw. As it wakes they come on one after another, from the root round. */
+const LIT = `uniform float uAwake;
+  float lit(vec3 p) {
+    float lamp = floor(abs(atan(p.x, p.y)) * ${TUNING.lamps}.0) / ${TUNING.lamps}.0 / 3.1416;
+    return mix(${TUNING.asleep}, 1.0, uAwake > 0.999 ? 1.0 : smoothstep(0.0, 0.03, uAwake * 1.04 - lamp));
+  }`;
 
 export interface Fire {
   heat: string;
@@ -236,6 +323,7 @@ export class AttackStage {
   private readonly fire = new PointLight(new Color(1, 0.5, 0.2), 0, 0, 1.6);
   private readonly clawTime = { value: 0 };
   private readonly clawCharge = { value: 0 };
+  private readonly clawAwake = { value: 1 };
   private readonly bursts = bursts();
   private readonly jets: InstancedBufferGeometry;
   private readonly balls: InstancedBufferGeometry;
@@ -278,7 +366,7 @@ export class AttackStage {
     let triangles = this.ship.triangles + this.people.triangles;
     for (const { geometry, material, isLight } of weld(enemyShip(), false)) {
       triangles += geometry.getAttribute('position').count / 3;
-      const mesh = new Mesh(geometry, isLight ? this.clawFire() : material);
+      const mesh = new Mesh(geometry, isLight ? this.clawFire() : this.clawSkin(material));
       mesh.castShadow = mesh.receiveShadow = !isLight;
       mesh.frustumCulled = false;
       this.claw.add(mesh);
@@ -417,21 +505,46 @@ export class AttackStage {
     this.fx.tCover.value = cover!;
   }
 
+  /** Its windows and edges sleep and wake with the fire inside. */
+  private clawSkin(m: Material): Material {
+    const was = m.onBeforeCompile;
+    const key = m.customProgramCacheKey();
+    m.customProgramCacheKey = () => `${key} claw`;
+    m.onBeforeCompile = (s, renderer) => {
+      was.call(m, s, renderer);
+      s.uniforms.uAwake = this.clawAwake;
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', `#include <common>\n${LIT}`)
+        .replace(
+          '#include <lights_physical_fragment>',
+          'totalEmissiveRadiance *= lit(vShip);\n#include <lights_physical_fragment>',
+        );
+    };
+    return m;
+  }
+
   /** Its fire shows through the gills. As it charges, light runs down both arms to the heart. */
   private clawFire(): ShaderMaterial {
     return new ShaderMaterial({
       glslVersion: GLSL3,
-      uniforms: { uT: this.clawTime, uCharge: this.clawCharge },
-      vertexShader: `in vec3 color; uniform float uT, uCharge; out vec3 vLight;
+      uniforms: { uT: this.clawTime, uCharge: this.clawCharge, uAwake: this.clawAwake },
+      vertexShader: `${LIT} in vec3 color; uniform float uT, uCharge; out vec3 vLight; out vec4 vHeart;
         void main() {
           float a = abs(atan(position.x, position.y)), r = length(position); bool heart = r < 24.0;
           float pulse = pow(0.5 + 0.5 * sin(a * 5.0 + uT * (2.0 + 7.0 * uCharge)), 3.0);
           vLight = color * (heart ? 0.45 + 1.3 * uCharge + 0.12 * uCharge * sin(uT * 31.0) : 0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse));
+          if (!heart) vLight *= lit(position);
           vec3 p = heart ? position * (0.72 + 0.34 * uCharge) : position;
+          vHeart = vec4(position * 0.16, heart ? 1.0 : 0.0);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }`,
-      fragmentShader:
-        'in vec3 vLight; out vec4 outColor; void main() { outColor = vec4(vLight, 1.0); }',
+      fragmentShader: `in vec3 vLight; in vec4 vHeart; uniform float uT; out vec4 outColor;
+        void main() {
+          // The heart is a ball of coals: seams of light that crawl between darker crusts.
+          vec3 q = vHeart.xyz; q += 0.7 * sin(q.yzx * 2.3 + uT * 0.5); q += 0.4 * sin(q.zxy * 5.1 - uT * 0.8);
+          float seam = pow(1.0 - abs(sin(q.x * 2.1) * cos(q.y * 2.4 + q.z)), 2.0);
+          outColor = vec4(vLight * mix(1.0, 0.35 + 1.5 * seam, vHeart.w), 1.0);
+        }`,
     });
   }
 
@@ -459,7 +572,7 @@ export class AttackStage {
       + vec3(2.6, 1.0, 0.35) * smoothstep(0.22, 0.05, abs(d.y - 0.05)) * smoothstep(0.55, 0.95, d.z) + vec3(0.05, 0.06, 0.10), 30.0)`;
     const mirrored = bake(lamps, 128);
     const mirror = new PMREMGenerator(renderer).fromCubemap(mirrored.texture).texture;
-    this.near.environment = this.far.environment = mirror;
+    this.near.environment = this.far.environment = this.mirror = mirror;
     this.far.environmentIntensity = 0.6;
     const dome = new Mesh(
       new BoxGeometry(2, 2, 2),
@@ -510,6 +623,8 @@ export class AttackStage {
     scene.add(stars);
   }
   private readonly tall = { value: 1080 };
+  /** What polished things mirror. */
+  mirror: Texture | null = null;
 
   private makeSparks(): InstancedBufferGeometry {
     const rng = makeRng(derive(0, 'attack-sparks'));
@@ -606,10 +721,11 @@ export class AttackStage {
     const heat = this.mode.view === 'film' ? charge(t) : 0.35;
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
+    this.clawAwake.value = this.mode.view === 'film' ? awake(t) : 1;
     heart.position.copy(this.claw.position);
-    heart.intensity = 5200 * (0.4 + 1.6 * heat);
+    heart.intensity = 5200 * Math.max(0, 0.4 + 1.6 * heat);
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
-    tint[0]!.set(3, 0.5, 0.15).multiplyScalar(0.25 + 0.75 * heat);
+    tint[0]!.set(3, 0.5, 0.15).multiplyScalar(Math.max(0, 0.25 + 0.75 * heat));
     suns.claw.target.position.copy(this.claw.position);
     suns.claw.position.copy(this.claw.position).addScaledVector(SUN, TUNING.reach.claw * 2);
     suns.ship.position.copy(SUN).multiplyScalar(TUNING.reach.ship * 2);
@@ -635,7 +751,26 @@ export class AttackStage {
     u.uWarp.value = this.mode.view === 'film' ? t - WHEN.warp : -9;
     clawPose(WHEN.warp + TUNING.warpSettles, u.uWarpAt.value, this.way);
 
+    // The star that swells before the sky bends round it.
+    const swell = smooth(SHOT.s1d + 0.8, WHEN.warp, t) * (t < WHEN.warp ? 1 : 0);
+    if (this.mode.view === 'film' && swell > 0) {
+      glow[5]!.set(...u.uWarpAt.value.toArray(), 2 + 11 * swell);
+      tint[5]!.set(2.2, 2.1, 2.4).multiplyScalar(0.3 + 1.4 * swell);
+    }
+
     const blast = t - WHEN.blast;
+    // His ship's fire, to find it by against the hull.
+    if (this.mode.view === 'film' && t > WHEN.last && t < WHEN.blast) {
+      const p = hisPlace(t - 0.06, this.place);
+      glow[4]!.set(p.x, p.y, p.z, 0.45);
+      tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.8);
+    }
+    // His lamp, which still burns when all else is dark.
+    if (this.mode.view === 'film' && t > WHEN.blast + 2) {
+      const p = hisPlace(t, this.place);
+      glow[4]!.set(p.x, p.y, p.z, 0.7);
+      tint[4]!.set(1.5, 1.8, 2.2).multiplyScalar(0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5)));
+    }
     u.uBlast.value = Math.max(0, blast);
     u.uGas.value = this.mode.style === 'real' ? 1 : 0.4;
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
@@ -649,20 +784,21 @@ export class AttackStage {
       const isShield = t < WHEN.pierce;
       fire.position
         .copy(u.uEnd.value)
-        .addScaledVector(this.place.set(-0.3, 1, -0.1), isShield ? 0 : 1.1);
+        .addScaledVector(this.place.set(0.5, 1, -0.1), isShield ? 0 : 1.1);
       fire.color.setRGB(isShield ? 0.45 : 1, isShield ? 0.65 : 0.42, isShield ? 1 : 0.16);
       fire.intensity =
-        on * (isShield ? 90 + 160 * u.uLoad.value : 34) * (1 + 0.2 * Math.sin(t * 61));
+        on * (isShield ? 90 + 160 * u.uLoad.value : 18) * (1 + 0.2 * Math.sin(t * 61));
     } else {
-      fire.position.set(-1, 1.6, 5);
+      const runs = smooth(WHEN.spread, WHEN.spread + 0.3, t);
+      fire.position.set(0.9, 2, runs > 0 ? fireAt(t) : 2);
       fire.color.setRGB(1, 0.42, 0.14);
-      fire.intensity = t > WHEN.pierce ? 13 * (1 + 0.4 * Math.sin(t * 13) * Math.sin(t * 7.7)) : 0;
+      fire.intensity =
+        t > WHEN.pierce ? (11 + 22 * runs) * (1 + 0.4 * Math.sin(t * 13) * Math.sin(t * 7.7)) : 0;
     }
     this.fx.uFlash.value
       .copy(fire.color)
       .multiplyScalar(blast > 0 ? 2.5 * Math.exp(-blast * 2.5) : 0.25 * on);
-    u.uFade.value =
-      this.mode.view === 'film' ? smooth(0, 1.2, t) * (1 - smooth(WHEN.end - 1.5, WHEN.end, t)) : 1;
+    u.uFade.value = this.mode.view === 'film' ? 1 - smooth(WHEN.end - 0.9, WHEN.end - 0.1, t) : 1;
   }
 
   /** Draws the claw longer than it is, along the way it comes. */

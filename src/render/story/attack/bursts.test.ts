@@ -1,19 +1,37 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { bursts, isShown } from './bursts';
-import { beamEnd, CUT, clawPose, shieldAt, TAKES, takeAt, WHEN } from './script';
+import { bursts, exitPoint, isShown } from './bursts';
+import { beamEnd, CUT, camera, clawPose, cutPoint, shieldAt, TAKES, takeAt, WHEN } from './script';
 
 describe('the script of the attack', () => {
   it('puts its moments in order', () => {
     const w = WHEN;
     const order: number[] = [w.warp, w.warnCharge, w.warn, w.warnEnd, w.charge, w.beam];
     order.push(w.shieldFails, w.pierce, w.sweep, w.shieldGone, w.sweepEnd, w.beamEnd);
-    order.push(w.inner, w.breakAft, w.breakFore, w.plume, w.blast, w.dark, w.end);
+    order.push(w.rightDark, w.rightOut, w.spread, w.spreadEnd, w.inner, w.launch, w.last);
+    // The ship stays whole until its fuel goes up.
+    order.push(w.plume, w.blast, w.breakAft, w.breakFore, w.dark, w.again, w.end);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   it('has a camera for every moment', () => {
     for (let t = 0; t < WHEN.end; t += 0.25) expect(TAKES[takeAt(t)]).toBeDefined();
+  });
+
+  it('holds no picture for longer than five seconds, and none runs into the next', () => {
+    for (const [i, k] of TAKES.entries()) {
+      expect(k.long).toBeLessThanOrEqual(5);
+      expect(k.from + k.long).toBeLessThanOrEqual((TAKES[i + 1]?.from ?? WHEN.end) + 1e-9);
+    }
+  });
+
+  it('never holds a picture still from its start to its end', () => {
+    const [a, b] = [0, 1].map(() => ({ at: new Vector3(), to: new Vector3(), fov: 0 }));
+    for (const k of TAKES) {
+      camera(k.from, a!);
+      camera(k.from + k.long - 0.01, b!);
+      expect(a!.at.distanceTo(b!.at) + a!.to.distanceTo(b!.to), k.shot).toBeGreaterThan(0.3);
+    }
   });
 });
 
@@ -23,6 +41,18 @@ describe('the second shot', () => {
     expect(WHEN.pierce).toBeLessThan(WHEN.shieldGone - 1);
     const hull = beamEnd(WHEN.pierce + 0.2, new Vector3());
     expect(hull.distanceTo(CUT.from)).toBeLessThan(0.01);
+  });
+
+  it('goes in at the top and out at the bottom, between the two side hulls', () => {
+    for (let u = 0; u <= 1; u += 0.1) {
+      const [into, out] = [cutPoint(u), exitPoint(u)];
+      expect(into.y).toBeGreaterThan(1);
+      expect(out.y).toBeLessThan(-1);
+      for (const p of [into, out]) {
+        expect(p.x).toBeGreaterThan(-2.2);
+        expect(p.x).toBeLessThan(2.4);
+      }
+    }
   });
 
   it('finds the shield whole, though the first shot has tried it', () => {

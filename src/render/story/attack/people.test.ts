@@ -1,8 +1,8 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { derive, makeRng } from '@/core/prng';
-import { drifters, pose, skinOf, wounded } from './people';
-import { WHEN } from './script';
+import { drifters, pose, skinOf } from './people';
+import { TAKES, WHEN } from './script';
 
 describe('a body', () => {
   const g = skinOf(pose(makeRng(derive(0, 'body')), false));
@@ -43,16 +43,19 @@ describe('the crew', () => {
     expect(all.filter((d) => d.until > WHEN.end).length).toBeGreaterThan(5);
   });
 
-  it('has one who is hurt, with red on the front of the body only', () => {
-    expect(drifters().filter((d) => d.isHurt).length).toBe(1);
-    const g = wounded(skinOf(pose(makeRng(derive(0, 'body')), false)));
-    const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
-    let red = 0;
-    for (let i = 0; i < c.count; i++) {
-      if (c.getX(i) < 0.25 || c.getY(i) > 0.035) continue;
-      red++;
-      expect(p.getZ(i)).toBeGreaterThanOrEqual(0);
+  it('goes down and away, and nobody is left near the ship while two people look out of its windows', () => {
+    const gone = drifters().filter((d) => d.from < WHEN.blast);
+    expect(gone.length).toBeGreaterThan(10);
+    for (const d of gone) {
+      expect(d.at.y).toBeLessThan(-0.7);
+      expect(d.go.y).toBeLessThan(0);
+      expect(d.until).toBeLessThan(WHEN.spread + 1);
     }
-    expect(red).toBeGreaterThan(20);
+  });
+
+  it('comes no nearer to the camera than 80 m', () => {
+    const { keys } = TAKES.find((k) => k.shot === '62')!;
+    for (const d of drifters().filter((k) => k.from > WHEN.blast))
+      for (const eye of keys.map((k) => k[1])) expect(d.at.distanceTo(eye)).toBeGreaterThan(8);
   });
 });
