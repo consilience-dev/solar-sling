@@ -19,6 +19,7 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { plating } from '../study/hull';
 import type { PaneView } from './pane-view';
+import worn from './worn.glsl?raw';
 
 /**
  * Her window from outside, close enough for a face, in metres. The middle of the pane is the origin and outside is +z.
@@ -30,9 +31,9 @@ const TUNING = {
   /** How deep the pane sits, and the steps of the frame from the pane out: how wide, how far out. */
   deep: 0.17,
   frame: [
-    { wide: 0.05, out: -0.1, color: '#17181c', metal: 0.1, rough: 0.9 },
-    { wide: 0.12, out: -0.02, color: '#8b9098', metal: 0.75, rough: 0.34 },
-    { wide: 0.2, out: 0.035, color: '#5d626b', metal: 0.6, rough: 0.5 },
+    { wide: 0.05, out: -0.1, color: '#08080a', metal: 0, rough: 0.95, old: 0 },
+    { wide: 0.12, out: -0.02, color: '#5c6067', metal: 0.35, rough: 0.5, old: 1 },
+    { wide: 0.2, out: 0.035, color: '#3d4148', metal: 0.25, rough: 0.62, old: 1 },
   ],
   /** All of it is built at twice its size or so, then made this much smaller: the pane is 93 by 72 cm. */
   small: 0.58,
@@ -40,11 +41,75 @@ const TUNING = {
   bolt: 0.017,
   /** The plates of the hull round it: how large, how far apart. */
   plates: { w: 1.5, h: 0.82, gap: 0.022, thick: 0.05 },
-  sun: new Color(5.6, 5, 4.3),
+  sun: new Color(8.6, 7.7, 6.6),
   /** Light from the planet below, and from the room behind the pane. */
-  planet: new Color(0.55, 0.85, 1.5),
+  planet: new Color(0.4, 0.62, 1.1),
   room: new Color(1, 0.82, 0.6),
 } as const;
+
+/**
+ * Metal with years of wear on it. The steps of the frame are known to it: their edges are rubbed bare and dirt sits in
+ * their corners. `old` is how much of all this shows.
+ */
+function wornMetal(p: { color: string; metalness: number; roughness: number }, old: number) {
+  const m = new MeshStandardMaterial(p);
+  const { pane, frame } = TUNING;
+  const steps = frame.map((_, i) => frame.slice(0, i + 1).reduce((s, f) => s + f.wide, 0));
+  const n = (x: number) => x.toFixed(4);
+  m.customProgramCacheKey = () => `worn ${old}`;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOld; varying float vFlat;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\nvOld = (modelMatrix * vec4(position, 1.0)).xyz / ${n(TUNING.small)}; vFlat = abs(normal.z);`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vOld; varying float vFlat;\n${worn}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        const float old = ${n(old)}; vec3 P = vOld;
+        float away = paneFar(P.xy, vec3(${n(pane.w)}, ${n(pane.h)}, ${n(pane.round)}));
+        float big = wf(P * 2.3, 4), mid = wf(P * 11.0 + 3.0, 5), fine = wf(P * 75.0, 4), level = smoothstep(0.6, 0.95, vFlat), cuts = scratches(P) * old * level;
+        vec3 steps = vec3(${steps.map(n).join(', ')});
+        // The raised edge of each step is rubbed bare, in places far in.
+        vec3 rim = abs(vec3(away) - steps); float edge = min(min(rim.y, rim.z), rim.x);
+        float chips = smoothstep(0.70, 0.75, wf(P * 21.0 + 9.0, 5) + 0.16 * smoothstep(0.05, 0.0, edge) + 0.10 * (big - 0.5));
+        float bare = old * max(chips, smoothstep(0.008, 0.002, edge + 0.026 * (mid - 0.29)) * mix(0.35, 1.0, level));
+        // Dirt gathers where one step meets the wall of the next, and runs down from there.
+        float corner = smoothstep(0.022, 0.0, min(abs(away - steps.x + 0.006), abs(away - steps.y + 0.006)) - 0.012 * mid);
+        float runs = smoothstep(0.52, 0.8, wn(vec3(P.x * 46.0, P.y * 2.2, 2.0)) * 0.75 + 0.45 * big) * step(P.y, 0.75);
+        float dirt = old * clamp(0.9 * corner + 0.5 * runs + 0.8 * smoothstep(0.45, 0.68, big + 0.35 * (mid - 0.45)), 0.0, 1.0);
+        diffuseColor.rgb *= 0.55 + 0.95 * mid;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.248, 0.245) * (0.6 + 0.8 * fine), bare);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.036, 0.030, 0.025) * (0.6 + 0.8 * mid), dirt * (1.0 - 0.55 * bare));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.49, 0.48), cuts * 0.26);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(mix(roughnessFactor + 0.5 * (mid - 0.45), 0.36 + 0.25 * fine, max(bare, 0.5 * cuts)) + 0.35 * dirt, 0.18, 1.0);`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.85, max(bare, 0.4 * cuts)) * (1.0 - 0.8 * dirt);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        // Dents, grain, the step where paint has come off, and the scratches.
+        float rise = (0.0050 * mid + 0.0007 * fine - 0.0010 * bare) * old * ${n(TUNING.small)};
+        vec3 dx1 = dFdx(-vViewPosition), dy1 = dFdy(-vViewPosition), r1 = cross(dy1, normal), r2 = cross(normal, dx1); float det1 = dot(dx1, r1);
+        vec3 slope = sign(det1) * (dFdx(rise) * r1 + dFdy(rise) * r2); normal = normalize(abs(det1) * normal - slope);`,
+      );
+  };
+  return m;
+}
 
 function rounded(w: number, h: number, r: number, path: Path): Path {
   path.moveTo(-w + r, -h).lineTo(w - r, -h);
@@ -78,19 +143,29 @@ export function paneScene(): Scene {
   };
   const { pane, plates, deep, frame } = TUNING;
   let from = 0;
-  for (const { wide, out, color, metal, rough } of frame) {
-    const m = new MeshStandardMaterial({ color, metalness: metal, roughness: rough });
+  for (const { wide, out, color, metal, rough, old } of frame) {
+    const m = wornMetal({ color, metalness: metal, roughness: rough }, old);
     add(ring(from, from + wide, out + deep), m, 0, 0, -deep);
     from += wide;
   }
   // Bolts sit on the outer ring, evenly round it.
   const steel = plating({ color: '#a4a8ae', metal: 0.9, rough: 0.3, cell: 3, seam: 0, wear: 0.2 });
+  const ring2 = wornMetal({ color: '#777a80', metalness: 0.7, roughness: 0.45 }, 0.8);
+  const fresh = wornMetal({ color: '#a8aaae', metalness: 0.55, roughness: 0.35 }, 0.25);
+  const black = new MeshStandardMaterial({ color: '#050506', roughness: 1 });
   const at = from - frame[2].wide / 2;
   const line = rounded(pane.w + at, pane.h + at, pane.round + at, new Path());
   for (const p of line.getSpacedPoints(TUNING.bolts).slice(0, -1)) {
-    const g = new CylinderGeometry(TUNING.bolt, TUNING.bolt * 1.15, 0.014, 6);
-    g.rotateX(Math.PI / 2).rotateZ(rng.range(0, 1));
-    add(g, steel, p.x, p.y, frame[2].out + 0.007);
+    // Each was tightened by hand: turned as it came, some a little deeper, on a washer. A few are newer than the rest.
+    const deeper = rng.range(-0.004, 0.003);
+    const isNew = rng.float() < 0.16;
+    const washer = new CylinderGeometry(TUNING.bolt * 1.7, TUNING.bolt * 1.8, 0.006, 28);
+    add(washer.rotateX(Math.PI / 2), isNew ? fresh : ring2, p.x, p.y, frame[2].out + 0.002);
+    const g = new CylinderGeometry(TUNING.bolt * 0.94, TUNING.bolt * 1.08, 0.018, 6);
+    g.rotateX(Math.PI / 2 + rng.range(-0.05, 0.05)).rotateZ(rng.range(0, 1.05));
+    add(g, isNew ? fresh : ring2, p.x, p.y, frame[2].out + 0.011 + deeper);
+    const hole = new CylinderGeometry(TUNING.bolt * 0.42, TUNING.bolt * 0.42, 0.004, 6);
+    add(hole.rotateX(Math.PI / 2), black, p.x, p.y, frame[2].out + 0.0195 + deeper);
   }
   // Plates lie round it in rows, and the ones it cuts end at its frame.
   const hole = { w: pane.w + from - 0.03, h: pane.h + from - 0.03 };
@@ -140,16 +215,23 @@ export function paneScene(): Scene {
   for (let x = -3; x <= 3; x += 0.75) add(new BoxGeometry(0.05, 0.13, 0.13), steel, x, -1.22, 0.04);
 
   const sun = new DirectionalLight(TUNING.sun, 1);
-  sun.position.set(-2.6, 2.4, 1.5);
+  sun.position.set(-2.6, 2.4, 1.15);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(4096, 4096);
   sun.shadow.normalBias = 0.004;
-  Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.1, far: 12 });
+  Object.assign(sun.shadow.camera, {
+    left: -1.7,
+    right: 1.7,
+    top: 1.7,
+    bottom: -1.7,
+    near: 0.1,
+    far: 12,
+  });
   const below = new DirectionalLight(TUNING.planet, 1);
   below.position.set(0.5, -2, 1.4);
   const room = new PointLight(TUNING.room, 1.1, 0, 2);
   room.position.set(0, 0.45, -0.5);
-  scene.add(sun, below, room, new AmbientLight(new Color(0.16, 0.2, 0.3), 1));
+  scene.add(sun, below, room, new AmbientLight(new Color(0.09, 0.12, 0.2), 1));
   scene.scale.setScalar(TUNING.small);
   return scene;
 }
