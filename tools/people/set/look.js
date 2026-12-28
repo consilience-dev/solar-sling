@@ -17,6 +17,8 @@ export const TUNING = {
   sunny: 2.865,
   /** How bright melted metal is at its hottest. */
   melted: 7,
+  /** It glows in patches, not along whole cables and edges: how large they are (cm), and from which shade of the noise on. */
+  patch: { size: 210, from: 0.5, to: 0.66 },
   far: 40000,
   haze: 3000,
   /** Printed paper: how pale it is, and how much of its print shows on the back. */
@@ -55,15 +57,15 @@ export const TUNING = {
    */
   print: {
     finger: [
-      [0.02, 0, 0.86, 1.5, 0.74],
-      [0.33, 0, 0.9, 1.45, 0.72],
-      [0.64, 0, 0.88, 1.35, 0.74],
-      [0.93, 0, 0.98, 1.2, 1.1],
+      [0.02, 0, 1.02, 1.6, 0.8],
+      [0.33, 0, 1.12, 1.55, 0.78],
+      [0.64, 0, 1.08, 1.45, 0.78],
+      [0.95, 0, 1.2, 1.45, 1.15],
     ],
     palm: [
-      [0.92, 0, 3.7, 1.5, 0.95],
-      [0.16, -2.1, 2.0, 3.0, 0.9],
-      [0.08, 2.0, 2.0, 2.9, 0.9],
+      [0.92, 0, 4.1, 1.7, 1],
+      [0.2, -2.3, 2.3, 3.3, 0.95],
+      [0.1, 2.2, 2.3, 3.2, 0.95],
     ],
     smear: 1.7,
     slid: 0.3,
@@ -558,6 +560,11 @@ export function look(gfx) {
       .add(vec3(0.5, 0.42, 0.06).mul(smoothstep(0.3, 0.8, h)))
       .add(vec3(0.3, 0.5, 0.45).mul(smoothstep(0.65, 1, h)))
       .mul(h.mul(h));
+  /** Where melted metal still glows at place `p`, 0 to 1. */
+  const patchy = (p) => {
+    const { size, from, to } = TUNING.patch;
+    return smoothstep(from, to, texture(noise, p.zy.add(p.x.mul(vec2(0.6, 0.8))).div(size)).r);
+  };
   /** Plates, scratches and dents on whatever is large and flat. Returns how dark the joints are, and the plate's shade. */
   const plates = (p, n) => {
     const a = abs(n);
@@ -623,6 +630,8 @@ export function look(gfx) {
           T.If(hit.greaterThan(0).and(some(u.sun)), () => {
             hit.mulAssign(rays.reaches(p, b.facing));
           });
+        // No sun gets past her door: a thread of it on a far edge would flicker.
+        if (home) hit.mulAssign(smoothstep(1364, 1355, p.z));
         // Before the laser the whole hall was bright.
         const light = (
           was
@@ -696,7 +705,7 @@ export function look(gfx) {
         // Metal that is still melted. Each place cools in its own time.
         const melt = b.metal.lessThan(-0.7).select(1, 0);
         const h = u.heat.mul(small.r.mul(0.7).add(grain.g.mul(0.8)).add(0.2)).clamp(0, 1);
-        const hot = glowing(h).mul(melt).mul(TUNING.melted);
+        const hot = glowing(h).mul(melt).mul(patchy(p)).mul(TUNING.melted);
         // The air on her side hangs in the light of her lamp.
         const hung = home
           ? u.battery
@@ -747,7 +756,7 @@ export function look(gfx) {
         return ink
           .mul(light)
           .add(u.sun.mul(glint).mul(open).mul(0.7))
-          .add(glowing(hot).mul(melt).mul(TUNING.melted))
+          .add(glowing(hot).mul(melt).mul(patchy(q)).mul(TUNING.melted))
           .add(vec3(0.5, 0.75, 1).mul(bright).mul(0.5));
       })(),
       { side: THREE.DoubleSide },

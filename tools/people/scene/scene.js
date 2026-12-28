@@ -1,4 +1,4 @@
-import { BEATS, BREATHS, STRESS, SWALLOW, TEARS, TREMBLE } from './acting.js';
+import { AWAKE, BEATS, BREATHS, STRESS, SWALLOW, TEARS, TREMBLE } from './acting.js';
 import { begins, behind } from './begins.js';
 import { him } from './him.js';
 import { EXPR } from './js/face.js';
@@ -267,6 +267,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
     for (const q in tongue) tongue[q] = p.tongue[q];
     for (const i of [0, 1]) glance[i] = p.eyes[i] * TUNING.eyes[i];
     if (p.blink && face.bt < 0) face.nextBlink = 0;
+    if (AWAKE.some(([a, b]) => t > a && t < b)) face.nextBlink = Math.max(face.nextBlink, 0.3);
     cry.set(p.tears.well, p.tears.right, p.tears.left);
 
     const head = { ...p.head, bend: p.head.bend + gulp * 0.05 - air * heave.head };

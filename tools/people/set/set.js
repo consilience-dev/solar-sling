@@ -38,7 +38,7 @@ export const TUNING = {
   /** The front of the glass in his door and hers (cm). */
   panes: [48.2, 1352.8],
   /** Melted edges cool by this share (s), first fast and then slowly. */
-  cools: [3.5, 26],
+  cools: [3, 8],
   /** Ice on the glass: from, to (s). */
   ice: [3.6, 26],
   /** This many repeats of the hallway stand round the camera. */
@@ -598,7 +598,8 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
         const shut = smooth((TUNING.his[0] + TUNING.his[1] - t) / 0.12);
         const z = -1500 + 1500 * c(2) + 900 * share;
         p.set(-210 + 420 * c(3), 12 + 370 * c(4), Math.min(z, 60));
-        q.copy(p).add({ x: 0, y: 0, z: 60 + 90 * c(5) });
+        // Grains of dust, not lines: only paper, hair and cloth show how hard it blows.
+        q.copy(p).add({ x: 0, y: 0, z: 5 + 12 * c(5) });
         a = Math.sin(Math.PI * share) * 0.32 * shut * smooth(wind / 0.2);
         if (z > 60) a = 0;
         dust.tint.setXYZW(i, 1, 0.75, 0.68, a);
@@ -692,6 +693,8 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     warm: 0,
     /** Whether the planet's night side lies under the gap: its dark edge, a thin blue line and stars. */
     night: false,
+    /** How much mist hangs in the light, 1 as usual. */
+    mist: 1,
     /** Whether she stands in her open doorway. */
     waits: false,
   });
@@ -715,6 +718,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       figure,
       night,
       warm,
+      mist,
       glow,
       waits,
       flash: shot2,
@@ -740,7 +744,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     u.lamp.value.setRGB(1, 0.87, 0.76).multiplyScalar((0.62 + 0.75 * calm) * dip);
     u.beacon.value.setRGB(1, 0.09, 0.035).multiplyScalar(1.5 * red);
     u.haze.value.setRGB(0.06, 0.009, 0.007).multiplyScalar((0.7 + 0.3 * beat) * red);
-    u.haze.value.add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm));
+    u.haze.value.add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm)).multiplyScalar(mist);
     u.dead.value = dead;
     u.calm.value = calm;
     u.hit.value = t - HARM.struck < 9 ? t - HARM.struck : -9;
@@ -892,7 +896,7 @@ async function standing(THREE, base) {
   const [high, z] = [182, 1330];
   const o = new THREE.Mesh(
     new THREE.PlaneGeometry(high / 2, high),
-    new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, color: new THREE.Color(0.55, 0.5, 0.47) }),
+    new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, color: new THREE.Color(0.58, 1.12, 1.06) }),
   );
   o.position.set(10, high / 2, z);
   o.rotation.y = Math.PI;

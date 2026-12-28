@@ -91,7 +91,8 @@ export const SHOTS = {
   // The whole hall, once, from where 24 shows it cut open: his doorway on the left, hers on the right, the bridge between.
   17: {
     ...{ long: 2.8, t: [5, 5], clock: [-4.4, -1.6], alone: true, open: true },
-    state: { glow: 0.45 },
+    state: { glow: 0.45, mist: 0.35 },
+    opens: [[0, 0.85]],
     keys: [
       [0, [-980, 250, 1090], [260, 430, 480], 60],
       [0.7, [-980, 250, 1090], [260, 330, 480], 60],
@@ -179,7 +180,7 @@ export const SHOTS = {
       t: [17.7, 19.8],
       eyes: true,
       near: true,
-      state: { ...TORN, battery: 0 },
+      state: { ...TORN, battery: 0, prints: 0 },
     },
     keys: [
       [0, [-52, 161, 148], [0, -2, 0], 17],
@@ -244,7 +245,7 @@ export const SHOTS = {
     ],
   },
   '33a': {
-    ...{ long: 3.4, t: [21.6, 25], eyes: true, near: true, state: TORN },
+    ...{ long: 3.4, t: [21.6, 25], eyes: true, near: true, state: { ...TORN, prints: 0 } },
     keys: [[0, [-28, 161, 125], [0, -1, 0], 18]],
   },
   // Her window stands beside his shoulder, and gets lost behind him as the camera backs away.
@@ -287,7 +288,7 @@ export const SHOTS = {
     keys: [[0, [-95, 158, 5], [8, 151, 45], 32]],
   },
   42: {
-    ...{ long: 5, t: [33.2, 38.2], eyes: 'still', near: true, state: TORN },
+    ...{ long: 5, t: [33.2, 38.2], eyes: 'still', near: true, state: { ...TORN, prints: 0 } },
     keys: [[0, [-26, 161, 122], [0, 0, 0], 15.5]],
   },
 };

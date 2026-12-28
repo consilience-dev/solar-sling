@@ -164,16 +164,16 @@ export const BEATS = [
   // Something blows up far off.
   {
     at: 18.48,
-    face: { eyesClosed: 0.55, browLowerer: 1.1, cheekRaiser: 0.6, lipStretcher: 0.5 },
-    head: { bend: 0.14, twist: -0.1 },
-    ease: 0.1,
+    face: { eyesClosed: 0.3, browLowerer: 0.8, cheekRaiser: 0.45, lipStretcher: 0.4 },
+    head: { bend: 0.1, twist: -0.06 },
+    ease: 0.2,
   },
   {
     at: 18.8,
-    face: { innerBrowRaiser: 1.1, upperLidRaiser: 0.9, browLowerer: 0.5 },
-    head: { bend: -0.08, twist: -0.16 },
-    eyes: [-0.5, 0.8],
-    ease: 0.16,
+    face: { innerBrowRaiser: 1.1, upperLidRaiser: 0.65, browLowerer: 0.5 },
+    head: { bend: -0.03, twist: -0.13 },
+    eyes: [-0.4, 0.6],
+    ease: 0.45,
   },
   // His voice breaks.
   {
@@ -277,36 +277,49 @@ export const BEATS = [
     head: { bend: 0.18 },
     ease: 0.35,
   },
-  // "I love you": the grief does not leave his face for it.
+  // "I love you": for that long his face opens and is warm.
   {
-    at: 33.4,
-    face: { ...GRIEVES, lidTightener: 0.4, lipPressor: 0.15 },
-    head: { bend: 0.05, lean: 0.05 },
+    at: 33.35,
+    face: {
+      ...{ innerBrowRaiser: 1.1, browLowerer: 0.2, cheekRaiser: 0.55, lidTightener: 0.25 },
+      ...{ lipCornerPuller: 0.42, jawDrop: 0.04 },
+    },
+    head: { bend: 0.02, lean: 0.06 },
     ease: 0.4,
   },
-  { at: 34.0, face: GRIEVES, head: { bend: 0.07, lean: 0.08 }, ease: 0.3 },
+  // He waits, quite still.
   {
-    at: 35.3,
-    face: { ...GRIEVES, chinRaiser: 0.7, lipPressor: 0.25 },
-    head: { bend: 0.03, lean: 0.08 },
-    ease: 0.4,
+    at: 34.7,
+    face: {
+      ...{ innerBrowRaiser: 1.25, browLowerer: 0.25, cheekRaiser: 0.3, upperLidRaiser: 0.12 },
+      ...{ lipCornerPuller: 0.12, jawDrop: 0.05 },
+    },
+    head: { bend: -0.01, lean: 0.09 },
+    ease: 0.5,
   },
-  // "Then live."
+  // "Then live." It hits his eyes and takes his breath,
   {
     at: 36.55,
     face: {
-      innerBrowRaiser: 1.45,
-      browLowerer: 1.1,
-      eyesClosed: 0.45,
-      cheekRaiser: 0.6,
-      chinRaiser: 0.7,
+      ...{ innerBrowRaiser: 1.5, browLowerer: 0.95, lidTightener: 0.55, eyesClosed: 0.25 },
+      ...{ cheekRaiser: 0.4, jawDrop: 0.1 },
+    },
+    head: { bend: 0.05, lean: 0.07 },
+    ease: 0.25,
+  },
+  // and only then his mouth.
+  {
+    at: 37.2,
+    face: {
+      ...{ innerBrowRaiser: 1.5, browLowerer: 1, lidTightener: 0.45, eyesClosed: 0.3 },
+      ...{ cheekRaiser: 0.55, lipPressor: 0.3, chinRaiser: 0.45, lipCornerDepressor: 0.25 },
     },
     head: { bend: 0.12, lean: 0.04 },
-    ease: 0.3,
+    ease: 0.4,
   },
   {
-    at: 37.6,
-    face: { innerBrowRaiser: 1.4, browLowerer: 0.9, lipCornerDepressor: 0.7, chinRaiser: 0.7 },
+    at: 37.9,
+    face: { innerBrowRaiser: 1.4, browLowerer: 0.9, lipCornerDepressor: 0.4, chinRaiser: 0.5 },
     head: { bend: 0.04, twist: 0.1 },
     ease: 0.3,
   },
@@ -398,6 +411,11 @@ export const TREMBLE = [
   [51.9, 5, 0.35],
   [58.4, 3, 0.5],
   [61.6, 4.6, 1],
+];
+/** From, to: his eyes stay open here, however far they move. */
+export const AWAKE = [
+  [18.4, 19.5],
+  [34.5, 36.4],
 ];
 export const SWALLOW = [12.9, 23.7, 33.2, 37.2, 51.1];
 
