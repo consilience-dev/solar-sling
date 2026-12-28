@@ -10,6 +10,8 @@ Everything is worked out from the time alone, so the scene can be stopped, wound
 | When things happen, paths, cameras, the laser's cut | `script.ts`                              |
 | Flames, puffs, fireballs and sparks                 | `bursts.ts`                              |
 | How the home ship is cut, sheds plates and breaks   | `wound.ts`                               |
+| The bridge with the captain and an officer          | `bridge.ts`                              |
+| Worn steel for the bridge and Mira's window frame   | `worn.ts`, `worn.glsl`                   |
 | Light, layers and the finished picture              | `stage.ts`, `lay.glsl`, `finish.glsl`    |
 | The ships themselves                                | `../study/` (welded here to a few draws) |
 
