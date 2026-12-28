@@ -51,7 +51,7 @@ const TUNING = {
     [-0.7, 0.9, 1],
     [-1.7, 0.8, 1],
     [-6.2, 0.98, 2.6],
-    [-14, 1.2, 5.4],
+    [-21, 1.42, 6.2],
   ] as const,
   /** Rows of windows in the tower's walls: how high, and how many of the places have one. */
   slits: { rows: [-3, -5.1, -8, -10.6], share: 0.42, wide: 0.62, high: 0.42 },
@@ -365,7 +365,7 @@ export function bridge(): Bridge {
   };
   const { hull, bars, panes } = shell(rng);
   const under = tower(rng);
-  const metal = wornMetal({ color: '#8b929c', metalness: 0.62, roughness: 0.4 }, 0.5);
+  const metal = wornMetal({ color: '#a9b1bc', metalness: 0.72, roughness: 0.3 }, 0.32);
   const floor = new BoxGeometry(13, 1.6, 10.5);
   add(metal, ...hull, ...under.walls, sheet(roof - 0.1, 1.05, false), floor);
   const pipes = wornMetal({ color: '#3a3e45', metalness: 0.5, roughness: 0.5 }, 0.6);
@@ -392,6 +392,12 @@ export function bridge(): Bridge {
     desks.push(new BoxGeometry(0.16, 3.4, 0.3).translate(x - 0.25, 1.7, back - 0.5));
   }
   desks.push(new BoxGeometry(13.6, 1.25, 0.9).translate(0, 0.62, back - 0.9));
+  // The far side is a dark wall with two screens.
+  desks.push(new BoxGeometry(0.2, 3.1, 7.2).translate(6.6, 2.1, 1.2));
+  for (const z of [-0.6, 2.6]) {
+    const panel = new BoxGeometry(1.7, 1, 0.08).rotateY(-Math.PI / 2);
+    screens.push(panel.translate(6.44, 2.35, z));
+  }
   // The desk the officer leans on, and rows of others.
   desks.push(new BoxGeometry(3.2, 1.72, 0.8).translate(-0.6, 0.86, -3.3));
   desks.push(new BoxGeometry(0.9, 1.65, 3.2).translate(-5.75, 0.82, 2.5));
