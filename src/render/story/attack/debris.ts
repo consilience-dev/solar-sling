@@ -5,6 +5,7 @@ import {
   Group,
   Mesh,
   type MeshStandardMaterial,
+  type Object3D,
   Quaternion,
   TubeGeometry,
   Vector3,
@@ -19,11 +20,15 @@ const TUNING = {
   kinds: { skins: 6, girders: 7, ribs: 6, cables: 5 },
   /** Pieces that fly off anywhere, and how fast. */
   many: 34,
-  speed: [1.8, 9],
+  speed: [2.2, 13],
   spin: [0.05, 0.5],
   size: [0.7, 1.7],
+  /** Small ones that fly fast and tumble. Fire stands on their torn ends. */
+  thrown: { speed: [9, 24], spin: [1.1, 3], size: [0.6, 1.2], clear: 0.7 },
   /** Blocks of rooms broken out of the decks: how many kinds, how many fly, how fast. */
   blocks: { kinds: 5, many: 12, speed: [2, 7.5], turned: [3] },
+  /** How far a block is wrung and bent along its length, how deep its dents are, and how close together. */
+  wrung: { twist: 0.3, bend: 0.11, dent: 0.3, each: 2.1 },
   /** Torn ends glow and cool in about so many seconds: from white hot to dark red. */
   cools: 4.2,
   hot: 2.4,
@@ -44,6 +49,11 @@ const TUNING = {
   /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
   last: { at: WHEN.blast + 4.55, place: [-40.3, 5.4, -23.8], size: 0.8, color: '#0b0b0c' },
 } as const;
+
+/** How many of the small ones there are. */
+export const THROWN = 16;
+/** None of them comes straight at the lens of the last blast. */
+const LENS = new Vector3(-0.85, 0.12, -0.5).normalize();
 
 type Rng = ReturnType<typeof makeRng>;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
@@ -253,6 +263,29 @@ function ends(g: BufferGeometry): BufferGeometry {
   g.setAttribute('aFar', new Float32BufferAttribute(far, 1));
   return g;
 }
+/** Wrings and crushes a piece, so that nothing in it is straight or square any more: most of all at its ends. */
+function wrung(g: BufferGeometry, rng: Rng): BufferGeometry {
+  const { twist, bend, dent, each } = TUNING.wrung;
+  const at = g.getAttribute('position');
+  const [turn, over, side] = [rng.normal() * twist, rng.normal() * bend, rng.normal() * bend];
+  const seeds = Array.from({ length: 6 }, () => rng.float() * 6.3);
+  const p = v(0, 0, 0);
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i);
+    const { x, y, z } = p;
+    const a = turn * z;
+    const out = Math.min(1.5, p.length() * 0.6) * dent;
+    const wave = (k: number, q: number) => Math.sin(q * each + seeds[k]!);
+    at.setXYZ(
+      i,
+      x * Math.cos(a) - y * Math.sin(a) + over * z * z + out * wave(0, y) * wave(1, z * 1.3),
+      x * Math.sin(a) + y * Math.cos(a) + side * z * z + out * wave(2, x) * wave(3, z),
+      z + out * wave(4, x * 0.8) * wave(5, y),
+    );
+  }
+  g.computeVertexNormals();
+  return g;
+}
 /** Metal that was torn a moment ago: its ends glow, unevenly, and cool from white over orange to a dark red. */
 function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
   const was = m.onBeforeCompile;
@@ -293,6 +326,8 @@ function cable(rng: Rng): TubeGeometry {
 
 export interface Debris {
   group: Group;
+  /** The small ones that are thrown far out. */
+  thrown: Object3D[];
   update(t: number): void;
 }
 export function debris(): Debris {
@@ -302,17 +337,17 @@ export function debris(): Debris {
   const rubber = plating({ color: '#17181b', cell: 0.6, wear: 0.4, metal: 0.1, rough: 0.7 });
   const heat = { value: 0 };
   cooling(steel, heat);
+  // Rooms and dents are drawn by their own lot, so that all the rest stays where it was.
+  const lot = makeRng(derive(0, 'attack-rooms'));
   const { skins, girders, ribs, cables } = TUNING.kinds;
   const shapes = [
-    ...Array.from({ length: skins }, () => ({ g: ends(skin(rng).done()), m: steel })),
+    ...Array.from({ length: skins }, () => ({ g: ends(wrung(skin(rng).done(), lot)), m: steel })),
     ...Array.from({ length: girders }, () => ({ g: ends(girder(rng).done()), m: steel })),
     ...Array.from({ length: ribs }, () => ({ g: ends(rib(rng).done()), m: steel })),
     ...Array.from({ length: cables }, () => ({ g: cable(rng).toNonIndexed(), m: rubber })),
   ];
-  // Rooms are drawn by their own lot, so that all the rest stays where it was.
-  const lot = makeRng(derive(0, 'attack-rooms'));
   const blocks = Array.from({ length: TUNING.blocks.kinds }, () => ({
-    ...{ g: ends(block(lot).done()), m: steel },
+    ...{ g: ends(wrung(block(lot).done(), lot)), m: steel },
   }));
   const kindOf = {
     ...{ block: blocks, skin: shapes.slice(0, skins) },
@@ -365,9 +400,20 @@ export function debris(): Debris {
     .sub(TANK)
     .divideScalar(last.at - WHEN.blast);
   all.push(make(way, last.size, 1, [{ g: shapes[1]!.g, m: burnt }]));
+  const thrown = Array.from({ length: THROWN }, (_, i) => {
+    const { speed, spin, size, clear } = TUNING.thrown;
+    const to = v(0, 0, 0);
+    do to.set(lot.normal(), lot.normal(), lot.normal()).normalize();
+    while (to.dot(LENS) > clear);
+    const one = make(to.multiplyScalar(lot.range(...speed)), lot.range(...size), i * 3);
+    one.spin = lot.range(...spin);
+    return one;
+  });
+  all.push(...thrown);
   const turn = new Quaternion();
   return {
     group,
+    thrown: thrown.map(({ mesh }) => mesh),
     update(t) {
       const age = t - WHEN.blast;
       group.visible = age > 0;

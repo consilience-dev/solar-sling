@@ -86,6 +86,7 @@ import {
   clawPose,
   camera as film,
   fireAt,
+  HIS_PUFFS,
   type Look,
   NIGHTS,
   SHIELD_HIT,
@@ -145,7 +146,20 @@ const TUNING = {
   /** The planet's light on its edges. */
   rim: new Color(0.075, 0.125, 0.23),
   /** The flash of its arrival is where the claw stands this long after. */
+  /** Fire comes out in uneven pushes, if it lasts longer than `least`: about how many a second, and how hard they end. */
+  pushes: { least: 1, each: 2.3, uneven: 0.45, low: 0.22, ends: 1.5 },
+  /** When the fire of the great blast is drawn out into straight streaks, and until when a ball belongs to it. */
+  straight: { from: 1, to: 1.9, until: 1.2 },
+  /** How far behind the middle of his ship its engines end. */
+  nozzles: 0.7,
+  /** The stars go out in the flash, and come back as the fire dies, the brightest first. */
+  starsBack: { from: 0.9, to: 3.4 },
   warpSettles: 1,
+  /** How the light of its arrival sweeps over the hull. */
+  arrival: {
+    ...{ from: new Vector3(-9, 13, -34), to: new Vector3(-9, 13, 34) },
+    ...{ long: 1.5, bright: 5200, fade: 2.2 },
+  },
   heart: { radius: 16, around: 160, down: 96 },
   cool: { color: new Color(0.45, 0.65, 1.2), from: new Vector3(0.2, -1, -0.3).normalize() },
   /** The last blast lights the claw: how strongly, how soon it is there, and how fast it fades. */
@@ -199,6 +213,24 @@ function noiseBox(): Data3DTexture {
   return t;
 }
 
+/** How hard fire comes out of a hole just now, 0 to 1. */
+function push(t: number, seed: number): number {
+  const { each, uneven, low, ends } = TUNING.pushes;
+  const q = t * each + seed + uneven * Math.sin(t * 1.7 + seed * 3);
+  const n = Math.floor(q);
+  const hard = 0.6 + 0.4 * Math.sin(n * 12.9 + seed * 7.3);
+  return low + (1 - low) * hard * (1 - (q - n)) ** ends;
+}
+/** How far his ship has turned since the blast threw it. */
+function hisTumble(t: number): number {
+  let [turned, from, left] = [0, HIT, 1];
+  for (const p of HIS_PUFFS) {
+    turned += HIS.spin * left * Math.max(0, Math.min(t, p.at) - from);
+    if (t < p.at) return turned;
+    [from, left] = [p.at, p.left];
+  }
+  return turned + HIS.spin * left * (t - from);
+}
 const boatWay = new Vector3();
 /**
  * The way of his ship, the last: seconds after it leaves, and where. It passes us, turns back toward the Titan and
@@ -216,6 +248,12 @@ const HIS = {
     [8.6, new Vector3(-15, 29, -17)],
     [13.75, new Vector3(-18, 33, -20)],
   ] as const,
+  /**
+   * There is no air to turn in: from `glides` on, seconds after it leaves, its engines are out and it slides on as it
+   * went, while its nose swings round. From `burns` on they stop it and bring it back, and at `back` it flies as `way`
+   * has it. `faces`: when its nose begins to follow its way again, and when it does.
+   */
+  round: { glides: 0.95, burns: 1.45, back: 3.1, faces: [3.2, 4.6] },
   /** In the picture of the blast it flies between us and the fire: from where to where until the front reaches it. */
   before: [new Vector3(-32.4, 6.3, -25), new Vector3(-31.6, 6.7, -24.6)],
   /** It is drawn this much smaller there: that far behind it is, though it stands before all the fire. */
@@ -244,7 +282,66 @@ export function hisPlace(t: number, out: Vector3): Vector3 {
     if (hit > 0) return out.copy(to).lerp(HIS.aside.place, hit / (HIS.aside.at - HIT));
     return out.copy(from).lerp(to, (t - SHOT.s60) / (HIT - SHOT.s60));
   }
+  return hisWay(t - WHEN.last, out);
+}
+const [glide0, glide1] = [new Vector3(), new Vector3()];
+const [back0, back1] = [new Vector3(), new Vector3()];
+/** Its way as it turns back: straight on, then under the push of its engines, which changes evenly. */
+function hisWay(s: number, out: Vector3): Vector3 {
+  const { glides, burns, back } = HIS.round;
+  if (s <= glides || s >= back) return along(s, out);
+  const step = 0.02;
+  along(glides, glide0);
+  along(glides - step, glide1)
+    .sub(glide0)
+    .divideScalar(-step);
+  if (s <= burns) return out.copy(glide0).addScaledVector(glide1, s - glides);
+  glide0.addScaledVector(glide1, burns - glides);
+  along(back, back0);
+  along(back + step, back1)
+    .sub(back0)
+    .divideScalar(step);
+  const [long, k] = [back - burns, (s - burns) / (back - burns)];
+  const [k2, k3] = [k * k, k * k * k];
+  return out
+    .set(0, 0, 0)
+    .addScaledVector(glide0, 2 * k3 - 3 * k2 + 1)
+    .addScaledVector(glide1, (k3 - 2 * k2 + k) * long)
+    .addScaledVector(back0, 3 * k2 - 2 * k3)
+    .addScaledVector(back1, (k3 - k2) * long);
+}
+const [pushed, ways] = [new Vector3(), [new Vector3(), new Vector3(), new Vector3()] as const];
+/** Where its nose points while it turns back, if it does: the way its engines have to push. */
+function hisNose(t: number, way: Vector3): Vector3 {
+  const { glides, burns, back, faces } = HIS.round;
   const s = t - WHEN.last;
+  if (s < glides || s > faces[1]) return way;
+  const at = Math.min(back - 0.1, Math.max(burns + 0.1, s));
+  const [a, b, c] = ways;
+  hisWay(at - 0.05, a);
+  hisWay(at, b);
+  hisWay(at + 0.05, c);
+  pushed.copy(a).add(c).addScaledVector(b, -2).normalize();
+  const k = smooth(glides, burns, s) * (1 - smooth(faces[0], faces[1], s));
+  const angle = way.normalize().angleTo(pushed);
+  if (angle < 1e-3) return way;
+  // Round the shortest way, evenly.
+  back0.crossVectors(way, pushed).normalize();
+  return way.applyAxisAngle(back0, angle * k);
+}
+/** How hard its engines burn, 1 as it flies on. */
+export function hisEngines(t: number): number {
+  const s = t - WHEN.last;
+  const { glides, burns, back } = HIS.round;
+  if (s < glides || s > back + 1) return 1;
+  return (
+    1 -
+    smooth(glides, glides + 0.1, s) +
+    3.2 * smooth(burns - 0.05, burns + 0.1, s) -
+    2.2 * smooth(back, back + 1, s)
+  );
+}
+function along(s: number, out: Vector3): Vector3 {
   const n = HIS.way.length;
   const i = Math.min(
     n - 2,
@@ -271,14 +368,12 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
     hisPlace(t, o.position);
     hisPlace(t + 0.05, boatWay);
     if (boatWay.distanceTo(o.position) < 1e-4 || t < WHEN.last) boatWay.x = o.position.x - 1;
-    o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
-    const hit = Math.max(0, t - HIT);
-    const turned = HIS.spin * hit;
+    hisNose(t, boatWay.sub(o.position));
+    o.lookAt(o.position.clone().sub(boatWay));
+    const turned = hisTumble(t);
     o.scale.setScalar(t >= SHOT.s60 ? HIS.small : 1);
     o.rotateX(-turned);
-    o.rotateZ(
-      turned * 0.6 - 0.7 * smooth(0.7, 1.7, t - WHEN.last) * (1 - smooth(2.6, 4, t - WHEN.last)),
-    );
+    o.rotateZ(turned * 0.6);
     return true;
   }
   const s = t - (WHEN.launch + i * TUNING.apart);
@@ -465,6 +560,7 @@ export class AttackStage {
       ...{ tDepth: depth, uRange: range, uSize: { value: new Vector2() }, uT: { value: 0 } },
       ...{
         uSun: { value: SUN },
+        uFrom: { value: TANK },
         uEye: { value: this.camera.position },
         uFlash: { value: new Color() },
       },
@@ -504,6 +600,7 @@ export class AttackStage {
     this.balls = instanced(new PlaneGeometry(2, 2).rotateY(Math.PI), TUNING.mostBalls, {
       iAt: 4,
       iLook: 4,
+      iTorn: 1,
     });
     put(this.soft, this.jets, layer(jetVert, jetFrag, false), 1);
     put(this.soft, this.balls, layer(ballVert, ballFrag, false), 0);
@@ -704,9 +801,12 @@ export class AttackStage {
       g,
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, depthTest: false, depthWrite: false, transparent: true },
-        ...{ blending: AdditiveBlending, uniforms: { uTall: this.tall, uNight: this.night } },
-        vertexShader: `in vec4 aTint; uniform float uTall; uniform vec4 uNight; out vec3 vTint;
-          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); vTint = aTint.rgb * 1.5;
+        ...{
+          blending: AdditiveBlending,
+          uniforms: { uTall: this.tall, uNight: this.night, uSeen: this.starsSeen },
+        },
+        vertexShader: `in vec4 aTint; uniform float uTall, uSeen; uniform vec4 uNight; out vec3 vTint;
+          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); float rank = pow(clamp((abs(aTint.a) - 0.12) / 5.0, 0.0, 1.0), 0.11); vTint = aTint.rgb * 1.5 * smoothstep(1.0 - rank, 1.2 - rank, uSeen * 1.2);
             gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_PointSize = s;
             if (uNight.w > 0.0 ? dot(normalize(position), uNight.xyz) > cos(uNight.w) : aTint.a < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
         fragmentShader:
@@ -717,6 +817,7 @@ export class AttackStage {
     stars.renderOrder = -1;
     scene.add(stars);
   }
+  private readonly starsSeen = { value: 1 };
   private readonly tall = { value: 1080 };
   /** Where the planet's night side is for this shot, and how large, in radians. Size 0: the sky as it is. */
   private readonly night = { value: new Vector4() };
@@ -881,15 +982,23 @@ export class AttackStage {
     const second = blast - (WHEN.second - WHEN.blast);
     // His ship's fire, to find it by against the hull.
     if (this.mode.view === 'film' && t > WHEN.last && t < WHEN.blast) {
-      const p = hisPlace(t - 0.06, this.place);
-      glow[4]!.set(p.x, p.y, p.z, 0.16);
-      tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.14);
+      const o = this.boats[TUNING.boats - 1]!;
+      const p = hisPlace(t, this.place).addScaledVector(
+        o.getWorldDirection(boatWay),
+        TUNING.nozzles,
+      );
+      const hard = hisEngines(t);
+      glow[4]!.set(p.x, p.y, p.z, 0.16 * Math.sqrt(hard + 0.01));
+      tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.14 * hard);
     }
     // His lamp, which still burns when all else is dark.
     if (this.mode.view === 'film' && t > SHOT.s60) {
       const p = hisPlace(t, this.place);
       glow[4]!.set(p.x, p.y, p.z, t < SHOT.s62 ? 0.1 : 0.7);
-      tint[4]!.set(1.5, 1.8, 2.2).multiplyScalar(0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5)));
+      const near = 1 + smooth(WHEN.blast + 2.5, WHEN.blast + 3.5, t) * (t < SHOT.s62 ? 1.4 : 0);
+      tint[4]!
+        .set(1.5, 1.8, 2.2)
+        .multiplyScalar(near * (0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5))));
     }
     u.uBlast.value = Math.max(0, blast);
     u.uGas.value = this.mode.style === 'real' ? 1 : 0.1;
@@ -926,6 +1035,13 @@ export class AttackStage {
       fire.color.setRGB(isShield ? 0.45 : 1, isShield ? 0.65 : 0.42, isShield ? 1 : 0.16);
       fire.intensity =
         on * (isShield ? 90 + 160 * u.uLoad.value : 18) * (1 + 0.2 * Math.sin(t * 61));
+    } else if (this.mode.view === 'film' && t > WHEN.warp && t < WHEN.warp + TUNING.arrival.long) {
+      // The light of its arrival runs along the hull.
+      const { from, to, long, bright, fade } = TUNING.arrival;
+      const age = t - WHEN.warp;
+      fire.position.copy(from).lerp(to, age / long);
+      fire.color.setRGB(1, 0.62, 0.55);
+      fire.intensity = bright * Math.exp(-age * fade);
     } else {
       const runs = smooth(WHEN.spread, WHEN.spread + 0.3, t);
       fire.position.set(0.9, 2, runs > 0 ? fireAt(t) : 2);
@@ -947,6 +1063,8 @@ export class AttackStage {
     const after = Math.max(0, age - (WHEN.second - WHEN.blast));
     const bright = age > 0 ? onPlanet.bright * Math.exp(-after * onPlanet.fade) : 0;
     this.blastNow.value.set(age, bright);
+    const { from, to } = TUNING.starsBack;
+    this.starsSeen.value = age > 0 ? smooth(from, to, age) : 1;
     const k = age > 0 ? smooth(0, lights.there, age) * Math.exp(-after * lights.fade) : 0;
     cool.color.copy(TUNING.cool.color).multiplyScalar(1 - Math.min(1, k * 2));
     cool.color.add(this.warm.copy(lights.color).multiplyScalar(k));
@@ -991,14 +1109,21 @@ export class AttackStage {
         if (age <= 0 || age >= j.life) continue;
         const k = age / j.life;
         carried(j.at, j.piece, poses, p);
-        if (j.go) p.addScaledVector(j.go, age);
         w.copy(j.way);
+        const on =
+          j.ride === undefined
+            ? null
+            : j.ride === 'his'
+              ? this.boats[TUNING.boats - 1]!
+              : this.debris.thrown[j.ride]!;
+        if (on) {
+          p.applyQuaternion(on.quaternion).add(on.position);
+          w.applyQuaternion(on.quaternion);
+        }
         if (j.piece >= 0) w.transformDirection(poses[j.piece]!);
         // Pressure falls as the room empties. Flames sputter as they run out of air.
         let strong = Math.min(1, age * 7) * (1 - k) ** (j.hot ? 0.7 : 1.4);
-        if (j.hot)
-          strong *= 0.72 + 0.28 * Math.sin(t * 23 + j.seed * 9) * Math.sin(t * 14.3 + j.seed);
-        if (j.hot && k > 0.6 && Math.sin(t * 19 + j.seed * 3) < k * 2.4 - 1.9) strong *= 0.15;
+        if (j.hot && j.life > TUNING.pushes.least) strong *= push(t, j.seed);
         set(jets, 'iAt', n, p.x, p.y, p.z, age);
         set(jets, 'iWay', n, w.x, w.y, w.z, j.dense);
         set(
@@ -1027,9 +1152,12 @@ export class AttackStage {
     seen.slice(-TUNING.mostBalls).forEach(({ b, at, k }, i) => {
       set(balls, 'iAt', i, at.x, at.y, at.z, b.size);
       set(balls, 'iLook', i, k, b.turn, b.bright, b.size);
+      const { from, to, until } = TUNING.straight;
+      const isGreat = b.piece < 0 && b.from >= WHEN.blast && b.from < WHEN.blast + until;
+      set(balls, 'iTorn', i, isGreat ? smooth(from, to, t - WHEN.blast) : 0);
     });
     balls.instanceCount = Math.min(seen.length, TUNING.mostBalls);
-    for (const k of ['iAt', 'iLook']) balls.getAttribute(k).needsUpdate = true;
+    for (const k of ['iAt', 'iLook', 'iTorn']) balls.getAttribute(k).needsUpdate = true;
   }
 
   /** Draws the scene at a time, in seconds. `clock` runs on where the time stands still. */
@@ -1040,9 +1168,6 @@ export class AttackStage {
     this.ship.update(t);
     this.bridge.update(t);
     this.fx.uT.value = t;
-    this.lightUp(t, clock);
-    this.burn(t);
-    scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
       const speck = b.getObjectByName('speck')!;
@@ -1052,8 +1177,12 @@ export class AttackStage {
         far * TUNING.speck.size * Math.tan((this.camera.fov * Math.PI) / 360) * 2,
       );
     });
-    this.people.update(mode.view === 'film' ? t : 0);
+    this.lightUp(t, clock);
     this.debris.update(mode.view === 'film' ? t : 0);
+    scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
+    // What burns on something that flies needs its place.
+    this.burn(t);
+    this.people.update(mode.view === 'film' ? t : 0);
     this.ship.group.visible = mode.view !== 'claw';
     this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > WHEN.warp);
 

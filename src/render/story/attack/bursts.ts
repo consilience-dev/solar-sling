@@ -1,5 +1,6 @@
 import { type Matrix4, Vector3 } from 'three';
 import { derive, makeRng } from '@/core/prng';
+import { THROWN } from './debris';
 import {
   BEAM_WAY,
   CHAIN_BLASTS,
@@ -7,6 +8,7 @@ import {
   cutPoint,
   cutTime,
   fireAt,
+  HIS_PUFFS,
   pieceOf,
   SHIELD_HIT,
   TANK,
@@ -27,8 +29,8 @@ export interface Jet {
   way: Vector3;
   from: number;
   life: number;
-  /** How it moves, units a second, if it burns on something that flies. */
-  go?: Vector3;
+  /** Which of the thrown pieces it burns on, or his ship: `at` and `way` are then as that piece has them. */
+  ride?: number | 'his';
   long: number;
   /** Half width at the hole, and how much wider for each unit of length. */
   mouth: number;
@@ -103,30 +105,25 @@ const SHELL = { many: 2600, speed: [19, 25], life: [2.6, 4.2], size: 0.03 } as c
 const SECOND = { many: 8, speed: [6, 20], size: [22, 40], life: [1.1, 1.8], bright: 3.2 } as const;
 const SMOKE = {
   many: 26,
-  size: [15, 30],
-  speed: [1.5, 7],
-  apart: 0.35,
-  life: [3.4, 5.6],
+  size: [12, 24],
+  speed: [5, 15],
+  apart: 0.6,
+  life: [1.7, 2.8],
   bright: 0.12,
 } as const;
-/** Burning wreckage that is thrown far out. Each piece trails the fire that its own air feeds. */
+/**
+ * Burning wreckage that is thrown far out. The gas flies along with it, so it leaves no trail: a short fan of fire
+ * stands on its torn end and turns with it.
+ */
 const TORCH = {
-  many: 16,
-  /** Flames of each piece, and how far they point away from its wake. */
-  flames: 2,
-  askew: 0.13,
-  speed: [9, 25],
-  starts: [0.1, 1.5],
-  life: [1.6, 3.6],
-  long: [10, 26],
-  mouth: [0.32, 0.7],
-  spread: [0.14, 0.26],
-  dense: [3, 5.4],
-  sparks: 90,
-  /** None comes straight at the lens. */
-  clear: 0.7,
+  many: THROWN,
+  starts: [0.1, 0.5],
+  life: [2, 4],
+  long: [4, 8.5],
+  mouth: [0.3, 0.6],
+  spread: [0.4, 0.6],
+  dense: [3, 5],
 } as const;
-const LENS = new Vector3(-0.85, 0.12, -0.5).normalize();
 /** What is left in the halves goes up later: where, when after the blast, and how large. */
 const LATER = [
   { at: [0.4, 0.5, -6.6], after: 2.7, size: 11 },
@@ -155,6 +152,23 @@ const FLAMES = [
   [WHEN.sweepEnd + 0.2, WHEN.rightOut + 1, 34],
   [WHEN.spread - 2.5, WHEN.spreadEnd, 22],
   [WHEN.launch - 2, WHEN.last + 3.5, 42],
+] as const;
+
+/** What bursts out of each room as the beam opens it. */
+const ROOM = {
+  life: 1.7,
+  long: [9, 15],
+  mouth: 0.55,
+  spread: 0.17,
+  dense: 2.4,
+  scrap: 420,
+} as const;
+
+/** The pushes of fire out of each room: seconds after the first, and how strong. */
+const SHEETS = [
+  [0, 1],
+  [0.31, 0.7],
+  [0.74, 0.45],
 ] as const;
 
 /** Where the beam comes out again: through the bottom of the middle hull, between the two others. */
@@ -397,6 +411,15 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       size: 0.014,
       hot: 0,
     });
+    // Room after room bursts: its air and all that stood in it come out in one blow.
+    jet({
+      ...{ at: a, way: up, from: t + 0.02, life: ROOM.life, long: rng.range(...ROOM.long) },
+      ...{ mouth: ROOM.mouth, spread: ROOM.spread, hot: 1, dense: ROOM.dense },
+    });
+    spray({
+      ...{ at: a, way: up, from: t, during: 0.12, many: ROOM.scrap, wide: 0.55, hot: 1 },
+      ...{ speed: [4, 26], life: [0.7, 2.6], size: 0.011 },
+    });
     // Fire that rolls inside, where there is still air: seen through the cut.
     ball({
       at: a
@@ -442,8 +465,8 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       });
       if (!isBang) continue;
       spray({
-        ...{ at, way, from, during: 0.15, many: 420, wide: 0.8, speed: [4, 28], life: [0.5, 2.2] },
-        ...{ size: 0.024, hot: 1 },
+        ...{ at, way, from, during: 0.15, many: 900, wide: 0.8, speed: [2, 17], life: [0.5, 2.4] },
+        ...{ size: 0.007, hot: 1 },
       });
     }
 
@@ -462,13 +485,20 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       ...{ at, way, from, life: rng.range(1.4, 2.4), long: 3 + 4.5 * k + rng.float(), mouth: 0.3 },
       ...{ spread: 0.24, hot: 1, dense: 1.8 },
     });
+    // What comes out into the open shoots away as straight sheets, in pushes that grow weaker.
+    for (const [after, share] of SHEETS)
+      jet({
+        ...{ at, way: v(way.x + rng.normal() * 0.2, 1, way.z), from: from + after },
+        ...{ life: 0.55, long: (8 + 7 * k) * share, mouth: 0.42, spread: 0.55, hot: 1 },
+        dense: 2.6 * share,
+      });
     spray({
-      ...{ at, way, from, during: 0.2, many: 130, wide: 0.7, speed: [3, 17], life: [0.4, 1.7] },
-      ...{ size: 0.02, hot: 1 },
+      ...{ at, way, from, during: 0.2, many: 420, wide: 0.7, speed: [1.5, 9], life: [0.5, 2.2] },
+      ...{ size: 0.005, hot: 1 },
     });
     ball({
-      ...{ at: at.clone().add(v(0, -0.15, 0)), go: v(0, 0.4, 0.5), from },
-      ...{ size: 2.2 + 1.6 * k, life: rng.range(1.2, 1.9), style: 'real' },
+      ...{ at: at.clone().add(v(0, -0.75, 0)), go: v(0, 0, 0.5), from },
+      ...{ size: 1.7 + 0.7 * k, life: rng.range(1.2, 1.9), style: 'real' },
     });
   }
 
@@ -486,8 +516,8 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       dense: 1,
     });
     spray({
-      ...{ at, way, from, during: 0.25, many: 1100, wide: 0.7, speed: [6, 44], life: [0.6, 3] },
-      ...{ size: 0.032, hot: 1 },
+      ...{ at, way, from, during: 0.25, many: 3200, wide: 0.7, speed: [3, 26], life: [0.6, 3] },
+      ...{ size: 0.008, hot: 1 },
     });
     ball({
       ...{ at: at.clone().addScaledVector(way, 1), go: way.clone().multiplyScalar(1.6), from },
@@ -703,25 +733,22 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
       ...{ speed: [10 * reach, 80 * reach], life: [0.8, 3.5], size: 0.05, hot: 1, rays: RAYS },
     });
   for (let i = 0; i < TORCH.many; i++) {
-    const way = some(1).normalize();
-    while (way.dot(LENS) > TORCH.clear) way.copy(some(1).normalize());
-    const at = v(rng.range(-1, 2.5), rng.range(-0.5, 1), rng.range(-9, 10));
-    const speed = rng.range(...TORCH.speed);
     const from = WHEN.blast + rng.range(...TORCH.starts);
-    // It burns out of its torn side, more or less away from where it goes, and turns as it flies.
-    for (let k = 0; k < TORCH.flames; k++)
-      jets.push({
-        ...{ at, go: way.clone().multiplyScalar(speed), piece: -1, seed: rng.float() * 50 },
-        way: way.clone().negate().add(some(TORCH.askew)).normalize(),
-        ...{ from, life: rng.range(...TORCH.life), long: rng.range(...TORCH.long) },
-        ...{ mouth: rng.range(...TORCH.mouth), spread: rng.range(...TORCH.spread) },
-        ...{ hot: 1, dense: rng.range(...TORCH.dense) },
-      });
-    spray({
-      ...{ at, way, from, during: 0.25, many: TORCH.sparks, wide: 0.08, hot: 1, size: 0.035 },
-      ...{ speed: [speed * 0.55, speed * 1.1], life: [0.8, 3] },
+    jets.push({
+      ...{ at: v(0, 0, 0), way: some(1).normalize(), piece: -1, ride: i, seed: rng.float() * 50 },
+      ...{ from, life: rng.range(...TORCH.life), long: rng.range(...TORCH.long), hot: 1 },
+      ...{ mouth: rng.range(...TORCH.mouth), spread: rng.range(...TORCH.spread) },
+      dense: rng.range(...TORCH.dense),
     });
   }
+  // He lives: his small thrusters stop the turn.
+  for (const [i, { at }] of HIS_PUFFS.entries())
+    for (const s of [1, -1])
+      jets.push({
+        ...{ at: v(0, 0, 0.35 * s), way: v(0.2, i % 2 ? -s : s, 0.1 * s), piece: -1, ride: 'his' },
+        ...{ seed: 3 + i * 7 + s, from: at, life: 0.4, long: 1.5, mouth: 0.05, spread: 0.3 },
+        ...{ hot: 0, dense: 5 },
+      });
   for (const { at: place, after, size } of LATER) {
     const [at, from] = [new Vector3(...place), WHEN.blast + after];
     for (let i = 0; i < 4; i++)
@@ -735,8 +762,8 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
         skip: LINK.skip,
       });
     spray({
-      ...{ at, way: v(-0.3, 1, 0.2), from, during: 0.08, many: LINK.sparks, wide: 1.4 },
-      ...{ speed: [2, 24], life: [0.6, 2.4], size: 0.026, hot: 1, piece: piece(at) },
+      ...{ at, way: some(1), from, during: 0.3, many: LINK.sparks / 2, wide: 0.75 },
+      ...{ speed: [1, 27], life: [0.4, 2.6], size: 0.014, hot: 1, piece: piece(at) },
     });
   }
   // What is trapped in the wreck still burns, and goes out piece by piece.

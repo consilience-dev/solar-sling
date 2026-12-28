@@ -42,6 +42,10 @@ import { weld } from './weld';
 /** The brightest that sunlight may be on the hull. */
 const TUNING = {
   /** How black the last fire leaves the hull, at least and at most. */
+  /** What hangs in the cut is burnt this dark. */
+  rag: 0.3,
+  /** The finest layer of plates: how large a point of the picture may be, in cells, for it to begin and to be all there. */
+  finer: { from: 0.03, to: 0.011, stained: 0.5 },
   charred: { least: 0.5, most: 0.93 },
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
@@ -217,13 +221,31 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       .replace('#include <common>', `#include <common>\n${OPEN}\n${EMBERS}`)
       .replace(
         'if (gTorn < 0.62) discard;',
-        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0;
-        if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gTorn = min(gTorn, 0.62 * gCut); }
+        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0, gNew = 0.0;
+        if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gNew = exp(-max(0.0, cutAge(vShip)) * 1.7); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
-        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = 0.012; }
+        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
         if (gTorn < 0.62) discard;`,
       )
-      .replace('* ember * ember * 1.6;', '* ember * ember * 2.6 * gHot;')
+      .replace(
+        'diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;',
+        `diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;
+        // Close by, a finer layer: small panels, hatches, and stains that run aft from the joints.
+        float near2 = smoothstep(${n(TUNING.finer.from)}, ${n(TUNING.finer.to)}, gPix / uCell);
+        if (near2 > 0.0) {
+          vec4 tiny = plates(at + 9.1, vec2(uCell * 0.19, uCell * 0.10)); float lot2 = ph(vec2(tiny.z, 6.0)), wTiny = uCell * 0.0032, eTiny = length(tiny.xy);
+          float some2 = step(ph(vec2(floor(at.x / uCell * 0.8), floor(at.y / uCell * 1.7) + 4.0)), 0.62) * near2;
+          float seam2 = (1.0 - smoothstep(wTiny, wTiny + gPix, eTiny)) * min(1.0, 2.0 * wTiny / gPix);
+          diffuseColor.rgb *= 1.0 - some2 * (0.55 * seam2 + 0.16 * lot2 + (lot2 > 0.94 ? 0.45 : 0.0));
+          float run2 = pf(vec3(at.x * 0.55, at.y * 6.5, big.z * 0.37) / uCell), patch2 = pf(vShip * 0.9 / uCell + 11.0);
+          diffuseColor.rgb *= 1.0 - near2 * ${n(TUNING.finer.stained)} * smoothstep(0.46, 0.72, run2) * smoothstep(0.36, 0.6, patch2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.052, 0.028), near2 * 0.4 * smoothstep(0.60, 0.80, run2) * smoothstep(0.5, 0.7, patch2));
+        }`,
+      )
+      .replace(
+        '* ember * ember * 1.6;',
+        '* ember * ember * 2.6 * gHot * (1.0 + 7.0 * gNew); totalEmissiveRadiance += vec3(9.0, 6.4, 3.4) * gNew * smoothstep(1.25, 0.62, gTorn);',
+      )
       .replace(
         '#include <opaque_fragment>',
         `// Light that polished plates throw back may be bright, but not as bright as a lamp.
@@ -233,9 +255,11 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           float burn = smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
           float deck = smoothstep(0.30, 0.36, abs(fract(vShip.y * 2.2) - 0.5));
           float blaze = pf(vShip * 1.3 + vec3(0.0, 0.0, uT * 0.7));
-          outgoingLight = outgoingLight * 0.35 + vec3(2.6, 0.62, 0.09) * burn * smoothstep(0.42, 0.85, blaze) * 1.7 * (1.0 - 0.85 * deck) * mix(1.0, 0.35, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.rightDark)}, uT));
+          outgoingLight = outgoingLight * 0.35 + embers(1.35 * smoothstep(0.40, 0.82, blaze)) * burn * 1.9 * (1.0 - 0.95 * deck) * mix(1.0, 0.35, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.rightDark)}, uT));
           float past = ${FRONT} - vShip.z; float ran = step(${n(WHEN.spread)}, uT) * smoothstep(-0.6, 0.5, past);
-          outgoingLight += vec3(3.4, 0.95, 0.16) * ran * smoothstep(0.30, 0.75, blaze) * (0.5 + 2.4 * exp(-max(past, 0.0) * 0.55)) * (1.0 - 0.8 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+          // Beams and floors are black against it, with a dull glow left in the thick parts.
+          float fine = pf(vShip * 5.3 + 3.0), left1 = exp(-max(past, 0.0) * 0.55);
+          outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * (0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {

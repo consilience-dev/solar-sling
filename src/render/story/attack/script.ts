@@ -145,7 +145,7 @@ export const cutTime = (u: number) => WHEN.sweep + u * (WHEN.sweepEnd - WHEN.swe
 export const cutPoint = (u: number, out = new Vector3()) => out.copy(CUT.from).lerp(CUT.to, u);
 
 /** The shield: an egg round the ship. */
-export const SHIELD = { at: v(0, 0, -1), r: v(10.5, 9.5, 25) } as const;
+export const SHIELD = { at: v(0, 0, -1), r: v(8.8, 5.1, 22.5) } as const;
 /** Where the beam meets it, aiming at the first place it will cut. */
 export const SHIELD_HIT = (() => {
   const d = CUT.from.clone().sub(SOURCE).normalize();
@@ -198,8 +198,8 @@ const DRIFTS: readonly Drift[] = [
     WHEN.breakFore,
     v(0.03, 0.22, -0.3),
     v(0.06, 0.02, 0.03),
-    v(0.4, 1.5, -4.6),
-    v(0.05, 0.05, 0.1),
+    v(2.6, 1.7, -6.4),
+    v(0.1, 0.17, 0.3),
   ),
   drift(
     v(0, 0, 1),
@@ -295,6 +295,13 @@ export const CHAIN_BLASTS = Array.from({ length: CHAIN.many }, (_, i) => {
     size: 0.75 + 0.6 * k,
   };
 });
+
+/** After the blast has thrown his ship into a tumble, short puffs of its thrusters stop it: how much of it each leaves. */
+export const HIS_PUFFS = [
+  { at: WHEN.blast + 3.5, left: 0.55 },
+  { at: WHEN.blast + 4.1, left: 0.2 },
+  { at: WHEN.blast + 4.7, left: 0 },
+] as const;
 
 // ---- The camera ----
 

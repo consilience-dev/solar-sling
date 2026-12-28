@@ -1,6 +1,7 @@
 import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { bursts, exitPoint, isShown } from './bursts';
+import { THROWN } from './debris';
 import {
   beamEnd,
   beamOn,
@@ -8,6 +9,7 @@ import {
   camera,
   clawPose,
   cutPoint,
+  HIS_PUFFS,
   PIECES,
   piecePose,
   SHOT,
@@ -149,6 +151,40 @@ describe('the wreck in empty space', () => {
   });
 });
 
+describe('his ship as it turns back', () => {
+  const at = (s: number) => hisPlace(WHEN.last + s, new Vector3());
+  const speed = (s: number) =>
+    at(s + 0.02)
+      .sub(at(s - 0.02))
+      .divideScalar(0.04);
+
+  it('slides on straight while its nose swings round: there is no air to turn in', () => {
+    const [a, b] = [speed(1), speed(1.42)];
+    expect(b.distanceTo(a)).toBeLessThan(0.05 * a.length());
+  });
+
+  it('never jumps, and changes its speed by no more than its engines could', () => {
+    for (let s = 0.7; s < 4; s += 0.05) {
+      expect(at(s + 0.05).distanceTo(at(s)), `at ${s}`).toBeLessThan(0.9);
+      if (s > 1.1) expect(speed(s + 0.05).distanceTo(speed(s)), `at ${s}`).toBeLessThan(2.5);
+    }
+  });
+
+  it('stays in the picture while it does so', () => {
+    const look = { at: new Vector3(), to: new Vector3(), fov: 0 };
+    for (const after of [1, 1.2, 1.4, 1.8, 2, 2.4]) {
+      const t = SHOT.s56 + after;
+      camera(t, look, '56');
+      const eye = new PerspectiveCamera(look.fov, 16 / 9, 0.1, 1000);
+      eye.position.copy(look.at);
+      eye.lookAt(look.to);
+      eye.updateMatrixWorld();
+      const seen = hisPlace(t, new Vector3()).project(eye);
+      expect(Math.max(Math.abs(seen.x), Math.abs(seen.y)), `${after} s`).toBeLessThan(0.9);
+    }
+  });
+});
+
 describe('bursts', () => {
   it('are the same every time, so that the scene can be wound back', () => {
     expect(JSON.stringify(bursts())).toBe(JSON.stringify(bursts()));
@@ -178,13 +214,42 @@ describe('bursts', () => {
     expect(WHEN.passes).toBeGreaterThan(WHEN.second);
   });
 
-  it('throw burning wreckage out that trails its fire behind it, in the last blast alone', () => {
-    const flying = bursts().jets.filter((j) => j.go);
-    expect(flying.length).toBeGreaterThan(20);
-    for (const { from, go, way } of flying) {
+  it('let fire stand on thrown wreckage as a short fan that flies along, in the last blast alone', () => {
+    const riding = bursts().jets.filter((j) => typeof j.ride === 'number');
+    expect(new Set(riding.map((j) => j.ride)).size).toBe(THROWN);
+    for (const { from, long, at } of riding) {
       expect(from).toBeGreaterThan(WHEN.blast);
-      expect(way.dot(go!.clone().normalize())).toBeLessThan(-0.7);
+      expect(long).toBeLessThan(9);
+      expect(at.length()).toBeLessThan(1);
     }
+  });
+
+  it('let nothing out there slow down by itself: pieces and his ship keep their speed', () => {
+    const speedOf = (place: (t: number) => Vector3) =>
+      [3.2, 4.2, 5.2].map((s) => {
+        const t = WHEN.blast + s;
+        return place(t + 0.1).distanceTo(place(t)) / 0.1;
+      });
+    const pose = new Matrix4();
+    const ways = PIECES.map((_, i) => (t: number) => {
+      piecePose(i, t, pose);
+      return new Vector3(0, 0, i === 0 ? -13 : 0).applyMatrix4(pose);
+    });
+    for (const place of [(t: number) => hisPlace(t, new Vector3()), ...ways]) {
+      const [a, b, c] = speedOf(place) as [number, number, number];
+      expect(b).toBeGreaterThan(a * 0.85);
+      expect(c).toBeGreaterThan(b * 0.85);
+    }
+  });
+
+  it('stop the tumble of his ship with short puffs, not by itself', () => {
+    const puffs = bursts().jets.filter((j) => j.ride === 'his');
+    expect(puffs.length).toBe(HIS_PUFFS.length * 2);
+    for (const p of puffs) {
+      expect(p.life).toBeLessThan(0.6);
+      expect(p.from).toBeLessThan(SHOT.s62);
+    }
+    expect(HIS_PUFFS[HIS_PUFFS.length - 1]!.left).toBe(0);
   });
 
   it('never have more balls of fire at once than the stage has room for', () => {

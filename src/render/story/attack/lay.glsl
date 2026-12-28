@@ -3,7 +3,7 @@ uniform sampler2D tWorld, tDepth, tSoft, tShade; uniform mat4 uUnproject; unifor
 uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp, uShell; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
 vec3 shieldNow(vec3 o, vec3 d, float depth) {
-  vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(10.5, 9.5, 25.0), oo = (o - c) / r, dd = d / r; float l = length(dd); dd /= l;
+  vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(8.8, 5.1, 22.5), oo = (o - c) / r, dd = d / r; float l = length(dd); dd /= l;
   vec2 t = ballHit(oo, dd, vec3(0.0), 1.0); vec3 sum = vec3(0.0); if (t.x > 1e8) return sum;
   vec3 hit = normalize((uShieldHit - c) / r), e1 = normalize(cross(hit, vec3(0.0, 1.0, 0.1))), e2 = cross(e1, hit);
   float since = uSince;
@@ -12,11 +12,13 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     vec3 p = oo + dd * at; float far = acos(clamp(dot(p, hit), -1.0, 1.0)); vec2 g = vec2(dot(p, e1), dot(p, e2)) * 26.0;
     // Cells show only close to the hit, and thinly.
     float line = (1.0 - smoothstep(0.012, 0.05, hexEdge(g))) * exp(-pow(far / (0.30 + 0.25 * uLoad), 2.0)) * smoothstep(0.02, 0.0, uGone);
-    float ring = 0.18 + 0.36 * min(since, 1.0) + 0.05 * sin(since * 9.0), wide = 0.75 + 0.9 * uLoad;
-    float wave = exp(-pow((far - ring) / (0.10 * wide), 2.0)) + 0.6 * exp(-pow((far - fract(since * 0.9) * 1.7) / 0.07, 2.0)) * (1.0 - 0.5 * fract(since * 0.9));
+    float ring = 0.18 + 0.52 * min(since, 1.0) + 0.05 * sin(since * 9.0), wide = 0.75 + 0.9 * uLoad;
+    // Ripples run out from the hit: bright at their front, fading behind it, and their front is never a clean circle.
+    float bent = far + 0.16 * n1(p * 3.3 + 1.0) + 0.05 * n1(p * 11.0), run = fract(since * 0.9), f0 = bent - ring, f1 = bent - run * 1.5;
+    float wave = (f0 > 0.0 ? exp(-f0 / (0.05 * wide)) + 0.34 * exp(-f0 / (0.42 * wide)) * smoothstep(-0.25, 0.45, n1(p * vec3(2.6, 7.0, 6.0) + vec3(0.0, since * 1.4, 0.0))) : exp(f0 / (0.22 * wide))) + 0.9 * (f1 > 0.0 ? exp(-f1 / 0.035) : exp(f1 / 0.20)) * pow(1.0 - run, 1.6);
     float core = exp(-pow(far / (0.35 * wide), 2.0));
     float n = fbm(p * 5.0 + 3.0, 4), fleck = 0.35 + 1.3 * max(0.0, n + 0.35);
-    float rim = 0.25 + 1.6 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
+    float rim = 0.55 + 0.7 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
     // It goes white from the beam outward as it is overloaded. Then it tears: a ragged hole runs outward, its edge flares, and nothing stays behind.
     float white = smoothstep(0.25, -0.15, far - uLoad * 2.1);
     float rag = 0.34 * n1(p * 4.2 + 5.0) + 0.20 * n1(p * 11.0) + 0.10 * n1(p * 27.0), hole = far + rag - uGone * 3.6 + 0.12, patchy = uGone > 0.0 ? smoothstep(0.0, 0.05, hole) : 1.0;
@@ -39,11 +41,12 @@ vec3 warpLight(vec3 o, vec3 d, float depth) {
   if (t > 0.0 && t < depth) {
     vec3 p = o + d * t - uWarpAt; float r = length(p), far = 2600.0 * (1.0 - exp(-age * 1.1)) + 120.0, w = 14.0 + 90.0 * age;
     float n = fbm(normalize(p + 0.01) * 3.0 + vec3(0.0, 0.0, age * 0.2), 4), s = (r - far * (1.0 + 0.035 * n)) / w;
-    c += (vec3(2.4, 0.42, 0.20) * exp(-abs(s) * (s > 0.0 ? 3.0 : 0.8)) * 0.5 + vec3(3.4, 2.2, 1.9) * exp(-s * s * 14.0)) * max(0.0, 0.8 + 1.6 * n) * exp(-age * 2.6);
+    // Thin gas that is lit for a moment: torn, and never a drawn ring.
+    float rags = fbm(vec3(p.xy, p.z + 300.0) / (far * 0.55 + 90.0) * 3.0, 4); c += vec3(1.5, 0.34, 0.20) * exp(-abs(s) * (s > 0.0 ? 2.2 : 0.45)) * pow(max(0.0, 0.25 + 1.5 * n + 0.8 * rags), 2.0) * 0.55 * exp(-age * 3.0);
   }
   // Scraps of light that it dragged along, drawn out along its way.
   vec3 q = toLine(o, d, uWarpAt - uWarpWay * 9000.0, uWarpAt); vec3 near0 = o + d * q.y - uWarpAt; vec3 side = near0 - uWarpWay * dot(near0, uWarpWay);
-  float ray = pow(max(0.0, 0.5 + n1(normalize(side + 0.01) * 26.0)), 7.0);
+  vec3 round2 = normalize(side + 0.01); float ray = pow(max(0.0, 0.52 + 0.75 * n1(round2 * 3.1 + 4.0)), 9.0) * pow(max(0.0, 0.5 + n1(round2 * 34.0)), 3.0) * (0.25 + 1.5 * max(0.0, fbm(vec3(round2.xy * 14.0, q.x / 260.0), 3) + 0.25));
   if (q.y < 1e8) c += vec3(1.8, 0.5, 0.35) * ray * exp(-pow(q.x / 420.0, 2.0)) * smoothstep(30.0, 200.0, q.x) * exp(-age * 2.6) * step(1500.0, depth);
   return c;
 }
@@ -104,7 +107,7 @@ void main() {
         // Seen face on it is hardly there. Once it is past us only its light is left for a moment.
         float edge1 = min(path / (0.2 * out1 + 1.0), 1.4), past = max(0.0, out1 - length(o - uBlastAt));
         float rays = (0.35 + 1.3 * smoothstep(0.3, 0.7, fbm(way * 2.2 + 3.0, 4) * 0.5 + 0.5)) * (0.6 + 0.7 * max(0.0, n1(way * 12.0)) + 0.35 * max(0.0, n1(way * 40.0)));
-        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 0.5, smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.75 - past / 9.0) * smoothstep(1.0, 0.82, length(mid) / out1 + 0.10 * n1(side * 7.0)) * mix(1.15 * whole * whole * whole, 0.16, smoothstep(0.0, 4.0, past)) * (0.25 + 1.0 * fire1);
+        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 2.2 * pow(max(0.0, rays - 0.35), 2.0), smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.75 - past / 3.2) * smoothstep(1.0, 0.82, length(mid) / out1 + 0.10 * n1(side * 7.0)) * mix(1.15 * whole * whole * whole, 0.16, smoothstep(0.0, 4.0, past)) * (0.25 + 1.0 * fire1);
       }
     }
     float flash = exp(-uBlast * 7.0); c += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.95, 0.88), exp(-uBlast * 7.0)) * (3.0 * exp(-uBlast * 22.0) + flash * (60.0 * exp(-s * far * 0.10)) + 9.0 * exp(-uBlast * 2.4) * exp(-s * far * 0.16));

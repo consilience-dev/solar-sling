@@ -20,6 +20,8 @@ const TUNING = {
   engine: 0.8,
   /** From here back the hull is black with what the engines throw out. */
   soot: { from: 2.2, to: 5 },
+  /** How much of the slope at the rims of its plates is left. */
+  rims: 0.3,
   /** The light in the cabin, behind the two who fly it. */
   cabin: new Color(0.75, 0.52, 0.3),
   /** How strongly the lamps on its panel shine. */
@@ -42,6 +44,13 @@ function sooty(m: MeshStandardMaterial): Material {
     const { from, to } = TUNING.soot;
     s.uniforms.uScorched = scorched;
     s.fragmentShader = `uniform float uScorched;\n${s.fragmentShader}`;
+    // Close by, the rims of its plates must not all catch the sun at once, like drawn lines.
+    const rims = 'normal + uSeam *';
+    if (!s.fragmentShader.includes(rims)) throw new Error('the plates have no rims to soften');
+    s.fragmentShader = s.fragmentShader.replace(
+      rims,
+      `normal + ${TUNING.rims.toFixed(2)} * uSeam *`,
+    );
     s.fragmentShader = s.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
       `diffuseColor.rgb *= 1.0 - 0.8 * smoothstep(${from.toFixed(2)}, ${to.toFixed(2)}, vShip.z + 1.6 * (pf(vShip * vec3(3.0, 3.0, 0.7)) - 0.5));
