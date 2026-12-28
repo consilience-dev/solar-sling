@@ -14,6 +14,8 @@ describe('findExternalUrls', () => {
     expect(findExternalUrls('<!-- https://a.example -->')).toEqual([]);
     expect(findExternalUrls('`float a;\n// see https://a.example\n`')).toEqual([]);
     expect(findExternalUrls('"http://www.w3.org/1999/xhtml"')).toEqual([]);
+    const advice = '"https://github.com/mrdoob/three.js/issues/32012"';
+    expect(findExternalUrls(advice)).toEqual([]);
   });
   it('still sees a URL on the line after a comment', () => {
     expect(findExternalUrls('// note\nfetch("https://a.example")')).toHaveLength(1);

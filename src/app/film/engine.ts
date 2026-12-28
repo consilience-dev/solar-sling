@@ -47,6 +47,8 @@ export interface EngineOptions {
   canvas: HTMLCanvasElement;
   /** The address of the folder with the engine's own files, with a slash at its end. */
   base: string;
+  /** Draw with WebGL, also where WebGPU is there. */
+  webgl?: boolean;
   onProgress?(share: number): void;
 }
 export type CreateEngine = (options: EngineOptions) => Promise<Engine>;

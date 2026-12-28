@@ -69,6 +69,7 @@ async function start(): Promise<void> {
   const layers = new Map<string, Layer>();
   const failed: string[] = [];
   const names = Object.keys(parts.engines);
+  const webgl = query.has('webgl') || !('gpu' in navigator);
   const canDraw = (name: string, id: string) =>
     layers.get(name)?.engine.shots.includes(id) ?? false;
 
@@ -82,7 +83,7 @@ async function start(): Promise<void> {
       const url = new URL(parts.engines[name]!, location.href).href;
       const { create } = (await import(/* @vite-ignore */ url)) as { create: CreateEngine };
       const engine = await create({
-        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1) },
+        ...{ canvas, base: url.slice(0, url.lastIndexOf('/') + 1), webgl },
         onProgress: (share) => {
           load.value = (i + share) / names.length;
         },
@@ -90,6 +91,8 @@ async function start(): Promise<void> {
       const mine = shots.filter((s) => s.engine.split('+').includes(name)).map((s) => s.id);
       if (!query.has('step')) await engine.warm(mine.filter((id) => engine.shots.includes(id)));
       const gl = canvas.getContext('webgl2');
+      // The chip works through its orders later than the code gives them. Nothing may be left of them after the start.
+      gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       layers.set(name, { canvas, engine, chip: gl ? new ChipTimer(gl) : null, isOn: false });
     } catch (e) {
       // The film plays on without it, with stills.

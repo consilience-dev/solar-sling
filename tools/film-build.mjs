@@ -71,4 +71,4 @@ console.log(
   `Engines: ${Object.keys(engines).join(', ')}. No still yet: ${bare.map(([id]) => id).join(', ') || 'none'}`,
 );
 if (silent.length) console.log(`Named in the plan, but no file yet: ${silent.join(', ')}`);
-execFileSync('node', ['tools/check-dist.mjs', 'dist-film'], { cwd: root, stdio: 'inherit' });
+execFileSync('node', ['tools/check-dist.mjs', 'dist-film', '250'], { cwd: root, stdio: 'inherit' });
