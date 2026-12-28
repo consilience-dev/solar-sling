@@ -33,7 +33,7 @@ const TUNING = {
   burnt: { flat: 0.05, cut: 0.24, fresh: 1.3, tears: 0.2, rods: 0.14 },
   /** Soot on the floor before the edge: how far it reaches in (cm), how black it is, over how many steps its way in turns, and where
    * by the wall (x) it gets thick. */
-  char: { deep: 105, much: 0.93, eased: 9, corner: [-105, -165] },
+  char: { deep: 105, much: 0.96, eased: 9, corner: [-95, -140] },
   pipes: { count: 11, thick: [2.2, 5], out: [30, 62], deep: [-9, -30] },
   rods: { count: 34, thick: [0.5, 1.0], out: [18, 70], deep: [-1.5, -20] },
   cables: { count: 22, thick: [0.6, 1.5], out: [34, 96], deep: [-5, -28] },
@@ -243,14 +243,14 @@ function soot({ THREE, T }, path) {
   const torn = T.mx_noise_float(T.vec3(floor.mul(0.075), 9)).mul(0.3);
   const grain = T.mx_noise_float(T.vec3(floor.mul(0.5), 2)).mul(0.07);
   // In the corner by the wall the floor of room.bin is burnt in fine white specks: there the soot lies thick.
-  const corner = T.smoothstep(TUNING.char.corner[0], TUNING.char.corner[1], floor.x).mul(0.9);
+  const corner = T.smoothstep(TUNING.char.corner[0], TUNING.char.corner[1], floor.x);
   m.colorNode = T.vec3(0.004, 0.0036, 0.0034);
   m.opacityNode = T.smoothstep(
     0.25,
     1.05,
-    s.mul(1.05).add(patches).add(torn).add(grain).add(corner),
+    s.mul(1.05).add(patches).add(torn).add(grain).add(corner.mul(1.3)),
   )
-    .mul(s.smoothstep(0, 0.45))
+    .mul(s.smoothstep(0, 0.45).max(corner.mul(s.smoothstep(0, 0.12))))
     .mul(much);
   const mesh = new THREE.Mesh(g, m);
   mesh.renderOrder = 1;

@@ -1,3 +1,4 @@
+import { besideFace, HIS } from './beside.js';
 import { consoles } from './consoles.js';
 import { damage, TUNING as HARM } from './damage.js';
 import { edge } from './edge.js';
@@ -495,6 +496,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     }
     // The scraps burst out with the rest, and most stay.
     const go = Math.max(0, since - 0.05);
+    const outside = eye.z > HIS.pane;
     scraps.forEach((m, k2) => {
       m.visible = since > 0;
       if (!m.visible) return;
@@ -510,7 +512,8 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
         q.set(c(7) - 0.5, c(8) - 0.5, c(9) - 0.5).normalize();
         o.position.copy(p);
         o.quaternion.setFromAxisAngle(q, c(10) * 6 + go * (0.15 + 0.9 * c(11)) + 5 * spread);
-        const size = 0.25 + 2.4 * c(12) ** 5;
+        let size = 0.25 + 2.4 * c(12) ** 5;
+        if (outside) size *= Math.min(1, Math.max(0, besideFace(p, eye) - 1) / 0.2);
         o.scale.setScalar(p.distanceTo(eye) < TUNING.clear || p.z > 1240 ? 0 : size);
         o.updateMatrix();
         m.setMatrixAt(i, o.matrix);
@@ -685,6 +688,8 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     },
     /** Whether she stands behind her window: true, or how far she stands to the side (cm), to be seen from there. */
     figure: false,
+    /** How much warmer her lamp looks, 0 to 1: where the camera's eye is wide open, it would burn out to white. */
+    warm: 0,
     /** Whether the planet's night side lies under the gap: its dark edge, a thin blue line and stars. */
     night: false,
     /** Whether she stands in her open doorway. */
@@ -709,6 +714,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       cloth: hangs,
       figure,
       night,
+      warm,
       glow,
       waits,
       flash: shot2,
@@ -747,7 +753,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
         ? 0.92 - 0.72 * smooth((sick - 1.35) / 0.25) * (0.6 + 0.4 * Math.sin(t * 41))
         : 1;
     u.power.value = power;
-    u.battery.value.setRGB(1, 0.8, 0.58).multiplyScalar(3.0 * battery);
+    u.battery.value.setRGB(1, 0.8 - 0.22 * warm, 0.58 - 0.3 * warm).multiplyScalar(3.0 * battery);
     u.exit.value.setRGB(1, 0.98, 0.94).multiplyScalar(exit);
     u.exitAt.value = exit > 0 ? doorwayAt(exitAt) : -1e6;
     doorway.visible = exit > 0;

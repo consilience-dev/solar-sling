@@ -205,7 +205,7 @@ export const SHOTS = {
   },
   34: {
     ...{ long: 5.2, t: [23.5, 27.5], open: true },
-    state: { ...TORN, sun: 0.2, inside: 3.4, battery: 1.4, figure: 34, night: true },
+    state: { ...TORN, sun: 0.2, inside: 3.4, battery: 0.8, warm: 1, figure: 34, night: true },
     opens: [
       [0.2, 1],
       [0.85, 1.7],
