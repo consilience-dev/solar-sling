@@ -45,6 +45,8 @@ export interface Ball {
   from: number;
   /** How long its film runs, and how large it is at its end. */
   life: number;
+  /** How much of the film is left out at its start, 0 to 1. */
+  skip?: number;
   size: number;
   turn: number;
   bright: number;
@@ -70,6 +72,8 @@ export interface Spray {
   size: number;
   hot: number;
   piece: number;
+  /** Most of them leave in so many bundles, each with its own way, width and speed. 0: evenly. */
+  rays?: number;
 }
 
 /** With no air to hold it together a flame is narrow at the tear, spreads at once, and is soon gone. */
@@ -95,7 +99,34 @@ const BOW = CHAIN_BLASTS[CHAIN_BLASTS.length - 1]!.at;
 const SHELL = { many: 2600, speed: [19, 25], life: [2.6, 4.2], size: 0.03 } as const;
 /** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
 const SECOND = { many: 8, speed: [6, 20], size: [22, 40], life: [1.1, 1.8], bright: 3.2 } as const;
-const SMOKE = { many: 18, size: [15, 24], life: [3.4, 4.6], bright: 0.12 } as const;
+const SMOKE = { many: 26, size: [19, 32], life: [3.9, 5.4], bright: 0.12 } as const;
+/** Burning wreckage that is thrown far out. Each piece drags fire behind it that turns to smoke. */
+const TORCH = {
+  many: 14,
+  speed: [13, 27],
+  /** For so long it burns, and lets go of a puff every so many seconds. */
+  burns: [1.6, 2.8],
+  every: 0.055,
+  /** The film's first moments are a round white ball: the puffs start after them. */
+  skip: 0.17,
+  size: [5, 11],
+  life: [1.5, 2.4],
+  /** How much of its speed the puffs keep. */
+  drag: 0.35,
+  bright: 1.5,
+  sparks: 90,
+  /** None comes straight at the lens. */
+  clear: 0.7,
+} as const;
+const LENS = new Vector3(-0.85, 0.12, -0.5).normalize();
+/** What is left in the halves goes up later: where, when after the blast, and how large. */
+const LATER = [
+  { at: [0.4, 0.5, -6.6], after: 2.7, size: 11 },
+  { at: [-0.6, 0.2, 8.6], after: 3.4, size: 8 },
+  { at: [0.8, 0.6, -9.5], after: 4.3, size: 6.5 },
+] as const;
+/** How many bundles the sparks of the great blasts leave in. */
+const RAYS = 34;
 /** Frozen air over the wound: at how many places along it, and for each how much and how slow. */
 const FROST = {
   along: 16,
@@ -545,7 +576,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   }
   spray({
     ...{ at: TANK, way: v(0, 1, 0), from: WHEN.blast, during: 0.03, many: SHELL.many, wide: 2 },
-    ...{ speed: SHELL.speed, life: SHELL.life, size: SHELL.size, hot: 1 },
+    ...{ rays: RAYS, speed: SHELL.speed, life: SHELL.life, size: SHELL.size, hot: 1 },
   });
 
   // The tank splits: a great white plume. Then its fuel and oxygen meet.
@@ -591,6 +622,7 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     many: 3600,
     wide: 2,
     speed: [6, 75],
+    rays: RAYS,
     life: [1, 6.5],
     size: 0.045,
     hot: 1,
@@ -648,16 +680,67 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   for (let i = 0; i < SMOKE.many; i++) {
     const at = v(rng.range(1, 2.8), rng.range(-0.8, 1.4), -13 + (i / (SMOKE.many - 1)) * 24);
     ball({
-      ...{ at, go: v(rng.range(1.4, 2.6), rng.range(0.4, 1.4), rng.range(-2.4, -0.8)) },
-      ...{ from: WHEN.blast + 0.12 + rng.float() * 0.3, size: rng.range(...SMOKE.size) },
+      ...{ at, go: v(rng.range(1.4, 2.6), rng.range(0.4, 1.4), rng.range(-2.6, 1.4)) },
+      ...{ from: WHEN.blast + 0.8 + rng.float() * 0.5, size: rng.range(...SMOKE.size) },
       ...{ life: rng.range(...SMOKE.life), bright: SMOKE.bright, style: 'film', piece: -1 },
     });
   }
   for (const reach of [0.5, 1.1])
     spray({
       ...{ at: v(1.5, 1, 4), way: v(0, 1, 0), from: WHEN.second, during: 0.06, many: 900, wide: 2 },
-      ...{ speed: [10 * reach, 80 * reach], life: [0.8, 3.5], size: 0.05, hot: 1 },
+      ...{ speed: [10 * reach, 80 * reach], life: [0.8, 3.5], size: 0.05, hot: 1, rays: RAYS },
     });
+  for (let i = 0; i < TORCH.many; i++) {
+    const way = some(1).normalize();
+    while (way.dot(LENS) > TORCH.clear) way.copy(some(1).normalize());
+    const at = v(rng.range(-1, 2.5), rng.range(-0.5, 1), rng.range(-9, 10));
+    const [speed, burns] = [rng.range(...TORCH.speed), rng.range(...TORCH.burns)];
+    const [from, size] = [
+      WHEN.blast + 0.1 + rng.float() * TORCH.burns[0],
+      rng.range(...TORCH.size),
+    ];
+    const puffs = Math.round(burns / TORCH.every);
+    for (let k = 0; k < puffs; k++) {
+      const after = k * TORCH.every;
+      ball({
+        ...{
+          at: at
+            .clone()
+            .addScaledVector(way, speed * after)
+            .add(some(0.35)),
+          piece: -1,
+        },
+        ...{ go: way.clone().multiplyScalar(speed * TORCH.drag), from: from + after },
+        ...{ size: size * rng.range(0.5, 1.25) * (1 - (0.55 * k) / puffs), style: 'film' },
+        ...{
+          skip: TORCH.skip,
+          life: rng.range(...TORCH.life),
+          bright: TORCH.bright * (1 - (0.6 * k) / puffs),
+        },
+      });
+    }
+    spray({
+      ...{ at, way, from, during: 0.25, many: TORCH.sparks, wide: 0.08, hot: 1, size: 0.035 },
+      ...{ speed: [speed * 0.7, speed * 1.25], life: [0.8, 3] },
+    });
+  }
+  for (const { at: place, after, size } of LATER) {
+    const [at, from] = [new Vector3(...place), WHEN.blast + after];
+    for (let i = 0; i < 4; i++)
+      ball({
+        ...{
+          at: at.clone().add(some(0.12 * size * (i / 4))),
+          go: some(0.8),
+          from: from + i * 0.07,
+        },
+        ...{ size: size * rng.range(0.6, 1.1), life: rng.range(1, 1.7), bright: LINK.bright },
+        skip: TORCH.skip,
+      });
+    spray({
+      ...{ at, way: v(-0.3, 1, 0.2), from, during: 0.08, many: LINK.sparks, wide: 1.4 },
+      ...{ speed: [2, 24], life: [0.6, 2.4], size: 0.026, hot: 1, piece: piece(at) },
+    });
+  }
   // What is trapped in the wreck still burns, and goes out piece by piece.
   for (let i = 0; i < 14; i++) {
     const at = v(rng.range(-1.2, 1.2), rng.range(-0.6, 0.9), -5.4 - rng.float() * 1.6);

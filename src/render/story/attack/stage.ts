@@ -52,6 +52,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
+import { lerp } from '../../../core/dmath';
 import noise from '../../celestial/study/noise.glsl?raw';
 import { resolveIncludes } from '../../core/glsl';
 import agx from '../../post/agx.glsl?raw';
@@ -123,7 +124,9 @@ const TUNING = {
   soft: 0.5,
   /** How dark his ship is before the fire of the last blast. */
   scorched: 0.93,
-  mostBalls: 90,
+  mostBalls: 640,
+  /** Sparks in bundles: how many of them, and how narrow and how wide a bundle is. */
+  rays: { share: 0.8, narrow: 0.025, wide: 0.3 },
   /** The last of them is his. The others leave this long after one another. */
   boats: 7,
   apart: 0.42,
@@ -721,21 +724,33 @@ export class AttackStage {
     const [from, go, life]: number[][] = [[], [], []];
     const [p, w] = [new Vector3(), new Vector3()];
     // The parts have hardly moved while most sparks leave, so sparks start from the ship at rest.
-    for (const s of this.bursts.sprays)
+    const { share, narrow, wide } = TUNING.rays;
+    for (const s of this.bursts.sprays) {
+      const rays = Array.from({ length: s.rays ?? 0 }, () => ({
+        way: new Vector3(rng.normal(), rng.normal(), rng.normal()).normalize(),
+        wide: narrow + (wide - narrow) * rng.float() ** 2,
+        fast: 0.35 + 0.75 * rng.float(),
+      }));
       for (let i = 0; i < s.many; i++) {
         p.set(rng.normal(), rng.normal(), rng.normal());
         p.normalize();
         w.copy(s.way);
         if (s.wide >= 2) w.copy(p);
         else w.addScaledVector(p, s.wide * rng.float() ** 0.5).normalize();
+        // The first bundles hold the most.
+        const ray =
+          rng.float() < share ? rays[Math.floor(rays.length * rng.float() ** 1.6)] : undefined;
+        if (ray) w.copy(ray.way).addScaledVector(p, ray.wide).normalize();
         w.multiplyScalar(s.speed[0] + (s.speed[1] - s.speed[0]) * rng.float() ** 1.8);
+        if (ray) w.multiplyScalar(ray.fast);
         from!.push(s.at.x + p.x * 0.12, s.at.y + p.y * 0.12, s.at.z + p.z * 0.12);
         go!.push(w.x, w.y, w.z);
         const long = s.life[0] + (s.life[1] - s.life[0]) * rng.float() ** 1.5;
         const seed = 0.02 + 0.98 * rng.float();
-        const size = s.size * (0.4 + 1.2 * rng.float() ** 2);
+        const size = s.size * (s.rays ? 0.22 + 2 * rng.float() ** 7 : 0.4 + 1.2 * rng.float() ** 2);
         life!.push(s.from + s.during * rng.float(), long, size, s.hot ? seed : -seed);
       }
+    }
     const g = new InstancedBufferGeometry();
     const flat = new PlaneGeometry(2, 2);
     g.index = flat.index;
@@ -999,7 +1014,7 @@ export class AttackStage {
         const age = t - b.from;
         if (age <= 0 || age >= b.life || !isShown(b, this.mode.style)) continue;
         const at = carried(b.at, b.piece, poses, new Vector3()).addScaledVector(b.go, age);
-        seen.push({ b, at, k: age / b.life, far: at.distanceToSquared(eye) });
+        seen.push({ b, at, k: lerp(b.skip ?? 0, 1, age / b.life), far: at.distanceToSquared(eye) });
       }
     seen.sort((x, y) => y.far - x.far);
     seen.slice(-TUNING.mostBalls).forEach(({ b, at, k }, i) => {

@@ -29,7 +29,7 @@ const TUNING = {
   hot: 2.4,
   /** Pieces that drift through the last two pictures: when, and where they are then. */
   seen: [
-    { at: WHEN.blast + 3.35, place: [-30.9, 9.7, -29.8], size: 0.8, kind: 'block' },
+    { at: WHEN.blast + 3.35, place: [-31.3, 1.6, -31.6], size: 0.8, kind: 'block' },
     { at: WHEN.blast + 3.95, place: [-38.3, 10, -15.8], size: 0.8, kind: 'skin' },
     { at: WHEN.blast + 5.25, place: [-31.3, 6.1, -29.1], size: 0.7, kind: 'girder' },
     { at: SHOT.s62 + 1.2, place: [-32.6, 6.9, 0.4], size: 1.5, kind: 'block' },
@@ -39,6 +39,8 @@ const TUNING = {
     { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
+  /** How black the fire left the pieces, at least and at most. */
+  charred: [0.08, 0.82],
   /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
   last: { at: WHEN.blast + 4.55, place: [-40.3, 5.4, -23.8], size: 0.8, color: '#0b0b0c' },
 } as const;
@@ -266,7 +268,9 @@ function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
       .replace('#include <common>', '#include <common>\nvarying float vFar; uniform float uHeat;')
       .replace(
         '#include <opaque_fragment>',
-        `if (uHeat > 0.003) {
+        `// The fire went over it: black towards its torn ends, with bare steel left in between.
+        outgoingLight *= 1.0 - mix(${TUNING.charred[0].toFixed(2)}, ${TUNING.charred[1].toFixed(2)}, smoothstep(0.35, 0.7, pf(vShip * vec3(1.1, 1.1, 0.5) + 2.0) + 0.3 * (vFar - 0.4)));
+        if (uHeat > 0.003) {
           float rough = pf(vShip * 4.2) * 0.7 + pf(vShip * 11.0) * 0.3;
           float hot = clamp((smoothstep(0.5, 1.0, vFar) * 0.6 + rough * 1.1 - 0.84) * 2.2, 0.0, 1.0) * uHeat;
           outgoingLight += (mix(vec3(0.55, 0.02, 0.0), vec3(2.2, 0.5, 0.06), smoothstep(0.02, 0.3, hot)) + vec3(1.6, 1.3, 0.8) * smoothstep(0.45, 1.0, hot)) * smoothstep(0.004, 0.09, hot) * ${TUNING.hot.toFixed(1)} * hot;

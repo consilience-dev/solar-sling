@@ -41,6 +41,8 @@ import { weld } from './weld';
 
 /** The brightest that sunlight may be on the hull. */
 const TUNING = {
+  /** How black the last fire leaves the hull, at least and at most. */
+  charred: { least: 0.5, most: 0.93 },
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
   door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
@@ -240,6 +242,9 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
           float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.07);
           float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
+          // The fire went over all of it: black, with streaks away from the tears, and bare only where a plate shielded another.
+          float lick = pf(vec3(vShip.xy * 1.7, vShip.z * 0.35) + 5.0), char1 = smoothstep(${n(WHEN.blast)}, ${n(WHEN.blast + 1)}, uT) * mix(${n(TUNING.charred.least)}, ${n(TUNING.charred.most)}, smoothstep(0.30, 0.62, 0.6 * lick + 0.4 * burnt));
+          outgoingLight *= 1.0 - char1;
           outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + vec3(2.7, 0.52, 0.07) * (hot1 * (0.35 + burnt) + 0.6 * vein) * cool;
         }
         #include <opaque_fragment>`,

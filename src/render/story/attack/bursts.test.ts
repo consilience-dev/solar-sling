@@ -132,12 +132,34 @@ describe('bursts', () => {
   });
 
   it('let the last fire eat its way through the ship and burn out before the wreck turns in silence', () => {
-    const last = bursts().balls.filter((b) => b.style === 'film' && b.size > 20);
+    // Fire, that is: its smoke may hang about until the picture changes.
+    const large = bursts().balls.filter((b) => b.style === 'film' && b.size > 20);
+    const last = large.filter((b) => b.bright > 0.2);
+    expect(Math.max(...large.map((b) => b.from + b.life))).toBeLessThan(SHOT.s62);
     const from = last.map((b) => b.from - WHEN.blast);
     expect(Math.min(...from)).toBeLessThan(0.3);
     expect(Math.max(...from)).toBeGreaterThan(1.2);
     expect(Math.max(...last.map((b) => b.from + b.life))).toBeLessThan(SHOT.s60 + 5);
     expect(WHEN.passes).toBeGreaterThan(WHEN.second);
+  });
+
+  it('throw burning wreckage out that drags its fire behind it, in the last blast alone', () => {
+    const drawn = bursts().balls.filter((b) => b.skip && b.piece < 0);
+    expect(drawn.length).toBeGreaterThan(200);
+    for (const b of drawn) {
+      expect(b.from).toBeGreaterThan(WHEN.blast);
+      // Away from the ship, never back into it.
+      expect(b.go.length()).toBeGreaterThan(3);
+    }
+    // No more at once than the stage has room for.
+    const { balls } = bursts();
+    for (let t = WHEN.blast; t < SHOT.s62; t += 0.1)
+      expect(balls.filter((b) => t > b.from && t < b.from + b.life).length).toBeLessThan(640);
+  });
+
+  it('let the sparks of the great blasts leave in bundles, not evenly like a firework', () => {
+    const great = bursts().sprays.filter((s) => s.from >= WHEN.blast && s.many > 1000 && s.hot);
+    expect(great.filter((s) => s.rays).length).toBeGreaterThanOrEqual(2);
   });
 
   it('keep the great balls of fire for the movie look', () => {
