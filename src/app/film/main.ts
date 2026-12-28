@@ -16,7 +16,7 @@ const TUNING = {
   /** Behind the start screen each shot is drawn at these shares of its length, as large as in the film. */
   tries: [0, 0.5, 0.97],
   /** This long before a cut the next engine starts to get ready, in seconds. */
-  ahead: 0.5,
+  ahead: 1,
   /** No step of movement is longer than this, in seconds. */
   longest: 0.1,
   /** The bar goes away after the mouse has been still for so long, in milliseconds. */
