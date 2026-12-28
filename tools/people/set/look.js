@@ -1,8 +1,12 @@
 /** What the set is painted with: light traced beforehand, mirrored lamps, frost, stars and the planet. */
-import { CHANCE, RIBS } from './lit.js';
+import { BROKEN, CHANCE, DARK, dark, RIBS } from './lit.js';
 import { sunlight } from './sunlight.js';
 
 export const TUNING = {
+  /** How bright the screens in the walls are on a normal evening. */
+  evening: 0.6,
+  /** The front edges of the bridges: one deck to the next, from how far below a deck, how high (cm), how bright. */
+  edges: { pitch: 430, down: 46, high: 49, dull: 0.32 },
   door: 47,
   bay: 240,
   /** Towards the sun, as in bake.py. */
@@ -16,13 +20,13 @@ export const TUNING = {
   far: 40000,
   haze: 3000,
   mirrors: 5,
-  /** Her small battery lamp, beside her door on her side (cm). */
-  battery: [196, 232, 1492],
+  /** Her small battery lamp, on the frame over her window on her side (cm). It is all that lights her, here and in her own shots. */
+  battery: [95, 219, 1362],
   /** The roof of the Main Hall and its lamps, as the polished floors mirror them (cm): height, how often, half their size. */
   roof: { y: 1262, every: 340, from: -3390, x: 94, z: 78, rows: [297, 1104] },
   glass: {
     /** How much it mirrors straight on (a share of 1), and how far its second image stands from the first. */
-    mirrors: 0.32,
+    mirrors: 0.5,
     /** This share of it is left over his face. */
     face: 0.25,
     double: [0.0055, 0.0035],
@@ -93,6 +97,8 @@ export function look(gfx) {
       /** 1 while her side still has power. */
       power: uniform(1),
       calm: uniform(0),
+      /** How strong the prints of hands on the glass are, 1 as usual. */
+      prints: uniform(1),
       /** How strongly the glass mirrors, as a share of TUNING.glass.mirrors. */
       mirror: uniform(1),
       /** How bright the lamps of his hallway look from outside, as a share of what they are. */
@@ -100,6 +106,10 @@ export function look(gfx) {
       /** Where his face is: the glass mirrors less over skin. */
       face: uniform(new THREE.Vector3(0, -9999, 0)),
       dead: uniform(0),
+      /** Seconds since the first hit, which puts the lamps out bay by bay. */
+      hit: uniform(-9),
+      /** What is left of the broken lamp of lit.js, 0 to 1. */
+      flicker: uniform(1),
       exitAt: uniform(-1e6),
     },
   };
@@ -206,10 +216,19 @@ export function look(gfx) {
     const k = floor(cell);
     return mix(of(k), of(k.add(1)), smoothstep(0.02, 0.98, fract(cell)));
   };
+  /** `dark` of lit.js for bay `k`. */
+  const burning = (k) => {
+    const s = u.hit.sub(max(k.sub(DARK.from), 0).mul(DARK.each)).toVar();
+    let on = float(1);
+    for (const [from, to, much] of DARK.falls)
+      on = on.sub(T.step(from, s).mul(T.step(s, to)).mul(much));
+    // One lamp near the door has had enough.
+    return on.mul(T.select(abs(k.sub(BROKEN)).lessThan(0.5), u.flicker, float(1)));
+  };
   /** 1 where the hallway's lamps burn, near 0 where they went out: bay by bay, each the same every time. */
   const alive = (z) => {
     const cell = z.sub(D).div(TUNING.bay).toVar();
-    const of = (k) => T.step(u.dead, chance(k, CHANCE.lamp)).mul(0.93).add(0.07);
+    const of = (k) => T.step(u.dead, chance(k, CHANCE.lamp)).mul(0.93).add(0.07).mul(burning(k));
     const k = floor(cell);
     const f = fract(cell);
     const own = of(k).toVar();
@@ -326,6 +345,14 @@ export function look(gfx) {
     steel: [0.4, 0.43, 0.46, 0.28, 0.9],
     frame: [0.085, 0.098, 0.118, 0.33, 0.7],
     orange: [0.5, 0.115, 0.018, 0.45, 0.1],
+    plate: [0.17, 0.18, 0.195, 0.45, 0.45],
+    foam: [0.05, 0.03, 0.014, 1, 0],
+    soot: [0.03, 0.028, 0.027, 0.9, 0.1],
+    copper: [0.7, 0.32, 0.13, 0.35, 0.9],
+    rubber: [0.02, 0.021, 0.024, 0.45, 0],
+    paper: [0.72, 0.7, 0.64, 0.95, 0],
+    soil: [0.055, 0.036, 0.024, 1, 0],
+    cloth: [0.05, 0.062, 0.085, 0.95, 0],
   };
   const solid = (g, name, light = [0.42, 0.5, 0.2, 0.06]) => {
     const [r, gr, b, rough, metal] = PAINTS[name];
@@ -390,13 +417,22 @@ export function look(gfx) {
     );
   };
   /** Everything on his side. `deck` mirrors more and carries his shadow; `end` is what is lit by the displays. */
-  const hall = (most, { deck = false, end = false, far = false } = {}) =>
+  const hall = (
+    most,
+    { deck = false, end = false, far = false, moving = false, turned = false } = {},
+  ) =>
     plain(
       Fn(() => {
         const b = baked(most);
         // The far bay is the last one turned round.
         const n = normalize(far ? b.facing.mul(vec3(-1, 1, -1)) : b.facing).toVar();
         const p = positionWorld.toVar();
+        // What turns has its direction read off the picture; both its sides are seen.
+        if (turned) n.assign(normalize(T.modelWorldMatrix.mul(vec4(b.facing, 0)).xyz));
+        if (moving) {
+          n.assign(normalize(T.cross(T.dFdx(p), T.dFdy(p))));
+          n.mulAssign(dot(n, cameraPosition.sub(p)).greaterThan(0).select(1, -1));
+        }
         const l = b.light.toVar();
         const third = far ? vec3(0) : end ? u.sign.mul(l.z) : u.beacon.mul(l.z).mul(sweep(p));
         const fourth = far
@@ -597,6 +633,13 @@ export function look(gfx) {
           .mul(small.b.mul(0.35).add(1))
           .mul(burnt.oneMinus())
           .toVar();
+        // The edges of the bridges stand right in the light of their own tubes: dulled, as metal that many hands have rubbed.
+        if (whole) {
+          const { pitch, down, high, dull } = TUNING.edges;
+          const up = p.y.add(down).div(pitch).fract().mul(pitch);
+          const side = smoothstep(0.8, 0.95, abs(b.facing.x)).mul(smoothstep(high + 1, high, up));
+          ink.mulAssign(mix(float(1), small.r.mul(0.5).add(0.6).mul(dull), side));
+        }
         const v = normalize(cameraPosition.sub(p)).toVar();
         const r = reflect(v.negate(), n).toVar();
         const f0 = mix(vec3(0.045), ink, solid);
@@ -803,7 +846,7 @@ export function look(gfx) {
         .mul(veil)
         .toVar();
       // What the skin left is pale, and shows where light falls on it.
-      rgb.addAssign(light.mul(print).mul(G.print));
+      rgb.addAssign(light.mul(print).mul(G.print).mul(u.prints));
       const alpha = veil.toVar();
 
       // Skin pressed flat is pale, with a dark seam round it where no light gets in.
@@ -991,55 +1034,64 @@ export function look(gfx) {
     mesh.renderOrder = 5;
     return { mesh, tint };
   }
-  /** Instruments on a wall: a grid with a line that runs, and bars. `s` runs along the wall. */
-  const readouts = (on) =>
+  /** Fire in a narrow place behind a plate: dark at its rim, its tongues climb. `much` is how bright it is now. */
+  const flames = (much) =>
+    Fn(() => {
+      const q = T.uv();
+      const climbs = vec2(0, u.time.mul(-0.55));
+      const a = texture(noise, q.mul(vec2(0.5, 0.32)).add(climbs)).r;
+      const b = texture(noise, q.mul(vec2(1.3, 0.7)).add(climbs.mul(1.7))).g;
+      const rim = smoothstep(0, 0.3, q.x)
+        .mul(smoothstep(1, 0.7, q.x))
+        .mul(smoothstep(0, 0.12, q.y))
+        .mul(smoothstep(1, 0.45, q.y));
+      const h = a.mul(0.75).add(b.mul(0.5)).mul(rim.mul(0.85).add(0.15)).clamp(0, 1);
+      return vec3(1, 0.17, 0.025)
+        .mul(h.mul(h))
+        .add(vec3(0.6, 0.42, 0.08).mul(smoothstep(0.5, 0.95, h)))
+        .mul(much);
+    })();
+  /** The end of a cable that still glows: it pulses, each at its own pace. */
+  const ember = () => {
+    const own = T.varying(T.positionWorld.x.mul(0.1));
+    const beat = sin(u.time.mul(5).add(own))
+      .mul(sin(u.time.mul(13.7).add(own.mul(2))))
+      .mul(0.35)
+      .add(0.65);
+    return vec3(5, 1.1, 0.16).mul(beat).mul(u.scorch);
+  };
+  /** The screens in a wall: `walls` is what consoles.js draws, `on` the light of the tubes. Three walls of work to a bay. */
+  const readouts = (on, walls) =>
     plain(
       Fn(() => {
         const p = positionLocal;
-        // Three screens to a bay.
         const q = fract(p.z.div(TUNING.bay)).mul(TUNING.bay).sub(29).div(60.67).toVar();
         const s = fract(q).toVar();
         const y = p.y.sub(175).div(52).toVar();
         const id = floor(positionWorld.z.div(TUNING.bay)).mul(3).add(floor(q)).toVar();
         // In an emergency most of them are off, and none shows what its neighbour does.
-        const lucky = fract(sin(id.mul(39.346).add(2.3)).mul(43758.5453)).toVar();
-        const awake = mix(lucky.lessThan(0.26).select(0.55, 0.012), float(0.8), u.calm);
-        const line = (x, w) => smoothstep(w, w * 0.4, abs(x));
-        const grid = max(
-          line(fract(s.mul(9)).sub(0.5), 0.05),
-          line(fract(y.mul(9)).sub(0.5), 0.05),
-        ).mul(0.16);
-        const wave = texture(
-          noise,
-          vec2(
-            s
-              .mul(0.4)
-              .add(id.mul(0.37))
-              .add(floor(u.time.mul(2)).mul(0.03)),
-            id.mul(0.21),
-          ),
-        ).g;
-        const trace = line(y.sub(wave.mul(0.8).add(0.15)), 0.035).mul(smoothstep(0.62, 0.6, s));
-        const row = floor(y.mul(11));
-        const long = texture(
-          noise,
-          vec2(row.mul(0.137), id.mul(0.31).add(floor(u.time.mul(3)).mul(0.017))),
-        ).r;
-        const bars = smoothstep(0.66, 0.67, s)
-          .mul(smoothstep(long.mul(0.42).add(0.6), long.mul(0.42).add(0.59), s))
-          .mul(smoothstep(0.28, 0.32, fract(y.mul(11))));
-        const inside = smoothstep(0, 0.03, s).mul(smoothstep(1, 0.97, s));
-        return on
+        const lucky = fract(id.mul(id).mul(0.137).add(id.mul(0.411)).add(0.62)).toVar();
+        const awake = mix(lucky.lessThan(0.3).select(0.6, 0.012), float(1), u.calm);
+        // They read from left to right for whoever looks at the wall.
+        const left = p.x.lessThan(0).select(s.oneMinus(), s);
+        const wall = floor(lucky.mul(3.99));
+        const shown = texture(
+          walls,
+          vec2(wall.add(left.clamp(0.004, 0.996)).div(4), y.clamp(0.004, 0.996)),
+        ).rgb;
+        // A picture that is built up again and again, line by line.
+        const sweep = fract(u.time.mul(0.21).add(lucky)).sub(y.oneMinus()).toVar();
+        const fresh = smoothstep(0.16, 0, abs(sweep)).mul(0.35).add(0.9);
+        const inside = smoothstep(0, 0.01, s).mul(smoothstep(1, 0.99, s));
+        // In the evening they are turned down, as people do who sit beside them.
+        const white = dot(on, vec3(0.34, 0.5, 0.16)).mul(TUNING.evening);
+        return shown
+          .mul(mix(on, vec3(white), u.calm))
           .mul(awake)
-          .mul(
-            grid
-              .mul(s.lessThan(0.62).select(1, 0))
-              .add(trace)
-              .add(bars.mul(0.8))
-              .mul(inside)
-              .mul(2.6)
-              .add(0.05),
-          );
+          .mul(fresh)
+          .mul(inside)
+          .mul(2.7)
+          .add(on.mul(0.004));
       })(),
       { side: THREE.DoubleSide },
     );
@@ -1093,9 +1145,12 @@ export function look(gfx) {
       u,
       lit,
       readouts,
+      flames,
+      ember,
       hall,
       room,
       alive,
+      dark,
       ribs,
       rays,
       sun: TUNING.sun,

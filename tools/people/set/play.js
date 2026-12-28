@@ -1,4 +1,5 @@
 import { acts } from '../acts.js';
+import { contact } from '../contact.js';
 import * as gfx from '../js/gfx.js';
 import { instead, moves } from '../moves.js';
 import { scene } from '../scene.js';
@@ -32,7 +33,7 @@ const TUNING = {
    */
   evening: {
     walls: 0.16,
-    much: 0.62,
+    much: 0.42,
     /** This share of the lamps comes from one side; the rest is soft, because they hang all along the roof. */
     hard: 0.5,
     lamps: [
@@ -57,7 +58,7 @@ const TUNING = {
 /** What lit.js wants to know of look.js. */
 const LIGHTS = [
   ...['strip', 'lamp', 'beacon', 'open', 'glass', 'sign', 'exit', 'burst'],
-  ...['burstAt', 'exitAt', 'dead', 'calm'],
+  ...['burstAt', 'exitAt', 'dead', 'calm', 'hit', 'flicker'],
 ];
 
 /** The folder of the page that holds him and the set. */
@@ -124,9 +125,31 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   const around = stage.scene.environmentIntensity;
   const exposed = stage.exposure.value;
   const [red, white] = [stage.scene.environment, evening(gfx, stage)];
+  // What is all round him changes with the shot, the small ship's included. One node takes over whichever picture is asked for:
+  // left to itself, three.js makes every material anew at the change, a tenth of a second at the cut.
+  const round = gfx.T.pmremTexture(red);
+  stage.scene.environmentNode = round;
+  Object.defineProperty(stage.scene, 'environment', {
+    get: () => round.value,
+    set: (map) => {
+      if (map !== round.value) round.value = map;
+    },
+  });
+  const surround = (map) => {
+    stage.scene.environment = map;
+  };
+  surround(red);
   const others = await crew(gfx, s.lab, path);
   stage.scene.add(others.group);
   await suited(s);
+  // Dark under shoes, knees and hands, his and the crowd's.
+  const touch = contact(gfx, {
+    human: s.lab.human,
+    crew: others.figures,
+    bones: others.bones,
+    camera: stage.camera,
+  });
+  stage.scene.add(touch.mesh);
   const out = {
     s,
     set,
@@ -275,6 +298,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
       stage.exposure.value = exposed * (c.exposure ?? 1);
     },
     draw() {
+      touch.play();
       set.reflect(stage);
       stage.render();
     },
@@ -344,10 +368,10 @@ export async function play(canvas, { webgl, progress, lines, env }) {
       stage.focus(Math.round(eye.x), Math.round(eye.y), Math.round(eye.z), 700);
       return;
     }
-    const now = lit([him.x, him.y, him.z], lights());
+    const now = lit([him.x, him.y, him.z], lights(), eye);
     for (const [lamp, to, { way, colour }] of [
-      [key, stage.uKeyD.value, now.white],
-      [rim, stage.uRimD.value, now.red],
+      [key, stage.uKeyD.value, now.front],
+      [rim, stage.uRimD.value, now.back],
     ]) {
       to.set(...way);
       const most = Math.max(...colour, 1e-6);
@@ -355,7 +379,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
       lamp.intensity = most;
     }
     const calm = !!shown(t).state?.calm;
-    stage.scene.environment = calm ? white : red;
+    surround(calm ? white : red);
     stage.scene.environmentIntensity =
       Math.max(...now.around) * (calm ? TUNING.evening.much : around);
     if (calm) key.intensity *= TUNING.evening.hard;

@@ -1,4 +1,5 @@
 import { BEATS, BREATHS, STRESS, SWALLOW, TEARS, TREMBLE } from './acting.js';
+import { begins } from './begins.js';
 import { him } from './him.js';
 import { EXPR } from './js/face.js';
 import { lights } from './lights.js';
@@ -406,8 +407,7 @@ export async function scene(canvas, gfx, { webgl, progress, lines, env, moves: f
      */
     ahead(t, left) {
       const from = t - TUNING.before;
-      // The same cut may come again when the film is played twice.
-      if (cut !== t || now > t) {
+      if (begins({ cut, now }, t)) {
         cut = t;
         cam.off = null;
         face.nextBlink = 0.7;

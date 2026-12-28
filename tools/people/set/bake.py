@@ -1,4 +1,4 @@
-"""Works out how light falls on the set and packs it: python bake.py OUT_FOLDER [--fast] [--only hall,end,...]
+"""Works out how light falls on the set and packs it: python bake.py OUT_FOLDER [--fast | --finest] [--only hall,end,...]
 
 Blender (pip install bpy) traces the light once for each group of lamps, at every corner of the set's small faces. The
 page then mixes the groups as it likes: an alarm that beats, lamps that die, the sun through the hole.
@@ -23,8 +23,9 @@ from parts import PAINTS, Mesh, v
 args = sys.argv[1:]
 OUT = args[0]
 FAST = "--fast" in args
+FINEST = "--finest" in args
 ONLY = args[args.index("--only") + 1].split(",") if "--only" in args else None
-TUNING = {"rays": 48 if FAST else 128, "bounces": 6, "sky": 0.0}
+TUNING = {"rays": 48 if FAST else 256 if FINEST else 128, "bounces": 6, "sky": 0.0}
 NAMES = list(PAINTS)
 
 
@@ -269,7 +270,7 @@ def only(light, z0, z1):
     return m
 
 
-STEP = 14 if FAST else 9
+STEP = 14 if FAST else 6 if FINEST else 9
 
 
 def hall():

@@ -1,4 +1,6 @@
 import * as gfx from '../js/gfx.js';
+import { Unseen } from '../js/unseen.js';
+import { change, early } from './change.js';
 import { parts } from './parts.js';
 import { play } from './play.js';
 import { SHOTS } from './shots.js';
@@ -23,10 +25,18 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
   const [lines, env] = await Promise.all([json('lines.json'), json('env.json')]);
   const s = await play(canvas, { webgl, progress: (f) => onProgress(f * 0.8), lines, env });
   const { stage, lab } = s.s;
+  const { human } = lab;
+  // Hair that lies hidden under other hair is not drawn. His hands touch the glass and stay in what it mirrors.
+  stage.him = human.group;
+  human.armPart.mesh.userData.touches = true;
+  const hidden = new Unseen(human.hair, human.headPart.mesh, stage.renderer);
+  await hidden.find();
+  hidden.light([stage.key, stage.rim]);
+  human.hair.unseen = hidden;
   /** Shot by shot, the part that draws it. */
   const owner = new Map();
   for (const [i, make] of parts.entries()) {
-    const part = await make({ gfx, stage, human: lab.human, home: HOME, s, canvas });
+    const part = await make({ gfx, stage, human, home: HOME, s, canvas });
     for (const id of part.ids) owner.set(id, part);
     onProgress(0.8 + (0.2 * (i + 1)) / parts.length);
   }
@@ -39,13 +49,8 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
 
   function enter(id, { dur, state = null } = {}) {
     [now, long] = [id, dur || longOf(id)];
-    const next = owner.get(id) ?? null;
-    if (part && part !== next) part.leave();
-    part = next;
-    if (part) {
-      s.rest();
-      part.enter(id, { dur: long, state });
-    }
+    part = change(part, owner.get(id) ?? null, { s, human });
+    part?.enter(id, { dur: long, state });
   }
   function draw(id, t, dt = 1 / 60, cue = null) {
     if (id !== now) enter(id);
@@ -84,8 +89,11 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
   }
   /** The page calls this for every picture of the last half second before shot `id`: he plays towards it in small steps. */
   function ahead(id, left) {
-    const free = now === null || SHOTS[now]?.alone;
-    if (free && !owner.has(id) && !SHOTS[id].alone && left < TUNING.ahead) s.ahead(id, left);
+    if (now !== null && !SHOTS[now]?.alone) return;
+    if (left > TUNING.ahead) return;
+    const next = owner.get(id);
+    if (next) early(next, id, left, now !== null);
+    else if (!SHOTS[id].alone) s.ahead(id, left);
   }
   return { shots, warm, enter, draw, resize, sleep, ahead, s };
 }

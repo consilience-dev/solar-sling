@@ -9,11 +9,22 @@
  * are in the middle of the picture (`still`). `sunny`: how strongly the sun lights him through his window. `flash`: a light
  * from ahead on him, [share, colour, strength]. `sees`: what he looks at. `acted`: how much of the
  * recorded acting is left in his face. `opens`: how far the camera's eye opens, [share, times], eased between. `alone`: he is
- * not in the picture, and `without` neither. `rests`: from this second of the picture on he nearly stops. `hand`: how far the camera shakes in the hand (cm). The rest is as `forced` in play.js.
+ * not in the picture, and `without` neither. `rests`: from this second of the picture on he nearly stops. `hand`: how far the camera shakes in the hand (cm);
+ * `jolt`: after so many seconds the ship is hit and the camera jumps. The rest is as `forced` in play.js.
  */
-const TORN = { frost: 0.35 };
+/** The hall as it is after the hit. Her lamp seems as bright from his side as it does in her own pictures. */
+const TORN = { frost: 0.35, battery: 0.6 };
 /** How fast his time goes once he rests. */
 const SLOW = 0.12;
+/** How the camera jumps when the ship is hit: how far (cm) and fast each way, how much the aim goes with it, how it rolls. */
+const JOLT = {
+  eye: [
+    [13, 31],
+    [10, 43],
+    [6, 27],
+  ],
+  ...{ aim: 1.5, roll: 0.11, rolls: 22, dies: 0.24, starts: 0.03 },
+};
 export const SHOTS = {
   // The crowd. `run`: his part of a cast of crew/move, `crowd`: the others of it, both from second 0 at the beginning.
   '1c': {
@@ -30,6 +41,31 @@ export const SHOTS = {
     },
     ...{ run: { name: 'evening', x: -42, z: -900 }, crowd: { name: 'evening', z: -900 } },
     keys: [[0, [-62, 148, -745], [14, -3, 0], 19]],
+  },
+  // The first shot hits the ship (damage.js). He has left the wall and comes towards the camera; it throws him back at it.
+  '10b': {
+    ...{
+      long: 1,
+      t: [0.2, 1.2],
+      clock: [-60.12, -59.12],
+      near: true,
+      state: { calm: 1 },
+      acted: 0,
+    },
+    ...{ jolt: 0.12, opens: [[0, 1.7]] },
+    run: {
+      name: 'thrown',
+      z: -1040,
+      slips: { at: 0.14, takes: 0.36, far: -62 },
+      slows: { at: 0.52, to: 0.3 },
+    },
+    crowd: { name: 'thrown', z: -1040 },
+    keys: [
+      [0, [-4, 112, -650], [-108, 142, -1000], 34],
+      [0.2, [-4, 112, -650], [-108, 142, -1000], 34],
+      [0.6, [-8, 114, -656], [-146, 138, -960], 34],
+      [1, [-8, 114, -656], [-148, 140, -960], 34],
+    ],
   },
   '13a': {
     ...{ long: 2.6, t: [0.2, 2.8], clock: [-9, -6.4], without: true, crowd: { name: 'knee' } },
@@ -108,8 +144,8 @@ export const SHOTS = {
     keys: [
       [0, [-140, 74, -470], [6, 92, 40], 36],
       [0.45, [-136, 74, -452], [5, 88, 40], 36],
-      // Still on its way at the cut.
-      [1.2, [-88, 69, -230], [-26, 54, -8], 36],
+      // Still on its way at the cut, and the whole window stays in the picture.
+      [1.15, [-114, 71.7, -350], [-9.2, 72.5, 18], 36],
     ],
   },
   30: {
@@ -150,7 +186,7 @@ export const SHOTS = {
     ],
   },
   32: {
-    ...{ long: 4.8, t: [21.5, 25], state: { ...TORN, mirror: 0.35 } },
+    ...{ long: 4.8, t: [21.5, 25], state: { ...TORN, battery: 1, mirror: 0.24 } },
     opens: [
       [0.12, 3],
       [0.7, 1.7],
@@ -164,7 +200,7 @@ export const SHOTS = {
   },
   // Far away all at once: she stands small behind her window. The engine of Mira draws her on top.
   '41b': {
-    ...{ long: 3.4, t: [25, 25], alone: true, state: { ...TORN, mirror: 0.35 } },
+    ...{ long: 3.4, t: [25, 25], alone: true, state: { ...TORN, mirror: 0.24 } },
     keys: [[0, [-45, 160, 1198], [0, 158, 1352], 22]],
   },
   34: {
@@ -183,6 +219,8 @@ export const SHOTS = {
   // Places in 49 and 50 are for where fall.js takes him.
   49: {
     ...{ long: 1.8, t: [43.05, 44.85] },
+    // The window behind him is a few dots wide: what it mirrors would cost up to 7 ms and nobody sees it.
+    state: { mirror: 0 },
     keys: [
       [0, [-55, 96, -3080], [-6, 93, -2300], 9.5],
       [0.5, [-53, 92, -3090], [-6, 91, -2400], 13],
@@ -191,14 +229,16 @@ export const SHOTS = {
   },
   50: {
     ...{ long: 3.8, t: [44.85, 48.65], near: true },
+    state: { mirror: 0 },
     opens: [
       [0.1, 1],
-      [0.5, 1.7],
+      [0.3, 1.7],
     ],
     keys: [
       [0, [-70, 24, -3185], [-12, 36, -3000], 32, 0.16],
-      [0.5, [-66, 26, -3190], [-18, 38, -3040], 30, 0.13],
-      [1, [-46, 134, -3212], [-17, 142, -3080], 30, 0.04],
+      [0.32, [-64, 25, -3142], [-17, 44, -2990], 31, 0.14],
+      [0.55, [-62, 28, -3136], [-17, 50, -2990], 30, 0.12],
+      [1, [-46, 118, -3160], [-14, 124, -3020], 30, 0.04],
     ],
   },
   '33a': {
@@ -208,7 +248,7 @@ export const SHOTS = {
   // Her window stands beside his shoulder, and gets lost behind him as the camera backs away.
   '37b': {
     ...{ long: 5, t: [26, 31] },
-    state: { ...TORN, mirror: 0.12, battery: 1.6, cloth: false, cold: true, figure: true },
+    state: { ...TORN, mirror: 0.08, battery: 1.6, cloth: false, cold: true, figure: true },
     keys: [
       [0, [-78, 132, -250], [-6, 146, 20], 36],
       [1, [-64, 84, -900], [0, 138, 20], 36],
@@ -226,7 +266,12 @@ export const SHOTS = {
     keys: [[0, [-66, 161, 112], [0, -1, 0], 22]],
   },
   '45a': {
-    ...{ long: 1.5, t: [39.2, 40.9], near: true, state: { ...TORN, mirror: 0.33, cold: true } },
+    ...{
+      long: 1.5,
+      t: [39.2, 40.9],
+      near: true,
+      state: { ...TORN, mirror: 0.22, cold: true, prints: 5, battery: 1.8 },
+    },
     keys: [[0, [-95, 158, 5], [8, 151, 45], 32]],
   },
   42: {
@@ -291,6 +336,16 @@ export function shotAt(id, k, { where, eyes, sec }) {
     aim.forEach((v, c) => {
       aim[c] = v + s.hand * (Math.sin(t * 5.1 + c * 2) * 0.5 + Math.sin(t * 8.7 + c * 4.1) * 0.25);
     });
+  let tilt = 0;
+  if (s.jolt !== undefined) {
+    const q = (sec ?? k * s.long) - s.jolt;
+    const hit = q > 0 ? Math.exp(-q / JOLT.dies) * Math.min(1, q / JOLT.starts) : 0;
+    JOLT.eye.forEach(([far, fast], c) => {
+      eye[c] += far * hit * Math.sin(q * fast + c);
+      aim[c] -= far * JOLT.aim * hit * Math.sin(q * fast * 0.8 + c * 2);
+    });
+    tilt = JOLT.roll * hit * Math.cos(q * JOLT.rolls);
+  }
   const flash = s.flash && along(s.flash, k);
   return {
     t,
@@ -299,7 +354,7 @@ export function shotAt(id, k, { where, eyes, sec }) {
       ...{ pose: s.pose ?? id, share: k },
       ...{
         fov: a[3] + (b[3] - a[3]) * share,
-        roll: (a[4] ?? 0) + ((b[4] ?? 0) - (a[4] ?? 0)) * share,
+        roll: (a[4] ?? 0) + ((b[4] ?? 0) - (a[4] ?? 0)) * share + tilt,
       },
       ...(s.opens ? { exposure: opened(s.opens, k) } : {}),
       ...(s.clock ? { clock: clockOf(s.clock, k, sec) } : {}),

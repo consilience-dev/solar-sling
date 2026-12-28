@@ -8,8 +8,12 @@
  */
 import { people } from '../crew/light.js';
 import BODIES from '../crew/move/bodies-data.js';
+import { DROPS } from '../crew/move/casts.js';
 import { make } from '../crew/move/index.js';
 import { STAND } from '../crew/move/stand.js';
+import { things } from '../crew/move/things.js';
+import { placed, secondIn, standing } from './stands.js';
+import { stuff } from './stuff.js';
 
 /** Everybody in the casts that the film uses. */
 const NAMES = [
@@ -25,10 +29,11 @@ const NAMES = [
   'engineer',
   'mia',
   'pit',
+  'nils',
+  'leo',
 ];
 /** Where a person's own bones begin among Human Lab's pose numbers. */
 const OWN = 136;
-const placed = (cast) => (typeof cast === 'string' ? { name: cast } : (cast ?? { name: 'none' }));
 
 export async function crew(gfx, lab, path, base = new URL('../crew/', import.meta.url).href) {
   const { THREE, T } = gfx;
@@ -46,15 +51,23 @@ export async function crew(gfx, lab, path, base = new URL('../crew/', import.met
     bodies: { ...BODIES, him: { ...BODIES.him, own: Array.from(spare.slice(OWN)) } },
   });
   function him(second, cast, p) {
-    const { name, x = 0, z = 0, from = 0 } = placed(cast);
-    const [o] = movers.at(second - from, name, ['him']);
-    p.set(o.p.subarray(0, OWN));
-    return [o.x + x, o.y, o.z + z, o.yaw];
+    const [o] = movers.at(secondIn(second, cast), placed(cast).name, ['him']);
+    if (o) p.set(o.p.subarray(0, OWN));
+    return standing(o, second, cast);
+  }
+  // What they drop: worked out from the time alone, drawn in one go for each kind.
+  const dropped = stuff(gfx);
+  others.group.add(dropped.group);
+  function play(second, cast) {
+    const c = placed(cast);
+    others.play(second, c);
+    dropped.play(things(DROPS[c.name], second - (c.from ?? 0)), c);
   }
   return {
     group: others.group,
     him,
     figures: others.figures,
-    play: (second, cast) => others.play(second, placed(cast)),
+    bones: others.bones,
+    play,
   };
 }

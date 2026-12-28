@@ -1,6 +1,10 @@
+import { consoles } from './consoles.js';
+import { damage, TUNING as HARM } from './damage.js';
+import { edge } from './edge.js';
 import { TUNING as LOOK, look } from './look.js';
 import { mirror } from './mirror.js';
 import { pieces, slices } from './pieces.js';
+import { remains } from './remains.js';
 
 /** The hallway, the sealed door and the great hall that the laser sliced open, at any second. Centimetres; he runs towards +z. */
 export const TUNING = {
@@ -41,6 +45,8 @@ export const TUNING = {
   middle: [0, 150, 700],
   /** What stays is slow in the end (cm/s). This share of all things stays. */
   drift: 14,
+  /** The air that rushes out: how wide and long a shred of it is (cm). */
+  shred: [210, 620],
   stays: 0.4,
   /** What floats comes no nearer to the camera than this, or it is not drawn (cm). */
   clear: 330,
@@ -62,6 +68,8 @@ const smooth = (x) => {
 };
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const PUFFS = 230;
+/** What light reaches the bolts of the door: as solid() of look.js wants it. */
+const BOLTS = [0.25, 0.3, 0.14, 0.06];
 /** The same number for the same thing every time. */
 const chance = (i, k) => {
   const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
@@ -209,7 +217,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     strip: bright(u.strip.mul(burns), 5),
     lamp: bright(u.lamp.mul(k.alive(T.positionWorld.z)), 5),
     beacon: bright(u.beacon.mul(k.alive(T.positionWorld.z)), 9),
-    screen: k.readouts(u.strip.mul(k.alive(T.positionWorld.z))),
+    screen: k.readouts(u.strip.mul(k.alive(T.positionWorld.z)), consoles(THREE)),
   };
   const stretches = Array.from({ length: TUNING.repeats }, () => {
     const g = new THREE.Group();
@@ -320,9 +328,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
         .rotateZ(Math.PI / 2)
         .translate(-side * 6, 0, 0);
       const skin = k.hall(1, { end: true });
-      show(k.solid(rod, 'steel'), skin, g);
-      show(k.solid(tip, 'steel'), skin, g);
-      show(k.solid(mark, 'orange'), skin, g);
+      show(k.solid(rod, 'steel', BOLTS), skin, g);
+      show(k.solid(tip, 'steel', BOLTS), skin, g);
+      show(k.solid(mark, 'orange', BOLTS), skin, g);
       g.position.set(side * boltX, y, D - 5.2);
       last.add(g);
       return { g, side };
@@ -338,16 +346,16 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   show(of(room, 'herdoor'), k.room(most(room, 'herdoor')), hers);
   hers.add(pane2);
   const chamber = new THREE.Group();
-  // Her lamp: a small box on a hook.
+  // Her lamp: a small box on the frame of her window.
   const [lampX, lampY, lampZ] = LOOK.battery;
   const lantern = new THREE.Group();
   show(
-    k.solid(new THREE.BoxGeometry(9, 5, 15), 'frame', [0, 0.02, 0, 0]).translate(0, 11, 0),
+    k.solid(new THREE.BoxGeometry(18, 3, 8), 'frame', [0, 0.02, 0, 0]).translate(0, 5, 0),
     k.room(1, { home: true }),
     lantern,
   );
-  show(new THREE.BoxGeometry(7, 16, 12), bright(u.battery, 5), lantern);
-  lantern.position.set(lampX + 14, lampY, lampZ);
+  show(new THREE.BoxGeometry(15, 7, 6), bright(u.battery, 5), lantern);
+  lantern.position.set(lampX, lampY, lampZ);
   chamber.add(lantern);
   // The torn sides, which the whole hall stands in for until the laser comes.
   const torn = new THREE.Group();
@@ -356,6 +364,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     for (const g of slices(of(room, n), TUNING.slices, THREE, n === 'his' ? inHallway : null))
       show(g, skin, torn);
   }
+  torn.add(edge(gfx, k));
   show(of(room, 'beyond'), k.room(most(room, 'beyond'), { home: true }), chamber);
   const on1 = k.powered(T.positionWorld.z);
   show(of(room, 'room_lamp'), bright(T.vec3(1, 0.78, 0.5).mul(on1), 1.5), torn);
@@ -407,6 +416,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     };
   });
 
+  const harm = damage(gfx, k);
+  const left = remains(gfx, k, loose);
+  group.add(harm.group, left.group);
   const mist = k.puffs(PUFFS, false);
   const dust = k.puffs(260, true);
   group.add(mist.mesh, dust.mesh);
@@ -524,8 +536,15 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
         }
         o.position.copy(p);
         o.lookAt(eye);
-        o.rotateZ(c(9) * 6 + share * 1.5);
-        o.scale.setScalar((fire ? 170 : hall ? 120 : 260) * (0.5 + c(10)) * (0.55 + 1.3 * share));
+        const size = (0.5 + c(10)) * (0.55 + 1.3 * share);
+        if (fire || hall) {
+          o.rotateZ(c(9) * 6 + share * 1.5);
+          o.scale.setScalar((fire ? 170 : 120) * size);
+        } else {
+          // Torn into long shreds by the pull upwards, never a round ball.
+          o.rotateZ((c(9) - 0.5) * 0.9 - 0.25 * share);
+          o.scale.set(TUNING.shred[0] * size, TUNING.shred[1] * size * (1 + 1.4 * share), 1);
+        }
         o.updateMatrix();
         mist.mesh.setMatrixAt(i, o.matrix);
         const a = Math.sin(Math.PI * share ** 0.6) ** 0.9;
@@ -536,7 +555,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
           0.3 + 8 * heat ** 2,
           0.34 + 2.6 * heat ** 2,
           0.4 + 0.45 * heat ** 2,
-          near * a * (fire ? 0.62 : 0.13),
+          near * a * (fire ? 0.62 : hall ? 0.13 : 0.085),
         );
       }
       mist.mesh.instanceMatrix.needsUpdate = mist.tint.needsUpdate = true;
@@ -626,7 +645,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
    * What `given` in play may change: `calm` 1 is a normal evening with white lamps; `power` and `battery` are the lamps
    * and the one small lamp on her side; `dead` the share of his lamps that are out; `exit` how bright the doorway at the
    * end is, and `exitAt` where (cm); `frost` the ice on the glass, 0 to 1;
-   * `mirror` how strongly the glass mirrors, 1 as usual; `cold`: no metal glows; `cloth`: whether torn cloth hangs about; `sun` how strong the sunlight is, and `inside` how bright his
+   * `mirror` how strongly the glass mirrors and `prints` how strong the prints of hands on it are, 1 as usual; `cold`: no metal glows; `cloth`: whether torn cloth hangs about; `sun` how strong the sunlight is, and `inside` how bright his
    * hallway looks, both 1 as usual, for the pictures from far outside.
    */
   const stateAt = (t) => ({
@@ -639,6 +658,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       exitAt: -4000,
       frost: null,
       mirror: 1,
+      prints: 1,
       sun: 1,
       inside: 1,
       flash: null,
@@ -663,6 +683,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       exitAt,
       frost,
       mirror,
+      prints,
       sun,
       inside,
       cold,
@@ -679,7 +700,6 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     const beat = dark + (1 - dark) * (0.5 - 0.5 * Math.cos((2 * Math.PI * t) / every)) ** 1.6;
     const gone = t - TUNING.breach;
     const open = gone > 0;
-    const flash = open ? Math.exp(-gone / 0.16) : 0;
     const spark = t - TUNING.blast;
     const bang =
       spark > 0
@@ -694,10 +714,18 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     u.lamp.value.setRGB(1, 0.87, 0.76).multiplyScalar((0.62 + 0.75 * calm) * dip);
     u.beacon.value.setRGB(1, 0.09, 0.035).multiplyScalar(1.5 * red);
     u.haze.value.setRGB(0.06, 0.009, 0.007).multiplyScalar((0.7 + 0.3 * beat) * red);
-    u.haze.value.add(tint.setRGB(0.052, 0.05, 0.048).multiplyScalar(calm));
+    u.haze.value.add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm));
     u.dead.value = dead;
     u.calm.value = calm;
+    u.hit.value = t - HARM.struck < 9 ? t - HARM.struck : -9;
     u.mirror.value = mirror;
+    u.prints.value = prints;
+    // The broken lamp burns, and drops out twice in a while, never at a steady pace.
+    const sick = Math.sin(t * 2.3) + Math.sin(t * 3.7 + 1) + Math.sin(t * 0.9 + 4);
+    u.flicker.value =
+      open && !calm
+        ? 0.92 - 0.72 * smooth((sick - 1.35) / 0.25) * (0.6 + 0.4 * Math.sin(t * 41))
+        : 1;
     u.power.value = power;
     u.battery.value.setRGB(1, 0.8, 0.58).multiplyScalar(3.0 * battery);
     u.exit.value.setRGB(1, 0.98, 0.94).multiplyScalar(exit);
@@ -757,8 +785,14 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       u.burst.value.setRGB(1, 0.42, 0.2).multiplyScalar(26);
       u.burstAt.value.set(bx, 300, beamZ);
     } else {
-      u.burst.value.setRGB(1, 0.55, 0.22).multiplyScalar(4.5 * bang + 0 * flash);
+      u.burst.value.setRGB(1, 0.38, 0.11).multiplyScalar(4.5 * bang);
       u.burstAt.value.set(180, 210, play.blastZ);
+      // Sparks light the walls and him while they are brighter than what is left of the blast.
+      const sparks = harm.flash(t);
+      if (sparks && sparks.much > 4.5 * bang) {
+        u.burst.value.setRGB(1, 0.4, 0.13).multiplyScalar(sparks.much);
+        u.burstAt.value.set(...sparks.at);
+      }
     }
 
     his.position.x = (1 - down) * TUNING.aside;
@@ -793,6 +827,8 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     sky.position.copy(eye);
     throwAll(t, eye);
     blow(t, eye);
+    harm.play(t, eye);
+    left.play(t);
     her.visible = figure;
     waiting.visible = waits;
     for (const c of cloths) {
@@ -904,6 +940,8 @@ function cloth(THREE, k, group, { at, flies, wide, long, ink }) {
     .cross(new THREE.Vector3(0, 1, 0))
     .normalize();
   const lift = out.clone().cross(way);
+  /** Its four directions, once for each axis: play() goes through them for every point of the cloth. */
+  const ways = [side, out, lift, way].map((v) => v.toArray());
   const q = at[0] * 0.37 + at[1];
   return {
     mesh,
@@ -919,6 +957,7 @@ function cloth(THREE, k, group, { at, flies, wide, long, ink }) {
         const w2 = Math.sin(t * 0.71 - s * 7.5 + q * 2) * 0.05 * s * slack;
         const w3 = Math.sin(t * 61 - s * 26 + q) * 0.018 * s * wild;
         const twist = (s * 1.9 * Math.sin(q) + Math.sin(t * 0.23 + q) * 0.7 * s) * pull * slack;
+        const [sin, cos] = [Math.sin(twist), Math.cos(twist)];
         for (let j = 0; j <= na; j++) {
           const a = j / na - 0.5;
           const x = a * wide * (1 - 0.35 * s * Math.sin(q * 3) ** 2);
@@ -929,14 +968,13 @@ function cloth(THREE, k, group, { at, flies, wide, long, ink }) {
           // The torn end is not straight.
           const e = long * (s + (i === nb ? 0.05 * Math.sin(j * 5.1 + q) : 0));
           for (let c = 0; c < 3; c++) {
-            const [sd, ot, lf, wy] = [side, out, lift, way].map((v) => v.getComponent(c));
             const hang = at[c] + (c === 0 ? x : 0) - (c === 1 ? e : 0) + (c === 2 ? fold : 0);
             const fly =
               at[c] +
-              wy * e +
-              ot * (long * (w1 + w3) + fold * Math.cos(twist) + x * Math.sin(twist)) +
-              lf * (long * (w2 + w3 * 0.6) + x * Math.cos(twist) * 0.9 - fold * Math.sin(twist)) +
-              sd * x * 0.05;
+              ways[3][c] * e +
+              ways[1][c] * (long * (w1 + w3) + fold * cos + x * sin) +
+              ways[2][c] * (long * (w2 + w3 * 0.6) + x * cos * 0.9 - fold * sin) +
+              ways[0][c] * x * 0.05;
             pos.array[n + c] = hang + (fly - hang) * pull;
           }
         }
