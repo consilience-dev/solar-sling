@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  BoxGeometry,
   type BufferGeometry,
   CapsuleGeometry,
   Color,
@@ -205,6 +206,22 @@ export function boat(seed = 0): Group {
     hot.userData.isLight = true;
     ship.add(hot);
   }
+  // Hatches: one in each side, a round one below. Each a dark gap with a door in it, and a bar to pull.
+  for (const side of [-1, 1]) {
+    const door = (w: number, h: number, thick: number, y: number, m: Mesh['material']) => {
+      const g = new BoxGeometry(thick, h, w).toNonIndexed().translate(0, y, 0);
+      add(g.rotateZ(side * 0.2).translate(side * 1.8, 0.35, 0.35), m);
+    };
+    door(1.02, 1.5, 0.12, 0, dark);
+    door(0.86, 1.32, 0.18, 0, pale);
+    door(0.5, 0.06, 0.26, 0.1, orange);
+  }
+  for (const [r, thick, m] of [
+    [0.62, 0.1, dark],
+    [0.5, 0.18, pale],
+    [0.12, 0.26, orange],
+  ] as const)
+    add(new CylinderGeometry(r, r, thick, 28).toNonIndexed().translate(0, -1.3, 0.6), m);
   // Runners to land on, folded; lamps in the nose; the sign and a number.
   for (const side of [-1, 1]) {
     add(

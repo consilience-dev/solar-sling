@@ -23,7 +23,6 @@ import {
   type Material,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   NoBlending,
   type Object3D,
   OneFactor,
@@ -40,6 +39,7 @@ import {
   RGFormat,
   Scene,
   ShaderMaterial,
+  SphereGeometry,
   type Texture,
   TextureLoader,
   UnsignedByteType,
@@ -59,14 +59,17 @@ import { BloomChain } from '../../post/bloom';
 import { FullscreenPass } from '../../post/fullscreen';
 import safeSample from '../../post/safe-sample.glsl?raw';
 import common from '../../shaders/common.glsl?raw';
-import { enemyShip } from '../study/enemy-ship';
-import { loft, plating } from '../study/hull';
+import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
+import { boats } from './boats';
 import { type Ball, bursts, carried, isShown, type Style } from './bursts';
 import corner from './corner.glsl?raw';
+import { type Debris, debris } from './debris';
 import finish from './finish.glsl?raw';
+import heartFrag from './heart.frag.glsl?raw';
+import heartVert from './heart.vert.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
 import jetVert from './jet.vert.glsl?raw';
 import layGlsl from './lay.glsl?raw';
@@ -118,13 +121,17 @@ const TUNING = {
   apart: 0.42,
   /** How far to the side of the hangar they keep. */
   berth: 17,
-  /** From this far on they no longer grow smaller. */
-  speck: 90,
+  /** From this far off only the light of a boat's engines is seen, and how large it stays, for each unit of distance. */
+  speck: { from: 26, size: 0.0011 },
   /** The claw's lights: how many groups to each radian of its ring, and how bright they are while it sleeps. */
   lamps: 7,
   asleep: 0.1,
+  /** What is left of its windows, and how strongly the fire in its gaps lights the plates beside them. */
+  clawWindows: 0.45,
+  gapLight: 0.9,
   /** The flash of its arrival is where the claw stands this long after. */
   warpSettles: 1,
+  heart: { radius: 16, around: 160, down: 96 },
 };
 
 const tex = (value: Texture | null = null) => ({ value });
@@ -166,37 +173,6 @@ function noiseBox(): Data3DTexture {
   return t;
 }
 
-/** The small ships that get away: a dart with a lit back. Its nose toward -z, 1.6 units long. */
-function boats(): Mesh[] {
-  const hull = plating({
-    color: '#a9adb4',
-    cell: 0.12,
-    metal: 0.5,
-    neat: 0.6,
-    stripe: [0.01, 0.02, 1],
-    trim: '#c04a18',
-  });
-  const body = loft([
-    { z: -0.8, w: 0.05, t: 0.03, b: 0.04 },
-    { z: -0.3, w: 0.16, t: 0.13, b: 0.09 },
-    { z: 0.4, w: 0.2, t: 0.13, b: 0.11 },
-    { z: 0.7, w: 0.14, t: 0.09, b: 0.08 },
-  ]);
-  const flame = new MeshBasicMaterial({ color: new Color(3, 7, 13) });
-  return Array.from({ length: TUNING.boats }, () => {
-    const m = new Mesh(body, hull);
-    for (const s of [-1, 1]) {
-      const pod = new Mesh(new BoxGeometry(0.08, 0.08, 0.5), hull);
-      pod.position.set(s * 0.32, 0, 0.35);
-      const arm = new Mesh(new BoxGeometry(0.3, 0.03, 0.2), hull);
-      arm.position.set(s * 0.18, 0, 0.3);
-      const tail = new Mesh(new BoxGeometry(0.06, 0.06, 0.22), flame);
-      tail.position.set(s * 0.32, 0, 0.72);
-      m.add(pod, arm, tail);
-    }
-    return m;
-  });
-}
 const boatWay = new Vector3();
 /**
  * The way of his ship, the last: seconds after it leaves, and where. It passes us, turns back toward the Titan and
@@ -204,8 +180,8 @@ const boatWay = new Vector3();
  */
 const HIS = {
   way: [
-    [-1, new Vector3(-5.6, -0.55, 2.9)],
-    [0, new Vector3(-6, -0.55, 2.9)],
+    [-1, new Vector3(-4.7, -0.82, 2.9)],
+    [0, new Vector3(-6.2, -0.62, 2.9)],
     [0.6, new Vector3(-10.4, -0.3, 1.8)],
     [1.5, new Vector3(-17, 0.8, -2.6)],
     [2.15, new Vector3(-19.6, 3.2, -7.6)],
@@ -221,7 +197,7 @@ const HIS = {
   /** Turns it is thrown into, in radians a second. */
   spin: 2.6,
   /** Where its lamp burns in the last picture. */
-  end: new Vector3(2.1, 6.1, -84.8),
+  end: new Vector3(5.6, 6.6, -89.7),
 } as const;
 const lastSeen = HIS.way[HIS.way.length - 1]![1];
 const thrownWay = lastSeen.clone().sub(TANK).normalize();
@@ -247,10 +223,17 @@ export function hisPlace(t: number, out: Vector3): Vector3 {
   const hit = Math.max(0, t - WHEN.blast - HIS.after);
   return out.addScaledVector(thrownWay, HIS.thrown * HIS.ease * (1 - Math.exp(-hit / HIS.ease)));
 }
+const boatEnd = new Vector3();
+/** Where the boats stand in the hall, how long the run out of it takes, and how the next ones roll up from the back. */
+const PARK = {
+  at: (k: number) => new Vector3(-4.7, -0.82, 2.9 + (k - 1) * 1.25),
+  runs: 1.1,
+  back: 1.6,
+  takes: 0.6,
+} as const;
 /** Where a boat is: out of the hangar in the left flank, then away past the camera's side. False before it leaves. */
 function flyBoat(o: Object3D, i: number, t: number): boolean {
   if (i === TUNING.boats - 1) {
-    // One is left when the others go.
     if (t < WHEN.launch || t > SHOT.s62) return false;
     hisPlace(t, o.position);
     hisPlace(t + 0.05, boatWay);
@@ -265,22 +248,44 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
     return true;
   }
   const s = t - (WHEN.launch + i * TUNING.apart);
-  if (s < 0) return false;
+  // Three stand in the hall from the start. The next three roll up from behind as soon as there is room.
+  const place = PARK.at(i % 3);
+  const ready = i < 3 ? PARK.takes : s + 3 * TUNING.apart - PARK.runs * 0.4;
+  if (ready < 0) return false;
   const path = (q: number, out: Vector3) => {
     const run = 1.1 * q + 1.15 * q * q;
     const side = 1.4 + 3.2 * q;
     return out.set(
       -6.2 - TUNING.berth * (1 - Math.exp(-(side * 1.2 + 0.22 * run) / TUNING.berth)),
       -0.55 - 0.12 * run + 0.3 * Math.sin(i * 2.4) * q,
-      2.9 + ((i % 3) - 1) * 0.9 - run * (0.85 + 0.05 * (i % 4)),
+      2.9 + ((i % 3) - 1) * 1.25 - run * (0.85 + 0.05 * (i % 4)),
     );
   };
+  if (s < 0) {
+    // Out of the hall it picks up speed, until it flies as `path` begins.
+    path(0, boatEnd);
+    path(0.02, boatWay).sub(boatEnd).divideScalar(0.02);
+    const run = (q: number, out: Vector3) => {
+      const u = Math.min(1, Math.max(0, 1 + q / PARK.runs));
+      const [u2, u3] = [u * u, u * u * u];
+      return out
+        .copy(place)
+        .multiplyScalar(2 * u3 - 3 * u2 + 1)
+        .addScaledVector(boatEnd, 3 * u2 - 2 * u3)
+        .addScaledVector(boatWay, (u3 - u2) * PARK.runs);
+    };
+    run(s, o.position);
+    o.position.x += PARK.back * (1 - smooth(0, PARK.takes, ready));
+    const ahead = run(s + 0.05, new Vector3()).sub(run(s, new Vector3()));
+    ahead.x -= 0.02;
+    o.lookAt(o.position.clone().sub(ahead));
+    o.scale.setScalar(1);
+    return true;
+  }
   path(s, o.position);
   path(s + 0.05, boatWay);
   o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
-  o.rotateZ(Math.sin(s * 1.3 + i) * 0.5);
-  // Far off they stay points of light.
-  o.scale.setScalar(Math.max(1, o.position.length() / TUNING.speck));
+  o.rotateZ(Math.sin(s * 1.3 + i) * 0.5 * Math.min(1, s * 2));
   return true;
 }
 
@@ -301,6 +306,8 @@ export interface Mode {
   style: Style;
   /** Turns the viewer has made round what the camera looks at, and how much closer they have come. */
   turn: { x: number; y: number; zoom: number };
+  /** Keeps to the camera of one picture, for a clip of it. */
+  shot?: string;
 }
 
 export class AttackStage {
@@ -315,8 +322,9 @@ export class AttackStage {
   private readonly back = new Scene();
   private readonly soft = new Scene();
   private readonly bright = new Scene();
-  private readonly boats = boats();
+  private readonly boats = boats(TUNING.boats);
   private readonly people = people();
+  private readonly debris: Debris = debris();
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
   private readonly fill = new DirectionalLight(new Color(1.1, 0.34, 0.09), 1);
   private readonly heart = new PointLight(new Color(1, 0.16, 0.05), 0, 0, 1.4);
@@ -362,9 +370,17 @@ export class AttackStage {
 
     // The ships.
     this.ship = breakableShip();
-    near.add(this.ship.group, this.people.group, ...this.boats);
+    near.add(this.ship.group, this.people.group, this.debris.group, ...this.boats);
     let triangles = this.ship.triangles + this.people.triangles;
-    for (const { geometry, material, isLight } of weld(enemyShip(), false)) {
+    const enemy = enemyShip();
+    // Its heart is drawn by itself, finer than the rest.
+    for (const o of enemy.children.filter((o) => (o as Mesh).geometry?.type === 'SphereGeometry'))
+      enemy.remove(o);
+    const { radius, around, down } = TUNING.heart;
+    const core = new Mesh(new SphereGeometry(radius, around, down), this.clawHeart());
+    core.frustumCulled = false;
+    this.claw.add(core);
+    for (const { geometry, material, isLight } of weld(enemy, false)) {
       triangles += geometry.getAttribute('position').count / 3;
       const mesh = new Mesh(geometry, isLight ? this.clawFire() : this.clawSkin(material));
       mesh.castShadow = mesh.receiveShadow = !isLight;
@@ -513,38 +529,47 @@ export class AttackStage {
     m.onBeforeCompile = (s, renderer) => {
       was.call(m, s, renderer);
       s.uniforms.uAwake = this.clawAwake;
+      s.uniforms.uWindows!.value *= TUNING.clawWindows;
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${LIT}`)
         .replace(
           '#include <lights_physical_fragment>',
-          'totalEmissiveRadiance *= lit(vShip);\n#include <lights_physical_fragment>',
+          `{ // The fire in the gaps falls on the plates beside them, more here, less there.
+            float round1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - CLAW.open).toFixed(4)}), full = (1.0 - pow(round1, 1.7)) * 0.94 + 0.06;
+            float gap = abs(length(vShip.xy) - ${CLAW.r.toFixed(1)} + ${(CLAW.thick * 0.76).toFixed(1)} * full) / (9.0 * full + 1.0);
+            float some = smoothstep(0.35, 0.75, pf(vShip * 0.055)) * (0.5 + pf(vShip * 0.4));
+            totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * (diffuseColor.rgb * 3.0 + 0.1);
+          }
+          totalEmissiveRadiance *= lit(vShip);\n#include <lights_physical_fragment>`,
         );
     };
     return m;
   }
 
-  /** Its fire shows through the gills. As it charges, light runs down both arms to the heart. */
+  /** Its fire shows through the gills, uneven and deep. As it charges, light runs down both arms to the heart. */
   private clawFire(): ShaderMaterial {
     return new ShaderMaterial({
       glslVersion: GLSL3,
       uniforms: { uT: this.clawTime, uCharge: this.clawCharge, uAwake: this.clawAwake },
-      vertexShader: `${LIT} in vec3 color; uniform float uT, uCharge; out vec3 vLight; out vec4 vHeart;
+      vertexShader: `${LIT} in vec3 color; uniform float uT, uCharge; out vec3 vLight; out vec3 vPlace;
         void main() {
-          float a = abs(atan(position.x, position.y)), r = length(position); bool heart = r < 24.0;
+          float a = abs(atan(position.x, position.y));
           float pulse = pow(0.5 + 0.5 * sin(a * 5.0 + uT * (2.0 + 7.0 * uCharge)), 3.0);
-          vLight = color * (heart ? 0.45 + 1.3 * uCharge + 0.12 * uCharge * sin(uT * 31.0) : 0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse));
-          if (!heart) vLight *= lit(position);
-          vec3 p = heart ? position * (0.72 + 0.34 * uCharge) : position;
-          vHeart = vec4(position * 0.16, heart ? 1.0 : 0.0);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          vLight = color * (0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse)) * lit(position); vPlace = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: `in vec3 vLight; in vec4 vHeart; uniform float uT; out vec4 outColor;
+      fragmentShader: `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
         void main() {
-          // The heart is a ball of coals: seams of light that crawl between darker crusts.
-          vec3 q = vHeart.xyz; q += 0.7 * sin(q.yzx * 2.3 + uT * 0.5); q += 0.4 * sin(q.zxy * 5.1 - uT * 0.8);
-          float seam = pow(1.0 - abs(sin(q.x * 2.1) * cos(q.y * 2.4 + q.z)), 2.0);
-          outColor = vec4(vLight * mix(1.0, 0.35 + 1.5 * seam, vHeart.w), 1.0);
+          float ragged = smoothstep(-0.25, 0.5, n1(vPlace * 0.16) + 0.6 * n1(vPlace * 0.55));
+          outColor = vec4(vLight * vec3(1.0, 0.55, 0.5) * (0.04 + 0.7 * ragged * ragged), 1.0);
         }`,
+    });
+  }
+  private clawHeart(): ShaderMaterial {
+    return new ShaderMaterial({
+      ...{ glslVersion: GLSL3, vertexShader: `${noise}\n${heartVert}` },
+      fragmentShader: `${noise}\n${heartFrag}`,
+      uniforms: { uT: this.clawTime, uCharge: this.clawCharge, uSun: { value: SUN } },
     });
   }
 
@@ -678,7 +703,7 @@ export class AttackStage {
 
   private aim(t: number, clock: number): void {
     const { look, mode, camera } = this;
-    if (mode.view === 'film') film(t, look);
+    if (mode.view === 'film') film(t, look, mode.shot);
     else if (mode.view === 'claw') {
       clawPose(WHEN.beam, look.to, this.way);
       const a = 3.78 + 0.5 * Math.sin(clock * 0.12);
@@ -725,7 +750,9 @@ export class AttackStage {
     heart.position.copy(this.claw.position);
     heart.intensity = 5200 * Math.max(0, 0.4 + 1.6 * heat);
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
-    tint[0]!.set(3, 0.5, 0.15).multiplyScalar(Math.max(0, 0.25 + 0.75 * heat));
+    tint[0]!
+      .set(3, 0.5, 0.15)
+      .multiplyScalar(Math.max(0, 0.01 + 0.3 * Math.max(0, heat + 0.29) ** 0.5 + 0.6 * heat));
     suns.claw.target.position.copy(this.claw.position);
     suns.claw.position.copy(this.claw.position).addScaledVector(SUN, TUNING.reach.claw * 2);
     suns.ship.position.copy(SUN).multiplyScalar(TUNING.reach.ship * 2);
@@ -762,8 +789,8 @@ export class AttackStage {
     // His ship's fire, to find it by against the hull.
     if (this.mode.view === 'film' && t > WHEN.last && t < WHEN.blast) {
       const p = hisPlace(t - 0.06, this.place);
-      glow[4]!.set(p.x, p.y, p.z, 0.45);
-      tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.8);
+      glow[4]!.set(p.x, p.y, p.z, 0.16);
+      tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.14);
     }
     // His lamp, which still burns when all else is dark.
     if (this.mode.view === 'film' && t > WHEN.blast + 2) {
@@ -772,7 +799,7 @@ export class AttackStage {
       tint[4]!.set(1.5, 1.8, 2.2).multiplyScalar(0.55 + 0.45 * smooth(-0.2, 0.4, Math.sin(t * 5)));
     }
     u.uBlast.value = Math.max(0, blast);
-    u.uGas.value = this.mode.style === 'real' ? 1 : 0.4;
+    u.uGas.value = this.mode.style === 'real' ? 1 : 0.1;
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
     if (blast > 0) {
       fire.position.copy(TANK).add(this.place.set(0, 1.5, 0));
@@ -888,8 +915,15 @@ export class AttackStage {
     this.burn(t);
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
+      const speck = b.getObjectByName('speck')!;
+      const far = b.position.distanceTo(this.camera.position);
+      speck.visible = i < TUNING.boats - 1 && far > TUNING.speck.from;
+      speck.scale.setScalar(
+        far * TUNING.speck.size * Math.tan((this.camera.fov * Math.PI) / 360) * 2,
+      );
     });
     this.people.update(mode.view === 'film' ? t : 0);
+    this.debris.update(mode.view === 'film' ? t : 0);
     this.ship.group.visible = mode.view !== 'claw';
     this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > WHEN.warp);
 

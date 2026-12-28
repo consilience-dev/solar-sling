@@ -21,12 +21,12 @@ void main() {
     vec3 p = o + d * (a + (float(i) + jig) * dt); float w = mouth + spread * p.z, r = length(p.xy) / w, k = p.z / far;
     if (r > 1.0) continue;
     // The gas streams past: noise drawn out along the way it goes.
-    float run = hot > 0.5 ? 5.0 : 3.2; vec3 q = vec3(p.xy / (0.6 + w) * 0.42, p.z * (hot > 0.5 ? 0.10 : 0.035) - uT * run * (hot > 0.5 ? 0.10 : 0.05)) + seed;
+    float run = hot > 0.5 ? 5.0 : 3.2; vec3 q = vec3(p.xy / (0.6 + w) * 0.42, p.z * (hot > 0.5 ? 0.16 : 0.035) - uT * run * (hot > 0.5 ? 0.26 : 0.05)) + seed;
     vec4 s = texture(tNoise, q), s2 = texture(tNoise, q * 2.7 + 0.3);
-    float torn = clamp((0.55 * s.r + 0.45 * s2.r - 0.5) * 1.7 + 0.5, 0.0, 1.0);
+    float torn = clamp((0.55 * s.r + 0.45 * s2.r - 0.5) * (hot > 0.5 ? 3.2 : 1.7) + (hot > 0.5 ? 0.40 : 0.5), 0.0, 1.0);
     float reach = clamp(age * max(run * 2.4, far * 1.1) / far, 0.0, 1.0);
-    float body = pow(smoothstep(1.0, 0.0, r + (torn - 0.5) * 0.9), hot > 0.5 ? 1.0 : 1.8) * smoothstep(1.0, 0.45, k / max(reach, 0.02) + (torn - 0.5) * 0.5);
-    float thin = pow(mouth / w, hot > 0.5 ? 0.6 : 0.8);
+    float body = pow(smoothstep(1.0, 0.0, r + (torn - 0.5) * (hot > 0.5 ? 1.5 : 0.9)), hot > 0.5 ? 1.0 : 1.8) * smoothstep(1.0, 0.45, k / max(reach, 0.02) + (torn - 0.5) * 0.5);
+    float thin = pow(mouth / w, hot > 0.5 ? 0.95 : 0.8);
     float m = body * thin * strong * dense * (0.35 + 1.3 * torn);
     if (hot > 0.5) {
       // A white-hot core close to the hole, tongues of orange further out.

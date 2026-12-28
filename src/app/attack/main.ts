@@ -65,7 +65,10 @@ async function start(): Promise<void> {
   const canvas = renderer.domElement;
   canvas.setAttribute('aria-label', 'The attack on the home ship, drawn live');
   $('view').append(canvas);
-  const stage = new AttackStage(renderer, query.has('step') ? 512 : undefined);
+  const stage = new AttackStage(
+    renderer,
+    Number(query.get('sky')) || (query.has('step') ? 512 : undefined),
+  );
   await stage.loadFire(FIRE).catch(() => {
     for (const b of document.querySelectorAll<HTMLElement>('[data-style]')) b.hidden = true;
   });

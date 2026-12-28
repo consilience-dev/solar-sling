@@ -7,7 +7,7 @@ describe('the script of the attack', () => {
   it('puts its moments in order', () => {
     const w = WHEN;
     const order: number[] = [w.warp, w.warnCharge, w.warn, w.warnEnd, w.charge, w.beam];
-    order.push(w.shieldFails, w.pierce, w.sweep, w.shieldGone, w.sweepEnd, w.beamEnd);
+    order.push(w.shieldFails, w.pierce, w.shieldGone, w.sweep, w.sweepEnd, w.beamEnd);
     order.push(w.rightDark, w.rightOut, w.spread, w.spreadEnd, w.inner, w.launch, w.last);
     // The ship stays whole until its fuel goes up.
     order.push(w.plume, w.blast, w.breakAft, w.breakFore, w.dark, w.again, w.end);
@@ -35,10 +35,29 @@ describe('the script of the attack', () => {
   });
 });
 
+describe('a clip of one picture', () => {
+  it('has half a second to spare at both ends, with the camera going on as it moved', () => {
+    const [a, b, c] = [0, 1, 2].map(() => ({ at: new Vector3(), to: new Vector3(), fov: 0 }));
+    for (const k of TAKES)
+      for (const [t, way] of [
+        [k.from, -1],
+        [k.from + k.long, 1],
+      ] as const) {
+        camera(t - way * 0.1, a!, k.shot);
+        camera(t, b!, k.shot);
+        camera(t + way * 0.1, c!, k.shot);
+        const [before, after] = [a!.at.distanceTo(b!.at), b!.at.distanceTo(c!.at)];
+        expect(after, k.shot).toBeLessThan(before * 2 + 0.2);
+      }
+  });
+});
+
 describe('the second shot', () => {
   it('goes on into the ship while the shield is still going out', () => {
     expect(WHEN.pierce - WHEN.shieldFails).toBeLessThan(0.4);
-    expect(WHEN.pierce).toBeLessThan(WHEN.shieldGone - 1);
+    expect(WHEN.pierce).toBeLessThan(WHEN.shieldGone);
+    // A torn shield is gone in less than half a second: loose pieces that hang about look like stickers.
+    expect(WHEN.shieldGone - WHEN.shieldFails).toBeLessThanOrEqual(0.5);
     const hull = beamEnd(WHEN.pierce + 0.2, new Vector3());
     expect(hull.distanceTo(CUT.from)).toBeLessThan(0.01);
   });

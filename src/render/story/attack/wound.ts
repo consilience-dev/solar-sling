@@ -40,7 +40,14 @@ import { weld } from './weld';
 /** The home ship as something that can be cut, broken and blown to its plates, all from the time alone. */
 
 /** The brightest that sunlight may be on the hull. */
-const TUNING = { glint: 2.2 } as const;
+const TUNING = {
+  glint: 1.5,
+  /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
+  door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
+  /** The hall behind it: its middle, its size, and how deep it is. */
+  hall: { at: new Vector3(-4.35, -0.55, 2.9), long: 4.4, high: 0.95, half: 1.8, deep: 3.1 },
+  hallLit: 2.6,
+} as const;
 
 const n = (x: number) => x.toFixed(4);
 const vec = (p: Vector3) => `vec3(${p.toArray().map(n).join(', ')})`;
@@ -87,6 +94,8 @@ const VERTEX = `
       oc * axis.z * axis.x + axis.y * sa, oc * axis.y * axis.z - axis.x * sa, oc * axis.z * axis.z + ca);
     // Torn metal is flat and crooked: no bit that flies is still the block that it was.
     if (bLoose > 0.5) bTurn = bTurn * mat3(r.x < 0.4 ? 0.22 : 1.0, 0.7 * s.y, 0.4 * s.z, 0.6 * s.x, r.x >= 0.4 && r.x < 0.75 ? 0.22 : 1.0, 0.0, 0.0, 0.5 * s.y, r.x >= 0.75 ? 0.3 : 0.8);
+    // Most of what the blast tears off is hardly more than dust. A few pieces are large.
+    if (bLoose > 0.5 && when >= ${n(WHEN.blast)}) bTurn *= s.z < 0.35 ? 0.16 + 0.2 * r.y : s.z < 0.8 ? 0.6 : 1.0;
     mat4 m = uPieces[int(aPiece + 0.5)];
     bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
   }`;
@@ -140,6 +149,47 @@ export function lighter(shader: string): string {
   return swap(quick, /for \(int i = 0; i < 8; i\+\+\) if \(uTorn[\s\S]*?gTorn \+= [^;]*;/, '');
 }
 
+/** Round the hangar's opening: a thin line of paint, and small lamps with dark between them. */
+function doorway(shader: string): string {
+  const { paint, lamp, each, long } = TUNING.door;
+  const thin = swap(
+    shader,
+    /smoothstep\(0\.17 \+ gPix, 0\.17, gDoor\)/,
+    `smoothstep(${n(paint)} + gPix, ${n(paint)}, gDoor)`,
+  );
+  return swap(
+    thin,
+    /totalEmissiveRadiance \+= uGlow \* 1\.6 \* smoothstep\(0\.05 \+ gPix, 0\.05, gDoor\);/,
+    `if (gDoor < 1.0) {
+      vec2 dq = abs(vShip.zy - uDoor.xy) - uDoor.zw; float along = (dq.y > dq.x ? vShip.z : vShip.y) / ${n(each)};
+      totalEmissiveRadiance += uGlow * 0.8 * smoothstep(${n(lamp)} + gPix, ${n(lamp)}, abs(gDoor - ${n(lamp * 2)})) * smoothstep(${n(long / 2)} + gPix, ${n(long / 2)}, abs(fract(along) - 0.5) * ${n(each)});
+    }`,
+  );
+}
+/** The hall's own light: each surface lit by the lamps under the roof, less with distance, and dark in the corners. */
+function hallLight(m: MeshStandardMaterial): void {
+  const was = m.onBeforeCompile;
+  const key = m.customProgramCacheKey();
+  const { at, long, high, half, deep } = TUNING.hall;
+  m.customProgramCacheKey = () => `${key} hall`;
+  m.onBeforeCompile = (s, r) => {
+    was.call(m, s, r);
+    s.fragmentShader = swap(
+      s.fragmentShader,
+      /if \(uWindows > 0\.0/,
+      `{ vec3 p = vShip - ${vec(at)}, face = normalize(vFace); float sum = 0.0;
+        for (int i = 0; i < 5; i++) for (int k = 0; k < 2; k++) {
+          vec3 l = vec3(${n(-half)} + ${n(deep)} * (k == 0 ? 0.3 : 0.75), ${n(high / 2 - 0.03)}, ((float(i) + 0.5) / 5.0 - 0.5) * ${n(long)}) - p; float d2 = dot(l, l);
+          sum += max(0.0, abs(dot(face, l)) / sqrt(d2)) * (0.35 + 0.65 * max(0.0, l.y / sqrt(d2))) / (d2 + 0.12);
+        }
+        // Near the floor's edges and behind crates little light comes back.
+        float corner = smoothstep(0.0, 0.22, p.y + ${n(high / 2)}) * 0.5 + 0.5; corner *= 0.45 + 0.55 * smoothstep(0.0, 0.35, ${n(long / 2)} - abs(p.z));
+        totalEmissiveRadiance *= diffuseColor.rgb * (0.05 + 0.34 * sum) * corner; }
+      if (uWindows > 0.0`,
+    );
+  };
+}
+
 function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
@@ -148,7 +198,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
     Object.assign(s.uniforms, uniforms);
-    s.fragmentShader = lighter(s.fragmentShader);
+    s.fragmentShader = doorway(lighter(s.fragmentShader));
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}\nvarying float vLoose;`)
       .replace(
@@ -166,7 +216,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
-        if (vLoose > 0.5) { gTorn = min(gTorn, 0.22 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.25 * pf(vShip * 6.0)); gHot = 0.012; }
+        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = 0.012; }
         if (gTorn < 0.62) discard;`,
       )
       .replace('* ember * ember * 1.6;', '* ember * ember * 2.6 * gHot;')
@@ -229,6 +279,8 @@ function lamps(uniforms: Wound): ShaderMaterial {
         // The alarm: most windows turn red, from the nose back, and breathe together.
         float red = step(engine, 0.5) * step(${n(WHEN.alarm)} + 1.8 * step(lot, 0.14) + (c.z + 12.0) * 0.1 + 0.25 * fract(lot * 13.0), uT);
         float glow = dot(color, vec3(0.3, 0.5, 0.2)) * (1.05 + 0.35 * sin((uT - ${n(WHEN.alarm)}) * 4.2 - c.z * 0.12));
+        // The hall for the boats keeps its white light.
+        vec3 hall1 = abs(c - ${vec(TUNING.hall.at)}); if (hall1.x < 1.75 && hall1.y < 0.48 && hall1.z < 2.2) { red = 0.0; on = step(uT, ${n(WHEN.breakAft)}); flash = 0.0; }
         vLight = mix(color, vec3(1.9, 0.085, 0.045) * glow, red) * on * (c.x > 2.6 ? 1.0 + 0.9 * red : 1.0) * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
       }`,
@@ -393,8 +445,10 @@ export function breakableShip(): HomeShip {
   let triangles = 0;
   const first = firstPass(uniforms);
   // The hangar's hall is made without plating, so it could not be cut. It gets some, and keeps its warm light.
-  const hall = plating({ color: '#4a4038', cell: 0.7, rough: 0.6, metal: 0.1 });
-  hall.emissive.set('#c07838');
+  const hall = plating({ color: '#ffffff', cell: 0.55, rough: 0.6, metal: 0.1, wear: 0.8 });
+  hall.emissive.set('#ffdcae');
+  hall.vertexColors = true;
+  hallLight(hall);
   for (const { geometry, material: own, isLight } of weld(whole, true)) {
     parts(geometry);
     const isHall = !isLight && (own as MeshStandardMaterial).emissiveIntensity !== 1;
@@ -417,7 +471,7 @@ export function breakableShip(): HomeShip {
     update(t) {
       uniforms.uT.value = t;
       const isLit = t < WHEN.breakAft + 0.4 || (t < WHEN.breakAft + 1.5 && Math.sin(t * 47) > 0.2);
-      hall.emissiveIntensity = isLit ? 0.4 : 0.02;
+      hall.emissiveIntensity = isLit ? TUNING.hallLit : 0.02;
       uniforms.uPieces.value.forEach((m, i) => {
         piecePose(i, t, m);
       });

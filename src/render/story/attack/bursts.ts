@@ -71,12 +71,16 @@ export interface Spray {
   piece: number;
 }
 
+/** With no air to hold it together a flame is narrow at the tear, spreads at once, and is soon gone. */
+const VACUUM = { mouth: 0.55, spread: 2.5, life: 0.42, long: 0.85 };
+/** The fuel goes up: how fast its fire flies apart, how large it grows, and how soon it is gone. */
+const FIREBALL = { many: 11, speed: [9, 24], size: [26, 46], life: [1.3, 2], bright: 1.7 } as const;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 /** When we look at the burning ship from outside: from, to, and how many flames break out in that time. */
 const FLAMES = [
-  [WHEN.sweepEnd + 0.2, WHEN.rightOut + 1, 15],
-  [WHEN.spread - 2.5, WHEN.spreadEnd, 9],
-  [WHEN.launch - 2, WHEN.last + 3.5, 18],
+  [WHEN.sweepEnd + 0.2, WHEN.rightOut + 1, 34],
+  [WHEN.spread - 2.5, WHEN.spreadEnd, 22],
+  [WHEN.launch - 2, WHEN.last + 3.5, 42],
 ] as const;
 
 /** Where the beam comes out again: through the bottom of the middle hull, between the two others. */
@@ -93,8 +97,14 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   const sprays: Spray[] = [];
   const some = (k: number) => v(rng.normal(), rng.normal(), rng.normal()).multiplyScalar(k);
   const piece = (p: Vector3) => pieceOf(p.x, p.y, p.z, 0.5);
-  const jet = (j: Omit<Jet, 'piece' | 'seed'> & { piece?: number }) =>
-    jets.push({ piece: piece(j.at), seed: rng.float() * 50, ...j, way: j.way.clone().normalize() });
+  const jet = (j: Omit<Jet, 'piece' | 'seed'> & { piece?: number }) => {
+    const hot = j.hot > 0.5 ? VACUUM : { mouth: 1, spread: 1, life: 1, long: 1 };
+    jets.push({
+      ...{ piece: piece(j.at), seed: rng.float() * 50, ...j, way: j.way.clone().normalize() },
+      ...{ mouth: j.mouth * hot.mouth, spread: j.spread * hot.spread },
+      ...{ life: j.life * hot.life, long: j.long * hot.long },
+    });
+  };
   const spray = (s: Omit<Spray, 'piece'> & { piece?: number }) =>
     sprays.push({ piece: -1, ...s, way: s.way.clone().normalize() });
   const ball = (b: Partial<Ball> & Pick<Ball, 'at' | 'from' | 'size'>) =>
@@ -527,19 +537,19 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     size: 0.02,
     hot: 0,
   });
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < FIREBALL.many; i++) {
     const way = some(1).normalize();
     ball({
       ...{
         at: TANK.clone().addScaledVector(way, 2.5),
-        go: way.clone().multiplyScalar(rng.range(4, 10)),
+        go: way.clone().multiplyScalar(rng.range(...FIREBALL.speed)),
       },
       ...{
         from: WHEN.blast + rng.float() * 0.25,
-        size: rng.range(24, 44),
-        life: rng.range(2.8, 4.4),
+        size: rng.range(...FIREBALL.size),
+        life: rng.range(...FIREBALL.life),
       },
-      ...{ bright: 1.5, style: 'film', piece: -1 },
+      ...{ bright: FIREBALL.bright, style: 'film', piece: -1 },
     });
   }
   // What is trapped in the wreck still burns, and goes out piece by piece.

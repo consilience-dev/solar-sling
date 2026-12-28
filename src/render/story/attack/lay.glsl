@@ -10,17 +10,22 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
   for (int i = 0; i < 2; i++) {
     float at = i == 0 ? t.x : t.y; if (at < 0.0 || at / l > depth) continue;
     vec3 p = oo + dd * at; float far = acos(clamp(dot(p, hit), -1.0, 1.0)); vec2 g = vec2(dot(p, e1), dot(p, e2)) * 26.0;
-    float line = 1.0 - smoothstep(0.02, 0.09, hexEdge(g));
+    // Cells show only close to the hit, and thinly.
+    float line = (1.0 - smoothstep(0.012, 0.05, hexEdge(g))) * exp(-pow(far / (0.30 + 0.25 * uLoad), 2.0)) * smoothstep(0.02, 0.0, uGone);
     float ring = 0.18 + 0.36 * min(since, 1.0) + 0.05 * sin(since * 9.0), wide = 0.75 + 0.9 * uLoad;
     float wave = exp(-pow((far - ring) / (0.10 * wide), 2.0)) + 0.6 * exp(-pow((far - fract(since * 0.9) * 1.7) / 0.07, 2.0)) * (1.0 - 0.5 * fract(since * 0.9));
     float core = exp(-pow(far / (0.35 * wide), 2.0));
     float n = fbm(p * 5.0 + 3.0, 4), fleck = 0.35 + 1.3 * max(0.0, n + 0.35);
     float rim = 0.25 + 1.6 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
-    // It goes white from the beam outward as it is overloaded, then goes out in patches.
-    float white = smoothstep(0.25, -0.15, far - uLoad * 2.1), left = n * 0.9 + 0.55 - uGone * 1.25 - 1.6 * step(1e-4, uGone) * smoothstep(0.10 + 0.55 * uGone, 0.05 + 0.40 * uGone, far), patchy = smoothstep(-0.10, 0.02, left);
-    float edge = patchy * (1.0 - smoothstep(0.02, 0.16, left)) * step(0.01, uGone);
+    // It goes white from the beam outward as it is overloaded. Then it tears: a ragged hole runs outward, its edge flares, and nothing stays behind.
+    float white = smoothstep(0.25, -0.15, far - uLoad * 2.1);
+    float rag = 0.34 * n1(p * 4.2 + 5.0) + 0.20 * n1(p * 11.0) + 0.10 * n1(p * 27.0), hole = far + rag - uGone * 3.6 + 0.12, patchy = uGone > 0.0 ? smoothstep(0.0, 0.05, hole) : 1.0;
+    float edge = uGone > 0.0 ? patchy * exp(-max(hole, 0.0) / 0.045) * smoothstep(-0.2, 0.35, n1(p * 9.0 + 2.0)) * smoothstep(1.0, 0.55, uGone) : 0.0;
+    // Cracks run ahead of the tear, away from the hit, forking as they go.
+    vec2 round1 = normalize(g + 1e-4); float split = abs(n1(vec3(round1 * (3.2 + 2.4 * far), 7.0) + 0.22 * vec3(n1(p * 9.0), n1(p * 9.0 + 3.0), 0.0)));
+    float thread = uGone > 0.0 ? patchy * pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.1, 0.4, n1(p * 5.0 + 8.0)) * exp(-max(hole, 0.0) / 0.30) * smoothstep(1.0, 0.4, uGone) : 0.0;
     vec3 tint = mix(vec3(0.16, 0.55, 1.6), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
-    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white) * fleck * rim * (0.16 + 1.5 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * edge * line * 1.6) * patchy;
+    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white) * fleck * rim * (0.13 + 0.75 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy;
   }
   return sum * uShield;
 }
@@ -81,8 +86,8 @@ void main() {
     if (b > a) {
       float path = (b - a) / far; if (g.x < 1e8) path -= 0.985 * max(0.0, min(g.y, b) - max(g.x, a)) / far;
       vec3 way = (o + d * (b < h.y ? b : max(a, 0.0)) - uBlastAt) / far; float torn = 0.72 + 0.9 * fbm(way * 2.4 + vec3(0.0, 0.0, uBlast * 0.12), 4) + 0.5 * ridge(way * 3.1 + 2.0, 4);
-      float heat = exp(-uBlast * 1.35); vec3 tint = mix(vec3(0.55, 0.10, 0.03), mix(vec3(2.6, 0.75, 0.16), vec3(5.0, 4.2, 3.4), smoothstep(0.35, 1.0, heat)), smoothstep(0.0, 0.42, heat));
-      c += tint * path * torn * (1.1 * heat + 0.16 * exp(-uBlast * 0.6)) * mix(0.07, 0.75, smoothstep(4.0, 45.0, h.x)) * uGas * smoothstep(5.2, 2.0, uBlast);
+      torn = max(0.0, torn - 0.35) * 1.5 * smoothstep(1.0, 0.55, s); float heat = exp(-uBlast * 1.35); vec3 tint = mix(vec3(0.55, 0.10, 0.03), mix(vec3(2.6, 0.75, 0.16), vec3(5.0, 4.2, 3.4), smoothstep(0.35, 1.0, heat)), smoothstep(0.0, 0.42, heat));
+      c += tint * path * torn * (1.1 * heat + 0.16 * exp(-uBlast * 0.6)) * mix(0.07, 0.75, smoothstep(4.0, 45.0, h.x)) * uGas * smoothstep(2.6, 0.9, uBlast);
     }
     float flash = exp(-uBlast * 9.0); c += mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.95, 0.88), exp(-uBlast * 7.0)) * (3.0 * exp(-uBlast * 22.0) + flash * (60.0 * exp(-s * far * 0.10)) + 9.0 * exp(-uBlast * 2.4) * exp(-s * far * 0.16));
   }

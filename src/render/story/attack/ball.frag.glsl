@@ -14,6 +14,7 @@ void main() {
   float lum = (exp2(s.r * 10.32) - 1.0) / 8.0 * vLook.z; float t = log2(1.0 + lum) / 6.0;
   vec3 tint = mix(mix(vec3(1.0, 0.14, 0.02), vec3(1.0, 0.38, 0.07), smoothstep(0.02, 0.36, t)), vec3(1.0, 0.74, 0.40), smoothstep(0.36, 0.95, t));
   vec3 light = tint * min(lum, 26.0) * 0.85 + vec3(0.016, 0.014, 0.016) * s.g;
-  float cover = s.g * mix(0.6, 0.95, smoothstep(0.0, 0.25, t));
+  // It thins out as it grows: soon the stars show through it.
+  float cover = s.g * mix(0.6, 0.95, smoothstep(0.0, 0.25, t)) * mix(1.0, 0.12, smoothstep(0.25, 0.85, vLook.x)); light *= mix(1.0, 0.35, smoothstep(0.4, 1.0, vLook.x));
   outColor = vec4(light, cover) * soft;
 }

@@ -9,9 +9,9 @@ import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 export const SHOT = {
   ...{ s1a: 0, s1b: 3, s1d: 8, s2a: 10.8, s2b: 12.3, s3: 13.5, s4: 17.7, s5a: 22.2, s5b: 25.4 },
   ...{ s6a: 30, s7b: 33.2, s8: 37.6, s9: 40.1, s10: 43.5, s11: 46, s12: 48.4 },
-  ...{ s17: 74.6, s20: 83.1, s21: 85.1, s22: 87.1, s27: 98.9, s27b: 102.5 },
-  ...{ s35: 130.3, s49: 187, s54: 204.6, s56: 208.6 },
-  ...{ s60: 222.4, s62: 231, s64: 239.1, end: 244.1 },
+  ...{ s17: 74.6, s20: 83.1, s21: 85.1, s22: 87.1, s27: 98.9, s27b: 101.3 },
+  ...{ s35: 135.3, s49: 191, s54: 209.6, s56: 213.6 },
+  ...{ s60: 227.4, s62: 236, s64: 244.1, end: 249.1 },
 } as const;
 const S = SHOT;
 export const WHEN = {
@@ -32,7 +32,7 @@ export const WHEN = {
   /** The shield opens where the beam meets it. The beam goes on through the hole while the rest still goes out. */
   shieldFails: S.s21 + 1.05,
   pierce: S.s21 + 1.25,
-  shieldGone: S.s21 + 2.6,
+  shieldGone: S.s21 + 1.5,
   /** It runs along the ship. */
   sweep: S.s22 - 0.1,
   sweepEnd: S.s22 + 3.2,
@@ -357,8 +357,9 @@ export const TAKES: readonly Take[] = [
   {
     ...{ shot: '4', from: S.s4, long: 4.5, shake: 0.06 },
     keys: [
-      [0, byClaw(S.s4, 300, -60, -500), v(0, 0, 0), 6.6],
-      [4.5, byClaw(S.s4, 388, -60, -500), v(0, 0, 0), 5],
+      [0, byClaw(S.s4, 318, -60, -500), v(0, 0, 0), 6.6],
+      [2.2, byClaw(S.s4, 380, -60, -500), v(0, 0, 0), 5.5],
+      [4.5, byClaw(S.s4, 398, -60, -500), v(0, 0, 0), 5],
     ],
   },
   {
@@ -428,8 +429,8 @@ export const TAKES: readonly Take[] = [
   {
     ...{ shot: '20', from: S.s20, long: 2, shake: 0.1 },
     keys: [
-      [0, v(-53.7, -46, -37.6), v(-7, 8.6, -2.4), 27],
-      [2, v(-51, -43.7, -35.7), v(-7, 8.6, -2.4), 27],
+      [0, v(-63.1, -38.7, -36.5), v(-12.8, 11.2, 1.4), 29],
+      [2, v(-60.4, -36.4, -34.7), v(-12.8, 11.1, 1.3), 29],
     ],
   },
   {
@@ -454,11 +455,11 @@ export const TAKES: readonly Take[] = [
     ],
   },
   {
-    // The dark enemy over the wounded ship: for a cut from 27, if the film wants both.
-    ...{ shot: '27b', from: S.s27b, long: 2, shake: 0.06 },
+    // The dark enemy over the wounded ship.
+    ...{ shot: '27b', from: S.s27b, long: 1.6, shake: 0.06 },
     keys: [
-      [0, v(-53.7, -46, -37.6), v(-7, 8.6, -2.4), 27],
-      [2, v(-51, -43.7, -35.7), v(-7, 8.6, -2.4), 27],
+      [0, v(-63.1, -38.7, -36.5), v(-12.8, 11.2, 1.4), 29],
+      [1.6, v(-60.4, -36.4, -34.7), v(-12.8, 11.1, 1.3), 29],
     ],
   },
   {
@@ -499,8 +500,8 @@ export const TAKES: readonly Take[] = [
     ...{ shot: '62', from: S.s62, long: 3.6, shake: 0.08 },
     keys: [
       [0, v(-24.0, -30.0, -34.0), v(3.0, 7.0, 0.0), 30],
-      [2.1, v(-41.0, -23.5, -28.0), v(-12.0, 19.7, 2.0), 30],
-      [3.6, v(-44.0, -22.5, -28.0), v(-15.6, 21.0, 2.0), 29],
+      [2.1, v(-41.0, -23.5, -28.0), v(-12.0, 17.7, 2.0), 30],
+      [3.6, v(-44.0, -22.5, -28.0), v(-15.6, 19.2, 2.0), 29],
     ],
   },
   {
@@ -540,10 +541,13 @@ function rate(keys: readonly Key[], i: number, isEased: boolean, of: (k: Key) =>
   // Where it stops or turns round it stops for a moment, so that it never overshoots.
   return r0 * r1 <= 0 ? 0 : (2 * r0 * r1) / (r0 + r1);
 }
-export function camera(t: number, out: Look): Look {
-  const i = Math.max(0, takeAt(t));
+/** `shot` keeps to one picture, also a little before it starts and after it ends, where its camera glides on. */
+export function camera(t: number, out: Look, shot?: string): Look {
+  const i = shot ? TAKES.findIndex((k) => k.shot === shot) : Math.max(0, takeAt(t));
   const { keys, from, long, shake, isEased = false } = TAKES[i]!;
   const s = Math.min(long, Math.max(0, t - from));
+  // Over its ends a clip goes on as it was moving there.
+  const over = t - from - s;
   const k = Math.min(
     keys.length - 2,
     Math.max(
@@ -556,10 +560,15 @@ export function camera(t: number, out: Look): Look {
   const u = clamp01((s - a[0]) / wide);
   const read = (of: (q: Key) => number) => {
     const [p, q] = [of(a), of(b)];
-    const [m, n] = [rate(keys, k, isEased, of) * wide, rate(keys, k + 1, isEased, of) * wide];
+    const [r0, r1] = [rate(keys, k, isEased, of), rate(keys, k + 1, isEased, of)];
+    const [m, n] = [r0 * wide, r1 * wide];
     const [u2, u3] = [u * u, u * u * u];
     return (
-      p * (2 * u3 - 3 * u2 + 1) + m * (u3 - 2 * u2 + u) + q * (3 * u2 - 2 * u3) + n * (u3 - u2)
+      p * (2 * u3 - 3 * u2 + 1) +
+      m * (u3 - 2 * u2 + u) +
+      q * (3 * u2 - 2 * u3) +
+      n * (u3 - u2) +
+      over * (over < 0 ? r0 : r1)
     );
   };
   for (const [n, p] of [[1, out.at] as const, [2, out.to] as const])
@@ -592,7 +601,7 @@ export const awake = (t: number) =>
 
 /** What `charge` is while its fire is spent, and before it wakes. */
 const SPENT = -0.345;
-const EMBER = -0.285;
+const EMBER = -0.25;
 /** From 0 to 1: how much fire the heart has gathered. Below 0 it is dark. */
 export const charge = (t: number) => {
   const hump = (from: number, full: number, end: number, fade: number) =>
@@ -600,10 +609,10 @@ export const charge = (t: number) => {
   // The short rest after its warning, and the long one after the shot that counts, up to one spark.
   const spent =
     smooth(WHEN.warnEnd, WHEN.warnEnd + 0.8, t) * (1 - smooth(WHEN.rise, WHEN.charge, t)) +
-    smooth(WHEN.beamEnd, WHEN.beamEnd + 1.5, t) *
+    smooth(WHEN.beamEnd, WHEN.beamEnd + 1.2, t) *
       (1 -
-        0.12 * smooth(S.s54 + 0.7, S.s54 + 1.1, t) -
-        0.88 * smooth(WHEN.end - 1.5, WHEN.end - 1, t));
+        0.055 * smooth(S.s54 + 0.7, S.s54 + 1.1, t) -
+        0.945 * smooth(WHEN.end - 1.5, WHEN.end - 1, t));
   const spark = hump(S.s54 + 0.7, S.s54 + 0.85, S.s54 + 1, 0.8);
   // Before it wakes it is an ember.
   const ember = 1 - smooth(WHEN.warnCharge, WHEN.warnCharge + 1.2, t);

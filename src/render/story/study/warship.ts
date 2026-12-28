@@ -4,6 +4,7 @@ import {
   Color,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   LatheGeometry,
@@ -883,7 +884,13 @@ export function warship(
     const [x, y] = b.at ?? [0, 0];
     const h = b.hangar;
     const below = h
-      ? plating({ ...dim, door: [h[0], h[1] + y, h[2] / 2, h[3] / 2], trim: '#b8501f' })
+      ? plating({
+          ...dim,
+          cell: 1.5,
+          fine: 0.25,
+          door: [h[0], h[1] + y, h[2] / 2, h[3] / 2],
+          trim: '#5c4334',
+        })
       : under;
     const bare = hull(b.ribs);
     for (const half of lopsided ? ([false, 'left'] as const) : [true]) {
@@ -1055,7 +1062,17 @@ export function warship(
     );
   return ship;
 }
-/** A hall through a hull, lit from inside, with boats on its floor. */
+
+/** How the hall for the boats is fitted out. */
+export const HALL = {
+  /** How far in the back wall stands, as a share of half its width, and how many rows of lamps hang under the roof. */
+  back: 0.72,
+  lamps: 5,
+  /** Paint: walls, floor, what is dark, marks on the floor, crates, the crane. */
+  ...{ wall: '#8a8a88', floor: '#5a5c60', dark: '#24262a', mark: '#a8792c', crate: '#4c5a5e' },
+  crane: '#9a5a22',
+} as const;
+/** A hall in a hull, open to the outside: a floor with marked places, a back wall with doors, a crane under its roof. */
 function hangar(
   add: (g: BufferGeometry, m: Material | Material[]) => Mesh,
   [z, mid, long, high, half]: [number, number, number, number, number],
@@ -1063,39 +1080,61 @@ function hangar(
 ): void {
   const inside = patch(
     new MeshStandardMaterial({
-      ...{ color: '#4a4038', roughness: 0.6, side: DoubleSide },
-      ...{ emissive: '#c07838', emissiveIntensity: 0.4 },
+      ...{ color: '#ffffff', roughness: 0.6, side: DoubleSide, vertexColors: true },
+      ...{ emissive: '#c09a70', emissiveIntensity: 0.4 },
     }),
   );
-  const none = new MeshBasicMaterial({ visible: false });
-  const put = (g: BufferGeometry, m: Material | Material[]) => {
-    add(g.translate(x, y + mid, z), m).userData.isLight = true;
+  // Told from the outside in: 0 is the opening, `deep` the back wall.
+  const inward = x > 0 ? -1 : 1;
+  const deep = half * (1 + HALL.back);
+  const tone = new Color();
+  const box = (at: number[], size: number[], color: string, turn = 0) => {
+    const g = new BoxGeometry(size[0], size[1], size[2]).rotateY(turn).toNonIndexed();
+    tone.set(color);
+    const n = g.getAttribute('position').count;
+    const colors = Array.from({ length: n }, () => tone.toArray()).flat();
+    g.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    const px = x + inward * (at[0]! - half);
+    add(g.translate(px, y + mid + at[1]!, z + at[2]!), inside);
   };
-  put(new BoxGeometry(half * 2, high, long), [none, none, inside, inside, inside, inside]);
-  const lamp = new MeshBasicMaterial({ color: new Color(6, 4.4, 2.6) });
-  const boat = plating({ color: '#8d949e', cell: 0.2, neat: 0.6, metal: 0.6 });
-  for (let i = 0; i < 5; i++) {
-    const at = ((i + 0.5) / 5 - 0.5) * long;
-    put(new BoxGeometry(half * 1.8, 0.03, 0.06).translate(0, high / 2 - 0.05, at), lamp);
-    for (const side of [-1, 1]) {
-      const f = new Faces();
-      hull(
-        [
-          rib(-0.5, [0.04, 0.04], [0.07, 0.02, -0.02], [0.04, -0.05]),
-          rib(0, [0.08, 0.14], [0.2, 0.05, -0.04], [0.1, -0.1]),
-          rib(0.34, [0.07, 0.12], [0.17, 0.05, -0.04], [0.08, -0.08]),
-        ],
-        f,
-      );
-      put(
-        f
-          .done()
-          .rotateY((-side * Math.PI) / 2)
-          .translate(side * (half - 0.62), -high / 2 + 0.16, at),
-        boat,
-      );
+  const [low, top, end] = [-high / 2, high / 2, long / 2];
+  const { wall, floor, dark, mark, crate, crane } = HALL;
+  box([deep / 2, low - 0.02, 0], [deep, 0.04, long], floor);
+  box([deep / 2, top + 0.02, 0], [deep, 0.04, long], dark);
+  for (const s of [-1, 1]) box([deep / 2, 0, s * (end + 0.02)], [deep, high, 0.04], wall);
+  box([deep, 0, 0], [0.04, high, long], wall);
+  for (let i = -1; i <= 1; i++) {
+    // Doors in the back wall, their frames, and a marked place for a boat before each.
+    const at = i * 1.25;
+    box([deep - 0.03, low + 0.29, at], [0.04, 0.58, 0.94], dark);
+    for (const s of [-1, 1]) {
+      box([deep - 0.06, low + 0.31, at + s * 0.5], [0.08, 0.62, 0.05], mark);
+      box([half * 0.75, low + 0.004, at + s * 0.52], [half * 1.3, 0.008, 0.025], mark);
+      box([deep / 2, top - 0.05, at + s * 0.62], [deep, 0.09, 0.05], dark);
     }
   }
+  for (const s of [-1, 1]) {
+    // Ribs along the side walls, crates and drums against them.
+    for (let k = 0; k < 4; k++) box([0.3 + k * 0.7, 0, s * (end - 0.03)], [0.07, high, 0.07], dark);
+    box([deep - 0.35, low + 0.09, s * (end - 0.16)], [0.3, 0.18, 0.2], crate, 0.2 * s);
+    box([deep - 0.4, low + 0.23, s * (end - 0.15)], [0.2, 0.1, 0.16], mark, -0.3 * s);
+    box([deep - 0.85, low + 0.07, s * (end - 0.14)], [0.22, 0.14, 0.18], wall, -0.1 * s);
+  }
+  // The crane: a beam across on two rails, with its trolley and hook.
+  box([half * 0.95, top - 0.11, 0], [0.1, 0.08, long * 0.98], crane);
+  box([half * 0.95, top - 0.17, -0.62], [0.16, 0.07, 0.18], dark);
+  box([half * 0.95, top - 0.3, -0.62], [0.012, 0.22, 0.012], dark);
+  const lamp = new MeshBasicMaterial({ color: new Color(3.4, 2.7, 1.9) });
+  for (let i = 0; i < HALL.lamps; i++)
+    for (const k of [0.3, 0.75])
+      add(
+        new BoxGeometry(0.26, 0.02, 0.05).translate(
+          x + inward * (deep * k - half),
+          y + mid + top - 0.012,
+          z + ((i + 0.5) / HALL.lamps - 0.5) * long,
+        ),
+        lamp,
+      ).userData.isLight = true;
 }
 /** Turns the faces of a mirrored shape the right way round again. */
 function flip(g: BufferGeometry): void {
