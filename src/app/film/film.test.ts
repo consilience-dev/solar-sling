@@ -70,8 +70,8 @@ describe('the meter', () => {
 });
 
 describe('the size of the picture', () => {
-  const play = (s: Scale, gap: number, work: number | null) => {
-    for (let i = 0; i < 200; i++) s.picture(gap, work);
+  const play = (s: Scale, gap: number, chip: number | null, code = 2) => {
+    for (let i = 0; i < 200; i++) s.picture(gap, chip, code);
     return s.now;
   };
   it('stays full while pictures come in time', () => {
@@ -79,6 +79,18 @@ describe('the size of the picture', () => {
     s.enter('1a');
     expect(play(s, 16.7, 14)).toBe(1);
     expect(play(s, 16.7, null)).toBe(1);
+  });
+  it('goes down when one in three is late', () => {
+    const s = new Scale();
+    s.enter('40');
+    for (let i = 0; i < 200; i++) s.picture(i % 3 ? 16.7 : 33.4, 40, 2);
+    expect(s.now).toBeLessThan(0.7);
+  });
+  it('stays full when the code is what takes long', () => {
+    const s = new Scale();
+    s.enter('42');
+    expect(play(s, 33.4, null, 19)).toBe(1);
+    expect(play(s, 33.4, 9, 19)).toBe(1);
   });
   it('goes down when they do not, never under half, and is remembered', () => {
     const s = new Scale();

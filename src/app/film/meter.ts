@@ -15,6 +15,8 @@ export interface Sample {
   code: number;
   chip: number | null;
   scale: number;
+  /** At a cut: how long the new size took, and the engines' own beginning. Both are part of `code`. */
+  cut?: { size: number; enter: number };
 }
 export interface Report {
   shot: string;

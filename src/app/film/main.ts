@@ -13,6 +13,8 @@ const TUNING = {
   /** The most pixels across that anything is drawn at, and how many for each pixel of the page. */
   wide: 1920,
   dpr: 2,
+  /** Behind the start screen each shot is drawn at these shares of its length, as large as in the film. */
+  tries: [0, 0.5, 0.97],
   /** This long before a cut the next engine starts to get ready, in seconds. */
   ahead: 0.5,
   /** No step of movement is longer than this, in seconds. */
@@ -39,6 +41,8 @@ interface Layer {
   engine: Engine;
   chip: ChipTimer | null;
   isOn: boolean;
+  /** The size it was last told. */
+  size: string;
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -94,7 +98,13 @@ async function start(): Promise<void> {
       const gl = canvas.getContext('webgl2');
       // The chip works through its orders later than the code gives them. Nothing may be left of them after the start.
       gl?.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-      layers.set(name, { canvas, engine, chip: gl ? new ChipTimer(gl) : null, isOn: false });
+      layers.set(name, {
+        canvas,
+        engine,
+        chip: gl ? new ChipTimer(gl) : null,
+        isOn: false,
+        size: '',
+      });
     } catch (e) {
       // The film plays on without it, with stills.
       console.warn(`The engine ${name} did not start`, e);
@@ -132,7 +142,12 @@ async function start(): Promise<void> {
   const size = () => {
     showing.forEach(({ name, layer }, i) => {
       const isBack = i < showing.length - 1 && name !== 'mira';
-      layer.engine.resize(full.w, full.h, scale.now * (isBack ? TUNING.back : 1));
+      const share = scale.now * (isBack ? TUNING.back : 1);
+      // A new size means new pictures in the chip's memory, so only when there is one.
+      const next = `${full.w} ${full.h} ${share}`;
+      if (layer.size === next) return;
+      layer.size = next;
+      layer.engine.resize(full.w, full.h, share);
     });
   };
 
@@ -142,6 +157,18 @@ async function start(): Promise<void> {
     const mouth = (own && mouths.get(own.id)?.at(time - own.at + (own.from ?? 0))) ?? null;
     return { mouth, speaking: line?.who ?? null, level: mouth?.level ?? (line ? 1 : 0) };
   };
+  /** A shot that an engine could not draw shows nothing, and the film goes on. */
+  const broken = new Map<string, string>();
+  const trying = (id: string, what: () => void) => {
+    try {
+      what();
+    } catch (e) {
+      if (!broken.has(id)) console.warn(`Shot ${id} stopped`, e);
+      broken.set(id, e instanceof Error ? e.message : String(e));
+      for (const { layer } of showing) layer.canvas.hidden = true;
+    }
+  };
+  let cut: Sample['cut'];
   const enter = (next: number) => {
     at = next;
     const shot = shots[at]!;
@@ -156,7 +183,9 @@ async function start(): Promise<void> {
         layer.canvas.hidden = true;
         layer.engine.sleep();
       }
+    const began = performance.now();
     size();
+    const sized = performance.now();
     showing.forEach(({ name, layer }, i) => {
       layer.canvas.style.zIndex = String(i);
       layer.canvas.hidden = false;
@@ -165,8 +194,11 @@ async function start(): Promise<void> {
         const track = mouths.get(v.id)?.track;
         return track ? [{ id: v.id, at: v.at - (v.from ?? 0) - shot.at, track }] : [];
       });
-      layer.engine.enter(shot.id, { dur: shot.dur, ...(voice.length ? { voice } : {}) });
+      trying(shot.id, () =>
+        layer.engine.enter(shot.id, { dur: shot.dur, ...(voice.length ? { voice } : {}) }),
+      );
     });
+    cut = { size: sized - began, enter: performance.now() - sized };
     const has = parts.stills[shot.id]?.length;
     $('still').hidden = isLive || !has;
     $('card').hidden = isLive || Boolean(has);
@@ -174,15 +206,17 @@ async function start(): Promise<void> {
   };
   /** Draws the film at a time. Gives back the sample that this picture's times go into. */
   const draw = (time: number, passed: number): Sample => {
+    const began = performance.now();
+    cut = undefined;
     const next = shotAt(shots, time);
     if (next !== at) enter(next);
     const shot = shots[at]!;
     const t = time - shot.at;
-    const began = performance.now();
     const sample: Sample = { shot: shot.id, gap: 0, code: 0, chip: null, scale: scale.now };
+    if (cut) sample.cut = cut;
     for (const { name, layer } of showing) {
       layer.chip?.begin();
-      layer.engine.draw(shot.id, t, passed, cueAt(name, time));
+      trying(shot.id, () => layer.engine.draw(shot.id, t, passed, cueAt(name, time)));
       layer.chip?.end((ms) => {
         sample.chip = (sample.chip ?? 0) + ms;
       });
@@ -199,7 +233,8 @@ async function start(): Promise<void> {
     const [soon, left] = [shots[at + 1], shot.dur - t];
     if (soon && left < TUNING.ahead)
       for (const name of layersOf(soon))
-        if (canDraw(name, soon.id)) layers.get(name)!.engine.ahead?.(soon.id, left);
+        if (canDraw(name, soon.id))
+          trying(soon.id, () => layers.get(name)!.engine.ahead?.(soon.id, left));
     sample.code = performance.now() - began;
     return sample;
   };
@@ -219,11 +254,26 @@ async function start(): Promise<void> {
   });
   fit();
   // For tests and for the render service.
-  Object.assign(window, { film: { plan, draw, reports, samples, layers, fit, scale } });
+  Object.assign(window, { film: { plan, draw, reports, samples, layers, fit, scale, broken } });
   if (query.has('step')) {
     $('start').hidden = true;
     return;
   }
+
+  // Once through the film, cut by cut, so that the first real cut finds everything on the chip.
+  const nextPicture = () => new Promise((done) => requestAnimationFrame(done));
+  for (const [i, shot] of shots.entries()) {
+    $('wait').textContent = 'Getting everything ready: once through the film…';
+    load.value = i / shots.length;
+    for (const share of TUNING.tries) {
+      draw(shot.at + share * shot.dur, 1 / 60);
+      for (const { layer } of showing) layer.chip?.collect();
+      await nextPicture();
+    }
+  }
+  const tried = [...broken.keys()];
+  broken.clear();
+  at = -1;
 
   const seek = $<HTMLInputElement>('seek');
   seek.max = String(plan.length);
@@ -334,8 +384,7 @@ async function start(): Promise<void> {
     if (before) {
       before.gap = gap;
       samples.push(before);
-      const work = before.chip === null ? null : Math.max(before.chip, before.code);
-      if (before.shot === shots[at]!.id && scale.picture(gap, work)) size();
+      if (before.shot === shots[at]!.id && scale.picture(gap, before.chip, before.code)) size();
     }
     const time = clock.step(gap / 1000, mix.time);
     if (time >= plan.length) {
@@ -357,6 +406,7 @@ async function start(): Promise<void> {
     ready === shots.length
       ? ''
       : `${ready} of ${shots.length} shots play live. The others show a still picture for now.${failed.length ? ` Did not start: ${failed.join(', ')}.` : ''}`;
+  if (tried.length) $('missing').textContent += ` Shots that stopped: ${tried.join(', ')}.`;
   $('go').hidden = false;
   $('go').focus();
   $('go').addEventListener('click', () => {
