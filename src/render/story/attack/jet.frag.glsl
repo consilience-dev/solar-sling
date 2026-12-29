@@ -18,17 +18,25 @@ void main() {
   float jig = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float phase = 0.5 + 0.5 * dot(world, uSun);
   for (int i = 0; i < STEPS; i++) {
-    vec3 p = o + d * (a + (float(i) + jig) * dt); float w = mouth + spread * p.z, r = length(p.xy) / w, k = p.z / far;
+    vec3 p = o + d * (a + (float(i) + jig) * dt); float w = mouth + spread * p.z, k = p.z / far, late = 0.0;
+    // Every bit of cold gas flies straight on, but the torn hole throws it now a little here, now there, in clots with gaps between.
+    if (hot < 0.5) {
+      late = (uT - p.z / 3.2) * 0.42 + seed; vec4 sway = texture(tNoise, vec3(late * 0.21, seed, 0.13)), quick = texture(tNoise, vec3(late * 0.9, 0.7, seed));
+      p.xy += (vec2(sway.r, quick.r) - 0.5) * vec2(2.6, 1.7) * spread * p.z + (vec2(texture(tNoise, vec3(late * 0.21, 0.4, seed)).r, sway.r) - 0.5) * vec2(0.8, 2.6) * spread * p.z;
+    }
+    float r = length(p.xy) / w;
     if (r > 1.0) continue;
     // The gas streams past: noise drawn out along the way it goes.
     float run = hot > 0.5 ? 5.0 : 3.2; vec3 q = vec3(p.xy / (0.6 + w) * 0.42, p.z * (hot > 0.5 ? 0.06 : 0.035) - uT * run * (hot > 0.5 ? 0.26 : 0.05)) + seed;
     vec4 s = texture(tNoise, q), s2 = texture(tNoise, q * 2.7 + 0.3);
+    // The clots have ragged fronts, and what is at the side is slower.
+    float when = late - 0.5 * r * r + 1.1 * (s.r - 0.5) + 0.5 * (s2.r - 0.5), puff = hot > 0.5 ? 1.0 : 0.10 + 2.3 * smoothstep(0.40, 0.68, 0.6 * texture(tNoise, vec3(when * 0.9, 0.7, seed)).r + 0.4 * texture(tNoise, vec3(when * 2.3, seed, 0.5)).r);
     float torn = clamp((0.55 * s.r + 0.45 * s2.r - 0.5) * (hot > 0.5 ? 3.2 : 2.9) + (hot > 0.5 ? 0.40 : 0.44), 0.0, 1.0);
     float reach = clamp(age * max(run * 2.4, far * 1.1) / far, 0.0, 1.0);
-    float body = pow(smoothstep(1.0, 0.0, r + (torn - 0.5) * (hot > 0.5 ? 1.5 : 1.4)), hot > 0.5 ? 1.0 : 1.8) * smoothstep(1.0, 0.45, k / max(reach, 0.02) + (torn - 0.5) * 0.5);
+    float body = pow(smoothstep(1.0, 0.0, r + (torn - 0.5) * (hot > 0.5 ? 1.5 : 1.9)), hot > 0.5 ? 1.0 : 1.8) * smoothstep(1.0, 0.45, k / max(reach, 0.02) + (torn - 0.5) * 0.5);
     float thin = hot > 0.5 ? pow(mouth / w, 0.95) : 1.35 * pow(mouth / w, 1.45);
     // It has thinned out to nothing before the sides and the end of its box.
-    float m = body * thin * strong * dense * (0.35 + 1.3 * torn) * smoothstep(1.0, 0.75, r) * smoothstep(1.0, hot > 0.5 ? 0.7 : 0.25, k + (hot > 0.5 ? 0.0 : 0.5 * (torn - 0.5)));
+    float m = body * thin * strong * dense * puff * (0.35 + 1.3 * torn) * smoothstep(1.0, 0.75, r) * smoothstep(1.0, hot > 0.5 ? 0.7 : 0.25, k + (hot > 0.5 ? 0.0 : 0.5 * (torn - 0.5)));
     if (hot > 0.5) {
       // A white-hot core close to the hole, tongues of orange further out.
       float heat = clamp(0.55 * exp(-k * 8.0) * (1.0 - r) * strong + (1.25 - 1.0 * k - 0.75 * r * r) * (0.30 + 1.15 * torn) * sqrt(strong), 0.0, 1.0); m *= smoothstep(0.12, 0.5, heat);

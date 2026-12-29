@@ -149,7 +149,7 @@ const TUNING = {
   /** Fire comes out in uneven pushes, if it lasts longer than `least`: about how many a second, and how hard they end. */
   pushes: { least: 1, each: 2.3, uneven: 0.45, low: 0.22, ends: 1.5 },
   /** When the fire of the great blast is drawn out into straight streaks, and until when a ball belongs to it. */
-  straight: { from: 1, to: 1.9, until: 1.2 },
+  straight: { from: 1, to: 1.9, until: 1.2, curls: 0.35 },
   /** How far behind the middle of his ship its engines end. */
   nozzles: 0.7,
   /** The stars go out in the flash, and come back as the fire dies, the brightest first. */
@@ -251,9 +251,10 @@ const HIS = {
   /**
    * There is no air to turn in: from `glides` on, seconds after it leaves, its engines are out and it slides on as it
    * went, while its nose swings round. From `burns` on they stop it and bring it back, and at `back` it flies as `way`
-   * has it. `faces`: when its nose begins to follow its way again, and when it does.
+   * has it. Its thrusters begin to swing the nose a little sooner: `swings`, from when to when. `faces`: when its nose
+   * begins to follow its way again, and when it does.
    */
-  round: { glides: 0.95, burns: 1.45, back: 3.1, faces: [3.2, 4.6] },
+  round: { glides: 0.95, burns: 1.45, back: 3.1, faces: [3.2, 4.6], swings: [0.5, 1.55] },
   /** In the picture of the blast it flies between us and the fire: from where to where until the front reaches it. */
   before: [new Vector3(-32.4, 6.3, -25), new Vector3(-31.6, 6.7, -24.6)],
   /** It is drawn this much smaller there: that far behind it is, though it stands before all the fire. */
@@ -313,16 +314,16 @@ function hisWay(s: number, out: Vector3): Vector3 {
 const [pushed, ways] = [new Vector3(), [new Vector3(), new Vector3(), new Vector3()] as const];
 /** Where its nose points while it turns back, if it does: the way its engines have to push. */
 function hisNose(t: number, way: Vector3): Vector3 {
-  const { glides, burns, back, faces } = HIS.round;
+  const { burns, back, faces, swings } = HIS.round;
   const s = t - WHEN.last;
-  if (s < glides || s > faces[1]) return way;
+  if (s < swings[0] || s > faces[1]) return way;
   const at = Math.min(back - 0.1, Math.max(burns + 0.1, s));
   const [a, b, c] = ways;
   hisWay(at - 0.05, a);
   hisWay(at, b);
   hisWay(at + 0.05, c);
   pushed.copy(a).add(c).addScaledVector(b, -2).normalize();
-  const k = smooth(glides, burns, s) * (1 - smooth(faces[0], faces[1], s));
+  const k = smooth(swings[0], swings[1], s) * (1 - smooth(faces[0], faces[1], s));
   const angle = way.normalize().angleTo(pushed);
   if (angle < 1e-3) return way;
   // Round the shortest way, evenly.
@@ -1162,7 +1163,12 @@ export class AttackStage {
       set(balls, 'iLook', i, k, b.turn, b.bright, b.size);
       const { from, to, until } = TUNING.straight;
       const isGreat = b.piece < 0 && b.from >= WHEN.blast && b.from < WHEN.blast + until;
-      set(balls, 'iTorn', i, isGreat ? smooth(from, to, t - WHEN.blast) : 0);
+      set(
+        balls,
+        'iTorn',
+        i,
+        isGreat ? smooth(from, to, t - WHEN.blast) * (i % 3 === 1 ? TUNING.straight.curls : 1) : 0,
+      );
     });
     balls.instanceCount = Math.min(seen.length, TUNING.mostBalls);
     for (const k of ['iAt', 'iLook', 'iTorn']) balls.getAttribute(k).needsUpdate = true;

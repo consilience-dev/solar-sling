@@ -22,7 +22,7 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     float core = exp(-pow(far / (0.35 * wide), 2.0));
     float n = fbm(p * 5.0 + 3.0, 4), fleck = 0.35 + 1.3 * max(0.0, n + 0.35);
     // It is only there where it is hit: a torn field round that place, about a third of the ship long, that goes in patches.
-    float after = uGone > 0.0 ? 0.0 : (1.0 - uShield) * smoothstep(0.6, 0.1, uPress), tear = 0.5 * n1(p * 4.6 + 9.0) + 0.3 * n1(p * 12.0 + 1.0) + 0.2 * n1(p * 31.0);
+    float after = uGone > 0.0 ? 0.0 : (0.40 + 0.60 * (1.0 - uShield)) * smoothstep(0.6, 0.1, uPress), tear = 0.5 * n1(p * 4.6 + 9.0) + 0.3 * n1(p * 12.0 + 1.0) + 0.2 * n1(p * 31.0);
     float field = smoothstep(0.0, 0.16, 0.52 + 2.4 * smoothstep(0.45, 0.95, uLoad) - far + 0.62 * tear) * smoothstep(after - 0.12, after + 0.10, 0.62 + 0.8 * n1(p * 7.0 + 4.0));
     float rim = 0.55 + 0.7 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
     // It goes white from the beam outward as it is overloaded. Then it tears: a ragged hole runs outward, its edge flares, and nothing stays behind.
@@ -33,8 +33,8 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     vec2 round1 = normalize(g + 1e-4); float split = abs(n1(vec3(round1 * (3.2 + 2.4 * far), 7.0) + 0.22 * vec3(n1(p * 9.0), n1(p * 9.0 + 3.0), 0.0)));
     float thread = uGone > 0.0 ? patchy * pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.1, 0.4, n1(p * 5.0 + 8.0)) * exp(-max(hole, 0.0) / 0.30) * smoothstep(1.0, 0.4, uGone)
       : pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.25, 0.3, n1(p * 5.0 + 8.0)) * smoothstep(0.0, 0.25, (uLoad - 0.72) * 5.0 - far) * 2.2;
-    vec3 tint = mix(mix(vec3(0.16, 0.55, 1.6), vec3(0.62, 1.55, 1.75), weak), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
-    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white + 0.5 * smoothstep(0.6, 1.0, uLoad) * exp(-far * far * 2.2)) * fleck * rim * (0.13 + 0.75 * line) * (1.0 + 2.6 * weak) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy * field;
+    vec3 tint = mix(mix(vec3(0.16, 0.55, 1.6), vec3(0.20, 1.12, 1.42), weak), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far) * (1.0 - 0.9 * weak * smoothstep(0.02, 0.30, far)));
+    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white + 0.5 * smoothstep(0.6, 1.0, uLoad) * exp(-far * far * 2.2)) * fleck * rim * (0.13 + 0.75 * line) * (1.0 + 1.5 * weak) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy * field;
   }
   return sum * uShield;
 }

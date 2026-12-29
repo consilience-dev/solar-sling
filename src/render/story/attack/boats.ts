@@ -21,7 +21,9 @@ const TUNING = {
   /** From here back the hull is black with what the engines throw out. */
   soot: { from: 2.2, to: 5 },
   /** How much of the slope at the rims of its plates is left. */
-  rims: 0.3,
+  rims: 0.16,
+  /** They fade once a point of the picture is as large as they are. Narrower ones would be drawn as dots. */
+  fine: { gone: 1, whole: 0.3 },
   /** The light in the cabin, behind the two who fly it. */
   cabin: new Color(0.75, 0.52, 0.3),
   /** How strongly the lamps on its panel shine. */
@@ -51,6 +53,14 @@ function sooty(m: MeshStandardMaterial): Material {
       rims,
       `normal + ${TUNING.rims.toFixed(2)} * uSeam *`,
     );
+    for (const r of ['r1', 'r2']) {
+      const fades = `smoothstep(${r} * 3.0, ${r}, gPix)`;
+      if (!s.fragmentShader.includes(fades)) throw new Error('the rims of the plates do not fade');
+      s.fragmentShader = s.fragmentShader.replace(
+        fades,
+        `smoothstep(${r} * ${TUNING.fine.gone.toFixed(2)}, ${r} * ${TUNING.fine.whole.toFixed(2)}, gPix)`,
+      );
+    }
     s.fragmentShader = s.fragmentShader.replace(
       '#include <roughnessmap_fragment>',
       `diffuseColor.rgb *= 1.0 - 0.8 * smoothstep(${from.toFixed(2)}, ${to.toFixed(2)}, vShip.z + 1.6 * (pf(vShip * vec3(3.0, 3.0, 0.7)) - 0.5));

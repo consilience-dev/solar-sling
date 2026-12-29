@@ -14,6 +14,9 @@ void main() {
     float comb = texture(tNoise, vec3(ray * 1.9, vLook.y * 0.2 + gone * 0.05)).r * 0.55 + texture(tNoise, vec3(ray * 5.3, 0.3 + gone * 0.09)).r * 0.45;
     torn = mix(1.0, smoothstep(0.30, 0.62, comb + 0.12 - 0.10 * gone * vBurst.z) * 1.5, vBurst.z) * mix(1.0, smoothstep(0.1, 1.1, gone + 0.5 * (comb - 0.5)), vBurst.z);
   }
+  // A young ball is no clean disc: its front has lumps, some of them far ahead.
+  vec2 lump = vec2(texture(tNoise, vec3(vAt * 1.5, vLook.y)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.6)).r, texture(tNoise, vec3(vAt * 1.5, vLook.y + 0.3)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.9)).r) - 0.75;
+  gAt += lump * 0.55 * smoothstep(0.5, 0.15, vLook.x);
   float at = clamp(vLook.x, 0.0, 0.999) * 63.0, i = floor(at); vec2 s = mix(film(i), film(min(i + 1.0, 63.0)), at - i);
   float z = texture(tDepth, gl_FragCoord.xy / uSize).r, n = uRange.x, f = uRange.y;
   float away = z >= 1.0 ? 1e6 : n * f / (f - z * (f - n));

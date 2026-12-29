@@ -44,6 +44,8 @@ const TUNING = {
   /** How black the last fire leaves the hull, at least and at most. */
   /** What hangs in the cut is burnt this dark. */
   rag: 0.3,
+  /** How much of its shine a loose rag keeps in its scratches after the blast. */
+  bare: 0.25,
   /** The finest layer of plates: how large a point of the picture may be, in cells, for it to begin and to be all there. */
   finer: { from: 0.055, to: 0.02, stained: 0.5 },
   charred: { least: 0.5, most: 0.93 },
@@ -262,6 +264,11 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * (0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
+        if (uT > ${n(WHEN.blast)} && vLoose > 0.5) {
+          // A rag of plate went through the fire: black, blistered, with bare steel only in scratches.
+          float blister = 0.6 * pf(vShip * 6.0 + 1.0) + 0.4 * pf(vShip * 19.0);
+          outgoingLight *= mix(0.05, 0.30, smoothstep(0.5, 0.75, blister)) + ${n(TUNING.bare)} * smoothstep(0.62, 0.70, pf(vShip * vec3(3.0, 3.0, 23.0)));
+        }
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
           float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.16);
