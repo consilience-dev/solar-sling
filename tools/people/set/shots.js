@@ -293,6 +293,9 @@ export const SHOTS = {
     keys: [[0, [-26, 161, 122], [0, 0, 0], 15.5]],
   },
 };
+/** The same picture once more, after another one: engine.js lets it go on where the first one stopped. */
+SHOTS['1c2'] = { ...SHOTS['1c'], pose: '1c', goesOn: '1c' };
+
 /** His second at share `k` of shot `id`, or after `sec` seconds of it. */
 export function secondOf(id, k, sec) {
   return clockOf(SHOTS[id].t, k, sec, SHOTS[id].rests);

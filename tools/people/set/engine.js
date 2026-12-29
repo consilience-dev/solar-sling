@@ -50,9 +50,16 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
   let size = [canvas.clientWidth || 1280, canvas.clientHeight || 720, 1];
   let [now, long] = [null, 1];
   let part = null;
+  /** How long each shot was the last time it was on, for the one that goes on where another stopped. */
+  const lasted = new Map();
+  const since = (id) => {
+    const first = SHOTS[id]?.goesOn;
+    return first ? (lasted.get(first) ?? longOf(first)) : 0;
+  };
 
   function enter(id, { dur, state = null } = {}) {
     [now, long] = [id, dur || longOf(id)];
+    if (dur) lasted.set(id, dur);
     s.air.show(TUNING.beams[id] ?? 0);
     part = change(part, owner.get(id) ?? null, { s, human });
     part?.enter(id, { dur: long, state });
@@ -64,7 +71,7 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
     else {
       s.cue = cue?.mouth ?? null;
       for (const p of all) p.beside?.(id, t);
-      s.shot(id, Math.min(1, Math.max(0, t / long)), t);
+      s.shot(id, Math.min(1, Math.max(0, t / long)), t + since(id));
     }
     s.moment = { id, t };
     if (!part?.draws) s.draw();
@@ -100,7 +107,7 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
     if (left > TUNING.ahead) return;
     const next = owner.get(id);
     if (next) early(next, id, left, now !== null);
-    else if (!SHOTS[id].alone) s.ahead(id, left);
+    else if (!SHOTS[id].alone) s.ahead(id, left, since(id));
   }
   return { shots, warm, enter, draw, resize, sleep, ahead, s };
 }

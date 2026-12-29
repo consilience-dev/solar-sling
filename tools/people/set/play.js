@@ -218,9 +218,9 @@ export async function play(canvas, { webgl, progress, lines, env }) {
     },
     /**
      * Gets him ready for picture `id`, which begins in `rest` seconds, while a picture without him is shown: he plays
-     * towards it in small steps.
+     * towards it in small steps. `since`: it begins so many seconds later in his own time.
      */
-    ahead(id, rest) {
+    ahead(id, rest, since = 0) {
       const { near = false, pose = id, t: span, without } = SHOTS[id];
       prepare(id);
       if (near !== close) {
@@ -231,7 +231,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
       if (without) return;
       own.act(pose, 0);
       say(null);
-      s.ahead(span[0], rest);
+      s.ahead(span[0] + since, rest);
       fresh = false;
     },
     get now() {

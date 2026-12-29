@@ -29,6 +29,17 @@ const at = (id: string, sec: number, dur: number) =>
   shotAt(id, sec / dur, { where: () => [0, 0, 0, 0], eyes: [0, 161, 25], sec });
 
 describe('the shots of the hallway', () => {
+  it('cuts back to the same picture of him, which has room to go on', () => {
+    const [first, again] = [of('1c'), of('1c2')];
+    expect((again as { goesOn?: string }).goesOn).toBe('1c');
+    const camera = (id: string) => {
+      const { forced } = at(id, 1, 5);
+      return [...forced.eye, ...forced.aim, forced.fov];
+    };
+    expect(camera('1c2')).toEqual(camera('1c'));
+    // Twice five seconds are over long before the alarm, which is second 0 of the set.
+    expect((first.clock?.[0] ?? 0) + 10).toBeLessThan(0);
+  });
   it('has a camera for any length of a shot, and it never jumps', () => {
     for (const id of ids)
       for (const stretch of [0.6, 1, 1.4]) {
