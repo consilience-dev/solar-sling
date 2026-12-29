@@ -125,8 +125,11 @@ const TUNING = {
   /** Size of each side of the sky's box. */
   sky: 2048,
   stars: 7000,
-  /** Faint stars for shots with a long lens: how many for each, and how far round its aim, in radians. */
-  faint: { many: 420, wide: 0.07 },
+  /**
+   * Faint stars for shots with a long lens: how many for each, how far round its aim, in radians, and how long the lens
+   * is when they begin to show and when they are all there. A shorter lens would show them as a ball of dots.
+   */
+  faint: { many: 420, wide: 0.07, lens: [6, 14] },
   shadow: { ship: 2048, claw: 2048 },
   /** How far round the home ship things cast shadows, and round the claw. */
   reach: { ship: 27, claw: 430 },
@@ -873,7 +876,8 @@ export class AttackStage {
         vertexShader: `in vec4 aTint; uniform float uTall, uSeen; uniform vec4 uNight; out vec3 vTint;
           void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); float rank = pow(clamp((abs(aTint.a) - 0.12) / 5.0, 0.0, 1.0), 0.11); vTint = aTint.rgb * 1.5 * smoothstep(1.0 - rank, 1.2 - rank, uSeen * 1.2);
             gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_PointSize = s;
-            if (uNight.w > 0.0 ? dot(normalize(position), uNight.xyz) > cos(uNight.w) : aTint.a < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+            if (uNight.w > 0.0 ? dot(normalize(position), uNight.xyz) > cos(uNight.w) : aTint.a < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            ${PROPOSED.space ? `if (aTint.a < 0.0) vTint *= smoothstep(${TUNING.faint.lens[0]!.toFixed(1)}, ${TUNING.faint.lens[1]!.toFixed(1)}, projectionMatrix[1][1]);` : ''} }`,
         fragmentShader:
           'in vec3 vTint; out vec4 outColor; void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; outColor = vec4(vTint * exp(-dot(q, q) * 3.0), 1.0); }',
       }),
