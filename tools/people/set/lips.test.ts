@@ -79,9 +79,11 @@ function torn(inRow = false) {
   return done();
 }
 
+type Line = { at: number[][]; out: number[][]; thick: number; long: number };
+
 describe('the melted rims of the torn hall', () => {
   it('are lines along the middle of the rim, joined where they meet', () => {
-    const [one, two, ...more] = lips(torn());
+    const [one, two, ...more] = lips(torn()) as [Line, Line, ...Line[]];
     expect(more).toEqual([]);
     expect(one.at.map((p: number[]) => p.map(Math.round))).toEqual([
       [0, 10, 0],
@@ -94,7 +96,7 @@ describe('the melted rims of the torn hall', () => {
   });
 
   it('are found too where a stretch is several strips long', () => {
-    const [line, ...more] = lips(torn(true));
+    const [line, ...more] = lips(torn(true)) as [Line, ...Line[]];
     expect(more).toEqual([]);
     expect(line.at.map((p: number[]) => p.map(Math.round))).toEqual([
       [200, 50, 0],

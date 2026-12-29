@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { outline } from './girder.js';
 
+type Point = [number, number, number, number];
+
 describe('the outline of the cut girder', () => {
-  const ring: number[][] = outline();
+  const ring = outline() as [Point, ...Point[]];
 
   it('is closed and has no gaps, so that the skin of the steel has no holes', () => {
     expect(ring.at(-1)?.map((v) => v + 0)).toEqual(ring[0].map((v) => v + 0));
-    const steps = ring.slice(1).map((q, i) => Math.hypot(q[2] - ring[i][2], q[3] - ring[i][3]));
+    const steps = ring.slice(1).map((q, i) => {
+      const [, , y, z] = ring[i] as Point;
+      return Math.hypot(q[2] - y, q[3] - z);
+    });
     expect(Math.min(...steps)).toBeGreaterThan(0.2);
     expect(Math.max(...steps)).toBeLessThan(1.5);
   });
