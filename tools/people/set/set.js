@@ -6,7 +6,7 @@ import { blackout } from './lit.js';
 import { TUNING as LOOK, look } from './look.js';
 import { mirror } from './mirror.js';
 import { nightSky } from './night-sky.js';
-import { pieces, slices } from './pieces.js';
+import { pieces, rims, slices } from './pieces.js';
 import { remains } from './remains.js';
 import { onFloor } from './stands.js';
 
@@ -40,7 +40,7 @@ export const TUNING = {
   /** The front of the glass in his door and hers (cm). */
   panes: [48.2, 1352.8],
   /** Melted edges cool by this share (s), first fast and then slowly. */
-  cools: [3, 8],
+  cools: [4.5, 14],
   /** Ice on the glass: from, to (s). */
   ice: [3.6, 26],
   /** This many repeats of the hallway stand round the camera. */
@@ -379,8 +379,13 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   // The torn sides, which the whole hall stands in for until the laser comes.
   const torn = new THREE.Group();
   for (const n of ['his', 'hers']) {
-    const skin = k.room(most(room, n));
-    for (const g of slices(of(room, n), TUNING.slices, THREE, n === 'his' ? inHallway : null))
+    const skin = k.room(most(room, n), { rims: true });
+    for (const g of slices(
+      rims(of(room, n), THREE),
+      TUNING.slices,
+      THREE,
+      n === 'his' ? inHallway : null,
+    ))
       show(g, skin, torn);
   }
   torn.add(edge(gfx, k));

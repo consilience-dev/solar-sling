@@ -17,8 +17,13 @@ export const TUNING = {
   sunny: 2.865,
   /** How bright melted metal is at its hottest. */
   melted: 7,
-  /** It glows in patches, not along whole cables and edges: how large they are (cm), and from which shade of the noise on. */
-  patch: { size: 210, from: 0.5, to: 0.66 },
+  /**
+   * A thick edge stays yellow for longer than a thin one: how large such stretches are (cm), from which shade of the noise on
+   * an edge is thick, and how hot a thin one is against it.
+   */
+  patch: { size: 210, from: 0.36, to: 0.6, thin: 0.5 },
+  /** The plate behind a melted edge: how hot it is right at the edge, how uneven, and how bright. */
+  behind: { from: 1, spots: 0.35, much: 5 },
   far: 40000,
   haze: 3000,
   /** Printed paper: how pale it is, and how much of its print shows on the back. */
@@ -567,10 +572,11 @@ export function look(gfx) {
       .add(vec3(0.5, 0.42, 0.06).mul(smoothstep(0.3, 0.8, h)))
       .add(vec3(0.3, 0.5, 0.45).mul(smoothstep(0.65, 1, h)))
       .mul(h.mul(h));
-  /** Where melted metal still glows at place `p`, 0 to 1. */
+  /** How hot melted metal at place `p` is against the hottest. */
   const patchy = (p) => {
-    const { size, from, to } = TUNING.patch;
-    return smoothstep(from, to, texture(noise, p.zy.add(p.x.mul(vec2(0.6, 0.8))).div(size)).r);
+    const { size, from, to, thin } = TUNING.patch;
+    const at = p.zy.add(p.x.mul(vec2(0.6, 0.8))).div(size);
+    return mix(float(thin), float(1), smoothstep(from, to, texture(noise, at).r));
   };
   /** Plates, scratches and dents on whatever is large and flat. Returns how dark the joints are, and the plate's shade. */
   const plates = (p, n) => {
@@ -618,7 +624,7 @@ export function look(gfx) {
       .mul(0.5);
   };
   /** The hall that was sliced open, and what is behind her window. Its light: melted metal, sun, red, lamps. */
-  const room = (most, { was = false, home = false, whole = false } = {}) =>
+  const room = (most, { was = false, home = false, whole = false, rims = false } = {}) =>
     plain(
       Fn(() => {
         const b = baked(most);
@@ -712,8 +718,18 @@ export function look(gfx) {
         const c = ink.mul(light).mul(solid.mul(0.7).oneMinus()).add(shine.mul(f)).toVar();
         // Metal that is still melted. Each place cools in its own time.
         const melt = b.metal.lessThan(-0.7).select(1, 0);
-        const h = u.heat.mul(small.r.mul(0.7).add(grain.g.mul(0.8)).add(0.2)).clamp(0, 1);
-        const hot = glowing(h).mul(melt).mul(patchy(p)).mul(TUNING.melted);
+        const h = u.heat
+          .mul(small.r.mul(0.7).add(grain.g.mul(0.8)).add(0.2))
+          .mul(patchy(p))
+          .clamp(0, 1);
+        const hot = glowing(h).mul(melt).mul(TUNING.melted).toVar();
+        // The plate behind a melted edge took some of its heat: red next to it, and soon cold.
+        if (rims) {
+          const { from, spots, much } = TUNING.behind;
+          const near = T.varying(attribute('rim', 'vec4').x);
+          const warm = near.mul(from).sub(small.g.mul(spots)).max(0).mul(melt.oneMinus());
+          hot.addAssign(glowing(h.mul(warm).clamp(0, 1)).mul(much));
+        }
         // The air on her side hangs in the light of her lamp.
         const hung = home
           ? u.battery
@@ -755,7 +771,7 @@ export function look(gfx) {
         const ink = b.ink.mul(mark.r.mul(0.35).add(0.8)).mul(mark.g.mul(0.3).add(0.85));
         const melt = b.metal.lessThan(-0.7).select(1, 0);
         const bright = b.metal.lessThan(-0.3).select(1, 0).sub(melt);
-        const hot = u.heat.mul(mark.r.add(0.4)).clamp(0, 1);
+        const hot = u.heat.mul(mark.r.add(0.4)).mul(patchy(q)).clamp(0, 1);
         const v = normalize(cameraPosition.sub(p));
         const h = normalize(v.add(S));
         const glint = pow(dot(n, h).clamp(0, 1), float(3).div(b.rough.mul(b.rough))).mul(
@@ -764,7 +780,7 @@ export function look(gfx) {
         return ink
           .mul(light)
           .add(u.sun.mul(glint).mul(open).mul(0.7))
-          .add(glowing(hot).mul(melt).mul(patchy(q)).mul(TUNING.melted))
+          .add(glowing(hot).mul(melt).mul(TUNING.melted))
           .add(vec3(0.5, 0.75, 1).mul(bright).mul(0.5));
       })(),
       { side: THREE.DoubleSide },

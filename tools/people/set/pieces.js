@@ -78,3 +78,43 @@ export function slices(g, n, THREE, drop = null) {
     return s;
   });
 }
+
+/**
+ * Marks the points of `g` that lie on a melted rim, so that the plate behind it can fade from hot to cold: attribute `rim`,
+ * 1 on the rim and 0 elsewhere. Melted paint has -1 as its last number in `facing`. `reach` is the thickness of a plate (cm).
+ */
+export function rims(g, THREE, reach = 1.5) {
+  const at = g.attributes.position.array;
+  const { array: facing } = g.attributes.facing;
+  const n = at.length / 3;
+  const table = 1 << 21;
+  const hash = (x, y, z) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) & (table - 1);
+  const cell = (i) => [0, 1, 2].map((c) => Math.floor(at[i * 3 + c] / reach));
+  // Every box near a melted point keeps a list of such points. Two boxes may share a list: the distance decides.
+  const lists = new Map();
+  const some = new Uint8Array(table);
+  for (let i = 0; i < n; i++) {
+    if (facing[i * 4 + 3] > -90) continue;
+    const [x, y, z] = cell(i);
+    for (let q = 0; q < 27; q++) {
+      const k = hash(x + (q % 3) - 1, y + (Math.floor(q / 3) % 3) - 1, z + Math.floor(q / 9) - 1);
+      some[k] = 1;
+      if (lists.has(k)) lists.get(k).push(i);
+      else lists.set(k, [i]);
+    }
+  }
+  const rim = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const [x, y, z] = [at[i * 3], at[i * 3 + 1], at[i * 3 + 2]];
+    const k = hash(Math.floor(x / reach), Math.floor(y / reach), Math.floor(z / reach));
+    if (!some[k]) continue;
+    for (const j of lists.get(k)) {
+      const [a, b, c] = [at[j * 3] - x, at[j * 3 + 1] - y, at[j * 3 + 2] - z];
+      if (a * a + b * b + c * c > reach * reach) continue;
+      rim[i * 4] = 255;
+      break;
+    }
+  }
+  g.setAttribute('rim', new THREE.BufferAttribute(rim, 4, true));
+  return g;
+}
