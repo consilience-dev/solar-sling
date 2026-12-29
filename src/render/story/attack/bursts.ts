@@ -84,6 +84,8 @@ export interface Spray {
 
 /** With no air to hold it together a flame is narrow at the tear, spreads at once, and is soon gone. */
 const VACUUM = { mouth: 0.55, spread: 2.5, life: 0.42, long: 0.85 };
+/** Air leaves a small hole deep in the wound as a wide fan, about 65 degrees, and one soon sees through it. */
+const AIR = { mouth: 0.4, spread: 0.64, deep: 0.45, dense: 3 } as const;
 /** The fuel goes up: how fast its fire flies apart, how large it grows, and how soon it is gone. */
 const FIREBALL = {
   many: 34,
@@ -208,10 +210,16 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
   const some = (k: number) => v(rng.normal(), rng.normal(), rng.normal()).multiplyScalar(k);
   const piece = (p: Vector3) => pieceOf(p.x, p.y, p.z, 0.5);
   const jet = (j: Omit<Jet, 'piece' | 'seed'> & { piece?: number }) => {
-    const hot = j.hot > 0.5 ? VACUUM : { mouth: 1, spread: 1, life: 1, long: 1 };
+    const isAir = PROPOSED.space && j.hot === 0 && j.ride === undefined;
+    const hot =
+      j.hot > 0.5 ? VACUUM : { mouth: isAir ? AIR.mouth : 1, spread: 1, life: 1, long: 1 };
     jets.push({
       ...{ piece: piece(j.at), seed: rng.float() * 50, ...j, way: j.way.clone().normalize() },
-      ...{ mouth: j.mouth * hot.mouth, spread: j.spread * hot.spread },
+      ...{ mouth: j.mouth * hot.mouth, spread: isAir ? AIR.spread : j.spread * hot.spread },
+      ...(isAir && {
+        at: j.at.clone().addScaledVector(j.way.clone().normalize(), -AIR.deep),
+        dense: j.dense * AIR.dense,
+      }),
       ...{ life: j.life * hot.life, long: j.long * hot.long },
     });
   };

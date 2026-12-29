@@ -12,10 +12,10 @@ vec3 tail(vec3 o, vec3 d, float depth) {
 }
 // One engine: white-hot at the nozzle, a thin, wide cone behind it that is soon too thin to be seen.
 vec3 plume(vec3 o, vec3 d, float depth, vec4 at) {
-  const float LONG = 2.0, MOUTH = 0.022;
+  const float LONG = 1.35, MOUTH = 0.022;
   vec3 q = toLine(o, d, at.xyz, at.xyz + uDriveWay * LONG); if (q.y > depth) return vec3(0.0);
   float w = MOUTH + 0.2 * LONG * q.z, s = q.x / w, thin = MOUTH / w;
-  return (vec3(0.35, 0.75, 1.6) * exp(-s * s * 2.2) * pow(thin, 1.5) * (1.0 - q.z) * 1.1 + vec3(5.0, 6.5, 9.0) * exp(-pow(q.x / MOUTH, 2.0)) * exp(-q.z * 60.0)) * at.w;
+  return (vec3(0.35, 0.75, 1.6) * exp(-s * s * 2.2) * pow(thin, 1.5) * (1.0 - q.z) * (1.0 - q.z) * 1.3 + vec3(5.0, 6.5, 9.0) * exp(-pow(q.x / MOUTH, 2.0)) * exp(-q.z * 60.0)) * at.w;
 }
 #endif
 vec3 shieldNow(vec3 o, vec3 d, float depth) {

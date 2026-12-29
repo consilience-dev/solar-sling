@@ -70,6 +70,8 @@ const TUNING = {
     near: 0.95,
     drawn: 1.6,
     coarse: 0.6,
+    /** Where the ship parts in space: how short its edges must be to curl, and how far back the metal has run away, in round bays. */
+    parted: { edge: 0.3, bays: 1.5, size: 1.3, lip: 0.6, glows: 1.05, cools: 0.12 },
     /** Further out the plates are only bent and torn: how far, how high they curl, how crooked, how much is torn away, and how far out the skin lies. */
     plates: { reach: 2.9, curl: 1.1, crooked: 0.5, gone: 0.36, edge: 0.4, skin: 1.6 },
   },
@@ -99,6 +101,11 @@ const TUNING = {
 
 const n = (x: number) => x.toFixed(4);
 const vec = (p: Vector3) => `vec3(${p.toArray().map(n).join(', ')})`;
+/** The long tongues went soft: each rolls up its own way, outward or in, and the more the nearer it is to its tip. */
+const CURLED = `
+      float lies = max(0.0, ${n(TUNING.melt.drawn)} - gapZ) / ${n(TUNING.melt.drawn)}, bends = soft3(vec3(turn * 3.1, p.x * 0.5, 14.0)) - 0.46, phi = lies * lies * 6.0 * bends * smoothstep(0.0, 1.2, broke);
+      phi = clamp(phi, -1.2, 1.2); float runs1 = lies * ${n(TUNING.melt.drawn)}, near0 = abs(phi) < 0.01 ? 1.0 : sin(phi) / phi, over0 = abs(phi) < 0.01 ? 0.0 : (1.0 - cos(phi)) / phi;
+      p.z += way * runs1 * (1.0 - near0); p += out2 * runs1 * over0;`;
 /** Without weight no edge sinks. */
 const SINKS = PROPOSED.space ? [0, 0] : TUNING.melt.sinks;
 /** How far back the fire inside has come. */
@@ -195,7 +202,8 @@ const VERTEX = (rim: boolean) => `
       float k = smoothstep(${n(TUNING.melt.drawn)}, 0.15, gapZ) * smoothstep(0.0, 1.2, broke), way = sign(p.z - (p.z < 1.0 ? ${n(BREAKS[0])} : ${n(BREAKS[1])}));
       float turn = atan(p.y, p.x - (p.x < -2.45 ? -4.4 : p.x > 2.6 ? 3.9 : 0.0)), strip = soft3(vec3(turn * 5.0, p.x * 0.7, 3.0)), strip2 = soft3(vec3(turn * 13.0, p.x * 0.7, 9.0));
       vec3 out2 = vec3(cos(turn), sin(turn), 0.0);
-      p.z -= way * k * k * (1.5 * smoothstep(0.42, 0.85, strip) - 0.5 * smoothstep(0.55, 0.2, strip) + 0.4 * (strip2 - 0.5));
+      p.z -= way * k * k * (${n(PROPOSED.space ? 0.7 : 1.5)} * smoothstep(0.42, 0.85, strip) - 0.5 * smoothstep(0.55, 0.2, strip) + 0.4 * (strip2 - 0.5));
+      ${PROPOSED.space ? CURLED : ''}
       p += out2 * k * k * (0.9 * (strip2 - 0.45) + 0.5 * (strip - 0.4)) + grow * 0.35 * k;
     }
     if (!runs) return p;
@@ -236,6 +244,15 @@ const FIRELIGHT = `
 const SIDE = `{ vec3 from8 = vShip - ${vec(CUT.from)}; float down8 = dot(from8, ${vec(BEAM_WAY)}) - dot(from8, ${vec(CUT_RUN)}) * ${n(CUT.to.clone().sub(CUT.from).dot(BEAM_WAY))};
           float far8 = abs(dot(from8, ${vec(CUT_FACE)}));
           if (far8 > 0.8 && down8 > 0.25) gCut += ${n(TUNING.pours.side)} * smoothstep(0.8, 1.1, far8) * max(0.0, down8 - 0.25 - 0.5 * pf(vShip * 1.6)); }`;
+/** Where the ship parts, its ends are no straight line between plates: the metal has run back from them in round bays. */
+const BAYS = `float gap7 = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), age7 = uT - (vShip.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)});
+        float back7 = age7 > 0.0 && vLoose < 0.5 && gap7 < ${n(TUNING.melt.parted.bays + TUNING.melt.parted.lip)} ? ${n(TUNING.melt.parted.bays)} * smoothstep(0.0, 1.0, age7) * smoothstep(0.25, 0.7, pn3(vShip * ${n(TUNING.melt.parted.size)} + 31.0)) - gap7 : -9.0;
+        if (back7 > 0.0) discard;`;
+/** The lip of a bay ran together and still glows, brightest at its very edge, and in some places longer than in others. */
+const LIP = `if (back7 > ${n(-TUNING.melt.parted.lip)}) {
+          float at7 = 1.0 + back7 / ${n(TUNING.melt.parted.lip)} * (0.6 + 0.9 * pf(vShip * 3.1 + 2.0));
+          outgoingLight += embers(${n(TUNING.melt.parted.glows)} * at7 * at7 * step(0.0, at7) * exp(-age7 * ${n(TUNING.melt.parted.cools)}) * (0.35 + pf(vShip * 1.1 + 12.0)));
+        }`;
 /** Bits of those plates are gone, with ragged edges. */
 const TEARS = `float off9 = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})), k9 = smoothstep(${n(TUNING.melt.plates.reach)}, 0.8, off9) * step(0.0, cutAge(vShip)) * step(gCut, 60.0);
         // It only matters whether a place is gone. The finer noise is read only where the coarse one leaves that open.
@@ -371,7 +388,8 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
       )
       .replace(
         'if (gTorn < 0.62) discard;',
-        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${rim ? '3.4' : '2.0'} ? openAt(vShip, pf(vShip * 2.6)) : 99.0;
+        `${PROPOSED.space ? BAYS : ''}
+        float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${rim ? '3.4' : '2.0'} ? openAt(vShip, pf(vShip * 2.6)) : 99.0;
         ${rim ? SIDE : ''} float gHot = 1.0, gNew = 0.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gNew = exp(-max(0.0, cutAge(vShip)) * 1.7); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
@@ -473,6 +491,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
           outgoingLight *= 1.0 - char1;
           outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0)));
         }
+        ${PROPOSED.space ? LIP : ''}
         #include <opaque_fragment>`,
       );
   };
@@ -559,6 +578,7 @@ function firstPass(uniforms: Wound, rim: boolean): ShaderMaterial {
       void main() {
         if (vLoose > 0.5) discard;
         if (vShip.x < -4.6 && vShip.z > -1.0 && vShip.z < 8.0) discard;
+        ${PROPOSED.space ? `if (uT > ${n(WHEN.blast)} && min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})) < ${n(TUNING.melt.parted.bays)}) discard;` : ''}
         // The same holes as in the paint, a little wider, so that nothing behind an edge goes missing.
         float u = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}), off = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)}));
         if (u < -0.12 || u > 1.12 || off > ${rim ? '3.4' : '2.0'}) return;
@@ -709,7 +729,12 @@ export const meltable =
     const p = new Vector3(x, y, z).sub(CUT.from);
     const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
     const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
-    const torn = gap - reach < TUNING.melt.drawn ? TUNING.melt.coarse : null;
+    const torn =
+      gap - reach < TUNING.melt.drawn
+        ? PROPOSED.space
+          ? TUNING.melt.parted.edge
+          : TUNING.melt.coarse
+        : null;
     if (u < -0.08 || u > 1.08 || off - reach > (rim ? TUNING.melt.plates.reach : TUNING.melt.near))
       return torn;
     if (rim && off - reach > 0.75) return Math.min(torn ?? 1, TUNING.melt.plates.edge);
