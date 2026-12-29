@@ -69,10 +69,10 @@ const TUNING = {
   swept: {
     plan: [
       [-7.2, 5],
-      [-6.9, -1.6],
-      [-3.1, -7.1],
-      [3.1, -7.1],
-      [6.9, -1.6],
+      [-6.8, -1.8],
+      [-1.7, -7.4],
+      [1.7, -7.4],
+      [6.8, -1.8],
       [7.2, 5],
     ],
     leans: -0.7,
@@ -80,10 +80,10 @@ const TUNING = {
     /** Rings of the brow and the roof: how high, how far out from the walls, and how much they rise toward the back. */
     roof: [
       [2.92, -0.62, 0],
-      [2.95, 0.55, 0.1],
-      [3.42, 0.62, 0.25],
-      [4.15, -1.7, 1.1],
-      [4.5, -3.6, 1.9],
+      [2.9, 0.7, 0.05],
+      [3.25, 0.8, 0.2],
+      [3.85, -1.7, 0.75],
+      [4.05, -3.4, 1.05],
     ],
     /** Rings of the ledge under the glass. */
     sill: [
@@ -91,22 +91,37 @@ const TUNING = {
       [0.72, 0.5, 0],
       [0.1, 1.1, 0],
     ],
-    /** The tower under it has no neck: how high, how much wider than the room, and how far back it reaches. */
-    tower: [
-      [0.1, 1.1, 1.15],
-      [-6.2, 1.2, 3],
-      [-21, 1.55, 7],
+    /**
+     * It sits in a wedge of armour that rises out of the hull ahead and runs into the ship's back behind. From the nose
+     * on: how far along, then half the width and the height of its deck, of its shoulder, and of its foot.
+     */
+    wedge: [
+      [-38, 0.8, -4.6, 3, -6, 8, -18],
+      [-9, 4.6, 0, 9, -2.4, 15, -18],
+      [-1.5, 8.4, 0.15, 11.8, -2.4, 17, -19],
+      [5.5, 8.9, 0.15, 12.4, -2.4, 17.5, -20],
+      [24, 7.5, -0.6, 11, -3.4, 16, -21],
+      [52, 3, -6.5, 6, -8.5, 11, -22],
     ],
+    rake: [0, 3, 13],
+    /** How many of its plates have three windows, how large they are, and how far apart. */
+    slits: { share: 0.2, wide: 0.55, high: 0.32, apart: 0.8 },
     /** Behind the room the roof runs down to a tail: how far back, how wide, how high, and where its foot is. */
     tail: [
-      [5, 1, 6.4, -2],
-      [10, 0.72, 5.2, -4],
-      [19, 0.3, -1.5, -8],
+      [5, 1, 4.9, 0],
+      [16, 0.86, 3.4, -0.6],
+      [44, 0.3, -4.6, -7],
     ],
     /** Armour plates on it: how large, how thick, and the gap between them. */
-    plate: { size: 3.2, thick: 0.14, gap: 0.06, tones: [0.84, 1.08], dark: 0.05 },
+    plate: {
+      ...{ size: 2.7, thick: 0.24, gap: 0.08, dark: 0.06 },
+      tones: [0.8, 1.1],
+      /** How many are thicker, how many carry boxes, and the slabs along the foot of the wedge. */
+      ...{ bold: 0.22, boxes: 0.2 },
+      slab: { each: 3.1, wide: 2.5, lean: 2.2, long: [0.42, 0.62], thick: [0.8, 1.25], gone: 0.12 },
+    },
     /** A ridge along the middle of the roof: where it begins and ends, how high, and half its width. */
-    ridge: { from: [-4.6, 4.75], to: [11, 8.2], foot: [4.5, 5], half: [0.35, 0.8] },
+    ridge: { from: [-3.6, 4.2], to: [15, 5.6], foot: [4, 3.2], half: [0.3, 0.7] },
   },
   /** What the alarm leaves of all this light. */
   alarm: new Color(1.15, 0.16, 0.08),
@@ -270,7 +285,7 @@ interface Tower {
 /** The tower: closed walls with ribs, pipes and rows of windows that lie in frames. */
 function tower(rng: Rng): Tower {
   const { slits } = TUNING;
-  const [plan, levels] = [PLAN, SWEPT ? TUNING.swept.tower : TUNING.tower];
+  const { plan, tower: levels } = TUNING;
   const [walls, dark, lit]: [BufferGeometry[], BufferGeometry[], BufferGeometry[]] = [[], [], []];
   const corner = (i: number, level: number) => {
     const [[x, z], [y, wide, back]] = [plan[i]!, levels[level]!];
@@ -292,7 +307,7 @@ function tower(rng: Rng): Tower {
       for (let r = 0; r <= ribs; r++) {
         const k = 0.02 + (0.96 * r) / ribs;
         walls.push(beam(at(k, 0, 0.12), at(k, 1, 0.12), 0.34, 0.5));
-        if ((SWEPT || j > 0) && r < ribs && rng.float() < 0.5) {
+        if (j > 0 && r < ribs && rng.float() < 0.5) {
           const p = k + (rng.range(0.25, 0.75) * 0.96) / ribs;
           const next = p + 0.25 / long;
           dark.push(beam(at(p, 0, 0.1), at(p, 1, 0.1), 0.13, 0.13));
@@ -339,31 +354,140 @@ function moved(i: number, far: number): Vector3 {
   const out = one.clone().add(two).normalize();
   return v(PLAN[i]![0], 0, PLAN[i]![1]).addScaledVector(out, far / out.dot(one));
 }
-/** Armour on a face: plates with gaps between them, each a little raised. */
-function plated([a, b, c, d]: Quad, rng: Rng): BufferGeometry {
-  const { size, thick, gap, tones, dark } = TUNING.swept.plate;
+/** Armour on a face: rows of plates of many lengths, some thicker, with gaps between them and small boxes on a few. */
+function plated([a, b, c, d]: Quad, rng: Rng, slabs?: 'up' | 'down'): BufferGeometry {
+  const { size, thick, gap, tones, dark, bold, boxes, slab } = TUNING.swept.plate;
   const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
-  const [wide, high] = [a.distanceTo(d) + b.distanceTo(c), a.distanceTo(b)];
-  const [nx, ny] = [Math.max(1, Math.round(wide / 2 / size)), Math.max(1, Math.round(high / size))];
+  const [wide, high] = [(a.distanceTo(d) + b.distanceTo(c)) / 2, a.distanceTo(b)];
   const at = (x: number, y: number, far: number) =>
     a.clone().lerp(d, x).lerp(b.clone().lerp(c, x), y).addScaledVector(n, far);
   const [out, tint]: [Quad[], number[]] = [[], []];
-  for (let i = 0; i < nx; i++)
-    for (let j = 0; j < ny; j++) {
-      const [gx, gy] = [gap / wide, gap / high];
-      const far = thick * rng.range(0.6, 1.5);
-      const [x0, x1, y0, y1] = [i / nx + gx, (i + 1) / nx - gx, j / ny + gy, (j + 1) / ny - gy];
-      const low = [at(x0, y0, 0), at(x0, y1, 0), at(x1, y1, 0), at(x1, y0, 0)] as const;
-      const top = [at(x0, y0, far), at(x0, y1, far), at(x1, y1, far), at(x1, y0, far)] as const;
-      const tone = rng.float() < dark ? 0.3 : rng.range(...tones);
-      out.push([...top]);
-      tint.push(tone, tone, tone, tone, tone);
-      for (let k = 0; k < 4; k++) {
-        const m = (k + 1) % 4;
-        out.push([low[k]!, low[m]!, top[m]!, top[k]!]);
-      }
+  // A block on the face: its edges, how far it stands out, and how far its far end leans along.
+  const block = (
+    x0: number,
+    x1: number,
+    y0: number,
+    y1: number,
+    far: number,
+    tone: number,
+    lean = 0,
+  ) => {
+    const ring = (h: number, inset: number) => {
+      const [e, u] = [inset / wide, inset / high];
+      return [
+        at(x0 + e, y0 + u, h),
+        at(x0 + e + lean, y1 - u, h),
+        at(x1 - e + lean, y1 - u, h),
+        at(x1 - e, y0 + u, h),
+      ] as const;
+    };
+    const [low, top] = [ring(0, 0), ring(far, Math.min(0.12, far * 0.4))];
+    out.push([...top]);
+    for (let k = 0; k < 4; k++) {
+      const m = (k + 1) % 4;
+      out.push([low[k]!, low[m]!, top[m]!, top[k]!]);
+    }
+    tint.push(tone, tone, tone, tone, tone);
+  };
+  const [gx, gy] = [gap / wide, gap / high];
+  const rows = Math.max(1, Math.round(high / size));
+  for (let j = 0; j < rows; j++)
+    for (let x = 0; x < 1; ) {
+      const long = (size * rng.range(0.6, 2.4)) / wide;
+      const end = x + long > 1 - (0.5 * size) / wide ? 1 : x + long;
+      const far = thick * (rng.float() < bold ? rng.range(1.8, 3) : rng.range(0.5, 1.2));
+      const tone = rng.float() < dark ? 0.35 : rng.range(...tones);
+      const [y0, y1] = [j / rows, (j + 1) / rows];
+      block(x + gx, end - gx, y0 + gy, y1 - gy, far, tone);
+      if (rng.float() < boxes)
+        for (let k = 0; k < 3; k++) {
+          const [w, h] = [rng.range(0.4, 1.3) / wide, rng.range(0.3, 0.9) / high];
+          const [p, q] = [rng.range(x + gx, end - gx - w), rng.range(y0 + gy, y1 - gy - h)];
+          if (p > x && q > y0) block(p, p + w, q, q + h, far + rng.range(0.25, 0.8), tone * 0.85);
+        }
+      x = end;
+    }
+  // Long slabs lean against its foot, side by side, like those on the hull.
+  if (slabs)
+    for (let x = slab.each / 2; x < wide - slab.each; x += slab.each) {
+      if (rng.float() < slab.gone) continue;
+      const long = rng.range(...slab.long);
+      const [y0, y1] = slabs === 'up' ? [0, long] : [1, 1 - long];
+      const [low, top] = [Math.min(y0, y1), Math.max(y0, y1)];
+      const [w, lean] = [slab.wide / wide, slab.lean / wide];
+      const from = x / wide + (slabs === 'up' ? 0 : lean);
+      block(
+        from,
+        from + w,
+        low,
+        top,
+        rng.range(...slab.thick),
+        rng.range(...tones),
+        slabs === 'up' ? lean : -lean,
+      );
     }
   return faces(out, tint);
+}
+/** The wedge under the low command deck, with its windows. */
+function wedge(rng: Rng): Tower & { armour: BufferGeometry[] } {
+  const { wedge: stations, slits, rake } = TUNING.swept;
+  const [quads, armour]: [Quad[], BufferGeometry[]] = [[], []];
+  const [dark, lit]: [BufferGeometry[], BufferGeometry[]] = [[], []];
+  const section = ([z, ...p]: readonly number[]) =>
+    [-3, -2, -1, 1, 2, 3].map((k) => {
+      const i = (Math.abs(k) - 1) * 2;
+      // Its nose slopes down to the hull.
+      const ahead = z === stations[0]![0] ? rake[Math.abs(k) - 1]! : 0;
+      return v(Math.sign(k) * p[i]!, p[i + 1]!, z! - ahead);
+    });
+  const face = (q: Quad, slabs?: 'up' | 'down') => {
+    quads.push(q);
+    armour.push(plated(q, rng, slabs));
+    if (!slabs) return;
+    const [a, b, c, d] = q;
+    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
+    const along = d.clone().sub(a).normalize();
+    const up = b.clone().sub(a).addScaledVector(along, -b.clone().sub(a).dot(along)).normalize();
+    const [nx, ny] = [Math.round(a.distanceTo(d) / 3.6), Math.round(a.distanceTo(b) / 3.6)];
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < ny; j++) {
+        const isUpper = slabs === 'up' ? j >= ny / 2 : j < ny / 2;
+        if (!isUpper || rng.float() > slits.share * 2) continue;
+        const mid = a
+          .clone()
+          .lerp(d, (i + 0.5) / nx)
+          .lerp(b.clone().lerp(c, (i + 0.5) / nx), (j + 0.5) / ny);
+        for (const w of [-1, 0, 1]) {
+          const put = (wide: number, high: number, far: number) => {
+            const at = (x: number, y: number) =>
+              mid
+                .clone()
+                .addScaledVector(along, w * slits.apart + (x * wide) / 2)
+                .addScaledVector(up, (y * high) / 2)
+                .addScaledVector(n, far);
+            return faces([[at(-1, -1), at(-1, 1), at(1, 1), at(1, -1)]]);
+          };
+          dark.push(put(slits.wide + 0.14, slits.high + 0.14, 0.78));
+          if (rng.float() < 0.8) lit.push(put(slits.wide, slits.high, 0.8));
+        }
+      }
+  };
+  for (let j = 0; j + 1 < stations.length; j++) {
+    const [near, far] = [section(stations[j]!), section(stations[j + 1]!)];
+    for (let k = 0; k + 1 < near.length; k++)
+      face(
+        [far[k]!, far[k + 1]!, near[k + 1]!, near[k]!],
+        k === 0 ? 'up' : k === 4 ? 'down' : undefined,
+      );
+  }
+  const nose = section(stations[0]!);
+  for (const [k, m] of [
+    [0, 1],
+    [1, 2],
+  ] as const)
+    face([nose[k]!, nose[m]!, nose[5 - m]!, nose[5 - k]!]);
+  // Between the plates it is dark.
+  return { walls: [], dark: [faces(quads), ...dark], lit, armour };
 }
 /** The low command deck: one band of glass round its front, under a brow of armour that runs back into a tail. */
 function sweptShell(rng: Rng): {
@@ -545,13 +669,14 @@ export function bridge(): Bridge {
     return mesh;
   };
   const { hull, bars, panes, armour } = SWEPT ? sweptShell(rng) : { ...shell(rng), armour: [] };
-  const under = tower(rng);
+  const low = SWEPT ? wedge(rng) : null;
+  const under = low ?? tower(rng);
   const metal = wornMetal({ color: '#a9b1bc', metalness: 0.72, roughness: 0.3 }, 0.32);
   const floor = new BoxGeometry(13, 1.6, 10.5);
   add(metal, ...hull, ...under.walls, ...(SWEPT ? [] : [sheet(roof - 0.1, 1.05, false), floor]));
   if (SWEPT) {
     const own = { color: '#7b8390', metalness: 0.62, roughness: 0.48 };
-    add(wornMetal(own, 0.4, undefined, true), ...armour);
+    add(wornMetal(own, 0.4, undefined, true), ...armour, ...(low?.armour ?? []));
   }
   const pipes = wornMetal({ color: '#3a3e45', metalness: 0.5, roughness: 0.5 }, 0.6);
   add(pipes, ...under.dark, ...(SWEPT ? [] : rails()));
