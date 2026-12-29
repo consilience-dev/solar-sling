@@ -188,7 +188,8 @@ export function boat(seed = 0): Group {
           [0.44, -0.3],
           [0.5, 0.05],
           [0.45, 0.05],
-          [0.38, -0.3],
+          // Its bend lies elsewhere than the one outside: where two lie side by side, the light inside shows as dots.
+          [0.37, -0.22],
           [0.2, -0.8],
         ].map(([a, b]) => new Vector2(a, b)),
         32,
