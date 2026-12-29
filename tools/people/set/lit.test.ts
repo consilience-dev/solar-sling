@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHANCE, chance, lit } from './lit.js';
+import { blackout, CHANCE, chance, lit } from './lit.js';
 
 const dark = { r: 0, g: 0, b: 0 };
 const NIGHT = {
@@ -68,5 +68,14 @@ describe('the light on him', () => {
         const off = Math.abs(chance(k, list) - (x - Math.floor(x)));
         expect(Math.min(off, 1 - off)).toBeLessThan(1e-3);
       }
+  });
+});
+
+describe('the power failure behind him', () => {
+  it('starts only when it is asked for, and reaches the door within a second', () => {
+    expect(blackout(43, undefined)).toBeLessThan(-1e5);
+    expect(blackout(43.4, 43.5)).toBeLessThan(-1e5);
+    expect(blackout(43.6, 43.5)).toBeLessThan(blackout(43.8, 43.5));
+    expect(blackout(44.3, 43.5)).toBeGreaterThan(47);
   });
 });

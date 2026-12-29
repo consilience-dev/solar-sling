@@ -5,6 +5,7 @@ import { instead, moves } from '../moves.js';
 import { scene } from '../scene.js';
 import { suited } from '../suited.js';
 import { voice } from '../voice.js';
+import { HIS } from './beside.js';
 import { crew } from './crew.js';
 import { film } from './film.js';
 import { finish } from './finish.js';
@@ -19,7 +20,11 @@ import { SHOTS, secondOf, shotAt } from './shots.js';
  * Puts the man of ../scene.js into the set. Nothing of his is changed: he plays as in his own page, and this only takes
  * away the plain floor and frame he had there, moves the camera, and lights him with what is in the set (lit.js).
  */
+/** Close pictures that stay sharp to the end of the hallway. */
+const SHARP = new Set(['10b', '39', '45a']);
 const TUNING = {
+  /** How high his eyes are in his head's own measure (cm). */
+  eyes: 163,
   end: 67.4,
   /** He has moved for so long when a picture begins, so that hair and cloth hang right (s). */
   settles: 0.25,
@@ -156,6 +161,8 @@ export async function play(canvas, { webgl, progress, lines, env }) {
     camera: stage.camera,
   });
   stage.scene.add(touch.mesh);
+  stage.rush.who({ human: s.lab.human, crew: others.figures, bones: others.bones });
+  const head = new THREE.Vector3();
   const out = {
     s,
     air,
@@ -306,6 +313,20 @@ export async function play(canvas, { webgl, progress, lines, env }) {
     },
     draw() {
       touch.play();
+      const { lens, rush, camera } = stage;
+      const { human } = s.lab;
+      const { id = null, t = 0 } = out.moment ?? {};
+      // In 45a the prints on his window would go soft with the hallway behind them, in 10b the two who are thrown, in 39 his face in the glass.
+      lens.use(close && !out.nolens && !SHARP.has(id));
+      if (lens.on.value) {
+        head.set(0, TUNING.eyes, 8).applyMatrix4(human.headM).applyMatrix4(human.group.matrixWorld);
+        camera.updateMatrixWorld();
+        lens.face.value = Math.max(20, -head.applyMatrix4(camera.matrixWorldInverse).z);
+      }
+      rush.play(id, t, out.norush ? 0 : 1);
+      // Seen from outside, his face is behind the glass, and what the glass mirrors is far behind the camera.
+      lens.fov(camera.fov);
+      set.soften(camera.position.z > HIS.pane ? lens.far() : 0);
       set.reflect(stage);
       stage.sees(camera);
       stage.render();

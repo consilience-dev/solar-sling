@@ -66,6 +66,7 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
       for (const p of all) p.beside?.(id, t);
       s.shot(id, Math.min(1, Math.max(0, t / long)), t);
     }
+    s.moment = { id, t };
     if (!part?.draws) s.draw();
   }
   function resize(w, h, scale = 1) {

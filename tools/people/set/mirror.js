@@ -5,9 +5,13 @@ import { GPU, SHADE } from '../js/gfx.js';
  * three's reflector(), which draws in the middle of the film's own pass. The picture has the same three outputs as that
  * pass (light, light on skin, and skin colour), or three would build one program for both and one of them would fail.
  */
-const TUNING = { share: 1, samples: 4 };
+const TUNING = { share: 1, samples: 4, taps: 24, bright: 12 };
 
-/** Returns { map, draw }: `map(uv)` is the light at a place of that picture, whose sides are swapped, see look.js. */
+/**
+ * Returns { map, draw, soft }: `map(uv)` is the light at a place of that picture, whose sides are swapped, see look.js. What the
+ * pane mirrors is far off, so a lens that is sharp on his face behind the pane shows it soft: `soft` is half a spot's width
+ * as a share of the picture's height, 0 for none.
+ */
 export function mirror({ THREE, T }) {
   const target = new THREE.RenderTarget(16, 16, {
     type: THREE.HalfFloatType,
@@ -21,6 +25,7 @@ export function mirror({ THREE, T }) {
     if (name === 'alb' && GPU.small) target.textures[i].type = THREE.UnsignedByteType;
   });
   const [light, skin, colour] = target.textures.map((t) => T.texture(t));
+  const [soft, wide] = [T.uniform(0), T.uniform(1)];
   const seen = new THREE.PerspectiveCamera();
   const size = new THREE.Vector2();
   const [n, at, look, from, up] = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -75,6 +80,7 @@ export function mirror({ THREE, T }) {
     stage.sees?.(seen);
     renderer.getDrawingBufferSize(size).multiplyScalar(TUNING.share).round();
     target.setSize(size.x, size.y);
+    wide.value = size.x / size.y;
     const was = hide.map((o) => o.visible);
     for (const o of hide) o.visible = false;
     // Whoever stands behind the pane is not in it, but for the hands that touch it. The lamps still see him, because this
@@ -97,6 +103,27 @@ export function mirror({ THREE, T }) {
       o.visible = was[i];
     });
   }
-  const map = (at) => light.sample(at).rgb.add(skin.sample(at).rgb.mul(colour.sample(at).rgb));
-  return { map, draw };
+  const map = T.Fn(([at]) => {
+    const c = light
+      .sample(at)
+      .rgb.add(skin.sample(at).rgb.mul(colour.sample(at).rgb))
+      .toVar();
+    // He himself isn't in it then, so there is no skin to add.
+    T.If(soft.greaterThan(0), () => {
+      c.assign(c.min(TUNING.bright));
+      for (let i = 0; i < TUNING.taps; i++) {
+        const r = Math.sqrt((i + 1) / TUNING.taps);
+        const to = T.vec2(T.float(Math.cos(i * 2.39996) * r).div(wide), Math.sin(i * 2.39996) * r);
+        c.addAssign(
+          light
+            .sample(at.add(to.mul(soft)))
+            .level(0)
+            .rgb.min(TUNING.bright),
+        );
+      }
+      c.divAssign(TUNING.taps + 1);
+    });
+    return c;
+  });
+  return { map, draw, soft };
 }

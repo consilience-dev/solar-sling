@@ -170,3 +170,8 @@ export function lit([x, y, z], u, eye) {
   ];
   return { front, back, around: around.map((v) => v * TUNING.gain + TUNING.least) };
 }
+
+/** The power fails: from which z (cm) on, and how fast the dark runs to the door (cm/s). */
+export const FAILS = { at: -1900, fast: 3300 };
+/** Up to which z (cm) the lamps have gone out at second `t`, when the power fails at second `from`: bay by bay to the door. */
+export const blackout = (t, from) => (t > from ? FAILS.at + FAILS.fast * (t - from) : -1e6);

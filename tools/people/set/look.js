@@ -133,6 +133,8 @@ export function look(gfx) {
       /** Where his face is: the glass mirrors less over skin. */
       face: uniform(new THREE.Vector3(0, -9999, 0)),
       dead: uniform(0),
+      /** No lamp burns before this z (cm): the power fails from here towards the door. */
+      black: uniform(-1e6),
       /** Seconds since the first hit, which puts the lamps out bay by bay. */
       hit: uniform(-9),
       /** What is left of the broken lamp of lit.js, 0 to 1. */
@@ -255,7 +257,12 @@ export function look(gfx) {
   /** 1 where the hallway's lamps burn, near 0 where they went out: bay by bay, each the same every time. */
   const alive = (z) => {
     const cell = z.sub(D).div(TUNING.bay).toVar();
-    const of = (k) => T.step(u.dead, chance(k, CHANCE.lamp)).mul(0.93).add(0.07).mul(burning(k));
+    const of = (k) =>
+      T.step(u.dead, chance(k, CHANCE.lamp))
+        .mul(T.step(u.black, k.mul(TUNING.bay)))
+        .mul(0.93)
+        .add(0.07)
+        .mul(burning(k));
     const k = floor(cell);
     const f = fract(cell);
     const own = of(k).toVar();
@@ -631,7 +638,8 @@ export function look(gfx) {
             hit.mulAssign(rays.reaches(p, b.facing));
           });
         // No sun gets past her door: a thread of it on a far edge would flicker.
-        if (home) hit.mulAssign(smoothstep(1364, 1355, p.z));
+        const shut = home ? smoothstep(1364, 1355, p.z).toVar() : float(1);
+        hit.mulAssign(shut);
         // Before the laser the whole hall was bright.
         const light = (
           was
@@ -645,7 +653,7 @@ export function look(gfx) {
               : u.roomLamp
                   .mul(l.y.mul(0.9).add(l.w.mul(0.8)).add(0.25))
                   .add(glowing(u.heat).mul(l.x).mul(1.6))
-                  .add(day(l.y.add(hit)))
+                  .add(day(l.y.mul(shut).add(hit)))
                   .add(u.red.mul(l.z).mul(powered(p.z)))
                   .add(
                     u.her

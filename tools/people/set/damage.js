@@ -138,7 +138,8 @@ export function damage(gfx, k) {
   const glow = (x, y, z) => {
     const bay = Math.floor((z - 47) / 240);
     const on = u.hit.value > 0 && u.hit.value < 1.6 ? k.dark(bay, u.hit.value) : 1;
-    const burns = lives(bay, CHANCE.lamp) >= u.dead.value ? on : 0.07 * on;
+    const lit = lives(bay, CHANCE.lamp) >= u.dead.value && bay * 240 >= u.black.value;
+    const burns = lit ? on : 0.07 * on;
     const h = lives(bay, CHANCE.tube);
     const rib = RIBS.find(([least]) => h < least)[1] * (1 - u.calm.value) + u.calm.value;
     const d2 =
@@ -364,11 +365,15 @@ export function damage(gfx, k) {
           out.copy(to).cross(up);
           for (let j = 0; j <= round; j++) {
             const a = (2 * Math.PI * j) / round;
-            const [ca, sa] = [Math.sin(a), Math.cos(a)];
+            const ca = Math.sin(a);
+            const sa = Math.cos(a);
             const m = i * (round + 1) + j;
-            const n = [up.x * ca + out.x * sa, up.y * ca + out.y * sa, up.z * ca + out.z * sa];
-            at.setXYZ(m, p.x + n[0] * thick, p.y + n[1] * thick, p.z + n[2] * thick);
-            facing.setXYZ(m, ...n);
+            // No list for each point: what is left behind has to be cleared away while the film runs.
+            const x = up.x * ca + out.x * sa;
+            const y = up.y * ca + out.y * sa;
+            const z = up.z * ca + out.z * sa;
+            at.setXYZ(m, p.x + x * thick, p.y + y * thick, p.z + z * thick);
+            facing.setXYZ(m, x, y, z);
           }
         }
         at.needsUpdate = facing.needsUpdate = true;

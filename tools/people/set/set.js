@@ -2,6 +2,7 @@ import { besideFace, HIS } from './beside.js';
 import { consoles } from './consoles.js';
 import { damage, TUNING as HARM } from './damage.js';
 import { edge } from './edge.js';
+import { blackout } from './lit.js';
 import { TUNING as LOOK, look } from './look.js';
 import { mirror } from './mirror.js';
 import { nightSky } from './night-sky.js';
@@ -664,7 +665,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   const doorwayAt = (z) => D - LOOK.bay * 2 + SPAN * Math.round((z - D + LOOK.bay * 2) / SPAN);
   /**
    * What `given` in play may change: `calm` 1 is a normal evening with white lamps; `power` and `battery` are the lamps
-   * and the one small lamp on her side; `dead` the share of his lamps that are out; `exit` how bright the doorway at the
+   * and the one small lamp on her side; `dead` the share of his lamps that are out, `fails` the second from which the rest go out; `exit` how bright the doorway at the
    * end is, and `exitAt` where (cm); `frost` the ice on the glass, 0 to 1;
    * `mirror` how strongly the glass mirrors and `prints` how strong the prints of hands on it are, 1 as usual; `cold`: no metal glows; `cloth`: whether torn cloth hangs about; `sun` how strong the sunlight is, and `inside` how bright his
    * hallway looks, both 1 as usual, for the pictures from far outside.
@@ -706,6 +707,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       power,
       battery,
       dead,
+      fails,
       exit,
       exitAt,
       frost,
@@ -748,16 +750,14 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       .add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm))
       .multiplyScalar(mist * (k.thin ?? 1));
     u.dead.value = dead;
+    u.black.value = blackout(t, fails);
     u.calm.value = calm;
     u.hit.value = t - HARM.struck < 9 ? t - HARM.struck : -9;
     u.mirror.value = mirror;
     u.prints.value = prints;
-    // The broken lamp burns, and drops out twice in a while, never at a steady pace.
+    // The broken lamp burns, and sinks and swells again once in a while, slowly enough not to read as a fault of the picture.
     const sick = Math.sin(t * 2.3) + Math.sin(t * 3.7 + 1) + Math.sin(t * 0.9 + 4);
-    u.flicker.value =
-      open && !calm
-        ? 0.92 - 0.72 * smooth((sick - 1.35) / 0.25) * (0.6 + 0.4 * Math.sin(t * 41))
-        : 1;
+    u.flicker.value = open && !calm ? 0.92 - 0.6 * smooth((sick - 1) / 1.3) : 1;
     u.power.value = power;
     u.battery.value.setRGB(1, 0.8 - 0.22 * warm, 0.58 - 0.3 * warm).multiplyScalar(3.0 * battery);
     u.exit.value.setRGB(1, 0.98, 0.94).multiplyScalar(exit);
@@ -887,7 +887,11 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     if (door.visible && seen.intersectsBox(panes[first ? 0 : 1]))
       glare.draw(stage, z, [pane1, pane2]);
   }
-  return { group, whole, before, play, shake, reflect, look: k };
+  /** `much`: how soft the glass shows what it mirrors, see mirror.js. Only for a camera on the other side of the glass than he. */
+  const soften = (much) => {
+    glare.soft.value = much;
+  };
+  return { group, whole, before, play, shake, reflect, soften, look: k };
 }
 
 /** Her in the open doorway, small and against the light: a picture of her, as she is never larger than a finger in 18. */
