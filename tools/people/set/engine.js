@@ -17,9 +17,9 @@ const TUNING = {
   /** His hair and clothes are stepped ahead for a shot from so long before it (s). */
   ahead: 1,
   /** The shots with beams of light in the dust (haze.js), and how strong. */
-  beams: { 46: 1, 49: 1, 50: 1 },
+  beams: { 46: 1, 49: 1 },
   /** The same for the sun in the torn hall: its dust leaves with the air, and this is how long that takes (s). */
-  shafts: {},
+  shafts: { 24: 1.3 },
 };
 const HOME = new URL('../', import.meta.url).href;
 
