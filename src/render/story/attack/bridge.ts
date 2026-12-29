@@ -79,7 +79,7 @@ const TUNING = {
   officer: { bent: 0.62, up: 0.2, nod: 0.5, speaks: 0.45, takes: 0.55 },
   /** The alarm lamp on the back wall: where, how large, its light, how often it blinks, and when it begins. */
   lamp: {
-    at: new Vector3(-4.75, 2.62, 4.25),
+    at: new Vector3(-6.25, 2.7, 4.15),
     r: 0.13,
     light: new Color(9, 0.75, 0.2),
     often: 1.6,

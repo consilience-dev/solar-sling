@@ -27,4 +27,24 @@ describe('the mix of wreckage in his window', () => {
     const places = () => wreck().group.children.map((c) => c.position.toArray());
     expect(places()).toEqual(places());
   });
+
+  it('has a fin whose skin is burnt darkest where it broke off, with bare beams reaching out of it', () => {
+    const fin = (wreck().group.children as Mesh[])[3]!.geometry;
+    const [at, skin, soot] = ['position', 'aSkin', 'aSoot'].map((k) => fin.getAttribute(k)!);
+    let [plates, beams, tip] = [Infinity, Infinity, -Infinity];
+    for (let i = 0; i < at!.count; i++) {
+      const x = at!.getX(i);
+      if (skin!.getX(i) === 0) beams = Math.min(beams, x);
+      else {
+        plates = Math.min(plates, x);
+        if (x > tip) tip = x;
+      }
+    }
+    expect(beams).toBeLessThan(plates);
+    for (let i = 0; i < at!.count; i++) {
+      if (skin!.getX(i) === 0) continue;
+      if (at!.getX(i) > tip - 0.01) expect(soot!.getX(i)).toBeLessThan(0.2);
+      if (at!.getX(i) < plates + 0.01) expect(soot!.getX(i)).toBeGreaterThan(0.8);
+    }
+  });
 });

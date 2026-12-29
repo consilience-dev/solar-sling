@@ -698,8 +698,6 @@ interface Held {
   turns?: { from: number; until: number; right: number; up: number };
 }
 /** Cameras that hold still, with hard cuts between places. All seconds are those of the take, not of the film. */
-const inFilm = (long: number, dur: number) => (seconds: number) => (seconds * long) / dur;
-const [in1a, in8, in9] = [inFilm(3, 2.76), inFilm(2.5, 3.14), inFilm(3.4, 4.27)];
 /** Slow travels in 9, in units a second: along the ring where the camera stands, and past his ship. */
 const ALONG = onRing(S.s9, -0.74 + Math.PI / 2, 1, 0).sub(onRing(S.s9, 0, 0, 0));
 const PAST = onRing(S.s9, 0.12, 98, 60)
@@ -709,27 +707,27 @@ const PAST = onRing(S.s9, 0.12, 98, 60)
  * With still cameras the light itself runs round the ring in 9: at which angle it is, or null when none runs. It goes
  * by again and again, each time in so many seconds.
  */
-const RUNS = { from: -1.62, to: 0.2, each: 1.1 } as const;
+const RUNS = { from: -1.62, to: 0.2, each: 0.876 } as const;
 export function runOfLight(t: number): number | null {
-  if (!PROPOSED.still || t < S.s9 || t >= S.s9 + in9(2.25)) return null;
-  const k = ((t - S.s9) / in9(RUNS.each)) % 1;
+  if (!PROPOSED.still || t < S.s9 || t >= S.s9 + 1.79) return null;
+  const k = ((t - S.s9) / RUNS.each) % 1;
   return RUNS.from + k * (RUNS.to - RUNS.from);
 }
 export const STILLS: Readonly<Record<string, { shot?: string; held: readonly Held[] }>> = {
   '1a': {
     held: [
-      { until: in1a(1.3), as: 0, go: v(0.2, 0.1, -1.2) },
-      { until: 99, as: in1a(2.63), go: v(0, 0.2, -1) },
+      { until: 1.41, as: 0, go: v(0.2, 0.1, -1.2) },
+      { until: 99, as: 2.86, go: v(0, 0.2, -1) },
     ],
   },
   '2a': { shot: '2b', held: [{ until: 99, as: 1.2 }] },
   '2b': { held: [{ until: 99, as: 1.2 }] },
   '5a': { held: [{ until: 99, as: PROPOSED.alarm ? 3.13 : 1.5 }] },
-  '8': { held: [{ until: 99, as: in8(1.5) }] },
+  '8': { held: [{ until: 99, as: 1.19 }] },
   '9': {
     held: [
-      { until: in9(2.25), as: in9(1.13), go: ALONG.multiplyScalar(8) },
-      { until: 99, as: in9(3.5), go: PAST.multiplyScalar(1.1) },
+      { until: 1.79, as: 0.9, go: ALONG.multiplyScalar(8) },
+      { until: 99, as: 2.79, go: PAST.multiplyScalar(1.1) },
     ],
   },
   '56': {

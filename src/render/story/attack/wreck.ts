@@ -8,11 +8,12 @@ import {
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
+import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
 import { MOLTEN } from './melt';
 import { inWindow62, SHOT, WINDOW_62 } from './script';
-import { type Finer, type Welded, weld } from './weld';
+import { cutUp, type Finer, lot as lotOf, type Welded, weld } from './weld';
 import { guts } from './wound';
 
 /**
@@ -36,6 +37,8 @@ interface Section {
   spin: number;
   /** How hot it still is deep inside. */
   hot: number;
+  /** It broke off along its side, as a fin does, not across. */
+  root?: boolean;
 }
 const TUNING = {
   sections: [
@@ -60,12 +63,12 @@ const TUNING = {
       ...{ torn: -1, from: [1.0, 0.62, 36], to: [0.92, 0.72, 35] },
       ...{ faces: [-0.6, 0.35, 0.7], roll: 0.9, spin: 0.09, hot: 0.3 },
     },
-    // A wing.
+    // The great cooling fin, broken off at its root, with the pipes that ran through it.
     {
-      low: [5.6, -3, 2.6],
-      high: [11, 3, 16],
+      low: [5.3, -3, -0.4],
+      high: [11.4, 3, 17.8],
       ...{ torn: -1, from: [-0.5, 0.42, 50], to: [-0.62, 0.62, 48] },
-      ...{ faces: [0.55, 0.62, 0.56], roll: 0.4, spin: 0.1, hot: 0 },
+      ...{ faces: [0.55, 0.62, 0.56], roll: 0.4, spin: 0.12, hot: 0, root: true },
     },
   ] as readonly Section[],
   /** Small ones: which part of the ship, and where they go, as above. */
@@ -91,6 +94,33 @@ const TUNING = {
   bend: { deep: 1.5, much: 0.2, floors: 0.3, edge: 0.45 },
   /** The whole piece is a little wrung. */
   wrung: 0.035,
+  /** The fin: its middle, how it slopes, and how thick it is; how its root is torn, bent open and burnt. */
+  fin: {
+    at: [5.5, -0.4],
+    slope: -0.155,
+    half: 0.2,
+    wander: 0.8,
+    open: 0.75,
+    deep: 2.2,
+    sag: 0.3,
+    edge: 0.34,
+    burnt: 5.5,
+    black: [2.6, 0.75],
+    /** Plates near the root that are gone: how large they are, how many, and how far in. */
+    plate: [1.15, 0.85],
+    gone: 0.65,
+    near: 2.3,
+    /** Beams across and pipes along: how many, how far they stick out and reach in, and how thick they are. */
+    ribs: 11,
+    out: 0.95,
+    long: 4.4,
+    rib: 0.075,
+    pipe: 0.045,
+    loose: 0.3,
+    /** Its outline: where its front and back edges start at the root, and how they sweep. */
+    starts: [2.6, 11.6],
+    sweeps: [2.35, 1.14],
+  },
   charred: [0.82, 0.5],
   /** How black the fire left the rest of the hull, in patches. */
   scorched: 0.85,
@@ -99,6 +129,7 @@ const TUNING = {
 } as const;
 
 type Rng = ReturnType<typeof makeRng>;
+const BONES = 'bones of the fin';
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const rgb = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
 const wave = (x: number, y: number, z: number) =>
@@ -106,6 +137,51 @@ const wave = (x: number, y: number, z: number) =>
     Math.sin(y * 2.7 - z * 1.9 + 1) +
     Math.sin(x * 4.3 - y * 3.7 + 2)) /
   3;
+
+/** What was inside the fin: beams from its root outward, bent where they broke, and pipes along it between them. */
+function bones(): Mesh {
+  const rng = makeRng(derive(0, 'attack-fin-bones'));
+  const { at, slope, half, ribs, out, long, rib, pipe, loose: bent, starts, sweeps } = TUNING.fin;
+  /** They end inside its outline. */
+  const holds = (x: number, z: number) =>
+    z > starts[0] + sweeps[0] * (x - at[0]) && z < starts[1] + sweeps[1] * Math.max(0, x - at[0]);
+  const f = new Faces(false);
+  const mid = (x: number) => at[1] + slope * (x - at[0]);
+  const run = (z: number, y: number, r: number, from: number, tone: number) => {
+    const step = 0.3;
+    const [dy, dz] = [rng.normal() * bent, rng.normal() * bent];
+    const place = (x: number) => {
+      const loose = Math.max(0, at[0] + 0.6 - x);
+      return v(x, mid(x) + y + dy * loose * loose * 0.5, z + dz * loose * loose * 0.5);
+    };
+    for (let x = from; x < at[0] + long && holds(x + step, z); x += step)
+      strut(place(x), place(x + step * 1.05), r, f, tone);
+  };
+  for (let i = 0; i < ribs; i++) {
+    const z = 2.6 + (i / (ribs - 1)) * 9.6;
+    if (!holds(at[0] + 1.5, z)) continue;
+    const from = at[0] - out * rng.range(-0.3, 1);
+    for (const s of [-1, 1]) run(z, s * half * 0.72, rib, from + rng.range(0, 0.4), 0.8);
+    for (let x = from + 0.4; x < at[0] + long && holds(x + 0.5, z); x += 0.55)
+      strut(
+        v(x, mid(x) - half * 0.7, z),
+        v(x + 0.5, mid(x + 0.5) + half * 0.7, z),
+        rib * 0.5,
+        f,
+        0.7,
+      );
+    for (let k = 0; k < 2; k++)
+      run(z + rng.range(0.2, 0.8), 0, pipe, at[0] - out * rng.range(-0.4, 1.3), 1.1);
+  }
+  for (let x = at[0] + 0.5; x < at[0] + long; x += 0.9)
+    for (let z = starts[0]; z < 17; z += 0.6)
+      if (holds(x, z) && holds(x, z + 0.6))
+        strut(v(x, mid(x), z), v(x, mid(x), z + 0.62), pipe, f, 1);
+  const m = plating({ color: '#6a6660', cell: 0.35, wear: 0.8, metal: 0.6 });
+  m.vertexColors = true;
+  m.name = BONES;
+  return new Mesh(f.done(), m);
+}
 
 /** Metal near a torn end is cut finer, so that it can bend. */
 const finer: Finer = ([x, y, z], reach) => {
@@ -145,7 +221,7 @@ export function cutOut(
   const axis = (low[0] + high[0]) / 2;
   const half = [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2] as const;
   for (const { geometry, material, isLight } of ship) {
-    if (isLight) continue;
+    if (isLight || material.name === BONES) continue;
     const [at, tone, bit] = ['position', 'color', 'aBit'].map((k) => geometry.getAttribute(k)!);
     const paint = (material as MeshStandardMaterial).color;
     for (let i = 0; i < at!.count; i += 3) {
@@ -197,6 +273,84 @@ export function cutOut(
   g.setAttribute('color', new Float32BufferAttribute(c!, 3));
   g.setAttribute('aSkin', new Float32BufferAttribute(skin!, 1));
   g.setAttribute('aDeep', new Float32BufferAttribute(deep!, 1));
+  g.setAttribute('aSoot', new Float32BufferAttribute(soot!, 1));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Cuts out the fin: torn off along its root, the plates there bent open, and some gone so that one sees the pipes. */
+export function finOut(ship: readonly Welded[], low: Three, high: Three): BufferGeometry {
+  const { at, slope, half, wander, open, deep, sag, edge, burnt, black, plate, gone, near } =
+    TUNING.fin;
+  const middle = v(...low)
+    .add(v(...high))
+    .multiplyScalar(0.5);
+  const [p, c, skin, soot]: number[][] = [[], [], [], []];
+  const inside = (x: number, z: number) =>
+    x - at[0] - wander * (0.7 * Math.sin(z * 0.55 + 1) + 0.45 * wave(z * 0.9, x * 0.6, z));
+  for (const { geometry, material, isLight } of ship) {
+    if (isLight) continue;
+    const isBone = material.name === BONES;
+    const [place, tone] = ['position', 'color'].map((k) => geometry.getAttribute(k)!);
+    const paint = (material as MeshStandardMaterial).color;
+    const pile: number[] = [];
+    for (let i = 0; i < place!.count; i += 3) {
+      const t = [i, i + 1, i + 2].flatMap((k) => [place!.getX(k), place!.getY(k), place!.getZ(k)]);
+      const [x, y, z] = [0, 1, 2].map((k) => (t[k]! + t[k + 3]! + t[k + 6]!) / 3) as [
+        number,
+        number,
+        number,
+      ];
+      if (!isBone && (x < low[0] || x > high[0])) continue;
+      if (z < low[2] || z > high[2]) continue;
+      const over = y - at[1] - slope * (x - at[0]);
+      // Only the fin itself and what sits on it: the hull next to it stays behind.
+      if (!isBone && Math.abs(over) > half + 0.25) continue;
+      pile.length = 0;
+      const isNear = !isBone && inside(x, z) < near + 1.5;
+      pile.push(...(isNear ? cutUp(t, edge) : t));
+      for (let j = 0; j < pile.length; j += 9) {
+        const [cx, cz] = [0, 2].map(
+          (k) => (pile[j + k]! + pile[j + 3 + k]! + pile[j + 6 + k]!) / 3,
+        );
+        const d = inside(cx!, cz!);
+        if (!isBone) {
+          if (d < 0) continue;
+          // Whole plates are gone, on one side or the other.
+          const row = Math.floor(cx! / plate[0]);
+          const lost = lotOf(row, over > 0 ? 1 : 2, Math.floor(cz! / plate[1] + 0.5 * (row % 2)));
+          if (lost < gone * (1 - d / near)) continue;
+        }
+        for (let k = j; k < j + 9; k += 3) {
+          const [px, py, pz] = [pile[k]!, pile[k + 1]!, pile[k + 2]!];
+          const far = Math.max(0, inside(px, pz));
+          const b = Math.max(0, 1 - far / deep) ** 2;
+          // Both sides bend open, each stretch as far as it was pulled, and the whole edge is dragged one way.
+          const side = Math.sign(over);
+          const pull = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(pz * 1.1 + side * 1.7));
+          const up = isBone ? 0 : side * open * b * pull;
+          p!.push(px + (isBone ? 0 : 0.35 * b * pull), py + up - sag * b, pz);
+          const clean = 1 - black[1] * Math.max(0, 1 - far / black[0]);
+          c!.push(
+            clean * paint.r * tone!.getX(i),
+            clean * paint.g * tone!.getY(i),
+            clean * paint.b * tone!.getZ(i),
+          );
+          skin!.push(isBone ? 0 : 1);
+          soot!.push(Math.max(0, 1 - far / burnt));
+        }
+      }
+    }
+  }
+  for (let i = 0; i < p!.length; i += 3)
+    [middle.x, middle.y, middle.z].forEach((m, k) => {
+      p![i + k]! -= m;
+    });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p!, 3));
+  g.setAttribute('color', new Float32BufferAttribute(c!, 3));
+  g.setAttribute('aSkin', new Float32BufferAttribute(skin!, 1));
+  g.setAttribute('aDeep', new Float32BufferAttribute(new Float32Array(skin!.length), 1));
   g.setAttribute('aSoot', new Float32BufferAttribute(soot!, 1));
   g.computeVertexNormals();
   return g;
@@ -282,7 +436,7 @@ export function wreck(): Wreck {
   const group = new Group();
   const [first, last] = WINDOW_62;
   const whole = warship('home');
-  whole.add(guts(true));
+  whole.add(guts(true), bones());
   const ship = weld(whole, true, finer);
   const add = (
     mesh: Mesh,
@@ -295,7 +449,8 @@ export function wreck(): Wreck {
     return { mesh, start: from, go: to.sub(from).divideScalar(last - first), ...rest };
   };
   const all: Piece[] = TUNING.sections.map((s) => {
-    const mesh = new Mesh(cutOut(ship, s.low, s.high, s.torn, rng), burnt(s.hot));
+    const cut = s.root ? finOut(ship, s.low, s.high) : cutOut(ship, s.low, s.high, s.torn, rng);
+    const mesh = new Mesh(cut, burnt(s.hot));
     const pose = posed(s.faces, v(0, 0, s.torn > 0 ? 1 : -1), s.roll);
     // It turns slowly, so that one goes on looking into it.
     const axis = v(rng.normal(), rng.normal(), rng.normal()).normalize();
