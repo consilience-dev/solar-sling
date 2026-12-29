@@ -314,8 +314,7 @@ describe('what waits for a word', () => {
     expect(PROPOSED).toEqual({
       olderWreck: false,
       mixedWreck: false,
-      pours: false,
-      tornPlates: false,
+      oldRim: false,
     });
     expect(isOlder(SHOT.s62 + 1)).toBe(false);
   });

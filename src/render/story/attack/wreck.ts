@@ -10,7 +10,6 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
-import { marksTexture } from './marks';
 import { MOLTEN } from './melt';
 import { inWindow62, SHOT, WINDOW_62 } from './script';
 
@@ -20,71 +19,97 @@ import { inWindow62, SHOT, WINDOW_62 } from './script';
  */
 const TUNING = {
   /** Where each is in his window at its start and its end: across and up, -1 to 1, and how far away. Then its size, how
-   * many decks it has, and how fast it turns. */
+   * many decks it has, how fast it turns, and how hot
+   * it still is deep inside. `faces`: where its torn side looks, to the right, up and to us, so that the sun shines into
+   * it. `roll`: how it lies then. */
   seen: [
     {
-      from: [0.72, -0.12, 44],
-      to: [0.6, -0.3, 40],
-      size: 4.6,
+      from: [0.7, -0.1, 40],
+      to: [0.56, -0.28, 36],
+      size: 5.0,
       decks: 6,
-      spin: 0.09,
+      spin: 0.07,
       shape: [1, 1],
+      hot: 0.55,
+      faces: [-0.35, 0.45, 0.82],
+      roll: 0.5,
     },
     {
-      from: [0.3, -0.52, 33],
-      to: [0.12, -0.62, 31],
-      size: 1.35,
+      from: [0.26, -0.56, 34],
+      to: [0.06, -0.66, 32],
+      size: 2.3,
       decks: 4,
-      spin: 0.24,
-      shape: [1.5, 0.7],
+      spin: 0.12,
+      shape: [1.4, 0.75],
+      hot: 0.45,
+      faces: [0.5, 0.45, 0.74],
+      roll: -0.6,
     },
     {
-      from: [-0.3, 0.42, 60],
-      to: [-0.42, 0.62, 57],
+      from: [-0.34, 0.4, 48],
+      to: [-0.46, 0.6, 45],
+      size: 2.3,
+      decks: 3,
+      spin: 0.12,
+      shape: [0.8, 1.2],
+      hot: 0.35,
+      faces: [0.6, 0.5, 0.62],
+      roll: 1.2,
+    },
+    {
+      from: [0.46, 0.66, 52],
+      to: [0.36, 0.52, 48],
+      size: 2.6,
+      decks: 5,
+      spin: 0.1,
+      shape: [1.5, 0.9],
+      hot: 0.5,
+      faces: [0.3, 0.6, 0.74],
+      roll: 2.2,
+    },
+    {
+      from: [0.94, 0.62, 36],
+      to: [0.88, 0.72, 34],
+      size: 1.6,
+      decks: 4,
+      spin: 0.18,
+      shape: [1, 0.7],
+      hot: 0.35,
+      faces: [-0.2, 0.6, 0.77],
+      roll: 0.2,
+    },
+    {
+      from: [0.02, -0.18, 70],
+      to: [0.16, -0.14, 66],
       size: 1.9,
       decks: 3,
-      spin: 0.18,
-      shape: [0.7, 1.2],
+      spin: 0.22,
+      shape: [1.3, 1],
+      hot: 0.4,
+      faces: [0.6, 0.3, 0.74],
+      roll: 2.8,
     },
     {
-      from: [0.42, 0.62, 70],
-      to: [0.34, 0.5, 64],
-      size: 2.1,
-      decks: 5,
-      spin: 0.14,
-      shape: [1.6, 0.9],
-    },
-    {
-      from: [0.92, 0.55, 38],
-      to: [0.86, 0.66, 35],
-      size: 1.5,
-      decks: 4,
-      spin: 0.2,
-      shape: [1, 0.6],
-    },
-    {
-      from: [0.02, -0.16, 78],
-      to: [0.16, -0.12, 72],
-      size: 1.6,
+      from: [0.55, -0.74, 26],
+      to: [0.42, -0.98, 23],
+      size: 0.9,
       decks: 3,
       spin: 0.3,
-      shape: [1.3, 1],
-    },
-    {
-      from: [0.55, -0.72, 26],
-      to: [0.42, -0.98, 23],
-      size: 0.8,
-      decks: 3,
-      spin: 0.38,
       shape: [0.8, 0.8],
+      hot: 0.55,
+      faces: [0.4, 0.6, 0.7],
+      roll: 1.0,
     },
     {
-      from: [-0.66, 0.2, 52],
-      to: [-0.74, 0.12, 50],
-      size: 0.95,
+      from: [-0.68, 0.16, 46],
+      to: [-0.78, 0.06, 44],
+      size: 1.3,
       decks: 3,
-      spin: 0.33,
-      shape: [1.7, 0.6],
+      spin: 0.25,
+      shape: [1.6, 0.7],
+      hot: 0.3,
+      faces: [0.7, 0.4, 0.6],
+      roll: -0.3,
     },
   ],
   /** Points round a deck, how uneven its edge is, and how thick decks are, as shares of the piece's size. */
@@ -97,12 +122,25 @@ const TUNING = {
   hull: 2.6,
   /** Wrung, bent and dented. */
   wrung: { twist: 0.5, bend: 0.16, dent: 0.07, each: 3.1 },
-  /** How hot the torn ends still are: thick steel is dull red for minutes. */
-  heat: 0.5,
-  charred: 0.7,
+  /** Smaller solid ones that have just come off the first and the fourth: how many each, how large, how far apart they drift. */
+  crumbs: {
+    of: [0, 0, 0, 1, 3],
+    each: 3,
+    size: [0.16, 0.55],
+    apart: [0.09, 0.24],
+    kinds: 4,
+    hot: 0.35,
+  },
+  /** How black the inside and the hull are. */
+  charred: [0.55, 0.3],
+  /** The planet fills the sky below: its light on them. */
+  planet: { from: [0.284, -0.853, 0.474], color: [0.5, 0.75, 1.15] },
+  /** The ship's blue stripe, on what is left of its hull. */
+  stripe: { at: 0.22, wide: 0.17, color: [0.2, 0.42, 0.85] },
 } as const;
 
 type Rng = ReturnType<typeof makeRng>;
+const rgb = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 
 /** A part of the ship, about one unit in half its length, with as many decks as asked for. */
@@ -192,11 +230,17 @@ function wring(g: BufferGeometry, rng: Rng): BufferGeometry {
   const seeds = Array.from({ length: 6 }, () => rng.float() * 6.3);
   const wave = (k: number, q: number) => Math.sin(q * each + seeds[k]!);
   const far = new Float32Array(at.count);
+  const deep = new Float32Array(at.count);
+  const skin = new Float32Array(at.count);
+  const wide = Math.max(...Array.from({ length: at.count }, (_, i) => at.getX(i))) * 0.8;
   for (let i = 0; i < at.count; i++) {
     const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
     const a = turn * z;
     // The hull's side is at -x: there it is whole, and cold.
     far[i] = Math.min(1, Math.hypot(x * 0.9, y * 0.8, z)) * (x < -0.35 ? 0.72 : 1);
+    skin[i] = x < -0.35 * wide && Math.hypot(x / wide, z) > 0.62 ? 1 : 0;
+    // Deep between the decks, next to the core: there the heat stays longest.
+    deep[i] = x < -0.2 ? 0 : 1 - Math.min(1, Math.max(0, (Math.hypot(x / wide, z) - 0.45) / 0.35));
     at.setXYZ(
       i,
       x * Math.cos(a) - y * Math.sin(a) + over * z * z + dent * wave(0, y) * wave(1, z * 1.3),
@@ -204,63 +248,138 @@ function wring(g: BufferGeometry, rng: Rng): BufferGeometry {
       z + dent * wave(4, x * 0.8) * wave(5, y),
     );
   }
+  g.setAttribute('aDeep', new Float32BufferAttribute(deep, 1));
+  g.setAttribute('aSkin', new Float32BufferAttribute(skin, 1));
   g.setAttribute('aFar', new Float32BufferAttribute(far, 1));
   g.computeVertexNormals();
   return g;
 }
 
-/** Burnt, and still hot at the torn ends: the same dark crust with glowing cracks as on the hull. */
-function burnt(size: number): MeshStandardMaterial {
-  const m = plating({ color: '#5b5d62', cell: 0.3, wear: 1, metal: 0.6, rough: 0.6 });
+/** Burnt black, with a little heat left deep inside. */
+function burnt(heat: number): MeshStandardMaterial {
+  const m = plating({ color: '#85888e', cell: 0.3, wear: 1, metal: 0.6, rough: 0.6 });
   m.vertexColors = true;
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
-  m.customProgramCacheKey = () => `${key} chunk ${size}`;
+  m.customProgramCacheKey = () => `${key} chunk ${heat}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
-    s.uniforms.tMarks = { value: marksTexture() };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFar; varying float vFar;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFar = aFar;');
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aFar, aDeep, aSkin; varying float vFar, vDeep, vHull, vLong;',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvFar = aFar; vDeep = aDeep; vHull = aSkin; vLong = position.z;',
+      );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vFar;\n${MOLTEN}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying float vFar, vDeep, vHull, vLong;\n${MOLTEN}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        diffuseColor.rgb *= mix(vec3(1.0), ${rgb(TUNING.stripe.color)}, vHull * step(abs(vLong - ${TUNING.stripe.at.toFixed(3)}), ${TUNING.stripe.wide.toFixed(3)}));`,
+      )
       .replace(
         '#include <opaque_fragment>',
         `{ float soot = smoothstep(0.35, 0.7, pf(vShip * 2.2 + 2.0) + 0.4 * (vFar - 0.4));
-        outgoingLight *= 1.0 - ${TUNING.charred.toFixed(2)} * soot;
-        float hot = ${TUNING.heat.toFixed(2)} * smoothstep(0.62, 1.0, vFar + 0.5 * (pf(vShip * 3.0) - 0.5)) * (0.7 + 0.6 * pf(vShip * 1.3 + 4.0));
-        vec3 face = cross(dFdx(vShip), dFdy(vShip)); float skin;
-        outgoingLight = tempered(outgoingLight, hot) + molten(hot, marksAt(vShip * ${size.toFixed(2)}, face / max(length(face), 1e-9)), abs(dot(normal, normalize(vViewPosition))), skin); }
+        // The planet below is as wide as the sky: its light comes round the edges.
+        vec3 faces = inverseTransformDirection(normal, viewMatrix);
+        outgoingLight += diffuseColor.rgb * ${rgb(TUNING.planet.color)} * pow(0.5 + 0.5 * dot(faces, ${rgb(TUNING.planet.from)}), 2.0);
+        outgoingLight *= 1.0 - mix(${TUNING.charred[0].toFixed(2)}, ${TUNING.charred[1].toFixed(2)}, vHull) * soot;
+        // The torn ends are cold and dark by now. A dull red is left only deep between the decks, darker towards the open side.
+        float hot = ${heat.toFixed(2)} * vDeep * vDeep * smoothstep(0.42, 0.72, pf(vShip * 2.6 + 8.0)) * (0.3 + 1.3 * pf(vShip * 7.0));
+        outgoingLight = tempered(min(outgoingLight, vec3(1.2)), hot) + molten(hot, abs(dot(normal, normalize(vViewPosition)))); }
+        // A face without an area has no normal. One such pixel would shine like a lamp.
+        outgoingLight = all(greaterThanEqual(outgoingLight, vec3(0.0))) ? min(outgoingLight, vec3(2.0)) : vec3(0.0);
         #include <opaque_fragment>`,
       );
   };
   return m;
 }
 
+interface Piece {
+  mesh: Mesh;
+  start: Vector3;
+  go: Vector3;
+  axis: Vector3;
+  pose: Quaternion;
+  spin: number;
+}
 export interface Wreck {
   group: Group;
   update(t: number): void;
 }
+/** Turns a piece so that its torn side, +x, looks where it is asked to in his window. */
+function posed([right, up, near]: readonly [number, number, number], roll: number): Quaternion {
+  const mid = WINDOW_62[1] / 2;
+  const [o, x, y, far] = (
+    [
+      [0, 0, 10],
+      [1, 0, 10],
+      [0, 1, 10],
+      [0, 0, 11],
+    ] as const
+  ).map((at) => inWindow62(mid, at));
+  const way = (p: Vector3) => p.sub(o!).normalize();
+  const faces = v(0, 0, 0)
+    .addScaledVector(way(x!), right)
+    .addScaledVector(way(y!), up)
+    .addScaledVector(way(far!), -near)
+    .normalize();
+  return new Quaternion()
+    .setFromUnitVectors(v(1, 0, 0), faces)
+    .multiply(new Quaternion().setFromAxisAngle(v(1, 0, 0), roll));
+}
+
 /** They fly straight on, always as fast, and turn slowly. */
 export function wreck(): Wreck {
   const rng = makeRng(derive(0, 'attack-mixed-wreck'));
   const group = new Group();
   const [first, last] = WINDOW_62;
-  const all = TUNING.seen.map(({ from, to, size, decks, spin, shape }) => {
-    const mesh = new Mesh(chunk(rng, decks, shape), burnt(size > 3 ? 2 : 1));
-    mesh.scale.setScalar(size);
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
-    const start = inWindow62(first, from);
-    const go = inWindow62(last, to)
-      .sub(start)
-      .divideScalar(last - first);
-    const axis = v(rng.normal(), rng.normal(), rng.normal()).normalize();
-    const pose = new Quaternion().setFromAxisAngle(
-      v(rng.normal(), rng.normal(), rng.normal()).normalize(),
-      rng.float() * 6.3,
-    );
-    return { mesh, start, go, axis, pose, spin };
+  const all: Piece[] = TUNING.seen.map(
+    ({ from, to, size, decks, spin, shape, hot, faces, roll }) => {
+      const mesh = new Mesh(chunk(rng, decks, shape), burnt(hot));
+      mesh.scale.setScalar(size);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      const start = inWindow62(first, from);
+      const go = inWindow62(last, to)
+        .sub(start)
+        .divideScalar(last - first);
+      // It turns about where its torn side looks, more or less, so that one goes on looking into it.
+      const axis = v(1, 0, 0).applyQuaternion(posed(faces, roll));
+      axis.addScaledVector(v(rng.normal(), rng.normal(), rng.normal()), 0.25).normalize();
+      const pose = posed(faces, roll);
+      return { mesh, start, go, axis, pose, spin };
+    },
+  );
+  const { crumbs } = TUNING;
+  const small = Array.from({ length: crumbs.kinds }, () =>
+    chunk(rng, 2, [rng.range(0.7, 1.7), rng.range(0.6, 1.2)]),
+  );
+  const cold = burnt(TUNING.crumbs.hot);
+  crumbs.of.forEach((from, k) => {
+    for (let i = 0; i < crumbs.each; i++) {
+      const parent = all[from]!;
+      const mesh = new Mesh(small[(k + i) % small.length]!, cold);
+      mesh.scale.setScalar(rng.range(...crumbs.size) * (from === 0 ? 1 : 0.7));
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      const size = parent.mesh.scale.x;
+      const way = v(rng.normal(), rng.normal(), rng.normal()).normalize();
+      all.push({
+        mesh,
+        start: parent.start.clone().addScaledVector(way, size * rng.range(1.05, 1.7)),
+        go: parent.go.clone().addScaledVector(way, size * rng.range(...crumbs.apart)),
+        axis: v(rng.normal(), rng.normal(), rng.normal()).normalize(),
+        pose: new Quaternion().setFromAxisAngle(way, rng.float() * 6.3),
+        spin: rng.range(0.2, 0.9),
+      });
+    }
   });
   const turn = new Quaternion();
   return {

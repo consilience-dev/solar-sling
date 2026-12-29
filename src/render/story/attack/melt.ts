@@ -10,7 +10,7 @@ import {
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { BEAM_WAY, CUT_FACE, cutPoint, cutTime, PIECES, PROPOSED, pieceOf, WHEN } from './script';
+import { BEAM_WAY, CUT_FACE, cutPoint, cutTime, PIECES, pieceOf, WHEN } from './script';
 
 /**
  * Liquid metal along the cut. Where the beam has gone the two edges are joined by strings of metal at first. They are
@@ -26,8 +26,6 @@ const TUNING = {
   /** How far from the middle of the cut its edges are, and how deep they have sunk. */
   lips: [0.5, 0.8],
   sunk: [0.06, 0.26],
-  /** How often the pattern of its skin repeats in a unit. */
-  marks: 0.9,
   /** How far below the first edge the far side of the ship lies along the beam. */
   through: 2.9,
 } as const;
@@ -43,29 +41,15 @@ export const EMBERS = `vec3 embers(float h) {
 }`;
 
 /**
- * Molten steel, as in the clip of the beam that PG liked. `t` is its heat, 0 to 1: white and yellow while it flows, then
- * a dark skin whose cracks show the light from below, then blue and straw. `ink` is what it does to the metal's own colour.
+ * The melted edge. `t` is its heat, 0 to 1: nearly white at the very edge, and it fades by itself into dark metal. It is
+ * one smooth heat, without any pattern.
  */
 export const MOLTEN = `
-uniform sampler2D tMarks;
 vec3 glows(float h) { h = max(h, 0.0); return vec3(1.0, 0.43 * pow(h, 3.4), 0.17 * pow(h, 11.0)) * (pow(h, 4.8) * 4.8); }
-vec4 marksAt(vec3 place, vec3 face) {
-  vec3 w = pow(abs(face) + 0.001, vec3(6.0)); w /= w.x + w.y + w.z; vec3 p = place * ${TUNING.marks.toFixed(3)};
-  return texture(tMarks, p.zy) * w.x + texture(tMarks, p.xz + 0.37) * w.y + texture(tMarks, p.xy + 0.71) * w.z;
-}
-vec3 molten(float t, vec4 m, float facing, out float skin) {
-  facing = clamp(facing, 0.001, 1.0);
-  float h = t - pow(1.0 - facing, 1.6) * 0.2 * smoothstep(0.55, 0.9, t) - (0.6 - m.b) * 0.5 * smoothstep(0.6, 0.95, t);
-  skin = 1.0 - smoothstep(0.6, 0.86, h + (m.b - 0.5) * 0.22 + (m.a - 0.5) * 0.2);
-  float crack = max(m.r, m.g * 0.55), inner = min(h + skin * smoothstep(0.2, 0.28, t) * 0.12 + 0.1, 1.06);
-  vec3 e = glows(h) * mix(1.0, 0.22, skin) + glows(inner) * mix(1.0, crack, skin) * skin * 1.3;
-  return e * mix(0.42, 1.05, pow(facing, 0.8)) * (0.62 + 0.72 * m.b) * smoothstep(0.12, 0.3, t);
-}
-/** Heat leaves straw, then blue, then black on steel. */
-vec3 tempered(vec3 light, float t) {
-  float straw = smoothstep(0.06, 0.12, t) * (1.0 - smoothstep(0.12, 0.18, t)), blue = smoothstep(0.12, 0.18, t) * (1.0 - smoothstep(0.2, 0.32, t));
-  return light * mix(vec3(1.0), vec3(1.0, 0.75, 0.42), 0.6 * straw) * mix(vec3(1.0), vec3(0.34, 0.42, 0.75), 0.75 * blue) * (1.0 - 0.85 * smoothstep(0.2, 0.38, t));
-}`;
+vec3 molten(float t, float facing) { return glows(t) * mix(0.55, 1.0, clamp(facing, 0.0, 1.0)) * smoothstep(0.1, 0.3, t); }
+/** Near the edge the metal is burnt dark. It gets lighter evenly, without rings. */
+vec3 tempered(vec3 light, float t) { return light * mix(1.0, 0.12, smoothstep(0.0, 0.3, t)); }
+`;
 
 interface Drop {
   /** Where it stands, where it bends, and where its tip is. */
@@ -217,7 +201,6 @@ export function moltenMetal(uniforms: {
         '#include <opaque_fragment>',
         `// Fine dark scales form on it as it cools.
         float scale1 = texture(tGrain, vMelt * 0.7).r * 0.6 + texture(tGrain, vMelt * 1.6).r * 0.4;
-        ${PROPOSED.pours ? 'float skin; outgoingLight = min(outgoingLight, vec3(1.0)) * (1.0 - smoothstep(0.7, 1.0, vHeat)) + molten(0.25 + 0.8 * vHeat, marksAt(vMelt, vec3(0.6, 0.6, 0.5)), abs(dot(normal, normalize(vViewPosition))), skin); if (false)' : ''}
         outgoingLight = min(outgoingLight, vec3(1.5)) + embers(clamp(vHeat * 1.1 * (1.0 - 0.3 * scale1) * (0.38 + 0.66 * pow(abs(dot(normal, normalize(vViewPosition))), 1.4)), 0.0, 1.25)) * 1.5;
         #include <opaque_fragment>`,
       );

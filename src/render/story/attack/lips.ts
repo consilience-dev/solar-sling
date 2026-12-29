@@ -28,15 +28,15 @@ const TUNING = {
   /** Which part of what stands there lies below the lip, 0 to 1. */
   under: 0.6,
   /** How far it lies on the hull, how high it stands, how deep the wall goes, and how ragged its lower edge is. */
-  foot: 0.42,
+  foot: 0.3,
   high: 0.1,
   deep: 0.5,
-  ragged: 0.34,
-  lumps: 0.16,
+  ragged: 0.24,
+  /** How many smooth and torn parts take turns along the cut. */
+  parts: 17,
+  lumps: 0.09,
   /** The side that shot 22 looks over is burnt away further, so that one sees into the ship. */
-  open: 0.7,
-  /** How much brighter it is right behind the beam. */
-  fresh: 2.5,
+  open: 0.6,
 } as const;
 
 const n = (x: number) => x.toFixed(4);
@@ -93,7 +93,7 @@ export function heights(all: BufferGeometry[]): Float32Array {
 const VERTEX = (edge: string) => `
   attribute vec4 lAt; attribute vec4 lHigh; attribute vec3 lFar;
   uniform mat4 uPieces[${PIECES.length}]; uniform float uT; uniform highp sampler3D tGrain;
-  varying vec3 vLip; varying float vAcross; varying float vAge;
+  varying vec3 vLip; varying float vAcross; varying float vAge; varying float vTorn;
   float soft3(vec3 x) { return textureLod(tGrain, (x + 0.5) / 32.0, 0.0).r; }
   ${COOLS}
   float hullAt(float off) {
@@ -107,11 +107,14 @@ const VERTEX = (edge: string) => `
     vec3 mid = ${vec(CUT.from)} + ${vec(CUT_RUN)} / dot(${vec(CUT_RUN)}, ${vec(CUT_RUN)}) * u;
     float off = ${edge};
     float grown = smoothstep(0.0, 0.5, age), lump = soft3(vec3(u * 46.0, side * 5.0, t * 3.0)), lobe = soft3(vec3(u * 21.0, side * 9.0, 4.0)), small = soft3(vec3(u * 150.0, side * 3.0, t * 8.0));
+    // Some parts have flowed and are smooth. Others were torn: thin sheet, jagged, and dark soon.
+    float torn = smoothstep(0.5, 0.62, soft3(vec3(u * ${n(TUNING.parts)}, side * 11.0, 2.0))); vTorn = torn;
+    lump = mix(0.5 + 0.35 * (lump - 0.5), lump, torn); small = mix(0.5, small, 0.25 + 0.75 * torn);
     float roll = clamp(t / 0.5, 0.0, 1.0), wall = clamp((t - 0.5) / 0.5, 0.0, 1.0);
     // On the hull it is thin and wide. At the edge it is a thick bead. Inside it hangs, further in some places.
     float o = off + ${n(TUNING.foot)} * (0.6 + 0.9 * lobe) * (1.0 - roll) * (1.0 - roll) + 0.05 * sin(wall * 3.1416) - 0.14 * wall * (1.0 - 0.6 * lump);
-    float h = hullAt(o) + grown * ${n(TUNING.high)} * (0.4 + 1.2 * lobe) * sin(roll * 2.4) - 0.03 * (1.0 - roll);
-    h -= wall * wall * (0.4 + 0.6 * wall) * ${n(TUNING.deep)} * grown * (1.0 - ${n(TUNING.ragged)} + 2.2 * ${n(TUNING.ragged)} * smoothstep(0.35, 0.75, lump) + 0.35 * (small - 0.5));
+    float h = hullAt(o) + grown * ${n(TUNING.high)} * (0.4 + 1.2 * lobe) * sin(roll * 2.4) * (1.0 - 0.5 * torn) - (0.03 + 0.03 * torn) * (1.0 - roll);
+    h -= wall * wall * (0.4 + 0.6 * wall) * ${n(TUNING.deep)} * grown * (1.0 - ${n(TUNING.ragged)} + 0.35 * torn * (small - 0.3) * 3.0 + 2.2 * ${n(TUNING.ragged)} * smoothstep(0.35, 0.75, lump) + 0.35 * (small - 0.5));
     float bulge = ${n(TUNING.lumps)} * ((lump - 0.5) + 0.45 * (small - 0.5)) * smoothstep(0.0, 0.3, t);
     return mid + ${vec(CUT_FACE)} * side * (o - bulge * wall) - ${vec(BEAM_WAY)} * (h + u * ${n(RISES)} + bulge * (1.0 - wall));
   }
@@ -160,7 +163,7 @@ export function meltedLips(
   g.setAttribute('lFar', new Float32BufferAttribute(far, 3));
   g.setIndex(index);
   const edge = lipEdge(wide, 'textureLod', 'side');
-  const m = new MeshStandardMaterial({ color: '#141312', metalness: 0.4, roughness: 0.55 });
+  const m = new MeshStandardMaterial({ color: '#141312', metalness: 0.4, roughness: 0.8 });
   m.side = DoubleSide;
   m.customProgramCacheKey = () => 'melted lips';
   m.onBeforeCompile = (s) => {
@@ -172,18 +175,16 @@ export function meltedLips(
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform highp sampler3D tGrain; varying vec3 vLip; varying float vAcross; varying float vAge;\n${COOLS}\n${MOLTEN}
+        `#include <common>\nuniform highp sampler3D tGrain; varying vec3 vLip; varying float vAcross; varying float vAge; varying float vTorn;\n${COOLS}\n${MOLTEN}
         float g3(vec3 x) { return texture(tGrain, (x + 0.5) / 32.0).r; }`,
       )
       .replace(
         '#include <opaque_fragment>',
         `if (vAge <= 0.0) discard;
-        float spots = 0.6 * g3(vLip * 6.0) + 0.4 * g3(vLip * 15.0), thick = g3(vLip * 1.7);
-        // Hottest where it has just let go, at the rim and on the wall. Where it lies on the cold hull it is dark first.
-        float place = smoothstep(0.02, 0.42, vAcross) * (1.0 - 0.18 * smoothstep(0.7, 1.0, vAcross));
-        float heat = 1.08 * mix(0.55, 1.0, place) * mix(0.62, 1.0, exp(-vAge * (0.18 + 0.5 * (1.0 - thick)))) * mix(1.0, 0.9, spots);
-        vec3 face = cross(dFdx(vLip), dFdy(vLip)); float skin;
-        outgoingLight = tempered(min(outgoingLight, vec3(0.8)), heat) + (1.0 + ${n(TUNING.fresh)} * exp(-vAge * 0.9)) * molten(heat, marksAt(vLip, face / max(length(face), 1e-9)), abs(dot(normal, normalize(vViewPosition))), skin);
+        // Hottest at the very rim. From there it falls off evenly, over the hull and down inside, into dark metal.
+        float place = exp(-pow(max(0.0, 0.5 - vAcross) / 0.16, 1.4)) * exp(-pow(max(0.0, vAcross - 0.62) / 0.2, 1.4)), thick = g3(vLip * 0.9);
+        float heat = 1.02 * place * mix(0.55 + 0.3 * thick, 1.0, exp(-vAge * 0.25));
+        outgoingLight = min(outgoingLight, vec3(0.8)) * mix(0.55, 0.12, smoothstep(0.0, 0.3, heat)) + molten(heat, abs(dot(normal, normalize(vViewPosition))));
         #include <opaque_fragment>`,
       );
   };

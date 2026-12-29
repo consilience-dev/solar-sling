@@ -17,7 +17,6 @@ import {
   RedFormat,
   RepeatWrapping,
   ShaderMaterial,
-  type Texture,
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
@@ -25,7 +24,6 @@ import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
 import { lipEdge, meltedLips } from './lips';
-import { marksTexture } from './marks';
 import { COOLS, EMBERS, MOLTEN, moltenMetal } from './melt';
 import {
   BEAM_WAY,
@@ -34,6 +32,7 @@ import {
   CUT_FACE,
   CUT_RUN,
   FIRE,
+  hasRim,
   PIECES,
   PROPOSED,
   pieceOf,
@@ -76,12 +75,11 @@ const TUNING = {
   },
   /** The melted edge: how deep the heat goes at first and later, how much stays, how fast it cools. */
   pours: {
-    wide: 0.62,
-    fresh: 2.5,
+    wide: 0.5,
+    fresh: 3.5,
     side: 4,
-    near: 1.9,
-    first: 0.45,
-    more: 0.5,
+    first: 0.1,
+    more: 0.2,
     stays: 0.72,
     cools: 0.35,
   },
@@ -89,6 +87,8 @@ const TUNING = {
   inside: { rooms: 1.62, half: [1.7, 1.0], wall: 0.5, fire: 5 },
   /** In the mix for his window only this share of the loose small plates is left. */
   mixed: 0.18,
+  /** A place is open from 0.62 down. The first pass leaves out a little more. */
+  margin: 0.7,
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
   door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
@@ -124,7 +124,7 @@ const CURLS = `
       bCurl = smoothstep(0.0, 0.02, k);
     }`;
 /** Moves each bit of the ship. Must be the same for its look, its lamps and its shadow. */
-const VERTEX = `
+const VERTEX = (rim: boolean) => `
   attribute vec4 aBit; attribute float aPiece; uniform highp sampler3D tGrain;
   uniform mat4 uPieces[${PIECES.length}]; uniform float uT;
   vec3 brk(vec3 p) { return fract(sin(vec3(dot(p, vec3(12.99, 78.23, 37.72)), dot(p, vec3(39.35, 11.14, 83.16)), dot(p, vec3(73.16, 52.24, 9.15)))) * 43758.5453); }
@@ -182,7 +182,7 @@ const VERTEX = `
     vec3 c = aBit.xyz; float off = dot(p - ${vec(CUT.from)}, ${vec(CUT_FACE)}), u = dot(p - ${vec(CUT.from)}, ${vec(CUT_RUN)});
     float gapZ = min(abs(p.z - ${n(BREAKS[0])}), abs(p.z - ${n(BREAKS[1])})), broke = uT - (p.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)});
     bool tears = broke > 0.0 && gapZ < ${n(TUNING.melt.drawn)}, runs = u > -0.03 && u < 1.03 && abs(off) < ${n(TUNING.melt.reach)} && aBit.w < 1.5 && uT > ${n(WHEN.sweep)};
-    ${PROPOSED.tornPlates ? CURLS : ''}
+    ${rim ? CURLS : ''}
     // Most of the ship stays as it is, and costs nothing more.
     if (bLoose < 0.5 && !tears && !runs) return p;
     vec3 grow = vec3(soft3(p * 1.9), soft3(p * 1.9 + 11.0), soft3(p * 1.9 + 23.0)) - 0.5;
@@ -206,7 +206,7 @@ const VERTEX = `
     float lobe = soft3(vec3(u * 30.0, sign(off) * 5.0, p.y * 0.8)), fine = soft3(vec3(u * 84.0, sign(off) * 9.0, 2.0));
     float edge = hot * hot;
     p -= out0 * edge * (${n(TUNING.melt.sinks[0])} + ${n(TUNING.melt.sinks[1])} * smoothstep(0.52, 0.8, lobe) + 0.07 * fine);
-    p += ${vec(CUT_FACE)} * sign(off) * edge * (${n(PROPOSED.pours ? 0 : TUNING.melt.back)} * smoothstep(0.72, 0.42, lobe) - 0.12 * (fine - 0.5));
+    p += ${vec(CUT_FACE)} * sign(off) * edge * (${n(rim ? 0 : TUNING.melt.back)} * smoothstep(0.72, 0.42, lobe) - 0.12 * (fine - 0.5));
     return p + (vec3(soft3(p * 0.8 + 3.0), soft3(p * 0.8 + 17.0), soft3(p * 0.8 + 29.0)) - 0.5) * 0.09 * hot;
   }`;
 /** The look of the beam that PG liked: lips that flow, then crust and cracks, then blue and straw where it was only hot. */
@@ -214,13 +214,13 @@ const POURS = `
           float from9 = max(0.0, ragged - 0.95), creeps = ${n(TUNING.pours.first)} + ${n(TUNING.pours.more)} * (1.0 - exp(-age2 / 1.5));
           // The ship is thick: the lips flow for seconds, and the crust glows for minutes.
           float t9 = 1.06 * exp(-from9 / creeps) * mix(${n(TUNING.pours.stays)}, 1.0, exp(-age2 * ${n(TUNING.pours.cools)})) * smoothstep(0.0, 0.2, age2);
-          vec3 face9 = cross(dFdx(vShip), dFdy(vShip)); float skin9;
-          outgoingLight = tempered(outgoingLight, t9) + (1.0 + ${n(TUNING.pours.fresh)} * exp(-age2 * 0.9)) * molten(t9, marksAt(vShip, face9 / max(length(face9), 1e-9)), abs(dot(normal, normalize(vViewPosition))), skin9);
+          outgoingLight = tempered(outgoingLight, t9) + molten(t9, abs(dot(normal, normalize(vViewPosition))));
           heat1 = 0.0;`;
 /** The far wall inside: soot, with a dull glow behind the frames. The rooms in front of it are real. */
 const FAR_WALL = `
+          float low8 = smoothstep(0.9, 1.7, dot(vShip - ${vec(CUT.from)}, ${vec(BEAM_WAY)}) - dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}) * ${n(CUT.to.clone().sub(CUT.from).dot(BEAM_WAY))});
           float glow8 = pf(vShip * 0.9 + vec3(0.0, 0.0, uT * 0.25)), frame8 = smoothstep(0.03, 0.07, abs(fract(vShip.z * 1.6) - 0.5));
-          outgoingLight = outgoingLight * 0.25 + embers(${n(TUNING.inside.wall)} * smoothstep(0.35, 0.7, glow8)) * burn * (0.35 + 0.65 * frame8);
+          outgoingLight = outgoingLight * 0.25 + embers(${n(TUNING.inside.wall)} * glow8 * 0.5 * low8 + 0.8 * exp(-max(0.0, cutAge(vShip)) * 0.5)) * (1.0 + 2.5 * exp(-max(0.0, cutAge(vShip)) * 0.7)) * burn * (0.35 + 0.65 * frame8);
           if (false)`;
 /** Fires in the rooms light their floors and walls. The light flickers, and is stronger in some rooms. */
 const FIRELIGHT = `
@@ -246,7 +246,7 @@ const WIDE = lipEdge(
   'sign(dot(p - ' + vec(CUT.from) + ', ' + vec(CUT_FACE) + '))',
 );
 /** How open the ship is at a place at rest: 0 in the middle of the cut, 1 at its edge. */
-const OPEN = `
+const OPEN = (rim: boolean) => `
   uniform highp sampler3D tGrain; uniform float uT; varying float vLoose;
   float openAt(vec3 p, float rough) {
     float u = dot(p - ${vec(CUT.from)}, ${vec(CUT_RUN)});
@@ -254,7 +254,7 @@ const OPEN = `
     float age = uT - (${n(WHEN.sweep)} + max(u, 0.0) * ${n(WHEN.sweepEnd - WHEN.sweep)});
     if (u < 0.03) age = uT - ${n(WHEN.pierce)};
     if (age < 0.0) return 99.0;
-    float wide = ${PROPOSED.pours ? WIDE : `${n(CUT.width)} * (0.25 + 0.75 * smoothstep(0.0, 0.5, age)) * (0.7 + 0.8 * rough)`};
+    float wide = ${rim ? WIDE : `${n(CUT.width)} * (0.25 + 0.75 * smoothstep(0.0, 0.5, age)) * (0.7 + 0.8 * rough)`};
     float end = u < 0.0 ? -u : max(0.0, u - 1.0);
     return length(vec2(dot(p - ${vec(CUT.from)}, ${vec(CUT_FACE)}), end * 17.0)) / wide;
   }
@@ -264,7 +264,6 @@ export interface Wound {
   uT: { value: number };
   uPieces: { value: Matrix4[] };
   tGrain: { value: Data3DTexture };
-  tMarks: { value: Texture };
 }
 
 /** Numbers by lot on the grid. Read between its corners it is the same soft noise that paint is made of. */
@@ -286,10 +285,11 @@ export function swap(shader: string, from: RegExp, to: string): string {
     throw new Error(`The paint of the hull has changed: ${from} is not in it`);
   return shader.replace(from, () => to);
 }
+/** Soft noise, read from the grid. */
+const SMOOTH = `float pn3(vec3 x) { vec3 i = floor(x), f = x - i; return texture(tGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${GRID}.0).r; }`;
 /** The paint of a hull is worked out for every pixel of every layer. This makes it cheap without changing its look. */
 export function lighter(shader: string): string {
-  const noise = `float pn3(vec3 x) { vec3 i = floor(x), f = x - i; return texture(tGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / ${GRID}.0).r; }`;
-  const quick = swap(shader, /float pn3\(vec3 x\) \{[\s\S]*?f\.z\); \}/, noise);
+  const quick = swap(shader, /float pn3\(vec3 x\) \{[\s\S]*?f\.z\); \}/, SMOOTH);
   // This ship has no holes from the start, so it need not look for them.
   return swap(quick, /for \(int i = 0; i < 8; i\+\+\) if \(uTorn[\s\S]*?gTorn \+= [^;]*;/, '');
 }
@@ -335,11 +335,11 @@ function hallLight(m: MeshStandardMaterial): void {
   };
 }
 
-function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
+function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void {
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
   m.side = DoubleSide;
-  m.customProgramCacheKey = () => `${key} wound`;
+  m.customProgramCacheKey = () => `${key} wound ${rim}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
     Object.assign(s.uniforms, uniforms);
@@ -347,7 +347,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\n${VERTEX}\nvarying float vLoose; varying float vCurl;`,
+        `#include <common>\n${VERTEX(rim)}\nvarying float vLoose; varying float vCurl;`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -360,17 +360,17 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying float vCurl;\n${OPEN}\n${COOLS}\n${EMBERS}\n${MOLTEN}`,
+        `#include <common>\nvarying float vCurl;\n${OPEN(rim)}\n${COOLS}\n${EMBERS}\n${MOLTEN}`,
       )
       .replace(
         'if (gTorn < 0.62) discard;',
-        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${PROPOSED.pours ? '3.4' : '2.0'} ? openAt(vShip, pf(vShip * 2.6)) : 99.0;
-        ${PROPOSED.pours ? SIDE : ''} float gHot = 1.0, gNew = 0.0;
+        `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${rim ? '3.4' : '2.0'} ? openAt(vShip, pf(vShip * 2.6)) : 99.0;
+        ${rim ? SIDE : ''} float gHot = 1.0, gNew = 0.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gNew = exp(-max(0.0, cutAge(vShip)) * 1.7); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
         if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = uT < ${n(WHEN.blast)} ? 0.6 * gHot : 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
         float gAtCut = gTorn;
-        ${PROPOSED.tornPlates ? TEARS : ''}
+        ${rim ? TEARS : ''}
         if (gTorn < 0.62) discard;
         // Only the edge of the cut is hot. A plate that is torn beside it has cold edges.
         gTorn = max(gTorn, min(gAtCut, 9.0));
@@ -431,25 +431,25 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           heat1 *= mix(1.0, 0.25 + 0.75 * smoothstep(0.35, 1.25, gCut + 0.7 * (pn3(vShip * 2.1 + 3.0) - 0.5)), smoothstep(0.4, 3.0, age2));
           heat1 *= 0.62 + 0.42 * abs(dot(normal, normalize(vViewPosition)));
           // What glows is black by itself: no light from the sun mixes into it. Beyond the narrow edge it is dark, burnt steel.
-          ${PROPOSED.pours ? POURS : ''}
+          ${rim ? POURS : ''}
           outgoingLight *= 1.0 - 0.9 * smoothstep(0.05, 0.4, heat1);
           outgoingLight += embers(clamp(heat1, 0.0, 1.3)) * 1.9;
         }
         // Light that polished plates throw back may be bright, but not as bright as a lamp.
         outgoingLight = min(outgoingLight, vec3(${n(TUNING.glint)} + 9.0 * gMelt) + totalEmissiveRadiance);
-        ${PROPOSED.pours ? FIRELIGHT : ''}
+        ${rim ? FIRELIGHT : ''}
         // The inside, seen through a tear: decks, and fire behind them. It smoulders, until it runs back to the stern.
         if (!gl_FrontFacing && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && (abs(vShip.x) < 2.3 || uT > ${n(WHEN.blast)})) {
           // The back of a plate that has peeled off is black with soot. The fire is behind it, not on it.
-          float burn = ${PROPOSED.tornPlates ? `(dot(vShip, ${vec(BEAM_WAY)}) < 0.0 && abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${n(TUNING.melt.plates.reach + 0.6)} ? 0.0 : 1.0) * ` : ''}(1.0 - smoothstep(0.02, 0.12, vCurl)) * smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+          float burn = ${rim ? `(dot(vShip, ${vec(BEAM_WAY)}) < 0.0 && abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${n(TUNING.melt.plates.reach + 0.6)} ? 0.0 : 1.0) * ` : ''}(1.0 - smoothstep(0.02, 0.12, vCurl)) * smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
           float deck = smoothstep(0.30, 0.36, abs(fract(vShip.y * 2.2) - 0.5));
           float blaze = pf(vShip * 1.3 + vec3(0.0, 0.0, uT * 0.7));
-          ${PROPOSED.pours ? FAR_WALL : ''}
+          ${rim ? FAR_WALL : ''}
           outgoingLight = outgoingLight * 0.35 + embers(1.35 * smoothstep(0.40, 0.82, blaze)) * burn * 1.9 * (1.0 - 0.95 * deck) * mix(1.0, 0.35, smoothstep(${n(WHEN.sweep + 1)}, ${n(WHEN.rightDark)}, uT));
           float past = ${FRONT} - vShip.z; float ran = step(${n(WHEN.spread)}, uT) * smoothstep(-0.6, 0.5, past);
           // Beams and floors are black against it, with a dull glow left in the thick parts.
           float fine = pf(vShip * 5.3 + 3.0), left1 = exp(-max(past, 0.0) * 0.55);
-          outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * ${PROPOSED.pours ? '0.4 * ' : ''}(0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+          outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * ${rim ? 'low8 * ' : ''}(0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
         if (uT > ${n(WHEN.blast)} && vLoose > 0.5 && !${OLDER}) {
@@ -473,10 +473,10 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
 }
 
 /** All that shines on the ship: windows, lines, engines. They flash when the beam comes, and go out behind it. */
-function lamps(uniforms: Wound): ShaderMaterial {
+function lamps(uniforms: Wound, rim: boolean): ShaderMaterial {
   return new ShaderMaterial({
     ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, side: DoubleSide },
-    vertexShader: `${VERTEX.replaceAll('attribute', 'in')} in vec3 color; out vec3 vLight; out vec3 vShip; out float vLoose;
+    vertexShader: `${VERTEX(rim).replaceAll('attribute', 'in')} in vec3 color; out vec3 vLight; out vec3 vShip; out float vLoose;
       void main() {
         bReady(); vShip = position; vLoose = bLoose; vec3 c = aBit.xyz; float lot = fract(aBit.w * 7.31);
         float engine = step(8.0, color.b);
@@ -517,18 +517,18 @@ function lamps(uniforms: Wound): ShaderMaterial {
         if (abs(c.x + 0.45) < 1.1 && c.y > 1.75 && abs(c.z - 6.9) < 2.0) vLight = vec3(0.0);
         gl_Position = dot(vLight, vec3(1.0)) == 0.0 && c.y > 1.75 && uT < ${n(WHEN.blast)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0);
       }`,
-    fragmentShader: `${OPEN.replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
+    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
       void main() { if (openAt(vShip, 0.5) < 1.0) discard; outColor = vec4(vLight + 0.004, 1.0); }`,
   });
 }
 
-function shadow(uniforms: Wound): MeshDepthMaterial {
+function shadow(uniforms: Wound, rim: boolean): MeshDepthMaterial {
   const m = new MeshDepthMaterial({ side: DoubleSide });
-  m.customProgramCacheKey = () => 'wound shadow';
+  m.customProgramCacheKey = () => `wound shadow ${rim}`;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX}`)
+      .replace('#include <common>', `#include <common>\n${VERTEX(rim)}`)
       .replace(
         '#include <begin_vertex>',
         'bReady(); vec3 transformed = bTurn * melted(position) + bShift;',
@@ -539,28 +539,37 @@ function shadow(uniforms: Wound): MeshDepthMaterial {
 
 /**
  * Fills in how far away the whole parts of the hull are, before anything is painted, so that what they hide costs
- * nothing. Paint is dear and a hull has many layers. Leaves out all that may have a hole: near the cut, and the hangar.
+ * nothing. Paint is dear and a hull has many layers. It has the cut's holes too, and leaves out the hangar.
  */
-function firstPass(uniforms: Wound): ShaderMaterial {
+function firstPass(uniforms: Wound, rim: boolean): ShaderMaterial {
   return new ShaderMaterial({
     ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, colorWrite: false },
     ...{ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 },
-    vertexShader: `${VERTEX.replaceAll('attribute', 'in')} out vec3 vShip; out float vLoose;
+    vertexShader: `${VERTEX(rim).replaceAll('attribute', 'in')} out vec3 vShip; out float vLoose;
       void main() { bReady(); vShip = position; vLoose = bLoose; gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0); }`,
-    fragmentShader: `in vec3 vShip; in float vLoose;
+    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vShip;
+      ${SMOOTH}
+      float pf(vec3 p) { return pn3(p) * 0.5 + pn3(p * 2.1 + 3.0) * 0.25 + pn3(p * 4.3 + 7.0) * 0.13 + pn3(p * 8.9 + 1.0) * 0.12; }
       void main() {
-        float u = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}), off = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)});
-        if (vLoose > 0.5 || u > -0.12 && u < 1.12 && abs(off) < ${n(PROPOSED.pours ? TUNING.pours.wide * 3.1 : CUT.width * 2.6)}) discard;
+        if (vLoose > 0.5) discard;
         if (vShip.x < -4.6 && vShip.z > -1.0 && vShip.z < 8.0) discard;
+        // The same holes as in the paint, a little wider, so that nothing behind an edge goes missing.
+        float u = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}), off = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)}));
+        if (u < -0.12 || u > 1.12 || off > ${rim ? '3.4' : '2.0'}) return;
+        float gCut = openAt(vShip, pf(vShip * 2.6)), gTorn = 9.0;
+        ${rim ? SIDE : ''}
+        gTorn = min(gTorn, 0.62 * gCut);
+        ${rim ? TEARS : ''}
+        if (gTorn < ${n(TUNING.margin)}) discard;
       }`,
   });
 }
 
 /** Decks, beams and pipes inside, which show where the ship breaks. */
-const ROOMS = [
-  { x: 0, y: 0, w: PROPOSED.pours ? TUNING.inside.rooms : 0.98, h: 0.8, from: -8.6, to: 6.2 },
+const ROOMS = (rim: boolean) => [
+  { x: 0, y: 0, w: rim ? TUNING.inside.rooms : 0.98, h: 0.8, from: -8.6, to: 6.2 },
 ];
-function guts(): Group {
+function guts(rim: boolean): Group {
   const rng = makeRng(derive(0, 'attack-guts'));
   const fit = makeRng(derive(0, 'attack-rooms-inside'));
   const f = new Faces(false);
@@ -600,7 +609,7 @@ function guts(): Group {
     }
   const lamps: { at: Vector3; w: number }[] = [];
   // All along the cut: floors, walls between rooms, and a lamp in most rooms. The beam slices them with the hull.
-  for (const { x, y, w, h, from, to } of ROOMS) {
+  for (const { x, y, w, h, from, to } of ROOMS(rim)) {
     const [floors, long] = [4, 0.62];
     for (let z = from; z < to; z += long)
       for (let d = 0; d < floors; d++) {
@@ -688,26 +697,18 @@ function guts(): Group {
 }
 
 /** Plates near the cut are made of many small faces, so that they can run. */
-function meltable([x, y, z]: readonly [number, number, number], reach: number): number | null {
-  const p = new Vector3(x, y, z).sub(CUT.from);
-  const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
-  const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
-  const torn = gap - reach < TUNING.melt.drawn ? TUNING.melt.coarse : null;
-  if (
-    u < -0.08 ||
-    u > 1.08 ||
-    off - reach >
-      (PROPOSED.tornPlates
-        ? TUNING.melt.plates.reach
-        : PROPOSED.pours
-          ? TUNING.pours.near
-          : TUNING.melt.near)
-  )
-    return torn;
-  if (PROPOSED.tornPlates && off - reach > 0.75)
-    return Math.min(torn ?? 1, TUNING.melt.plates.edge);
-  return Math.min(torn ?? 1, TUNING.melt.edge * (1 + 2 * Math.max(0, off - 0.5)));
-}
+const meltable =
+  (rim: boolean) =>
+  ([x, y, z]: readonly [number, number, number], reach: number): number | null => {
+    const p = new Vector3(x, y, z).sub(CUT.from);
+    const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
+    const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
+    const torn = gap - reach < TUNING.melt.drawn ? TUNING.melt.coarse : null;
+    if (u < -0.08 || u > 1.08 || off - reach > (rim ? TUNING.melt.plates.reach : TUNING.melt.near))
+      return torn;
+    if (rim && off - reach > 0.75) return Math.min(torn ?? 1, TUNING.melt.plates.edge);
+    return Math.min(torn ?? 1, TUNING.melt.edge * (1 + 2 * Math.max(0, off - 0.5)));
+  };
 
 function parts(g: BufferGeometry): void {
   const bit = g.getAttribute('aBit');
@@ -723,33 +724,32 @@ export interface HomeShip {
   triangles: number;
   update(t: number): void;
 }
-export function breakableShip(): HomeShip {
+function oneShip(rim: boolean): HomeShip {
   const uniforms: Wound = {
     uT: { value: 0 },
     uPieces: { value: PIECES.map(() => new Matrix4()) },
     tGrain: { value: grain() },
-    tMarks: { value: marksTexture() },
   };
   const whole = warship('home');
-  whole.add(guts());
+  whole.add(guts(rim));
   const group = new Group();
-  const cast = shadow(uniforms);
+  const cast = shadow(uniforms, rim);
   let triangles = 0;
   const steel: BufferGeometry[] = [];
-  const first = firstPass(uniforms);
+  const first = firstPass(uniforms, rim);
   // The hangar's hall is made without plating, so it could not be cut. It gets some, and keeps its warm light.
   const hall = plating({ color: '#ffffff', cell: 0.55, rough: 0.6, metal: 0.1, wear: 0.8 });
   hall.emissive.set('#ffdcae');
   hall.vertexColors = true;
   hallLight(hall);
-  for (const { geometry, material: own, isLight } of weld(whole, true, meltable)) {
+  for (const { geometry, material: own, isLight } of weld(whole, true, meltable(rim))) {
     parts(geometry);
     if (!isLight) steel.push(geometry);
     const isHall = !isLight && (own as MeshStandardMaterial).emissiveIntensity !== 1;
     const material = isHall ? hall : own;
     triangles += geometry.getAttribute('position').count / 3;
-    if (!isLight) breakable(material as MeshStandardMaterial, uniforms);
-    const mesh = new Mesh(geometry, isLight ? lamps(uniforms) : material);
+    if (!isLight) breakable(material as MeshStandardMaterial, uniforms, rim);
+    const mesh = new Mesh(geometry, isLight ? lamps(uniforms, rim) : material);
     mesh.customDepthMaterial = cast;
     mesh.castShadow = mesh.receiveShadow = !isLight;
     mesh.frustumCulled = false;
@@ -761,7 +761,7 @@ export function breakableShip(): HomeShip {
     group.add(before);
   }
   group.add(moltenMetal(uniforms));
-  if (PROPOSED.pours) group.add(meltedLips(steel, uniforms, TUNING.pours.wide));
+  if (rim) group.add(meltedLips(steel, uniforms, TUNING.pours.wide));
   return {
     ...{ group, uniforms, triangles },
     update(t) {
@@ -771,6 +771,27 @@ export function breakableShip(): HomeShip {
       uniforms.uPieces.value.forEach((m, i) => {
         piecePose(i, t, m);
       });
+    },
+  };
+}
+
+/**
+ * The ship, twice: as it is in most of the film, and with the cut seen from above (shot 35), where its edge melts to a
+ * thick rim, plates beside it are bent, and the rooms below are open. Only one of them is there at a time.
+ */
+export function breakableShip(): HomeShip {
+  const plain = oneShip(false);
+  if (PROPOSED.oldRim) return plain;
+  const rim = oneShip(true);
+  const group = new Group().add(plain.group, rim.group);
+  return {
+    ...{ group, uniforms: plain.uniforms, triangles: Math.max(plain.triangles, rim.triangles) },
+    update(t) {
+      const isRim = hasRim(t);
+      plain.update(t);
+      if (isRim) rim.update(t);
+      plain.group.visible = !isRim;
+      rim.group.visible = isRim;
     },
   };
 }

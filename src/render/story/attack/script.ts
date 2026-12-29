@@ -17,17 +17,17 @@ const S = SHOT;
 /**
  * What waits for PG's word. The film is built without it. `VITE_PROPOSED=mixedWreck` builds a copy with it.
  * `olderWreck`: his window shows the wreckage as it was on 28 December. `mixedWreck`: a mix of that and the film's.
- * `pours`: the melted edge looks like the beam that PG liked, white lips and a dark crust with glowing cracks.
- * `tornPlates`: the plates beside the cut are bent and torn further out.
+ * `oldRim`: shot 35 without the melted rim, as it was before 29 December.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
   olderWreck: asked.includes('olderWreck'),
   mixedWreck: asked.includes('mixedWreck'),
-  pours: asked.includes('pours'),
-  tornPlates: asked.includes('tornPlates'),
+  oldRim: asked.includes('oldRim'),
 };
 const inWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
+/** Is it the picture from above the cut, where its edge melts to a rim? */
+export const hasRim = (t: number) => !PROPOSED.oldRim && t >= SHOT.s35 && t < SHOT.s35 + 4.7;
 /** Is it the picture from his window that shows the older wreckage? */
 export const isOlder = (t: number) => PROPOSED.olderWreck && inWindow(t);
 /** Is it the picture from his window that shows the mixed wreckage? */
