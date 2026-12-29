@@ -2,7 +2,7 @@ import '@fontsource-variable/exo-2';
 import './attack.css';
 import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
 import { drawPane, paneScene } from '@/render/story/attack/pane';
-import { paneView } from '@/render/story/attack/pane-view';
+import { type PaneShot, paneView } from '@/render/story/attack/pane-view';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
 import { lineAt } from './lines';
@@ -93,7 +93,7 @@ async function start(): Promise<void> {
   }
   let wall: ReturnType<typeof paneScene> | undefined;
   /** The hull round her window, with a clear hole for the pane. */
-  const pane = (shot: '1b' | '1d', seconds: number) => {
+  const pane = (shot: PaneShot, seconds: number) => {
     wall ??= paneScene();
     wall.environment ??= stage.mirror;
     wall.environmentIntensity = 0.5;

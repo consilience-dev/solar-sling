@@ -2,7 +2,7 @@ import { AgXToneMapping, NoToneMapping, WebGLRenderer } from 'three';
 import type { Engine, EngineOptions } from '@/app/film/engine';
 import { readMoves } from '@/render/story/attack/bridge-crew';
 import { drawPane, paneScene } from '@/render/story/attack/pane';
-import { PANES, paneView } from '@/render/story/attack/pane-view';
+import { PANES, type PaneShot, paneView } from '@/render/story/attack/pane-view';
 import { momentOf, SHOT, TAKES } from '@/render/story/attack/script';
 import { AttackStage } from '@/render/story/attack/stage';
 
@@ -18,8 +18,11 @@ const TUNING = {
   tries: [0.1, 0.5, 0.95],
   small: { w: 320, h: 180 },
 } as const;
-type PaneShot = keyof typeof PANES;
-const PANE_FROM: Record<PaneShot, number> = { '1b': SHOT.s1b, '1d': SHOT.s1d };
+/** When each begins, and whose view of space its glass mirrors: that goes on moving in the second half of one picture. */
+const PANE_FROM: Record<PaneShot, { at: number; as: string }> = {
+  ...{ '1b': { at: SHOT.s1b, as: '1b' }, '1d': { at: SHOT.s1d, as: '1d' } },
+  '1d2': { at: SHOT.s1d + PANES['1d'].long, as: '1d' },
+};
 const isPane = (id: string): id is PaneShot => id in PANES;
 
 /** The people of the hallway are on the bridge too. Their bodies come from the engine for inside, their steps from here. */
@@ -71,8 +74,8 @@ export async function create({
     if (isPane(id)) {
       // Space mirrored in the glass, then the hull round it. Mira's canvas lies below and shows through the glass.
       const moment = (t * PANES[id].long) / dur;
-      Object.assign(mode, { shot: undefined, window: 0, glass: TUNING.glass });
-      stage.draw(PANE_FROM[id] + moment);
+      Object.assign(mode, { shot: PANE_FROM[id].as, window: 0, glass: TUNING.glass });
+      stage.draw(PANE_FROM[id].at + moment);
       renderer.toneMapping = AgXToneMapping;
       drawPane(renderer, wall, paneView(id, moment), stage.camera.aspect, true);
       renderer.toneMapping = NoToneMapping;

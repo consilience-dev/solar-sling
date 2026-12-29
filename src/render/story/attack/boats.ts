@@ -71,6 +71,8 @@ function sooty(m: MeshStandardMaterial): Material {
   return m;
 }
 
+/** How much larger than one of its metres a boat's is, in the scene. */
+export const BOAT_SCALE = TUNING.scale;
 export function boats(many: number): Group[] {
   const one = boat();
   const isSign = (o: unknown) =>

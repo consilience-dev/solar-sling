@@ -323,6 +323,7 @@ describe('bursts', () => {
 describe('what waits for a word', () => {
   it('is not in the film unless it is asked for', () => {
     expect(PROPOSED).toEqual({
+      space: false,
       still: false,
     });
   });

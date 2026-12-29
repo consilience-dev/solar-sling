@@ -9,6 +9,7 @@ import {
   cutTime,
   fireAt,
   HIS_PUFFS,
+  PROPOSED,
   pieceOf,
   piecePose,
   SHIELD_HIT,
@@ -102,6 +103,8 @@ const FIREBALL = {
 const LINK = { balls: 4, size: 8.5, life: [1, 1.7], bright: 1.5, sparks: 420, skip: 0.17 } as const;
 /** Where the last of the blasts goes off. */
 const BOW = CHAIN_BLASTS[CHAIN_BLASTS.length - 1]!.at;
+/** The drops from the place that the beam is at: how many times it moves on, more at first, and how many drops a second. */
+const HIT = { many: 26, dense: 1.3, each: 1500 } as const;
 /** Dust and scraps that ride on the shell of light. */
 const SHELL = { many: 2600, speed: [19, 25], life: [2.6, 4.2], size: 0.03 } as const;
 /** The second burst inside the first, and the smoke that hides the far side of the ship until it has come apart. */
@@ -339,6 +342,18 @@ export function bursts(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
     style: 'film',
     piece: -1,
   });
+
+  // Where the beam is in the metal it boils, and throws the melt back in a wide cone, all along its way.
+  if (PROPOSED.space)
+    for (let i = 0; i < HIT.many; i++) {
+      const u = (i / HIT.many) ** HIT.dense;
+      const lasts = cutTime(((i + 1) / HIT.many) ** HIT.dense) - cutTime(u);
+      spray({
+        ...{ at: cutPoint(u), way: back, from: cutTime(u) - 0.02, during: lasts * 1.3 },
+        ...{ many: Math.round(HIT.each * lasts), wide: 0.95, hot: 1 },
+        ...{ speed: [5, 34], life: [0.35, 1.5], size: 0.034 },
+      });
+    }
 
   // As it runs forward it opens room after room. Air first, then what burns inside, until the room is empty.
   const rooms = 11;

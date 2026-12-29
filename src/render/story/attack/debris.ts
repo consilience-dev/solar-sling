@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry,
+  BufferGeometry,
   CatmullRomCurve3,
   Float32BufferAttribute,
   Group,
@@ -13,7 +13,8 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
-import { SHOT, TANK, WHEN } from './script';
+import { PROPOSED, SHOT, TANK, WHEN } from './script';
+import { cutUp } from './weld';
 
 /** What a ship leaves behind that is not plates: whole rooms, bent girders, ribs with rags of skin on them, cables. */
 const TUNING = {
@@ -29,6 +30,11 @@ const TUNING = {
   blocks: { kinds: 5, many: 12, speed: [2, 7.5], turned: [3] },
   /** How far a block is wrung and bent along its length, how deep its dents are, and how close together. */
   wrung: { twist: 0.3, bend: 0.11, dent: 0.3, each: 2.1 },
+  /**
+   * The ends of the pieces that pass close by went soft in the fire: which share of the length, how far they curl over,
+   * how crooked and lumpy they are, how much they draw together, and how short their edges must be to bend.
+   */
+  soft: { from: 0.42, curl: 1.5, crooked: 0.34, lumps: 0.05, draws: 0.45, edge: 0.22, near: 3 },
   /** Torn ends glow and cool in about so many seconds: from white hot to dark red. */
   cools: 4.2,
   hot: 2.4,
@@ -286,6 +292,52 @@ function wrung(g: BufferGeometry, rng: Rng): BufferGeometry {
   g.computeVertexNormals();
   return g;
 }
+/** The same piece after its two ends melted: they curl over, each its own way, and draw together into lumps. */
+export function softened(from: BufferGeometry, rng: Rng): BufferGeometry {
+  const { from: start, curl, crooked, lumps, draws, edge } = TUNING.soft;
+  from.computeBoundingBox();
+  const { min, max } = from.boundingBox!;
+  const [mid, half] = [(min.z + max.z) / 2, (max.z - min.z) / 2];
+  const isEnd = (z: number) => Math.abs(z - mid) / half > start;
+  const [place, tone] = [from.getAttribute('position'), from.getAttribute('color')];
+  const [p, c]: number[][] = [[], []];
+  for (let i = 0; i < place.count; i += 3) {
+    const t = [i, i + 1, i + 2].flatMap((k) => [place.getX(k), place.getY(k), place.getZ(k)]);
+    const parts = isEnd(t[2]!) || isEnd(t[5]!) || isEnd(t[8]!) ? cutUp(t, edge) : t;
+    for (let k = 0; k < parts.length; k += 3) {
+      p!.push(parts[k]!, parts[k + 1]!, parts[k + 2]!);
+      c!.push(tone.getX(i), tone.getY(i), tone.getZ(i));
+    }
+  }
+  const ways = [-1, 1].map((side) => ({ side, turn: rng.float() * 6.3, far: rng.range(0.6, 1) }));
+  const seeds = Array.from({ length: 6 }, () => rng.float() * 6.3);
+  const wave = (k: number, q: number) => Math.sin(q + seeds[k]!);
+  for (let i = 0; i < p!.length; i += 3) {
+    const [x, y, z] = [p![i]!, p![i + 1]!, p![i + 2]!];
+    const { side, turn, far } = ways[z < mid ? 0 : 1]!;
+    const d = Math.max(0, Math.abs(z - mid) / half - start) / (1 - start);
+    if (d <= 0) continue;
+    // Strands draw together toward the tip, and swell there into a lump.
+    const thin = 1 - draws * d * d;
+    const [lx, ly] = [wave(0, y * 23 + z * 9), wave(1, x * 21 + z * 11)];
+    const px = x * thin + d * d * crooked * wave(2, z * 2.7 + y) + d * lumps * lx;
+    const py = y * thin + d * d * crooked * wave(3, z * 2.3 + x) + d * lumps * ly;
+    // The end runs along a circle: it bends more and more, and doesn't get longer.
+    const long = half * (1 - start);
+    const a = curl * far * d;
+    const [go, over] = a > 1e-3 ? [Math.sin(a) / a, (1 - Math.cos(a)) / a] : [1, 0];
+    const out = px * Math.cos(turn) + py * Math.sin(turn);
+    const shift = over * d * long - out * (1 - Math.cos(a));
+    p![i] = px + shift * Math.cos(turn);
+    p![i + 1] = py + shift * Math.sin(turn);
+    p![i + 2] = mid + side * (half * start + go * d * long - out * Math.sin(a));
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p!, 3));
+  g.setAttribute('color', new Float32BufferAttribute(c!, 3));
+  g.computeVertexNormals();
+  return ends(g);
+}
 /** Metal that was torn a moment ago: its ends glow, unevenly, and cool from white over orange to a dark red. */
 function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
   const was = m.onBeforeCompile;
@@ -393,14 +445,23 @@ export function debris(): Debris {
       return make(way.multiplyScalar(go), pick(TUNING.size), i, blocks);
     }),
   ];
-  const { last } = TUNING;
+  const { last, soft } = TUNING;
+  // The nearest ones are seen well enough to show what the fire did to them.
+  const heatLot = makeRng(derive(0, 'attack-soft'));
+  if (PROPOSED.space)
+    for (const { mesh } of all.slice(TUNING.many, TUNING.many + soft.near))
+      mesh.geometry = softened(mesh.geometry, heatLot);
   const burnt = plating({ color: last.color, cell: 0.5, wear: 0.3, metal: 0.2, rough: 0.9 });
   burnt.vertexColors = true;
   cooling(burnt, heat);
   const way = v(...last.place)
     .sub(TANK)
     .divideScalar(last.at - WHEN.blast);
-  all.push(make(way, last.size, 1, [{ g: shapes[1]!.g, m: burnt }]));
+  all.push(
+    make(way, last.size, 1, [
+      { g: PROPOSED.space ? softened(shapes[1]!.g, heatLot) : shapes[1]!.g, m: burnt },
+    ]),
+  );
   const thrown = Array.from({ length: THROWN }, (_, i) => {
     const { speed, spin, size, clear } = TUNING.thrown;
     const to = v(0, 0, 0);

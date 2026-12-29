@@ -2,6 +2,22 @@
 uniform sampler2D tWorld, tDepth, tSoft, tShade, tHaze; uniform mat4 uUnproject; uniform vec3 uEye, uAhead, uSource, uEnd, uBlastAt, uShieldHit; uniform vec2 uRange;
 uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp, uShell; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
+#ifdef STRAIGHT
+uniform vec4 uTail, uNozzles[4]; uniform vec3 uDriveWay, uRise;
+// The cut that the beam has just made: white behind the beam, and soon red. Its vapour lets it be seen over the edge.
+vec3 tail(vec3 o, vec3 d, float depth) {
+  vec3 q = toLine(o, d, uEnd + uRise, uTail.xyz + uRise); if (q.y > depth) return vec3(0.0);
+  float s = q.x / 0.12, uneven = 0.65 + 0.7 * n1(vec3(q.z * 26.0, 3.0, 5.0)), hot = 1.0 - q.z;
+  return mix(vec3(2.4, 0.25, 0.04), vec3(9.0, 5.2, 2.4), hot * hot) * (exp(-s * s * 2.0) + 0.16 * exp(-s * 0.5)) * hot * uneven * uTail.w;
+}
+// One engine: white-hot at the nozzle, a thin, wide cone behind it that is soon too thin to be seen.
+vec3 plume(vec3 o, vec3 d, float depth, vec4 at) {
+  const float LONG = 2.0, MOUTH = 0.022;
+  vec3 q = toLine(o, d, at.xyz, at.xyz + uDriveWay * LONG); if (q.y > depth) return vec3(0.0);
+  float w = MOUTH + 0.2 * LONG * q.z, s = q.x / w, thin = MOUTH / w;
+  return (vec3(0.35, 0.75, 1.6) * exp(-s * s * 2.2) * pow(thin, 1.5) * (1.0 - q.z) * 1.1 + vec3(5.0, 6.5, 9.0) * exp(-pow(q.x / MOUTH, 2.0)) * exp(-q.z * 60.0)) * at.w;
+}
+#endif
 vec3 shieldNow(vec3 o, vec3 d, float depth) {
   vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(8.8, 5.1, 22.5), oo = (o - c) / r, dd = d / r; float l = length(dd); dd /= l;
   vec2 t = ballHit(oo, dd, vec3(0.0), 1.0); vec3 sum = vec3(0.0); if (t.x > 1e8) return sum;
@@ -88,6 +104,10 @@ void main() {
   }
   if (uWarp > 0.0 && uWarp < 5.0) c += warpLight(o, d, depth);
   if (uBeam > 0.0) c += beam(o, d, depth, uSource, uEnd, 0.22 * (0.92 + 0.16 * sin(uT * 70.0)), vec3(2.2, 0.22, 0.08)) * uBeam;
+#ifdef STRAIGHT
+  if (uTail.w > 0.0) c += tail(o, d, depth);
+  if (uNozzles[0].w > 0.0) for (int i = 0; i < 4; i++) c += plume(o, d, depth, uNozzles[i]);
+#endif
   for (int i = 0; i < 6; i++) if (uGlow[i].w > 0.0) c += flare(o, d, depth, uGlow[i].xyz, uGlow[i].w, uGlowTint[i]);
   if (uBlast > 0.0) {
     // The gas spreads as a smooth ball that can be seen through, white, then orange, then nothing.

@@ -60,11 +60,12 @@ import { BloomChain } from '../../post/bloom';
 import { FullscreenPass } from '../../post/fullscreen';
 import safeSample from '../../post/safe-sample.glsl?raw';
 import common from '../../shaders/common.glsl?raw';
+import { NOZZLES } from '../study/boat';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { boats, scorched } from './boats';
+import { BOAT_SCALE, boats, scorched } from './boats';
 import { type Bridge, bridge } from './bridge';
 import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
 import corner from './corner.glsl?raw';
@@ -81,23 +82,28 @@ import night from './night.glsl?raw';
 import { people } from './people';
 import {
   awake,
+  BEAM_WAY,
   beamEnd,
   beamOn,
   CHAIN_BLASTS,
   charge,
   clawPose,
+  cutAt,
+  cutPoint,
   camera as film,
   fireAt,
   HIS_PUFFS,
   inHisWindow,
   type Look,
   NIGHTS,
+  PROPOSED,
   runOfLight,
   SHIELD_HIT,
   SHOT,
   type Shield,
   SUN,
   shieldAt,
+  shipPose,
   smooth,
   TANK,
   WARP_WAY,
@@ -157,6 +163,8 @@ const TUNING = {
   pushes: { least: 1, each: 2.3, uneven: 0.45, low: 0.22, ends: 1.5 },
   /** When the fire of the great blast is drawn out into straight streaks, and until when a ball belongs to it. */
   straight: { from: 1, to: 1.9, until: 1.2, curls: 0.35 },
+  /** Where the beam goes into the hull: how much of the cut behind it still shines, how far above it the vapour stands, how large the glare is, and how much light it throws on the plates. */
+  hit: { tail: 0.3, above: 0.4, flares: 1.5, lights: 260 },
   /** How far behind the middle of his ship its engines end. */
   nozzles: 0.7,
   /** The stars go out in the flash, and come back as the fire dies, the brightest first. */
@@ -626,7 +634,12 @@ export class AttackStage {
       iLook: 4,
       iTorn: 1,
     });
-    put(this.soft, this.jets, layer(jetVert, jetFrag, false), 1);
+    put(
+      this.soft,
+      this.jets,
+      layer(jetVert, `${PROPOSED.space ? '#define STRAIGHT\n' : ''}${jetFrag}`, false),
+      1,
+    );
     put(this.soft, this.balls, layer(ballVert, ballFrag, false), 0);
     const sparks = layer(sparkVert, sparkFrag, true);
     sparks.side = 2;
@@ -642,23 +655,38 @@ export class AttackStage {
       ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
     });
     const lights = () => Array.from({ length: 6 }, () => new Vector4());
-    this.lay = new FullscreenPass(`${noise}\n${kit}\n${haze}\n${layGlsl}`, {
-      ...{ tWorld: tex(this.world.texture), tDepth: depth, tSoft: tex(this.softly.texture) },
-      ...{ tShade: tex(this.corners.texture), tHaze: tex(this.rags.texture) },
-      ...{ uUnproject: { value: new Matrix4() } },
-      ...{ uEye: this.fx.uEye, uAhead: { value: new Vector3() }, uRange: range, uT: this.fx.uT },
-      ...{ uSource: { value: new Vector3() }, uEnd: { value: new Vector3() }, uBeam: { value: 0 } },
-      ...{ uShield: { value: 0 }, uLoad: { value: 0 }, uGone: { value: 0 }, uBlast: { value: 0 } },
-      ...{ uShieldHit: { value: SHIELD_HIT }, uBlastAt: { value: TANK }, uGas: { value: 1 } },
-      ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
-      uShell: { value: SHELL_SPEED },
-      ...{ uWarpAt: { value: new Vector3() }, uWarpWay: { value: WARP_WAY } },
-      ...{
-        uGlow: { value: lights() },
-        uGlowTint: { value: Array.from({ length: 6 }, () => new Vector3()) },
+    this.lay = new FullscreenPass(
+      `${PROPOSED.space ? '#define STRAIGHT\n' : ''}${noise}\n${kit}\n${haze}\n${layGlsl}`,
+      {
+        ...{ tWorld: tex(this.world.texture), tDepth: depth, tSoft: tex(this.softly.texture) },
+        ...{ tShade: tex(this.corners.texture), tHaze: tex(this.rags.texture) },
+        ...{ uUnproject: { value: new Matrix4() } },
+        ...{ uEye: this.fx.uEye, uAhead: { value: new Vector3() }, uRange: range, uT: this.fx.uT },
+        ...{
+          uSource: { value: new Vector3() },
+          uEnd: { value: new Vector3() },
+          uBeam: { value: 0 },
+        },
+        ...{
+          uShield: { value: 0 },
+          uLoad: { value: 0 },
+          uGone: { value: 0 },
+          uBlast: { value: 0 },
+        },
+        ...{ uShieldHit: { value: SHIELD_HIT }, uBlastAt: { value: TANK }, uGas: { value: 1 } },
+        ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
+        uShell: { value: SHELL_SPEED },
+        ...{ uTail: { value: new Vector4() }, uDriveWay: { value: new Vector3() } },
+        uRise: { value: BEAM_WAY.clone().multiplyScalar(-TUNING.hit.above) },
+        uNozzles: { value: Array.from({ length: 4 }, () => new Vector4()) },
+        ...{ uWarpAt: { value: new Vector3() }, uWarpWay: { value: WARP_WAY } },
+        ...{
+          uGlow: { value: lights() },
+          uGlowTint: { value: Array.from({ length: 6 }, () => new Vector3()) },
+        },
+        ...{ uFade: { value: 1 }, uSun: { value: SUN }, uSunAt: { value: new Vector4() } },
       },
-      ...{ uFade: { value: 1 }, uSun: { value: SUN }, uSunAt: { value: new Vector4() } },
-    });
+    );
     const { uUnproject, uEye, uBlastAt, uBlast, uShell } = this.lay.uniforms;
     this.haze = new FullscreenPass(`${noise}\n${kit}\n${haze}\n${hazeFrag}`, {
       ...{ uUnproject, uEye, uBlastAt, uBlast, uShell },
@@ -974,6 +1002,8 @@ export class AttackStage {
     const on = beamOn(t);
     const [glow, tint] = [u.uGlow.value, u.uGlowTint.value];
     for (const g of glow) g.w = 0;
+    for (const g of u.uNozzles.value) g.w = 0;
+    u.uTail.value.w = 0;
     clawPose(this.mode.view === 'film' ? t : WHEN.beam, this.claw.position, this.claw.quaternion);
     this.stretch(this.mode.view === 'film' ? warpStretch(t) : 1);
     const heat = this.mode.view === 'film' ? charge(t) : 0.35;
@@ -1001,6 +1031,12 @@ export class AttackStage {
     if (t > WHEN.pierce && on > 0) {
       glow[1]!.set(...u.uEnd.value.toArray(), 1.5 + 2.2 * Math.exp(-(t - WHEN.pierce) * 5));
       tint[1]!.set(2.6, 1.5, 0.9).multiplyScalar(0.9 + 0.2 * Math.sin(t * 53));
+      if (PROPOSED.space && t > WHEN.sweep) {
+        const { tail, flares } = TUNING.hit;
+        const back = cutPoint(Math.max(0, cutAt(t) - tail), this.place);
+        u.uTail.value.set(...back.applyMatrix4(shipPose(t, this.pull)).toArray(), 1);
+        glow[1]!.w *= flares + 0.25 * Math.sin(t * 31) * Math.sin(t * 19);
+      }
     }
     const shield = shieldAt(this.mode.view === 'film' ? t : 0, this.shield);
     u.uShield.value = shield.on;
@@ -1032,7 +1068,14 @@ export class AttackStage {
         TUNING.nozzles,
       );
       const hard = hisEngines(t);
-      glow[4]!.set(p.x, p.y, p.z, 0.16 * Math.sqrt(hard + 0.01));
+      if (PROPOSED.space) {
+        // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
+        u.uDriveWay.value.copy(boatWay);
+        for (const [i, g] of u.uNozzles.value.entries()) {
+          o.localToWorld(this.place.set(...NOZZLES[i]!).multiplyScalar(BOAT_SCALE));
+          g.set(...this.place.toArray(), hard);
+        }
+      } else glow[4]!.set(p.x, p.y, p.z, 0.16 * Math.sqrt(hard + 0.01));
       tint[4]!.set(0.35, 0.8, 1.6).multiplyScalar(0.14 * hard);
     }
     // His lamp, which still burns when all else is dark.
@@ -1078,7 +1121,9 @@ export class AttackStage {
         .addScaledVector(this.place.set(0.5, 1, -0.1), isShield ? 0 : 1.1);
       fire.color.setRGB(isShield ? 0.45 : 1, isShield ? 0.65 : 0.42, isShield ? 1 : 0.16);
       fire.intensity =
-        on * (isShield ? 90 + 160 * u.uLoad.value : 75) * (1 + 0.2 * Math.sin(t * 61));
+        on *
+        (isShield ? 90 + 160 * u.uLoad.value : PROPOSED.space ? TUNING.hit.lights : 75) *
+        (1 + 0.2 * Math.sin(t * 61));
     } else if (this.mode.view === 'film' && t > WHEN.warp && t < WHEN.warp + TUNING.arrival.long) {
       // The light of its arrival runs along the hull.
       const { from, to, long, bright, fade } = TUNING.arrival;

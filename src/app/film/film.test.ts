@@ -77,6 +77,8 @@ describe('the meter', () => {
 describe('her window from outside', () => {
   it('tells every engine the same camera, in cm', () => {
     expect(windowOf('1b').window?.from[0]).toEqual([26, 6, 160]);
+    // The second half of her picture goes on where the first half ended.
+    expect(windowOf('1d2').window?.from).toEqual(windowOf('1d').window?.to);
     expect(windowOf('2a')).toEqual({});
   });
 });

@@ -34,6 +34,7 @@ import {
   FIRE,
   hasRim,
   PIECES,
+  PROPOSED,
   pieceOf,
   piecePose,
   SHOT,
@@ -98,6 +99,8 @@ const TUNING = {
 
 const n = (x: number) => x.toFixed(4);
 const vec = (p: Vector3) => `vec3(${p.toArray().map(n).join(', ')})`;
+/** Without weight no edge sinks. */
+const SINKS = PROPOSED.space ? [0, 0] : TUNING.melt.sinks;
 /** How far back the fire inside has come. */
 const FRONT = `mix(${n(FIRE.from)}, ${n(FIRE.to)}, clamp((uT - ${n(WHEN.spread)}) / ${n(WHEN.spreadEnd - WHEN.spread)}, 0.0, 1.0))`;
 
@@ -204,7 +207,7 @@ const VERTEX = (rim: boolean) => `
     p -= out0 * dot(p - c, out0) * 0.75 * hot;
     float lobe = soft3(vec3(u * 30.0, sign(off) * 5.0, p.y * 0.8)), fine = soft3(vec3(u * 84.0, sign(off) * 9.0, 2.0));
     float edge = hot * hot;
-    p -= out0 * edge * (${n(TUNING.melt.sinks[0])} + ${n(TUNING.melt.sinks[1])} * smoothstep(0.52, 0.8, lobe) + 0.07 * fine);
+    p -= out0 * edge * (${n(SINKS[0])} + ${n(SINKS[1])} * smoothstep(0.52, 0.8, lobe) + 0.07 * fine);
     p += ${vec(CUT_FACE)} * sign(off) * edge * (${n(rim ? 0 : TUNING.melt.back)} * smoothstep(0.72, 0.42, lobe) - 0.12 * (fine - 0.5));
     return p + (vec3(soft3(p * 0.8 + 3.0), soft3(p * 0.8 + 17.0), soft3(p * 0.8 + 29.0)) - 0.5) * 0.09 * hot;
   }`;

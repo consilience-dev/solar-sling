@@ -10,7 +10,17 @@ import {
   Vector3,
 } from 'three';
 import { COOLS, MOLTEN } from './melt';
-import { BEAM_WAY, CUT, CUT_FACE, CUT_RUN, cutPoint, PIECES, pieceOf, WHEN } from './script';
+import {
+  BEAM_WAY,
+  CUT,
+  CUT_FACE,
+  CUT_RUN,
+  cutPoint,
+  PIECES,
+  PROPOSED,
+  pieceOf,
+  WHEN,
+} from './script';
 
 /**
  * The hull is a thin skin of plates. Where the beam has gone, its thick steel has melted: along both sides of the wound
@@ -37,6 +47,11 @@ const TUNING = {
   lumps: 0.09,
   /** The side that shot 22 looks over is burnt away further, so that one sees into the ship. */
   open: 0.6,
+  /**
+   * Without weight the melt pulls itself into a round rim: how thick at least and how much more, how much a bead adds,
+   * how far it rolls outward or inward, how far the thin skin behind it reaches, and how far round it goes.
+   */
+  rim: { thin: 0.055, more: 0.075, bead: 0.09, rolls: 0.1, skin: 0.34, round: 5.2 },
 } as const;
 
 const n = (x: number) => x.toFixed(4);
@@ -90,6 +105,26 @@ export function heights(all: BufferGeometry[]): Float32Array {
   return soft;
 }
 
+/** It hangs into the ship, further in some places. */
+const HANGS = `
+    float roll = clamp(t / 0.5, 0.0, 1.0), wall = clamp((t - 0.5) / 0.5, 0.0, 1.0);
+    // On the hull it is thin and wide. At the edge it is a thick bead. Inside it hangs, further in some places.
+    float o = off + ${n(TUNING.foot)} * (0.6 + 0.9 * lobe) * (1.0 - roll) * (1.0 - roll) + 0.05 * sin(wall * 3.1416) - 0.14 * wall * (1.0 - 0.6 * lump);
+    float h = hullAt(o) + grown * ${n(TUNING.high)} * (0.4 + 1.2 * lobe) * sin(roll * 2.4) * (1.0 - 0.5 * torn) - (0.03 + 0.03 * torn) * (1.0 - roll);
+    h -= wall * wall * (0.4 + 0.6 * wall) * ${n(TUNING.deep)} * grown * (1.0 - ${n(TUNING.ragged)} + 0.35 * torn * (small - 0.3) * 3.0 + 2.2 * ${n(TUNING.ragged)} * smoothstep(0.35, 0.75, lump) + 0.35 * (small - 0.5));
+    float bulge = ${n(TUNING.lumps)} * ((lump - 0.5) + 0.45 * (small - 0.5)) * smoothstep(0.0, 0.3, t);
+    return mid + ${vec(CUT_FACE)} * side * (o - bulge * wall) - ${vec(BEAM_WAY)} * (h + u * ${n(RISES)} + bulge * (1.0 - wall));
+  }`;
+/** The rim as the melt leaves it where nothing weighs: a thick, round roll with beads on it, turned outward here and inward there. */
+const ROLLED = `
+    float skin = smoothstep(0.0, ${n(TUNING.rim.skin)}, t), turn = max(0.0, t - ${n(TUNING.rim.skin)}) / ${n(1 - TUNING.rim.skin)} * ${n(TUNING.rim.round)};
+    float bead = smoothstep(0.62, 0.86, soft3(vec3(u * 118.0, side * 3.0, 7.0))), waves = soft3(vec3(u * 60.0, side * 5.0, 12.0));
+    float thick = grown * (${n(TUNING.rim.thin)} + ${n(TUNING.rim.more)} * lobe + 0.03 * waves + ${n(TUNING.rim.bead)} * bead);
+    float rolls = ${n(TUNING.rim.rolls)} * 2.6 * (soft3(vec3(u * 24.0, side * 13.0, 20.0)) - 0.5) + 0.35 * thick;
+    float mid9 = off + 0.7 * thick, o = mid9 + (1.0 - skin) * ${n(TUNING.foot)} * (0.8 + 0.9 * lobe) + thick * (cos(1.5708 + turn) + 0.12 * (small - 0.5));
+    float h = hullAt(o) + mix(-0.03, rolls * grown + thick * sin(1.5708 + turn), skin);
+    return mid + ${vec(CUT_FACE)} * side * o - ${vec(BEAM_WAY)} * (h + u * ${n(RISES)});
+  }`;
 const VERTEX = (edge: string) => `
   attribute vec4 lAt; attribute vec4 lHigh; attribute vec3 lFar;
   uniform mat4 uPieces[${PIECES.length}]; uniform float uT; uniform highp sampler3D tGrain;
@@ -110,14 +145,7 @@ const VERTEX = (edge: string) => `
     // Some parts have flowed and are smooth. Others were torn: thin sheet, jagged, and dark soon.
     float torn = smoothstep(0.5, 0.62, soft3(vec3(u * ${n(TUNING.parts)}, side * 11.0, 2.0))); vTorn = torn;
     lump = mix(0.5 + 0.35 * (lump - 0.5), lump, torn); small = mix(0.5, small, 0.25 + 0.75 * torn);
-    float roll = clamp(t / 0.5, 0.0, 1.0), wall = clamp((t - 0.5) / 0.5, 0.0, 1.0);
-    // On the hull it is thin and wide. At the edge it is a thick bead. Inside it hangs, further in some places.
-    float o = off + ${n(TUNING.foot)} * (0.6 + 0.9 * lobe) * (1.0 - roll) * (1.0 - roll) + 0.05 * sin(wall * 3.1416) - 0.14 * wall * (1.0 - 0.6 * lump);
-    float h = hullAt(o) + grown * ${n(TUNING.high)} * (0.4 + 1.2 * lobe) * sin(roll * 2.4) * (1.0 - 0.5 * torn) - (0.03 + 0.03 * torn) * (1.0 - roll);
-    h -= wall * wall * (0.4 + 0.6 * wall) * ${n(TUNING.deep)} * grown * (1.0 - ${n(TUNING.ragged)} + 0.35 * torn * (small - 0.3) * 3.0 + 2.2 * ${n(TUNING.ragged)} * smoothstep(0.35, 0.75, lump) + 0.35 * (small - 0.5));
-    float bulge = ${n(TUNING.lumps)} * ((lump - 0.5) + 0.45 * (small - 0.5)) * smoothstep(0.0, 0.3, t);
-    return mid + ${vec(CUT_FACE)} * side * (o - bulge * wall) - ${vec(BEAM_WAY)} * (h + u * ${n(RISES)} + bulge * (1.0 - wall));
-  }
+    ${PROPOSED.space ? ROLLED : HANGS}
   vec3 lipAt, lipOut;
   void makeLip() {
     float u = lAt.x, t = lAt.y, side = lAt.z, age = uT - (${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)});
