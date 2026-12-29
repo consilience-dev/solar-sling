@@ -15,12 +15,14 @@ void main() {
     torn = mix(1.0, smoothstep(0.30, 0.62, comb + 0.12 - 0.10 * gone * vBurst.z) * 1.5, vBurst.z) * mix(1.0, smoothstep(0.1, 1.1, gone + 0.5 * (comb - 0.5)), vBurst.z);
   }
   // A young ball is no clean disc: its front has lumps, some of them far ahead.
-  vec2 lump = vec2(texture(tNoise, vec3(vAt * 1.5, vLook.y)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.6)).r, texture(tNoise, vec3(vAt * 1.5, vLook.y + 0.3)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.9)).r) - 0.75;
-  gAt += lump * 0.55 * smoothstep(0.5, 0.15, vLook.x);
-  float at = clamp(vLook.x, 0.0, 0.999) * 63.0, i = floor(at); vec2 s = mix(film(i), film(min(i + 1.0, 63.0)), at - i);
+  if (vLook.x < 0.5) { vec2 lump = vec2(texture(tNoise, vec3(vAt * 1.5, vLook.y)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.6)).r, texture(tNoise, vec3(vAt * 1.5, vLook.y + 0.3)).r + 0.5 * texture(tNoise, vec3(vAt * 4.1, vLook.y + 0.9)).r) - 0.75;
+  gAt += lump * 0.55 * smoothstep(0.5, 0.15, vLook.x); }
+  float at = clamp(vLook.x, 0.0, 0.999) * 63.0, i = floor(at); vec2 s = vLook.z < 0.2 ? vec2(1.0) : mix(film(i), film(min(i + 1.0, 63.0)), at - i);
+  // Most of its square is empty. Nothing is worked out there, nor where it is behind something or torn away.
+  if (max(s.r, s.g) < 0.004 || torn <= 0.0) discard;
   float z = texture(tDepth, gl_FragCoord.xy / uSize).r, n = uRange.x, f = uRange.y;
   float away = z >= 1.0 ? 1e6 : n * f / (f - z * (f - n));
-  float soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0) * smoothstep(1.0, 0.8, vLook.x);
+  float soft = clamp((away - vAway) / (0.35 * vLook.w) + 0.3, 0.0, 1.0) * smoothstep(1.0, 0.8, vLook.x); if (soft <= 0.0 && vLook.z >= 0.2) discard;
   // The film was cut square: its haze must not show the edge.
   vec2 rim = abs(vAt * 2.0 - 1.0); float frayed = texture(tNoise, vec3(vAt * 1.3, vLook.y + 0.7)).r - 0.5; soft *= smoothstep(0.96, 0.58, max(rim.x, rim.y) + 0.45 * frayed) * smoothstep(1.0, 0.9, max(rim.x, rim.y)) * smoothstep(1.10, 0.70, length(rim) + 0.3 * frayed);
   // The film keeps its light on a scale of doublings. Hot is white, then yellow, orange, red, soot.

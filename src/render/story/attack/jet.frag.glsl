@@ -21,7 +21,7 @@ void main() {
   float jig = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float phase = 0.5 + 0.5 * dot(world, uSun);
   for (int i = 0; i < STEPS; i++) {
-    vec3 p = o + d * (a + (float(i) + jig) * dt); float w = mouth + spread * p.z, k = p.z / far, late = 0.0;
+    vec3 p = o + d * (a + (float(i) + jig) * dt); float w = mouth + spread * p.z, k = p.z / far, late = 0.0; if (dot(p.xy, p.xy) > 4.0 * w * w) continue;
     // Every bit of it flies straight on, but the torn hole throws it now a little here, now there, in clots with gaps between.
     {
       late = (hot > 0.5 ? (uT - p.z / 11.0) * 1.5 : (uT - p.z / 3.2) * 0.42) + seed; float sways = (hot > 0.5 ? 0.5 : 0.85) * spread * p.z; vec4 sway = texture(tNoise, vec3(late * 0.21, seed, 0.13)), quick = texture(tNoise, vec3(late * 0.9, 0.7, seed));
