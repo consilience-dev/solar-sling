@@ -70,6 +70,8 @@ import { type Ball, bursts, carried, isShown, leaves, type Style } from './burst
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
 import finish from './finish.glsl?raw';
+import hazeFrag from './haze.frag.glsl?raw';
+import haze from './haze.glsl?raw';
 import heartFrag from './heart.frag.glsl?raw';
 import heartVert from './heart.vert.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
@@ -503,6 +505,8 @@ export class AttackStage {
   private readonly light = new WebGLRenderTarget(2, 2, { type: HalfFloatType, depthBuffer: false });
   private readonly bloom: BloomChain;
   private readonly corner;
+  private readonly rags = new WebGLRenderTarget(2, 2, { type: HalfFloatType, depthBuffer: false });
+  private readonly haze;
   private readonly lay;
   private readonly finish;
   private readonly fx;
@@ -642,9 +646,10 @@ export class AttackStage {
       ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
     });
     const lights = () => Array.from({ length: 6 }, () => new Vector4());
-    this.lay = new FullscreenPass(`${noise}\n${kit}\n${layGlsl}`, {
+    this.lay = new FullscreenPass(`${noise}\n${kit}\n${haze}\n${layGlsl}`, {
       ...{ tWorld: tex(this.world.texture), tDepth: depth, tSoft: tex(this.softly.texture) },
-      ...{ tShade: tex(this.corners.texture), uUnproject: { value: new Matrix4() } },
+      ...{ tShade: tex(this.corners.texture), tHaze: tex(this.rags.texture) },
+      ...{ uUnproject: { value: new Matrix4() } },
       ...{ uEye: this.fx.uEye, uAhead: { value: new Vector3() }, uRange: range, uT: this.fx.uT },
       ...{ uSource: { value: new Vector3() }, uEnd: { value: new Vector3() }, uBeam: { value: 0 } },
       ...{ uShield: { value: 0 }, uLoad: { value: 0 }, uGone: { value: 0 }, uBlast: { value: 0 } },
@@ -657,6 +662,10 @@ export class AttackStage {
         uGlowTint: { value: Array.from({ length: 6 }, () => new Vector3()) },
       },
       ...{ uFade: { value: 1 }, uSun: { value: SUN }, uSunAt: { value: new Vector4() } },
+    });
+    const { uUnproject, uEye, uBlastAt, uBlast, uShell } = this.lay.uniforms;
+    this.haze = new FullscreenPass(`${noise}\n${kit}\n${haze}\n${hazeFrag}`, {
+      ...{ uUnproject, uEye, uBlastAt, uBlast, uShell },
     });
     this.finish = new FullscreenPass(resolveIncludes(finish, { common, agx }), {
       ...{
@@ -922,6 +931,7 @@ export class AttackStage {
     this.light.setSize(w, h);
     this.softly.setSize(sw, sh);
     this.corners.setSize(sw, sh);
+    this.rags.setSize(sw, sh);
     this.bloom.setSize(w, h);
     this.fx.uSize.value.set(sw, sh);
     this.fx.uPixel.value = 1 / h;
@@ -1257,6 +1267,7 @@ export class AttackStage {
     renderer.setRenderTarget(this.softly);
     renderer.clear();
     if (this.jets.instanceCount + this.balls.instanceCount > 0) renderer.render(this.soft, camera);
+    if (u.uBlast.value > 0) this.haze.render(renderer, this.rags);
     this.lay.render(renderer, this.light);
     if (mode.view === 'film' && t > WHEN.warn) {
       renderer.setRenderTarget(this.light);

@@ -1,5 +1,5 @@
 // Lays everything that is made of light over the picture: gas, fire, the shield, the beam, the blast.
-uniform sampler2D tWorld, tDepth, tSoft, tShade; uniform mat4 uUnproject; uniform vec3 uEye, uAhead, uSource, uEnd, uBlastAt, uShieldHit; uniform vec2 uRange;
+uniform sampler2D tWorld, tDepth, tSoft, tShade, tHaze; uniform mat4 uUnproject; uniform vec3 uEye, uAhead, uSource, uEnd, uBlastAt, uShieldHit; uniform vec2 uRange;
 uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp, uShell; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
 vec3 shieldNow(vec3 o, vec3 d, float depth) {
@@ -91,11 +91,12 @@ void main() {
   for (int i = 0; i < 6; i++) if (uGlow[i].w > 0.0) c += flare(o, d, depth, uGlow[i].xyz, uGlow[i].w, uGlowTint[i]);
   if (uBlast > 0.0) {
     // The gas spreads as a smooth ball that can be seen through, white, then orange, then nothing.
-    float far = 95.0 * (1.0 - exp(-uBlast * 0.75)) + 3.0, thick = 0.16 + 0.10 * uBlast; vec3 q = uBlastAt - o; float t = dot(q, d); vec3 mid = d * t - q; float s = length(mid) / far;
+    vec4 haze = texture(tHaze, vUv); float far = gasFar(uBlast), thick = 0.16 + 0.10 * uBlast; vec3 q = uBlastAt - o; float t = dot(q, d); vec3 mid = d * t - q; float s = length(mid) / far;
     vec2 h = ballHit(o, d, uBlastAt, far), g = ballHit(o, d, uBlastAt, far * (1.0 - thick)); float a = max(h.x, 0.0), b = min(h.y, depth);
     if (b > a && uBlast < 2.6 && s < 1.0 && uGas > 0.0) {
       float path = (b - a) / far; if (g.x < 1e8) path -= 0.985 * max(0.0, min(g.y, b) - max(g.x, a)) / far;
-      vec3 way = (o + d * (b < h.y ? b : max(a, 0.0)) - uBlastAt) / far; float torn = 0.72 + 0.9 * fbm(way * 2.4 + vec3(0.0, 0.0, uBlast * 0.12), 4) + 0.5 * ridge(way * 3.1 + 2.0, 4);
+      // Where something stands in it, one sees the gas up to there.
+      float torn = b < h.y ? gasRag((o + d * b - uBlastAt) / far, uBlast) : haze.r;
       torn = max(0.0, torn - 0.35) * 1.5 * smoothstep(1.0, 0.55, s); float heat = exp(-uBlast * 1.35); vec3 tint = mix(vec3(0.55, 0.10, 0.03), mix(vec3(2.6, 0.75, 0.16), vec3(5.0, 4.2, 3.4), smoothstep(0.35, 1.0, heat)), smoothstep(0.0, 0.42, heat));
       c += tint * path * torn * (1.1 * heat + 0.16 * exp(-uBlast * 0.6)) * mix(0.07, 0.75, smoothstep(4.0, 45.0, h.x)) * uGas * smoothstep(2.6, 0.9, uBlast);
     }
@@ -106,17 +107,14 @@ void main() {
       // It is dark long before it ends, once it is past us, and off to the side there is none of it: no need to work it out.
       float seen1 = exp(-uBlast * 0.75 - max(0.0, out0 * 0.78 - length(q)) / 3.2);
       if (length(mid) < out0 * 1.22 && seen1 > 1e-4) {
-      float ahead = fbm(side * 2.6 + 5.0, 4), whole = smoothstep(-0.12, 0.38, fbm(side * 3.1 + vec3(0.0, 0.0, 9.0 + uBlast * 0.25), 4)), out1 = out0 * (1.0 + 0.22 * ahead); vec2 h1 = ballHit(o, d, uBlastAt, out1), g1 = ballHit(o, d, uBlastAt, out1 * mix(0.86, 0.96, whole));
+      float ahead = haze.g, whole = haze.b, out1 = out0 * (1.0 + 0.22 * ahead); vec2 h1 = ballHit(o, d, uBlastAt, out1), g1 = ballHit(o, d, uBlastAt, out1 * mix(0.86, 0.96, whole));
       float a1 = max(h1.x, 0.0), b1 = min(h1.y, depth);
       if (h1.x < 1e8 && b1 > a1 && (whole > 0.0 || out1 > length(q))) {
         float path = b1 - a1; if (g1.x < 1e8) path -= max(0.0, min(g1.y, b1) - max(g1.x, a1));
-        vec3 way = normalize(o + d * (h1.y < depth ? h1.y : a1) - uBlastAt);
-        // Dust in it: streaks that point away from the blast.
-        vec3 up1 = normalize(side + 1e-4); float fire1 = smoothstep(0.35, 0.75, fbm(vec3(up1.xy * 9.0, length(mid) / out0 * 2.0 + up1.z * 9.0), 4) * 0.5 + 0.55);
         // Seen face on it is hardly there. Once it is past us only its light is left for a moment.
         float edge1 = min(path / (0.2 * out1 + 1.0), 1.4), past = max(0.0, out1 - length(o - uBlastAt));
-        float rays = (0.35 + 1.3 * smoothstep(0.3, 0.7, fbm(way * 2.2 + 3.0, 4) * 0.5 + 0.5)) * (0.6 + 0.7 * max(0.0, n1(way * 12.0)) + 0.35 * max(0.0, n1(way * 40.0)));
-        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * mix(max(0.0, rays), 2.2 * pow(max(0.0, rays - 0.35), 2.0), smoothstep(0.0, 4.0, past)) * edge1 * edge1 * edge1 * exp(-uBlast * 0.75 - past / 3.2) * smoothstep(1.0, 0.82, length(mid) / out1 + 0.10 * n1(side * 7.0)) * mix(1.15 * whole * whole * whole, 0.16, smoothstep(0.0, 4.0, past)) * (0.25 + 1.0 * fire1);
+        float dust = h1.y < depth ? haze.a : shellDust(normalize(o + d * a1 - uBlastAt), side, length(mid) / out0, past);
+        c += mix(vec3(0.6, 0.8, 1.4), vec3(1.7, 1.0, 0.5), smoothstep(0.1, 1.0, uBlast)) * dust * edge1 * edge1 * edge1 * exp(-uBlast * 0.75 - past / 3.2) * smoothstep(1.0, 0.82, length(mid) / out1 + 0.10 * n1(side * 7.0)) * mix(1.15 * whole * whole * whole, 0.16, smoothstep(0.0, 4.0, past));
       }
       }
     }
