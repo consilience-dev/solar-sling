@@ -11,7 +11,9 @@ import {
   cutPoint,
   GOES_BY,
   HIS_PUFFS,
+  isOlder,
   PIECES,
+  PROPOSED,
   piecePose,
   SHOT,
   shieldAt,
@@ -304,5 +306,12 @@ describe('bursts', () => {
     const { balls } = bursts();
     const of = (s: string) => balls.filter((b) => b.style !== s).map((b) => b.size);
     expect(Math.max(...of('film'))).toBeLessThan(Math.max(...of('real')));
+  });
+});
+
+describe('what waits for a word', () => {
+  it('is not in the film unless it is asked for', () => {
+    expect(PROPOSED).toEqual({ melts: false, olderWreck: false });
+    expect(isOlder(SHOT.s62 + 1)).toBe(false);
   });
 });

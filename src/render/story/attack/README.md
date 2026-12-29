@@ -10,6 +10,7 @@ Everything is worked out from the time alone, so the scene can be stopped, wound
 | When things happen, paths, cameras, the laser's cut | `script.ts`                              |
 | Flames, puffs, fireballs and sparks                 | `bursts.ts`                              |
 | How the home ship is cut, sheds plates and breaks   | `wound.ts`                               |
+| Metal that melts and drips (waits for a word)        | `melt.ts`, `wound.ts`                    |
 | The bridge with the captain and an officer          | `bridge.ts`, `bridge-crew.ts`            |
 | Wreckage that flies off after the blast             | `debris.ts`                              |
 | Worn steel for the bridge and Mira's window frame   | `worn.ts`, `worn.glsl`                   |
@@ -20,3 +21,8 @@ The enemy ship is used as its model comes, so a change to the model shows here b
 
 The recorded fire (`fire-heat.webp`, `fire-cover.webp`) is not in the repository. It stands beside the built page. Without
 it the page hides the button for movie fireballs. The two on the bridge come from `bridge-people.bin`, which stands there too.
+
+## What waits for a word
+
+`PROPOSED` in `script.ts` names changes that are not in the film yet. They are built only on request:
+`VITE_PROPOSED=melts,olderWreck npm run film:build -- <folder> <film>`.
