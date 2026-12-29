@@ -69,15 +69,15 @@ export const SHOTS = {
   },
   '13a': {
     ...{ long: 2.6, t: [0.2, 2.8], clock: [-9, -6.4], without: true, crowd: { name: 'knee' } },
-    keys: [[0, [-20, 60, -500], [0, 120, 0], 50]],
+    keys: [[0, [-20, 60, -500], [6, 116, 0], 42]],
   },
   // The camera runs ahead of him and looks back: he is alone against backs, and no face of the crew is in it.
   '13b': {
     ...{ long: 3.4, t: [0.2, 3.6], clock: [-6.4, -3], him: true, even: true },
     ...{ run: { name: 'against', z: -6000 }, crowd: { name: 'against', z: -6000 } },
     keys: [
-      [0, [-14, 120, 620], [0, 128, -5992], 32],
-      [1, [-8, 146, 230], [0, 134, -4632], 32],
+      [0, [-24, 138, 370], [0, 136, -5992], 30],
+      [1, [-14, 147, 235], [0, 138, -4632], 30],
     ],
   },
   '16a': {
