@@ -11,8 +11,9 @@ const [FORE, AFT] = BREAKS;
 /** A flat sheet of the hull along the ship, from one place to another. */
 function sheet(from: number, to: number, piece: number, kind = 0.5): BufferGeometry {
   const at: number[] = [];
-  const step = 0.25;
-  for (let x = -2; x < 2; x += step)
+  const step = 0.5;
+  // Its middle is where the left side of the ship has its own.
+  for (let x = -6.4; x < -2.4; x += step)
     for (let z = from; z < to; z += step) {
       const [a, b] = [x + step, z + step];
       at.push(x, 1, z, a, 1, z, a, 1, b, x, 1, z, a, 1, b, x, 1, b);
@@ -38,7 +39,7 @@ describe('the melted ends', () => {
   it('lays its rims just where the bays end, and as thick as they should be', () => {
     const g = brims([sheet(AFT - 4, AFT, 3)], grid);
     const [at, out] = [g.getAttribute('position'), g.getAttribute('normal')];
-    expect(at.count).toBeGreaterThan(500);
+    expect(at.count).toBeGreaterThan(200);
     const p = new Vector3();
     const { thin, more, bead } = TUNING.rim;
     for (let i = 0; i < at.count; i++) {

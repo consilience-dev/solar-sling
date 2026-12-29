@@ -71,8 +71,6 @@ const TUNING = {
     near: 0.95,
     drawn: 1.6,
     coarse: 0.6,
-    /** Where the ship parts in space, its edges must be so short to follow the bays. */
-    parted: 0.3,
     /** Further out the plates are only bent and torn: how far, how high they curl, how crooked, how much is torn away, and how far out the skin lies. */
     plates: { reach: 2.9, curl: 1.1, crooked: 0.5, gone: 0.36, edge: 0.4, skin: 1.6 },
   },
@@ -97,6 +95,10 @@ const TUNING = {
   door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
   /** The hall behind it: its middle, its size, and how deep it is. */
   hall: { at: new Vector3(-4.35, -0.55, 2.9), long: 4.4, high: 0.95, half: 1.8, deep: 3.1 },
+  /** Seconds after the last blast until nothing glows inside: thick metal takes longer. */
+  embers: PROPOSED.space ? 40 : 8,
+  /** How dark the white paint of the hall is then. */
+  hallBurnt: 0.06,
   hallLit: 2.6,
 } as const;
 
@@ -200,7 +202,7 @@ const VERTEX = (rim: boolean) => `
         PROPOSED.space
           ? `// Without weight nothing is drawn into tongues: the end only buckles, softly.
       float k9 = smoothstep(${n(DEEPEST + 0.8)}, 0.3, fromEnd7(p.z, aPiece)) * smoothstep(0.0, 1.2, broke);
-      return p + (vec3(soft7(p * 0.7 + 3.0), soft7(p * 0.7 + 17.0), 0.5) - 0.5) * 0.9 * k9;`
+      return p + (vec3(soft7(p * 0.45 + 3.0), soft7(p * 0.45 + 17.0), 0.5) - 0.5) * 0.7 * k9;`
           : ''
       }
       float k = smoothstep(${n(TUNING.melt.drawn)}, 0.15, gapZ) * smoothstep(0.0, 1.2, broke), way = sign(p.z - (p.z < 1.0 ? ${n(BREAKS[0])} : ${n(BREAKS[1])}));
@@ -251,8 +253,9 @@ const SIDE = `{ vec3 from8 = vShip - ${vec(CUT.from)}; float down8 = dot(from8, 
 const BAYS = `float age7 = broke7(vShip, vPiece), back7 = vLoose < 0.5 ? ran7(vShip, vPiece, age7) : -9.0;
         if (back7 > 0.0) discard;`;
 /** Toward the edge of a bay the plates are hot, and burnt dark behind that. */
-const LIP = `if (back7 > -1.0) {
-          float t7 = heat7(-back7, age7, vShip);
+const LIP = `if (uT > ${n(WHEN.breakAft)} && vLoose < 0.5 && (back7 > -1.5 || gCut < 5.0)) {
+          // The edge that the beam cut is as thick, and just as hot still.
+          float t7 = max(back7 > -1.5 ? heat7(-back7, age7, vShip) : 0.0, gCut < 5.0 ? heat7((gCut - 1.0) * ${n(TUNING.pours.wide * 0.6)}, age7, vShip) : 0.0);
           outgoingLight = tempered(outgoingLight, t7) + molten(t7, abs(dot(normal, normalize(vViewPosition))));
         }`;
 /** Bits of those plates are gone, with ragged edges. */
@@ -468,7 +471,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
         // The inside, seen through a tear: decks, and fire behind them. It smoulders, until it runs back to the stern.
         if (!gl_FrontFacing && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && (abs(vShip.x) < 2.3 || uT > ${n(WHEN.blast)})) {
           // The back of a plate that has peeled off is black with soot. The fire is behind it, not on it.
-          float burn = ${rim ? `(dot(vShip, ${vec(BEAM_WAY)}) < 0.0 && abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${n(TUNING.melt.plates.reach + 0.6)} ? 0.0 : 1.0) * ` : ''}(1.0 - smoothstep(0.02, 0.12, vCurl)) * smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+          float burn = ${rim ? `(dot(vShip, ${vec(BEAM_WAY)}) < 0.0 && abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < ${n(TUNING.melt.plates.reach + 0.6)} ? 0.0 : 1.0) * ` : ''}(1.0 - smoothstep(0.02, 0.12, vCurl)) * smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + TUNING.embers)}, uT));
           float deck = smoothstep(0.30, 0.36, abs(fract(vShip.y * 2.2) - 0.5));
           float blaze = pf(vShip * 1.3 + vec3(0.0, 0.0, uT * 0.7));
           ${rim ? FAR_WALL : ''}
@@ -476,13 +479,15 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
           float past = ${FRONT} - vShip.z; float ran = step(${n(WHEN.spread)}, uT) * smoothstep(-0.6, 0.5, past);
           // Beams and floors are black against it, with a dull glow left in the thick parts.
           float fine = pf(vShip * 5.3 + 3.0), left1 = exp(-max(past, 0.0) * 0.55);
-          outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * ${rim ? 'low8 * ' : ''}(0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
+          outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * ${rim ? 'low8 * ' : ''}(0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + TUNING.embers)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
         if (uT > ${n(WHEN.blast)} && vLoose > 0.5) {
           // A rag of plate went through the fire: black, blistered, with bare steel only in scratches.
           float blister = 0.6 * pf(vShip * 6.0 + 1.0) + 0.4 * pf(vShip * 19.0);
           outgoingLight *= mix(0.05, 0.30, smoothstep(0.5, 0.75, blister)) + ${n(TUNING.bare)} * smoothstep(0.62, 0.70, pf(vShip * vec3(3.0, 3.0, 23.0)));
+          // No paint is left on it, so its scratches are grey.
+          ${PROPOSED.space ? 'outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.3, 0.6, 0.1))), outgoingLight, 0.15) * 0.5;' : ''}
         }
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
           float gap = ${PROPOSED.space ? 'max(0.0, -back7)' : `min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])}))`}, burnt = pf(vShip * 2.3 + 3.0);
@@ -731,12 +736,7 @@ export const meltable =
     const p = new Vector3(x, y, z).sub(CUT.from);
     const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
     const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
-    const torn =
-      gap - reach < TUNING.melt.drawn
-        ? PROPOSED.space
-          ? TUNING.melt.parted
-          : TUNING.melt.coarse
-        : null;
+    const torn = gap - reach < TUNING.melt.drawn ? TUNING.melt.coarse : null;
     if (u < -0.08 || u > 1.08 || off - reach > (rim ? TUNING.melt.plates.reach : TUNING.melt.near))
       return torn;
     if (rim && off - reach > 0.75) return Math.min(torn ?? 1, TUNING.melt.plates.edge);
@@ -758,15 +758,15 @@ export interface HomeShip {
   update(t: number): void;
 }
 /** The round rims of the bays, which go wherever their plates go. A plate that flies off has none. */
-function partedRims(steel: BufferGeometry[], uniforms: Wound, rim: boolean): Mesh {
+function partedRims(steel: BufferGeometry[], uniforms: Wound): Mesh {
   const m = new MeshStandardMaterial({ color: '#141312', metalness: 0.4, roughness: 0.8 });
-  m.customProgramCacheKey = () => `parted rims ${rim}`;
+  m.customProgramCacheKey = () => 'parted rims';
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\n${VERTEX(rim)}\nvarying vec3 vShip; varying float vPiece;`,
+        `#include <common>\n${VERTEX(false)}\nvarying vec3 vShip; varying float vPiece;`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -831,7 +831,7 @@ function oneShip(rim: boolean): HomeShip {
   }
   group.add(moltenMetal(uniforms));
   if (rim) group.add(meltedLips(steel, uniforms, TUNING.pours.wide));
-  const rims = PROPOSED.space ? partedRims(steel, uniforms, rim) : null;
+  const rims = PROPOSED.space && !rim ? partedRims(steel, uniforms) : null;
   if (rims) group.add(rims);
   return {
     ...{ group, uniforms, triangles },
@@ -839,6 +839,8 @@ function oneShip(rim: boolean): HomeShip {
       uniforms.uT.value = t;
       if (rims) rims.visible = t > WHEN.breakAft;
       const isLit = t < WHEN.breakAft + 0.4 || (t < WHEN.breakAft + 1.5 && Math.sin(t * 47) > 0.2);
+      // Its white paint has burnt like the rest.
+      if (PROPOSED.space) hall.color.setScalar(t > WHEN.blast ? TUNING.hallBurnt : 1);
       hall.emissiveIntensity = isLit ? TUNING.hallLit : 0.02;
       uniforms.uPieces.value.forEach((m, i) => {
         piecePose(i, t, m);
