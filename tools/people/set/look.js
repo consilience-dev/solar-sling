@@ -17,6 +17,8 @@ export const TUNING = {
   sunny: 2.865,
   /** How bright melted metal is at its hottest. */
   melted: 7,
+  /** How much of that is left under a thick lip. */
+  underLip: 0.03,
   /**
    * A thick edge stays yellow for longer than a thin one: how large such stretches are (cm), from which shade of the noise on
    * an edge is thick, and how hot a thin one is against it.
@@ -124,6 +126,8 @@ export function look(gfx) {
       frost: uniform(0),
       scorch: uniform(0),
       heat: uniform(0),
+      // 1 where a thick lip (melt.js) lies over the thin melted rims, which must not shine through it as wires then.
+      lipped: uniform(0),
       time: uniform(0),
       /** This share of the hallway's lamps has gone out, and where its bright doorway stands, looking away from the door. */
       /** 1 while her side still has power. */
@@ -722,7 +726,11 @@ export function look(gfx) {
           .mul(small.r.mul(0.7).add(grain.g.mul(0.8)).add(0.2))
           .mul(patchy(p))
           .clamp(0, 1);
-        const hot = glowing(h).mul(melt).mul(TUNING.melted).toVar();
+        const hot = glowing(h)
+          .mul(melt)
+          .mul(TUNING.melted)
+          .mul(u.lipped.mul(TUNING.underLip - 1).add(1))
+          .toVar();
         // The plate behind a melted edge took some of its heat: red next to it, and soon cold.
         if (rims) {
           const { from, spots, much } = TUNING.behind;

@@ -132,6 +132,7 @@ export const SHOTS = {
   },
   24: {
     ...{ long: 2.8, t: [5, 5], clock: [1.9, 4.7], alone: true, open: true },
+    state: { melt: true },
     keys: [[0, [-980, 250, 1090], [260, 330, 480], 60]],
   },
   // The wind drags him to the door; it shuts before him and leaves him on his knees.

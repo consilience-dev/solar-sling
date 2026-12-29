@@ -2,8 +2,10 @@ import { besideFace, HIS } from './beside.js';
 import { consoles } from './consoles.js';
 import { damage, TUNING as HARM } from './damage.js';
 import { edge } from './edge.js';
+import { girder } from './girder.js';
 import { blackout } from './lit.js';
 import { TUNING as LOOK, look } from './look.js';
+import { melt } from './melt.js';
 import { mirror } from './mirror.js';
 import { nightSky } from './night-sky.js';
 import { pieces, rims, slices } from './pieces.js';
@@ -389,6 +391,11 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       show(g, skin, torn);
   }
   torn.add(edge(gfx, k));
+  // The thick lips and the drops of what melted, for the shots that ask for them.
+  const melted = melt(gfx, k, [of(room, 'his'), of(room, 'hers')], inHallway);
+  torn.add(melted.group);
+  const beam = girder(gfx, k);
+  torn.add(beam.group);
   show(of(room, 'beyond'), k.room(most(room, 'beyond'), { home: true }), chamber);
   const on1 = k.powered(T.positionWorld.z);
   show(of(room, 'room_lamp'), bright(T.vec3(1, 0.78, 0.5).mul(on1), 1.5), torn);
@@ -673,11 +680,12 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
    * What `given` in play may change: `calm` 1 is a normal evening with white lamps; `power` and `battery` are the lamps
    * and the one small lamp on her side; `dead` the share of his lamps that are out, `fails` the second from which the rest go out; `exit` how bright the doorway at the
    * end is, and `exitAt` where (cm); `frost` the ice on the glass, 0 to 1;
-   * `mirror` how strongly the glass mirrors and `prints` how strong the prints of hands on it are, 1 as usual; `cold`: no metal glows; `cloth`: whether torn cloth hangs about; `sun` how strong the sunlight is, and `inside` how bright his
+   * `mirror` how strongly the glass mirrors and `prints` how strong the prints of hands on it are, 1 as usual; `cold`: no metal glows; `melt`: whether melted metal hangs from every cut edge; `cloth`: whether torn cloth hangs about; `sun` how strong the sunlight is, and `inside` how bright his
    * hallway looks, both 1 as usual, for the pictures from far outside.
    */
   const stateAt = (t) => ({
     calm: 0,
+    melt: false,
     power: t < TUNING.breach + 0.6 ? 1 : 0,
     battery: t > TUNING.hers[0] ? 1 : 0,
     dead: t > TUNING.blast ? TUNING.dead : 0,
@@ -722,6 +730,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       sun,
       inside,
       cold,
+      melt: melts,
       cloth: hangs,
       figure,
       night,
@@ -859,6 +868,11 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     cap.visible = way > 0 ? !nearDoor : cap.position.z > u.exitAt.value;
     whole.visible = gone < 0.03;
     torn.visible = !whole.visible;
+    melted.group.visible = melts;
+    beam.group.visible = melts;
+    u.lipped.value = melts ? 1 : 0;
+    melted.gone.value = Math.max(0, gone);
+    beam.gone.value = Math.max(0, gone);
     last.visible = shell.visible = chamber.visible = nearDoor;
     his.visible = nearDoor && down > 0;
     hers.visible = driven(t, TUNING.hers) > 0;
