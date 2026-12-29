@@ -178,19 +178,28 @@ export const BEATS = [
   // His voice breaks.
   {
     at: 19.2,
-    face: { innerBrowRaiser: 1.45, browLowerer: 0.8, lipCornerDepressor: 0.4, chinRaiser: 0.35 },
+    face: { innerBrowRaiser: 1.45, browLowerer: 0.8, lipCornerDepressor: 0.18, chinRaiser: 0.2 },
     head: { bend: 0.06, lean: 0.1 },
     ease: 0.25,
   },
+  // He looks away for a word and his lips part,
   {
-    at: 20.0,
+    at: 19.75,
+    face: { innerBrowRaiser: 1.2, browLowerer: 0.95, lidTightener: 0.35, jawDrop: 0.09 },
+    head: { bend: 0.09, twist: 0.05, lean: 0.1 },
+    eyes: [0.4, -0.5],
+    ease: 0.3,
+  },
+  // but it does not come. Back to her, and he swallows it.
+  {
+    at: 20.35,
     face: {
-      ...{ innerBrowRaiser: 1.5, browLowerer: 0.7, cheekRaiser: 0.45, lidTightener: 0.3 },
-      ...{ lipCornerDepressor: 0.35 },
+      ...{ innerBrowRaiser: 1.5, browLowerer: 0.7, cheekRaiser: 0.45, lidTightener: 0.25 },
+      ...{ lipPressor: 0.35, lipCornerDepressor: 0.12 },
     },
-    head: { bend: 0.09, lean: 0.14 },
+    head: { bend: 0.05, lean: 0.14 },
     nod: 0.08,
-    ease: 0.25,
+    ease: 0.3,
   },
   // He listens. He knows what she is going to say, and shakes his head.
   {
@@ -417,7 +426,7 @@ export const AWAKE = [
   [18.4, 19.5],
   [34.5, 36.4],
 ];
-export const SWALLOW = [12.9, 23.7, 33.2, 35.6, 37.2, 51.1];
+export const SWALLOW = [12.9, 20.75, 23.7, 33.2, 35.6, 37.2, 51.1];
 
 /** His breath: when it goes in, when it is full, when it is out, how deep. Read off the recordings. */
 export const BREATHS = [
