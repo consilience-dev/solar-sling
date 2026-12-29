@@ -145,5 +145,22 @@ export function sunlight({ THREE, T }, towards) {
     });
     return free.div(taps);
   });
-  return { cast, draw, reaches };
+  /** Whether the sun reaches place `p` in the open, 0 or 1: one look into one of the pictures, for the dust of haze.js. */
+  const open = (p) => {
+    const [a, b] = maps;
+    const seen = (m) => {
+      const o = p.sub(vec3(...m.middle.toArray()));
+      return vec2(dot(o, vec3(...right.toArray())), dot(o, vec3(...up.toArray()))).toVar();
+    };
+    const [qa, qb] = [seen(a), seen(b)];
+    const place = (m, w) => vec2(w.x.div(2 * m.half).add(0.5), w.y.div(-2 * m.half).add(0.5));
+    const v = float(0).toVar();
+    T.If(T.max(T.abs(qa.x), T.abs(qa.y)).lessThan(a.half), () => {
+      v.assign(a.map.sample(place(a, qa)).level(0).r);
+    }).Else(() => {
+      v.assign(b.map.sample(place(b, qb)).level(0).r);
+    });
+    return v.sub(dot(p, s)).greaterThan(1).select(0, 1);
+  };
+  return { cast, draw, reaches, open };
 }

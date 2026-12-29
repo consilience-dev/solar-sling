@@ -34,12 +34,16 @@ export const TUNING = {
   spark: { most: 330, bounce: 0.36, slides: 0.55, drag: 0.7, long: 0.022, thick: 0.75, light: 0.4 },
   /** Steam from a joint: place, way, how far it reaches (cm), from and to which second, how lit. */
   steam: [
-    { at: [246, 212, -855], way: [-0.92, -0.2, -0.34], far: 230, from: 41, to: 60 },
+    { at: [246, 212, -855], way: [-0.86, 0.12, -0.5], far: 300, from: 41, to: 60 },
     { at: [-246, 120, -2690], way: [0.9, 0.36, -0.25], far: 210, from: 43, to: 60 },
     { at: [246, 196, -4560], way: [-0.8, 0.3, -0.5], far: 170, from: 50, to: 60, dim: 0.6 },
     { at: [246, 226, -5140], way: [-0.8, -0.1, -0.6], far: 190, from: 50, to: 60, dim: 0.6 },
   ],
-  jet: { puffs: 130, rate: 1.5, small: 15, big: 88, thick: 0.13, bright: 0.95 },
+  /** `lifts`, `drifts`: how far it has risen, and gone along the hallway, when it is thin (cm). */
+  jet: {
+    ...{ puffs: 130, rate: 1.1, small: 11, big: 130, thick: 0.17, bright: 0.6 },
+    ...{ lifts: 130, drifts: 110 },
+  },
   /** Cables that came down: where they hang from, how long, how far the end swings (cm), and how fast (a second). */
   cables: [
     { at: [30, 402, -1000], long: 236, swings: 26, rate: 0.42, turn: 0.4, from: 40, to: 60 },
@@ -61,7 +65,8 @@ export const TUNING = {
     { side: 1, y: 196, z: -4393, from: 50 },
     { side: 1, y: 196, z: -4873, from: 50 },
   ],
-  panel: { wide: 104, high: 78, out: 34, fire: 5 },
+  /** `lights`: how brightly the fire behind it lights the walls and him, `front`: how far before the wall that light stands, `ahead`: how far behind the runner the camera looks at the wall (cm). */
+  panel: { wide: 104, high: 78, out: 34, fire: 5, lights: 0.34, front: 46, ahead: 215 },
   smoke: { every: 62, reach: 1500, y: 352, size: 230, thick: 0.17, drifts: 9 },
   /** The panel of the roof: its hinge, size, how long after the hit it comes loose (s), and how it swings. */
   hatch: { at: [66, 390, -1290], wide: 58, long: 96, after: 0.16, rate: 1.15, dies: 0.55 },
@@ -168,24 +173,26 @@ export function damage(gfx, k) {
   };
 
   function steams(t, eye) {
-    const { puffs, rate, small, big, thick, bright } = TUNING.jet;
+    const { puffs, rate, small, big, thick, bright, lifts, drifts } = TUNING.jet;
     TUNING.steam.forEach(({ at, way, far, from, to: till, dim = 1 }, j) => {
       if (t < from || t > till || Math.abs(at[2] - eye.z) > 1900) return;
       for (let i = 0; i < puffs; i++) {
         const c = (n) => chance(i + j * 100 + 7, n);
         const s = (t * rate * (0.85 + 0.3 * c(1)) + i / puffs + c(2) * 0.1) % 1;
-        // It shoots out, slows down in the air and rises.
+        // It comes in pushes, shoots out, slows down in the air, rises and drifts away under the ceiling.
+        const born = t - s / rate;
+        const push = 0.5 + 0.3 * Math.sin(born * 9.7 + j * 2) + 0.2 * Math.sin(born * 23.1 + j);
         const gone = far * (1 - Math.exp(-3.2 * s));
         const wide = gone * 0.17;
         const [a, b, e] = [c(3) - 0.5, c(4) - 0.5, c(5) - 0.5];
         puff(
           eye,
           at[0] + way[0] * gone + a * wide,
-          at[1] + way[1] * gone + b * wide * 1.4 + 46 * s * s,
-          at[2] + way[2] * gone + e * wide,
+          at[1] + way[1] * gone + b * wide * 1.4 + lifts * s * s,
+          at[2] + way[2] * gone + e * wide - drifts * s * s,
           small + (big - small) * s ** 0.8 * (0.7 + 0.6 * c(6)),
           c(7) * 6 + s,
-          thick * (1 - s) ** 1.3 * smooth(s * 6),
+          thick * push * (1 - s) ** 1.7 * smooth(s * 6),
           bright * dim,
         );
       }
@@ -608,14 +615,25 @@ export function damage(gfx, k) {
     soft.mesh.visible = used > 0;
     if (used) soft.mesh.instanceMatrix.needsUpdate = soft.tint.needsUpdate = true;
   }
-  /** The brightest burst of sparks at `t`, for the walls and for him: { at, much }, or null. */
-  function flash(t) {
+  /** The brightest burst of sparks at `t`, or the nearest fire, for the walls and for him: { at, much }, or null. */
+  function flash(t, eye) {
     let best = null;
     for (const b of TUNING.bursts) {
       const s = t - b.t;
       if (s < 0 || s > 0.7) continue;
       const much = TUNING.spark.light * Math.exp(-s / 0.13) * (0.7 + 0.3 * Math.sin(s * 90));
       if (!best || much > best.much) best = { at: b.at, much };
+    }
+    for (const { side, y, z, from, foot } of eye ? panels : []) {
+      const { lights, front, ahead } = TUNING.panel;
+      // Two fires never change places while either is seen to shine.
+      const near = 1 - smooth((Math.abs(z - eye.z - ahead) - 150) / 90);
+      if (t < from || near <= 0) continue;
+      const much =
+        lights *
+        near *
+        (0.62 + 0.24 * Math.sin(t * 17) * Math.sin(t * 7.3) + 0.14 * Math.sin(t * 31 + 1));
+      if (!best || much > best.much) best = { at: [foot - side * front, y - 8, z], much };
     }
     return best;
   }

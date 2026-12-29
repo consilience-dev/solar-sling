@@ -1108,22 +1108,77 @@ export function look(gfx) {
     mesh.renderOrder = 5;
     return { mesh, tint };
   }
-  /** Fire in a narrow place behind a plate: dark at its rim, its tongues climb. `much` is how bright it is now. */
-  const flames = (much) =>
+  /**
+   * Fire behind a plate, with depth: one looks through the hole into a space `deep` cm deep with pipes in it, and sees tongues of flame
+   * one behind the other. `much` is how bright it is now, `wide` and `high` the hole (cm). The hole is in a side wall.
+   */
+  const flames = (much, wide = 99, high = 73, deep = 46) =>
     Fn(() => {
-      const q = T.uv();
-      const climbs = vec2(0, u.time.mul(-0.55));
-      const a = texture(noise, q.mul(vec2(0.5, 0.32)).add(climbs)).r;
-      const b = texture(noise, q.mul(vec2(1.3, 0.7)).add(climbs.mul(1.7))).g;
-      const rim = smoothstep(0, 0.3, q.x)
-        .mul(smoothstep(1, 0.7, q.x))
-        .mul(smoothstep(0, 0.12, q.y))
-        .mul(smoothstep(1, 0.45, q.y));
-      const h = a.mul(0.75).add(b.mul(0.5)).mul(rim.mul(0.85).add(0.15)).clamp(0, 1);
-      return vec3(1, 0.17, 0.025)
-        .mul(h.mul(h))
-        .add(vec3(0.6, 0.42, 0.08).mul(smoothstep(0.5, 0.95, h)))
-        .mul(much);
+      const way = positionWorld.sub(cameraPosition).toVar();
+      const into = abs(way.x).max(1);
+      // How far one's look moves along the hole for every cm that it goes in; x of the picture runs along z, turned round on the other wall.
+      const slant = vec2(
+        way.z.mul(T.sign(positionWorld.x)).div(into).clamp(-4, 4).div(wide),
+        way.y.div(into).clamp(-4, 4).div(high),
+      ).toVar();
+      const q = T.uv().toVar();
+      const inside = (a) =>
+        smoothstep(-0.02, 0.05, a.x)
+          .mul(smoothstep(1.02, 0.95, a.x))
+          .mul(smoothstep(-0.02, 0.05, a.y))
+          .mul(smoothstep(1.02, 0.95, a.y));
+      // What the look meets first: the back of the space or one of its sides. Hot, sooty metal.
+      const end = q.add(slant.mul(deep)).toVar();
+      const rust = texture(noise, end.mul(vec2(0.7, 0.5)))
+        .g.mul(texture(noise, end.mul(vec2(2.9, 1.7))).r)
+        .toVar();
+      const c = vec3(0.34, 0.055, 0.01)
+        .mul(rust.mul(rust).mul(5).add(0.03))
+        .mul(inside(end).mul(0.75).add(0.25))
+        .toVar();
+      // From the back to the front: flames, two pipes before them, flames again, thinner.
+      const tongues = (far, k, strong) => {
+        const a = q.add(slant.mul(deep * far)).toVar();
+        const p = a
+          .mul(vec2(wide / 90, high / 170))
+          .add(vec2(k * 0.37, u.time.mul(-0.62 - 0.16 * k)))
+          .toVar();
+        const bend = texture(noise, p.mul(0.6)).b.sub(0.5).mul(0.3);
+        const n = texture(noise, p.add(vec2(bend, 0)))
+          .r.mul(0.62)
+          .add(texture(noise, p.mul(vec2(2.7, 1.9)).add(vec2(bend, u.time.mul(-0.5)))).g.mul(0.38))
+          .toVar();
+        // Dense at its foot, single tongues higher up.
+        const h = smoothstep(a.y.mul(0.3).add(0.4), a.y.mul(0.3).add(0.66), n)
+          .mul(inside(a))
+          .toVar();
+        const hot = vec3(0.95, 0.13, 0.015)
+          .mul(h)
+          .add(vec3(0.75, 0.42, 0.07).mul(h.mul(h).mul(h)))
+          .mul(strong);
+        c.assign(c.mul(h.mul(0.6).oneMinus()).add(hot));
+      };
+      tongues(0.85, 1, 0.9);
+      const at = q.add(slant.mul(deep * 0.55)).toVar();
+      for (const [x, w] of [
+        [0.3, 0.05],
+        [0.68, 0.034],
+      ]) {
+        const s = at.x.sub(x).div(w).toVar();
+        const pipe = smoothstep(1, 0.86, abs(s));
+        c.assign(
+          mix(
+            c,
+            vec3(0.5, 0.085, 0.014)
+              .mul(T.pow(abs(s), 3))
+              .mul(rust.add(0.4))
+              .add(0.006),
+            pipe,
+          ),
+        );
+      }
+      tongues(0.3, 2.3, 0.75);
+      return c.mul(much);
     })();
   /** The end of a cable that still glows: it pulses, each at its own pace. */
   const ember = () => {
@@ -1224,6 +1279,7 @@ export function look(gfx) {
       hall,
       room,
       alive,
+      noise,
       dark,
       ribs,
       rays,

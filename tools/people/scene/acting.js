@@ -279,13 +279,13 @@ export const BEATS = [
   },
   // "I love you": for that long his face opens and is warm.
   {
-    at: 33.35,
+    at: 32.8,
     face: {
       ...{ innerBrowRaiser: 1.1, browLowerer: 0.2, cheekRaiser: 0.55, lidTightener: 0.25 },
       ...{ lipCornerPuller: 0.42, jawDrop: 0.04 },
     },
     head: { bend: 0.02, lean: 0.06 },
-    ease: 0.4,
+    ease: 0.55,
   },
   // He waits, quite still.
   {
@@ -417,7 +417,7 @@ export const AWAKE = [
   [18.4, 19.5],
   [34.5, 36.4],
 ];
-export const SWALLOW = [12.9, 23.7, 33.2, 37.2, 51.1];
+export const SWALLOW = [12.9, 23.7, 33.2, 35.6, 37.2, 51.1];
 
 /** His breath: when it goes in, when it is full, when it is out, how deep. Read off the recordings. */
 export const BREATHS = [

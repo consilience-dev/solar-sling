@@ -744,7 +744,9 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
     u.lamp.value.setRGB(1, 0.87, 0.76).multiplyScalar((0.62 + 0.75 * calm) * dip);
     u.beacon.value.setRGB(1, 0.09, 0.035).multiplyScalar(1.5 * red);
     u.haze.value.setRGB(0.06, 0.009, 0.007).multiplyScalar((0.7 + 0.3 * beat) * red);
-    u.haze.value.add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm)).multiplyScalar(mist);
+    u.haze.value
+      .add(tint.setRGB(0.03, 0.029, 0.028).multiplyScalar(calm))
+      .multiplyScalar(mist * (k.thin ?? 1));
     u.dead.value = dead;
     u.calm.value = calm;
     u.hit.value = t - HARM.struck < 9 ? t - HARM.struck : -9;
@@ -818,7 +820,7 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
       u.burst.value.setRGB(1, 0.38, 0.11).multiplyScalar(4.5 * bang);
       u.burstAt.value.set(180, 210, play.blastZ);
       // Sparks light the walls and him while they are brighter than what is left of the blast.
-      const sparks = harm.flash(t);
+      const sparks = harm.flash(t, eye);
       if (sparks && sparks.much > 4.5 * bang) {
         u.burst.value.setRGB(1, 0.4, 0.13).multiplyScalar(sparks.much);
         u.burstAt.value.set(...sparks.at);

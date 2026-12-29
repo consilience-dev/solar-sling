@@ -10,6 +10,7 @@ import { film } from './film.js';
 import { finish } from './finish.js';
 import { gaze } from './gaze.js';
 import { hands } from './hands.js';
+import { haze } from './haze.js';
 import { lit } from './lit.js';
 import { build } from './set.js';
 import { SHOTS, secondOf, shotAt } from './shots.js';
@@ -95,6 +96,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   stage.scene.remove(plain);
   stage.scene.add(set.group);
   finish(stage, gfx);
+  const air = haze(stage, gfx, set.look);
   const kneels = moved(s, own);
   const { where } = kneels;
   const shot = film(where, TUNING.end);
@@ -156,6 +158,7 @@ export async function play(canvas, { webgl, progress, lines, env }) {
   stage.scene.add(touch.mesh);
   const out = {
     s,
+    air,
     set,
     others,
     where,

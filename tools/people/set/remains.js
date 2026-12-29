@@ -35,6 +35,8 @@ const TUNING = {
   /** Leaves are paler than what bake.py gives them, and the lamps shine through them. The pot is darker. */
   leaf: { ink: 0.6, light: 0.8, red: 0.36 },
   pot: 0.75,
+  /** What lies on this floor is as dark and dirty as the floor. */
+  bag: 0.3,
   /** Cloth that the door has caught in its edge. */
   caught: [{ mesh: 'cloth1_8', at: [-184, 42, 30], turn: [0.1, 0.15, 0.2], size: 0.66 }],
   /** His place of work, in the bay where he leans on the wall in 1c: until the ship is hit all lies on its shelf. */
@@ -91,6 +93,19 @@ export function remains({ THREE }, k, loose, printed) {
     g.setAttribute('paint', paint);
     return (i) => (leaf[i] ? TUNING.leaf.light : 1);
   };
+  /** Paints a bag darker, and greyer towards its underside, where it was dragged through the dust. */
+  const dirty = (g) => {
+    const from = g.attributes.paint;
+    const paint = new THREE.BufferAttribute(new Float32Array(from.count * 4), 4);
+    for (let i = 0; i < from.count; i++) {
+      const c = [from.getX(i), from.getY(i), from.getZ(i)];
+      const grey = (c[0] + c[1] + c[2]) / 3;
+      const dust = 0.3 + 0.3 * chance(i >> 4, 3);
+      paint.setXYZW(i, ...c.map((v) => (v + (grey - v) * dust) * TUNING.bag), from.getW(i));
+    }
+    g.setAttribute('paint', paint);
+    return () => 1;
+  };
   /** A piece of loose.bin with the light of the hallway in place of the sun. */
   const piece = (name) => {
     if (lit.has(name)) return lit.get(name);
@@ -99,7 +114,11 @@ export function remains({ THREE }, k, loose, printed) {
     for (const n of ['position', 'facing', 'paint']) g.setAttribute(n, from.attributes[n]);
     g.setIndex(from.index);
     const { glow } = from.attributes;
-    const green = name.startsWith('plant') ? leaves(g) : () => 1;
+    const green = name.startsWith('plant')
+      ? leaves(g)
+      : name.startsWith('bag')
+        ? dirty(g)
+        : () => 1;
     const light = new Float32Array(glow.count * 4);
     // Corners that see little of the sky see little of the lamps.
     for (let i = 0; i < glow.count; i++) {

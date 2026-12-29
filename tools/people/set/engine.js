@@ -16,6 +16,10 @@ const TUNING = {
   warm: [0.02, 0.6],
   /** His hair and clothes are stepped ahead for a shot from so long before it (s). */
   ahead: 1,
+  /** The shots with beams of light in the dust (haze.js), and how strong. */
+  beams: { 46: 1, 49: 1, 50: 1 },
+  /** The same for the sun in the torn hall: its dust leaves with the air, and this is how long that takes (s). */
+  shafts: { 24: 1.3 },
 };
 const HOME = new URL('../', import.meta.url).href;
 
@@ -49,11 +53,13 @@ export async function create({ canvas, onProgress = () => {}, webgl = false }) {
 
   function enter(id, { dur, state = null } = {}) {
     [now, long] = [id, dur || longOf(id)];
+    s.air.show(TUNING.beams[id] ?? 0);
     part = change(part, owner.get(id) ?? null, { s, human });
     part?.enter(id, { dur: long, state });
   }
   function draw(id, t, dt = 1 / 60, cue = null) {
     if (id !== now) enter(id);
+    if (TUNING.shafts[id]) s.air.show(Math.exp(-t / TUNING.shafts[id]), true);
     if (part) part.draw(id, t, dt, cue);
     else {
       s.cue = cue?.mouth ?? null;
