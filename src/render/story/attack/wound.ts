@@ -23,6 +23,7 @@ import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
+import { COOLS, EMBERS, moltenMetal } from './melt';
 import {
   BREAKS,
   CUT,
@@ -49,6 +50,22 @@ const TUNING = {
   /** The finest layer of plates: how large a point of the picture may be, in cells, for it to begin and to be all there. */
   finer: { from: 0.055, to: 0.02, stained: 0.5 },
   charred: { least: 0.5, most: 0.93 },
+  /**
+   * Beside the cut: how far the metal melts, how long the heat takes to get there, how deep the edge sinks at least and
+   * how much more in its tongues, the lot above which a plate still tears off, and how short edges must be to bend.
+   */
+  melt: {
+    reach: 1.15,
+    spreads: 3,
+    /** The edge sinks a little, runs down in places, and draws back from the gap, so that one sees the fire inside. */
+    sinks: [0.02, 0.14],
+    back: 0.36,
+    torn: 0.93,
+    edge: 0.2,
+    near: 1.15,
+    drawn: 1.6,
+    coarse: 0.45,
+  },
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
   door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
@@ -62,9 +79,12 @@ const vec = (p: Vector3) => `vec3(${p.toArray().map(n).join(', ')})`;
 /** How far back the fire inside has come. */
 const FRONT = `mix(${n(FIRE.from)}, ${n(FIRE.to)}, clamp((uT - ${n(WHEN.spread)}) / ${n(WHEN.spreadEnd - WHEN.spread)}, 0.0, 1.0))`;
 
+/** The grid of numbers that all soft noise here is read from: it repeats after so many. */
+const GRID = 32;
+
 /** Moves each bit of the ship. Must be the same for its look, its lamps and its shadow. */
 const VERTEX = `
-  attribute vec4 aBit; attribute float aPiece;
+  attribute vec4 aBit; attribute float aPiece; uniform highp sampler3D tGrain;
   uniform mat4 uPieces[${PIECES.length}]; uniform float uT;
   vec3 brk(vec3 p) { return fract(sin(vec3(dot(p, vec3(12.99, 78.23, 37.72)), dot(p, vec3(39.35, 11.14, 83.16)), dot(p, vec3(73.16, 52.24, 9.15)))) * 43758.5453); }
   mat3 bTurn; vec3 bShift; float bLoose;
@@ -77,9 +97,10 @@ const VERTEX = `
     if (!frame && u > -0.03 && u < 1.03 && abs(off) < 1.05) {
       when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.02 + 0.3 * r.x * r.x;
       vec3 out0 = normalize(vec3(c.x - (c.x < -2.45 ? -4.4 : c.x > 2.6 ? 3.9 : 0.0), c.y + 0.1, 0.0) + 0.001);
-      if (lot > 0.78) { go = out0 * (0.7 + 6.0 * r.y * r.y * r.y) + s * 0.5; spin = 1.5; }
+      if (lot > ${n(TUNING.melt.torn)}) { go = out0 * (0.7 + 6.0 * r.y * r.y * r.y) + s * 0.5; spin = 1.5; }
       else {
-        bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y); bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
+        // The plates lean away from the cut a little. Their metal itself runs: see melted().
+        bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y) * 0.25; bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
       }
     }
     // Where the ship gives way, plates come loose slowly.
@@ -108,6 +129,38 @@ const VERTEX = `
     if (abs(c.x + 0.45) < 1.05 && c.y > 1.8 && c.y < 3.2 && abs(c.z - 7.0) < 2.0 && uT < ${n(WHEN.blast)}) bTurn = mat3(0.0);
     mat4 m = uPieces[int(aPiece + 0.5)];
     bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
+  }
+  float soft3(vec3 x) { return textureLod(tGrain, (x + 0.5) / ${GRID}.0, 0.0).r; }
+  /**
+   * Metal beside the cut melts from the edge outward, as the heat spreads. Its steps and boxes slump into one skin, the
+   * edge sinks in and is drawn into tongues, and further out the plates only sag.
+   */
+  vec3 melted(vec3 p) {
+    vec3 c = aBit.xyz; float off = dot(p - ${vec(CUT.from)}, ${vec(CUT_FACE)}), u = dot(p - ${vec(CUT.from)}, ${vec(CUT_RUN)});
+    vec3 grow = vec3(soft3(p * 1.9), soft3(p * 1.9 + 11.0), soft3(p * 1.9 + 23.0)) - 0.5;
+    // What flies is crumpled by the blow that tore it off.
+    if (bLoose > 0.5) { vec3 q = p - c; vec3 e = normalize(brk(c * 2.3) - 0.5); float l = dot(q, e); return p + (cross(e, vec3(0.3, 0.8, 0.5)) * l * l * 0.7 + grow * 0.35) * min(1.0, length(q) * 2.0); }
+    // Where the ship breaks, the metal is drawn out before it parts: long tongues, bent all ways, over the torn edge.
+    float gapZ = min(abs(p.z - ${n(BREAKS[0])}), abs(p.z - ${n(BREAKS[1])})), broke = uT - (p.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)});
+    if (broke > 0.0 && gapZ < ${n(TUNING.melt.drawn)}) {
+      float k = smoothstep(${n(TUNING.melt.drawn)}, 0.15, gapZ) * smoothstep(0.0, 1.2, broke), way = sign(p.z - (p.z < 1.0 ? ${n(BREAKS[0])} : ${n(BREAKS[1])}));
+      float turn = atan(p.y, p.x - (p.x < -2.45 ? -4.4 : p.x > 2.6 ? 3.9 : 0.0)), strip = soft3(vec3(turn * 5.0, p.x * 0.7, 3.0)), strip2 = soft3(vec3(turn * 13.0, p.x * 0.7, 9.0));
+      vec3 out2 = vec3(cos(turn), sin(turn), 0.0);
+      p.z -= way * k * k * (1.5 * smoothstep(0.42, 0.85, strip) - 0.5 * smoothstep(0.55, 0.2, strip) + 0.4 * (strip2 - 0.5));
+      p += out2 * k * k * (0.9 * (strip2 - 0.45) + 0.5 * (strip - 0.4)) + grow * 0.35 * k;
+    }
+    if (u < -0.03 || u > 1.03 || abs(off) > ${n(TUNING.melt.reach)} || aBit.w > 1.5) return p;
+    float age = uT - (${n(WHEN.sweep)} + clamp(u, 0.0, 1.0) * ${n(WHEN.sweepEnd - WHEN.sweep)}); if (age < 0.0) return p;
+    vec3 out0 = normalize(vec3(p.x - (p.x < -2.45 ? -4.4 : p.x > 2.6 ? 3.9 : 0.0), p.y + 0.1, 0.0) + 0.001);
+    float front = ${n(TUNING.melt.reach)} * (0.45 + 0.55 * smoothstep(0.0, ${n(TUNING.melt.spreads)}, age)) * (0.75 + 0.9 * (grow.x + 0.5) - 0.2), d = abs(off) / front;
+    float hot = smoothstep(1.0, 0.25, d) * smoothstep(0.0, 0.45, age) * smoothstep(-0.03, 0.02, u) * smoothstep(1.03, 0.98, u);
+    // Steps between plates, and what stands on them, go down.
+    p -= out0 * dot(p - c, out0) * 0.75 * hot;
+    float lobe = soft3(vec3(u * 30.0, sign(off) * 5.0, p.y * 0.8)), fine = soft3(vec3(u * 84.0, sign(off) * 9.0, 2.0));
+    float edge = hot * hot;
+    p -= out0 * edge * (${n(TUNING.melt.sinks[0])} + ${n(TUNING.melt.sinks[1])} * smoothstep(0.52, 0.8, lobe) + 0.07 * fine);
+    p += ${vec(CUT_FACE)} * sign(off) * edge * (${n(TUNING.melt.back)} * smoothstep(0.72, 0.42, lobe) - 0.12 * (fine - 0.5));
+    return p + (vec3(soft3(p * 0.8 + 3.0), soft3(p * 0.8 + 17.0), soft3(p * 0.8 + 29.0)) - 0.5) * 0.09 * hot;
   }`;
 /** How open the ship is at a place at rest: 0 in the middle of the cut, 1 at its edge. */
 const OPEN = `
@@ -130,8 +183,7 @@ export interface Wound {
   tGrain: { value: Data3DTexture };
 }
 
-/** Numbers by lot on a grid that repeats. Read between its corners it is the same soft noise that paint is made of. */
-const GRID = 32;
+/** Numbers by lot on the grid. Read between its corners it is the same soft noise that paint is made of. */
 function grain(): Data3DTexture {
   const rng = makeRng(derive(0, 'attack-grain'));
   const t = new Data3DTexture(
@@ -217,21 +269,28 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ntransformed = bTurn * position + bShift;',
+        '#include <begin_vertex>\ntransformed = bTurn * melted(position) + bShift;',
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${OPEN}\n${EMBERS}`)
+      .replace('#include <common>', `#include <common>\n${OPEN}\n${COOLS}\n${EMBERS}`)
       .replace(
         'if (gTorn < 0.62) discard;',
         `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0, gNew = 0.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gNew = exp(-max(0.0, cutAge(vShip)) * 1.7); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
-        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
-        if (gTorn < 0.62) discard;`,
+        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = uT < ${n(WHEN.blast)} ? 0.6 * gHot : 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
+        if (gTorn < 0.62) discard;
+        // How far the metal here has melted, 0 to 1, and the shape of its skin.
+        float gMelt = 0.0; vec3 gFlow = vec3(0.0);
+        if (gCut < 9.0 && vLoose < 0.5) {
+          float age1 = max(0.0, cutAge(vShip)); gMelt = smoothstep(1.7 + 1.5 * smoothstep(0.0, ${n(TUNING.melt.spreads)}, age1), 1.05, gCut + 1.3 * (pf(vShip * 1.7 + 5.0) - 0.5)) * smoothstep(0.0, 0.25, age1);
+          vec3 q = vShip * vec3(26.0, 26.0, 26.0); float f0 = pn3(q) + 0.45 * pn3(q * 2.3);
+          gFlow = vec3(pn3(q + vec3(0.18, 0, 0)) + 0.45 * pn3((q + vec3(0.18, 0, 0)) * 2.3), pn3(q + vec3(0, 0.18, 0)) + 0.45 * pn3((q + vec3(0, 0.18, 0)) * 2.3), pn3(q + vec3(0, 0, 0.18)) + 0.45 * pn3((q + vec3(0, 0, 0.18)) * 2.3)) - f0;
+        }`,
       )
       .replace(
         'diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;',
-        `diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;
+        `diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam * (1.0 - gMelt); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.05, 0.048) + 0.05 * gFlow.x, gMelt * 0.9);
         // Close by, a finer layer: small panels, hatches, and stains that run aft from the joints.
         float near2 = smoothstep(${n(TUNING.finer.from)}, ${n(TUNING.finer.to)}, gPix / uCell);
         if (near2 > 0.0) {
@@ -249,9 +308,38 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         '* ember * ember * 2.6 * gHot * (1.0 + 7.0 * gNew); totalEmissiveRadiance += vec3(9.0, 6.4, 3.4) * gNew * smoothstep(1.25, 0.62, gTorn);',
       )
       .replace(
+        'roughnessFactor = mix(roughnessFactor, 0.08, gVisor);',
+        'roughnessFactor = mix(mix(roughnessFactor, 0.08, gVisor), 0.62 + 0.3 * abs(gFlow.y), gMelt);',
+      )
+      .replace(
+        'normal = normalize(normal + uSeam * (normalMatrix * (gU * tilt.x + gV * tilt.y))); }',
+        `normal = normalize(normal + uSeam * (1.0 - gMelt) * (normalMatrix * (gU * tilt.x + gV * tilt.y)));
+          if (gMelt > 0.0) {
+            // One skin, not plates: it follows the hull, with runs and lumps, and rolls over at the edge.
+            float side = sign(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})), bead = smoothstep(1.9, 1.0, gCut);
+            vec3 hull1 = normalize(vec3(vShip.x - (vShip.x < -2.45 ? -4.4 : vShip.x > 2.6 ? 3.9 : 0.0), vShip.y + 0.1, 0.0) + 0.001);
+            vec3 skin = normalize(hull1 - gFlow * 0.7 - ${vec(CUT_FACE)} * side * (1.5 * bead * bead - 0.5 * bead)); vec3 seen = normalize(normalMatrix * skin);
+            normal = normalize(mix(normal, gl_FrontFacing ? seen : -seen, 0.85 * gMelt));
+          } }`,
+      )
+      .replace(
         '#include <opaque_fragment>',
-        `// Light that polished plates throw back may be bright, but not as bright as a lamp.
-        outgoingLight = min(outgoingLight, vec3(${n(TUNING.glint)}) + totalEmissiveRadiance);
+        `if (gMelt > 0.0) {
+          // White at the edge, then yellow, orange and a dull red, under a dark crust that opens in cracks.
+          // The heat falls evenly with the distance from the edge: it is in the metal, not a picture of fire on it.
+          float age2 = max(0.0, cutAge(vShip)), ragged = gCut + 0.5 * (pf(vShip * 5.0 + 1.0) - 0.5) + 0.25 * (pf(vShip * 13.0) - 0.5), deep1 = smoothstep(1.5, 0.98, ragged), scale2 = pn3(vShip * vec3(21.0, 21.0, 27.0)) * 0.6 + pn3(vShip * 47.0) * 0.4;
+          // Thick places keep it, thin ones are dark soon. Hollows see each other's light and look hotter than ridges.
+          float heat1 = pow(deep1, 2.2) * cooled(age2, 0.06 + 0.5 * pow(pn3(vShip * 0.9), 2.0)) * 1.2 + 0.5 * exp(-age2 * 1.3) * gMelt * smoothstep(2.6, 1.3, ragged);
+          heat1 *= (0.9 - 0.3 * gFlow.x - 0.3 * gFlow.z) * (1.0 - 0.35 * scale2 * smoothstep(0.3, 3.0, age2));
+          // Free rags in the gap are thin: they shine to both sides and go dark first, from their tips.
+          heat1 *= mix(1.0, 0.25 + 0.75 * smoothstep(0.35, 1.25, gCut + 0.7 * (pn3(vShip * 2.1 + 3.0) - 0.5)), smoothstep(0.4, 3.0, age2));
+          heat1 *= 0.62 + 0.42 * abs(dot(normal, normalize(vViewPosition)));
+          // What glows is black by itself: no light from the sun mixes into it. Beyond the narrow edge it is dark, burnt steel.
+          outgoingLight *= 1.0 - 0.9 * smoothstep(0.05, 0.4, heat1);
+          outgoingLight += embers(clamp(heat1, 0.0, 1.3)) * 1.9;
+        }
+        // Light that polished plates throw back may be bright, but not as bright as a lamp.
+        outgoingLight = min(outgoingLight, vec3(${n(TUNING.glint)} + 9.0 * gMelt) + totalEmissiveRadiance);
         // The inside, seen through a tear: decks, and fire behind them. It smoulders, until it runs back to the stern.
         if (!gl_FrontFacing && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && (abs(vShip.x) < 2.3 || uT > ${n(WHEN.blast)})) {
           float burn = smoothstep(${n(WHEN.pierce)}, ${n(WHEN.pierce + 1)}, uT) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
@@ -282,11 +370,6 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
       );
   };
 }
-
-/** Hot metal by its heat, 0 to 1: dark red over most of it, orange, and white-yellow only where it is deepest. */
-const EMBERS = `vec3 embers(float h) {
-  return (mix(vec3(0.40, 0.013, 0.0), vec3(2.2, 0.40, 0.035), smoothstep(0.12, 0.6, h)) + vec3(4.0, 3.0, 1.4) * smoothstep(0.7, 1.15, h)) * smoothstep(0.02, 0.22, h);
-}`;
 
 /** All that shines on the ship: windows, lines, engines. They flash when the beam comes, and go out behind it. */
 function lamps(uniforms: Wound): ShaderMaterial {
@@ -331,7 +414,7 @@ function lamps(uniforms: Wound): ShaderMaterial {
         vLight = mix(color, vec3(1.9, 0.085, 0.045) * glow, red) * on * (c.x > 2.6 ? 1.0 + 0.9 * red : 1.0) * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
         // The tower under the bridge has walls and windows of its own.
         if (abs(c.x + 0.45) < 1.1 && c.y > 1.75 && abs(c.z - 6.9) < 2.0) vLight = vec3(0.0);
-        gl_Position = dot(vLight, vec3(1.0)) == 0.0 && c.y > 1.75 && uT < ${n(WHEN.blast)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0);
+        gl_Position = dot(vLight, vec3(1.0)) == 0.0 && c.y > 1.75 && uT < ${n(WHEN.blast)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0);
       }`,
     fragmentShader: `${OPEN.replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
       void main() { if (openAt(vShip, 0.5) < 1.0) discard; outColor = vec4(vLight + 0.004, 1.0); }`,
@@ -347,7 +430,7 @@ function shadow(uniforms: Wound): MeshDepthMaterial {
       .replace('#include <common>', `#include <common>\n${VERTEX}`)
       .replace(
         '#include <begin_vertex>',
-        'bReady(); vec3 transformed = bTurn * position + bShift;',
+        'bReady(); vec3 transformed = bTurn * melted(position) + bShift;',
       );
   };
   return m;
@@ -362,7 +445,7 @@ function firstPass(uniforms: Wound): ShaderMaterial {
     ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, colorWrite: false },
     ...{ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 },
     vertexShader: `${VERTEX.replaceAll('attribute', 'in')} out vec3 vShip; out float vLoose;
-      void main() { bReady(); vShip = position; vLoose = bLoose; gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * position + bShift, 1.0); }`,
+      void main() { bReady(); vShip = position; vLoose = bLoose; gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0); }`,
     fragmentShader: `in vec3 vShip; in float vLoose;
       void main() {
         float u = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_RUN)}), off = dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)});
@@ -501,6 +584,16 @@ function guts(): Group {
   return inside;
 }
 
+/** Plates near the cut are made of many small faces, so that they can run. */
+function meltable([x, y, z]: readonly [number, number, number], reach: number): number | null {
+  const p = new Vector3(x, y, z).sub(CUT.from);
+  const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
+  const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
+  const torn = gap - reach < TUNING.melt.drawn ? TUNING.melt.coarse : null;
+  if (u < -0.08 || u > 1.08 || off - reach > TUNING.melt.near) return torn;
+  return Math.min(torn ?? 1, TUNING.melt.edge * (1 + 2 * Math.max(0, off - 0.5)));
+}
+
 function parts(g: BufferGeometry): void {
   const bit = g.getAttribute('aBit');
   const piece = new Float32Array(bit.count);
@@ -532,7 +625,7 @@ export function breakableShip(): HomeShip {
   hall.emissive.set('#ffdcae');
   hall.vertexColors = true;
   hallLight(hall);
-  for (const { geometry, material: own, isLight } of weld(whole, true)) {
+  for (const { geometry, material: own, isLight } of weld(whole, true, meltable)) {
     parts(geometry);
     const isHall = !isLight && (own as MeshStandardMaterial).emissiveIntensity !== 1;
     const material = isHall ? hall : own;
@@ -549,6 +642,7 @@ export function breakableShip(): HomeShip {
     before.renderOrder = -1;
     group.add(before);
   }
+  group.add(moltenMetal(uniforms));
   return {
     ...{ group, uniforms, triangles },
     update(t) {

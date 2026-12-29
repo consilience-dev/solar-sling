@@ -26,6 +26,9 @@ const TUNING = {
   same: 1e-3,
 };
 
+/** Says how long an edge may be at a place, so that the metal there can bend and run. Null where it stays as it is. */
+export type Finer = (at: readonly [number, number, number], reach: number) => number | null;
+
 export interface Welded {
   geometry: BufferGeometry;
   material: Material;
@@ -110,7 +113,13 @@ export function cutUp(p: readonly number[], edge: number): number[] {
 
 const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
 /** Adds flat triangles with one colour each, and sorts them into bits. */
-function lay(pile: Pile, corners: number[], colors: number[] | null, breaks: boolean): void {
+function lay(
+  pile: Pile,
+  corners: number[],
+  colors: number[] | null,
+  breaks: boolean,
+  finer?: Finer,
+): void {
   const whole = breaks ? bits(corners) : new Int32Array(corners.length / 9);
   const boxes = new Map<number, number[]>();
   if (breaks)
@@ -147,7 +156,9 @@ function lay(pile: Pile, corners: number[], colors: number[] | null, breaks: boo
     const mid = [0, 1, 2].map((i) => (box[i]! + box[i + 3]!) / 2) as [number, number, number];
     const reach = Math.hypot(...[0, 1, 2].map((i) => (box[i + 3]! - box[i]!) / 2));
     if (reach <= TUNING.frameReach) {
-      put(own, tone, [...mid, lot(...mid)]);
+      const edge = finer?.(mid, reach) ?? null;
+      const all = edge === null ? own : cutUp(own, edge);
+      for (let i = 0; i < all.length; i += 9) put(all.slice(i, i + 9), tone, [...mid, lot(...mid)]);
       continue;
     }
     const small = cutUp(own, TUNING.frameEdge);
@@ -185,7 +196,7 @@ const BOX = (() => {
 })();
 
 /** `breaks`: whether to sort it into bits. */
-export function weld(root: Object3D, breaks: boolean): Welded[] {
+export function weld(root: Object3D, breaks: boolean, finer?: Finer): Welded[] {
   root.updateMatrixWorld(true);
   const from = new Matrix4().copy(root.matrixWorld).invert();
   const piles = new Map<Material, Pile>();
@@ -238,7 +249,7 @@ export function weld(root: Object3D, breaks: boolean): Welded[] {
           if (lamp) tint.multiply(lamp);
           const colors: number[] = [];
           for (let j = 0; j < corners.length / 3; j++) colors.push(tint.r, tint.g, tint.b);
-          lay(pile, corners, colors, breaks);
+          lay(pile, corners, colors, breaks, lamp ? undefined : finer);
         }
         return;
       }
@@ -254,7 +265,7 @@ export function weld(root: Object3D, breaks: boolean): Welded[] {
           if (lamp) colors.push(lamp.r, lamp.g, lamp.b);
           else if (tone) colors.push(tone.getX(j), tone.getY(j), tone.getZ(j));
         }
-        lay(pile, corners, colors.length > 0 ? colors : null, breaks);
+        lay(pile, corners, colors.length > 0 ? colors : null, breaks, lamp ? undefined : finer);
       }
     });
   });
