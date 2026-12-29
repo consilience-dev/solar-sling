@@ -13,8 +13,8 @@ const TUNING = { large: 0.32, panel: [3.4, 4.6], seam: 0.045 } as const;
 
 /**
  * Metal with years of wear on it. The steps of a window's frame are known to it: their edges are rubbed bare and dirt
- * sits in their corners. Without a frame it is a hull in metres, laid with panels, unless it `hasPlates` of its own, each
- * with its tone in its corners' colour. `old` is how much of this shows.
+ * sits in their corners. Without a frame it is a hull in metres, laid with panels, unless it `hasPlates` of its own:
+ * then each has its tone in its corners' colour, and its place in metres in `uv`. `old` is how much of this shows.
  */
 export function wornMetal(
   p: { color: string; metalness: number; roughness: number },
@@ -42,7 +42,7 @@ export function wornMetal(
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-vOld = ${frame ? `(modelMatrix * vec4(position, 1.0)).xyz / ${n(frame.small)}` : 'position'}; vSide = normal;`,
+vOld = ${frame ? `(modelMatrix * vec4(position, 1.0)).xyz / ${n(frame.small)}` : hasPlates ? 'vec3(uv, 0.0)' : 'position'}; vSide = ${hasPlates ? 'vec3(0.0, 0.0, 1.0)' : 'normal'};`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
