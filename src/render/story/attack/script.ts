@@ -295,6 +295,37 @@ export const GOES_BY = {
   start: v(0.5, 1.9, 0.3),
   spin: v(0.05, 0.12, 0.09),
 };
+/** When the view from his window begins and ends, in seconds of its shot. */
+export const WINDOW_62 = [0.05, 3.5] as const;
+/** A place in the view from his window at a time of the shot: across and up, -1 to 1, and how far from his eyes. */
+export function inWindow62(
+  s: number,
+  [across, up, far]: readonly [across: number, up: number, far: number],
+): Vector3 {
+  const { keys } = TAKES.find((c) => c.shot === '62')!;
+  const i = Math.max(
+    1,
+    Math.min(
+      keys.length - 1,
+      keys.findIndex(([at]) => at >= s),
+    ),
+  );
+  const [a, b] = [keys[i - 1]!, keys[i]!];
+  const k = (s - a[0]) / (b[0] - a[0]);
+  const eye = a[1].clone().lerp(b[1], k);
+  const ahead = a[2].clone().lerp(b[2], k).sub(eye).normalize();
+  const right = ahead
+    .clone()
+    .cross(v(0, 1, 0))
+    .normalize();
+  const high = Math.tan((((a[3] + (b[3] - a[3]) * k) / 2) * Math.PI) / 180);
+  return eye
+    .addScaledVector(ahead, far)
+    .addScaledVector(right, across * far * high * (16 / 9))
+    .addScaledVector(right.cross(ahead), up * far * high);
+}
+/** In the mix the nose goes by further away, about a third as wide as the picture: from where to where. */
+const MIXED_NOSE = { from: [-0.18, -0.2, 58], to: [-0.5, -0.32, 50] } as const;
 /** The older wreckage: what the blast gave each piece, a slower push. */
 const OLDER: readonly [push: Vector3, tumble: Vector3][] = [
   [v(0.1, 0.5, -1.7), v(0.05, 0.05, 0.1)],
@@ -308,7 +339,12 @@ const goBy = new Quaternion();
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
   const older = isOlder(t);
   if (!older && piece === GOES_BY.piece && t >= SHOT.s62 && t < SHOT.s64) {
-    const { about, from, to, takes, start, spin } = GOES_BY;
+    const { about, start, spin } = GOES_BY;
+    const mixed = isMixed(t);
+    const [from, to] = mixed
+      ? [inWindow62(0, MIXED_NOSE.from), inWindow62(WINDOW_62[1], MIXED_NOSE.to)]
+      : [GOES_BY.from, GOES_BY.to];
+    const takes = mixed ? WINDOW_62[1] : GOES_BY.takes;
     const s = t - SHOT.s62;
     shift.copy(from).addScaledVector(turn.copy(to).sub(from), s / takes);
     turn.copy(spin);

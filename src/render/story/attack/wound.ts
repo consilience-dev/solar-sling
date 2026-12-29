@@ -87,6 +87,8 @@ const TUNING = {
   },
   /** Inside the middle hull: how far the rooms reach, how hot the far wall is, and how bright the fires in the rooms. */
   inside: { rooms: 1.62, half: [1.7, 1.0], wall: 0.5, fire: 5 },
+  /** In the mix for his window only this share of the loose small plates is left. */
+  mixed: 0.18,
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
   door: { paint: 0.03, lamp: 0.014, long: 0.06, each: 0.55 },
@@ -166,6 +168,7 @@ const VERTEX = `
     if (bLoose > 0.5 && when >= ${n(WHEN.blast)}) bTurn *= s.z < 0.35 ? 0.16 + 0.2 * r.y : s.z < 0.8 ? 0.6 : 1.0;
     // The bridge's own tower stands where these slabs would be, until the last blast.
     if (abs(c.x + 0.45) < 1.05 && c.y > 1.8 && c.y < 3.2 && abs(c.z - 7.0) < 2.0 && uT < ${n(WHEN.blast)}) bTurn = mat3(0.0);
+    ${PROPOSED.mixedWreck ? `if (bLoose > 0.5 && uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)} && r.z > ${n(TUNING.mixed)}) bTurn = mat3(0.0);` : ''}
     mat4 m = uPieces[int(aPiece + 0.5)];
     bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
   }
