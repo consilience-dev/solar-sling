@@ -17,10 +17,12 @@ const S = SHOT;
 /**
  * What waits for PG's word. The film is built without it. `VITE_PROPOSED=still` builds a copy with it.
  * `still`: cameras without pans and zooms, as in STILLS. PG has said yes to the one in 5a.
+ * `swept`: a low command deck with a rounded front, instead of the square room on a tower.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
   still: asked.includes('still'),
+  swept: asked.includes('swept'),
 };
 /** Is it the picture from his window, with the wreckage of the ship? */
 export const inHisWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;

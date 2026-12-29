@@ -13,16 +13,19 @@ const TUNING = { large: 0.32, panel: [3.4, 4.6], seam: 0.045 } as const;
 
 /**
  * Metal with years of wear on it. The steps of a window's frame are known to it: their edges are rubbed bare and dirt
- * sits in their corners. Without a frame it is a hull in metres, laid with panels. `old` is how much of this shows.
+ * sits in their corners. Without a frame it is a hull in metres, laid with panels, unless it `hasPlates` of its own, each
+ * with its tone in its corners' colour. `old` is how much of this shows.
  */
 export function wornMetal(
   p: { color: string; metalness: number; roughness: number },
   old: number,
   frame?: Frame,
+  hasPlates = false,
 ) {
   const m = new MeshStandardMaterial(p);
   const n = (x: number) => x.toFixed(4);
-  m.customProgramCacheKey = () => `worn ${old} ${frame ? 'frame' : 'hull'}`;
+  m.customProgramCacheKey = () => `worn ${old} ${frame ? 'frame' : hasPlates ? 'plates' : 'hull'}`;
+  m.vertexColors = hasPlates;
   // Where a place is, flat on the frame, or on the side of the hull that it belongs to.
   const place = frame
     ? `vec3 P = vOld; float away = paneFar(P.xy, vec3(${frame.pane.map(n).join(', ')})), level = smoothstep(0.6, 0.95, abs(vSide.z));
@@ -30,8 +33,8 @@ export function wornMetal(
         float corner = smoothstep(0.022, 0.0, min(abs(away - ${n(frame.steps[0]!)} + 0.006), abs(away - ${n(frame.steps[1]!)} + 0.006)) - 0.012 * wf(P * 11.0 + 3.0, 5)), laid = 1.0;`
     : `vec3 A = abs(vSide); vec2 flat1 = A.y > 0.6 ? vOld.xz : A.x > A.z ? vOld.zy : vOld.xy; vec3 P = vec3(flat1, dot(floor(A * 1.6), vec3(3.0, 7.0, 11.0))) * ${n(TUNING.large)};
         float row = floor(flat1.y / ${n(TUNING.panel[1])}), across = flat1.x / ${n(TUNING.panel[0])};
-        vec2 in1 = vec2(fract(across) * ${n(TUNING.panel[0])}, fract(flat1.y / ${n(TUNING.panel[1])}) * ${n(TUNING.panel[1])}); float gap = min(min(in1.x, in1.y), min(${n(TUNING.panel[0])} - in1.x, ${n(TUNING.panel[1])} - in1.y));
-        float seam1 = smoothstep(${n(TUNING.seam)}, ${n(TUNING.seam * 0.4)}, gap), laid = (1.0 - 0.8 * seam1) * (0.8 + 0.36 * w1(vec3(floor(across), row, 5.0)));
+        vec2 in1 = vec2(fract(across) * ${n(TUNING.panel[0])}, fract(flat1.y / ${n(TUNING.panel[1])}) * ${n(TUNING.panel[1])}); float gap = ${hasPlates ? '9.0' : `min(min(in1.x, in1.y), min(${n(TUNING.panel[0])} - in1.x, ${n(TUNING.panel[1])} - in1.y))`};
+        float seam1 = smoothstep(${n(TUNING.seam)}, ${n(TUNING.seam * 0.4)}, gap), laid = ${hasPlates ? '1.0' : '(1.0 - 0.8 * seam1) * (0.8 + 0.36 * w1(vec3(floor(across), row, 5.0)))'};
         float level = 1.0, edge = 0.05 * smoothstep(0.0, 0.10, gap) + 0.004, corner = 0.8 * smoothstep(0.16, 0.0, gap);`;
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
