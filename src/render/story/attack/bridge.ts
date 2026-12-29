@@ -2,6 +2,7 @@ import {
   BoxGeometry,
   type BufferGeometry,
   Color,
+  CylinderGeometry,
   Group,
   type Material,
   Matrix4,
@@ -14,6 +15,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
 import { lampLight, movingMember, readMoves, readPerson } from './bridge-crew';
+import { EVENING, eveningShare } from './opening';
 import { type Bone, skinOf } from './people';
 import { piecePose, SHOT, smooth, WHEN } from './script';
 import { roundTower } from './tower';
@@ -50,17 +52,33 @@ const TUNING = {
     often: 1.6,
     glows: 9,
   },
+  /**
+   * On the quiet evening one of them brings another a cup: where they walk from and to, where the other stands and how
+   * they turn, where the captain stands, and at which shares of the picture they walk, turn and pass it on.
+   */
+  evening: {
+    walks: [new Vector3(0.9, 0, -4.4), new Vector3(-3.1, 0, -2.0)],
+    waits: { at: new Vector3(-4.1, 0, -1.15), from: -2.4, to: 2.29 },
+    captain: { at: new Vector3(-4.7, 0, 1.3), turn: -1.75 },
+    steps: 1.9,
+    when: { walk: [0, 0.58], turn: [0.3, 0.52], pass: [0.62, 0.74], drink: [0.82, 1] },
+    cup: { r: 0.055, high: 0.12, color: '#d9d4c8' },
+  },
   /** The real people are drawn for so long after the shots that show them (s). */
   spare: 0.5,
 } as const;
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const CLOTH = [0.008, 0.01, 0.014] as const;
+const JACKET = [0.05, 0.058, 0.072] as const;
 const SKIN = [0.07, 0.042, 0.03] as const;
 const HAIR = [0.01, 0.009, 0.008] as const;
 
 /** The captain stands with both hands behind their back. The officer holds on to the desk. Hips at 0, front +z. */
-function body(isCaptain: boolean): { trunk: Bone[]; head: Bone[]; legs: Bone[] } {
+function body(
+  isCaptain: boolean,
+  jacket = CLOTH as Bone['tone'],
+): { trunk: Bone[]; head: Bone[]; legs: Bone[] } {
   const [trunk, head, legs]: [Bone[], Bone[], Bone[]] = [[], [], []];
   const bone = (
     to: Bone[],
@@ -68,7 +86,7 @@ function body(isCaptain: boolean): { trunk: Bone[]; head: Bone[]; legs: Bone[] }
     b: Vector3,
     ra: number,
     rb: number,
-    tone: Bone['tone'] = CLOTH,
+    tone: Bone['tone'] = to === trunk ? jacket : CLOTH,
   ) => to.push({ a, b, ra, rb, tone });
   for (const s of [-1, 1]) {
     bone(trunk, v(s * 0.06, 0, 0), v(s * 0.05, 0.16, 0), 0.115, 0.1);
@@ -97,8 +115,8 @@ interface Person {
   /** Turns at the neck. */
   head: Group;
 }
-function person(isCaptain: boolean, cloth: Material): Person {
-  const parts = body(isCaptain);
+function person(isCaptain: boolean, cloth: Material, jacket?: Bone['tone']): Person {
+  const parts = body(isCaptain, jacket);
   const [whole, upper, head] = [new Group(), new Group(), new Group()];
   head.position.set(0, 0.52, 0);
   head.add(new Mesh(skinOf(parts.head), cloth));
@@ -243,6 +261,57 @@ export function bridge(): Bridge {
   for (const { whole } of [captain, officer]) whole.scale.setScalar(TUNING.tall);
   group.add(captain.whole, officer.whole);
 
+  // Three others, who are only there on the quiet evening.
+  const calm = new Group();
+  const [host, guest, watch] = [
+    person(false, cloth, JACKET),
+    person(false, cloth, JACKET),
+    person(true, cloth, JACKET),
+  ];
+  for (const { whole } of [host, guest, watch]) whole.scale.setScalar(TUNING.tall);
+  const { evening } = TUNING;
+  watch.whole.position.copy(evening.captain.at).setY(0.82);
+  watch.whole.rotation.y = evening.captain.turn;
+  const cup = new Mesh(
+    new CylinderGeometry(evening.cup.r, evening.cup.r * 0.8, evening.cup.high, 12),
+    new MeshStandardMaterial({ color: evening.cup.color, roughness: 0.5 }),
+  );
+  calm.add(host.whole, guest.whole, watch.whole, cup);
+  group.add(calm);
+  /** Where one of them holds something: before the hips, in both hands. */
+  const held = (p: Person, out: Vector3) =>
+    out.set(0, 0.06, 0.42).applyMatrix4(p.upper.matrixWorld);
+  const [mine, yours] = [new Vector3(), new Vector3()];
+  const evenings = (t: number) => {
+    const u = eveningShare(t, '1h');
+    const { walks, waits, steps, when } = evening;
+    const [walk, turn, pass, drink] = [when.walk, when.turn, when.pass, when.drink].map(([a, b]) =>
+      smooth(a, b, u),
+    ) as [number, number, number, number];
+    host.whole.position.lerpVectors(walks[0], walks[1], walk).setY(0.82);
+    const going = walk * (1 - walk) * 4;
+    host.whole.position.y +=
+      0.025 * going * Math.abs(Math.sin((t - EVENING.s1h) * steps * Math.PI));
+    const [ahead, toward] = [
+      Math.atan2(walks[1].x - walks[0].x, walks[1].z - walks[0].z),
+      Math.atan2(waits.at.x - walks[1].x, waits.at.z - walks[1].z),
+    ];
+    host.whole.rotation.y = ahead + (toward - ahead) * walk ** 3;
+    host.upper.rotation.x = 0.05 + 0.12 * pass * (1 - drink);
+    host.head.rotation.x = 0.1 * (1 - pass);
+    guest.whole.position.copy(waits.at).setY(0.82);
+    guest.whole.rotation.y = waits.from + (waits.to - waits.from) * turn;
+    guest.upper.rotation.x = 0.16 * pass * (1 - drink) + 0.01 * Math.sin(t * 1.9);
+    guest.head.rotation.x = 0.28 * pass * (1 - drink) - 0.1 * drink;
+    watch.upper.rotation.x = 0.012 * Math.sin(t * 1.7);
+    watch.head.rotation.y = 0.5 * smooth(0.35, 0.55, u) * (1 - smooth(0.8, 0.95, u));
+    // The cup's place is read from the hands, in the room's own metres.
+    calm.updateMatrixWorld(true);
+    held(host, mine);
+    held(guest, yours);
+    cup.position.lerpVectors(mine, yours, pass).applyMatrix4(calm.matrixWorld.clone().invert());
+  };
+
   /** The alarm lamp's light now. It is black until somebody puts the lamp there. */
   const lamp = { value: new Color(0, 0, 0) };
   const bulb = new MeshBasicMaterial({ color: 0 });
@@ -313,13 +382,16 @@ export function bridge(): Bridge {
       group.matrixWorldNeedsUpdate = true;
       hue.copy(white).lerp(TUNING.alarm, smooth(WHEN.alarm, WHEN.alarm + 0.4, t));
       for (const { m, own } of lamps) m.color.copy(own).multiply(hue);
+      calm.visible = t < 0;
+      captain.whole.visible = officer.whole.visible = !calm.visible;
+      if (calm.visible) evenings(t);
       const { bent, up, nod, speaks, takes } = TUNING.officer;
       const from = SHOT.s5a + speaks;
       const k = smooth(from, from + takes, t);
       if (moves) {
         // It is quick to light up and slow to fade, like a lamp with a filament.
         const k = ((t - SHOT.s5a) * TUNING.lamp.often) % 1;
-        const on = smooth(0, 0.12, k) * (1 - smooth(0.2, 0.75, k));
+        const on = t < 0 ? 0 : smooth(0, 0.12, k) * (1 - smooth(0.2, 0.75, k));
         bulb.color.copy(TUNING.lamp.light).multiplyScalar(0.05 + on);
         lamp.value.copy(TUNING.lamp.light).multiplyScalar(on * (TUNING.lamp.glows / 9));
         const s = (t - SHOT.s5a - moves.from) * moves.fps;

@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { OPENING } from './opening';
 
 /**
  * What happens when, in seconds of the joined film, and where, in the home ship's own frame: one unit is 10 m, its nose
@@ -381,8 +382,8 @@ export interface Look {
   fov: number;
 }
 /** One moment of a camera: seconds into the shot, where it stands, what it looks at, angle of view. */
-type Key = readonly [number, Vector3, Vector3, number];
-interface Take {
+export type Key = readonly [number, Vector3, Vector3, number];
+export interface Take {
   /** Its number in the joined film. */
   shot: string;
   from: number;
@@ -410,6 +411,7 @@ const RACE = Array.from({ length: 7 }, (_, i): Key => {
   return [i * 0.3, onRing(S.s9, a, 120, -135), onRing(S.s9, a + 0.32, 225, 0), 58];
 });
 export const TAKES: readonly Take[] = [
+  ...OPENING,
   {
     ...{ shot: '1a', from: S.s1a, long: 3, shake: 0.04, isEased: true },
     keys: [

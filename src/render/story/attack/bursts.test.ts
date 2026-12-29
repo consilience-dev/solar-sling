@@ -41,7 +41,7 @@ describe('the script of the attack', () => {
   it('holds no picture for longer than five seconds but the end of the ship, and none runs into the next', () => {
     for (const [i, k] of TAKES.entries()) {
       // The great blast needs its silence after it: six seconds, by the director's list of 28 December.
-      expect(k.long).toBeLessThanOrEqual(k.shot === '60' ? 6.1 : 5);
+      expect(k.long).toBeLessThanOrEqual(['60', '1g'].includes(k.shot) ? 6.1 : 5);
       expect(k.from + k.long).toBeLessThanOrEqual((TAKES[i + 1]?.from ?? WHEN.end) + 1e-9);
     }
   });
@@ -50,7 +50,8 @@ describe('the script of the attack', () => {
     const [a, b] = [0, 1].map(() => ({ at: new Vector3(), to: new Vector3(), fov: 0 }));
     for (const k of TAKES) {
       // PG wants 5a's camera to stand still: the people on the bridge move in it.
-      if (k.shot === '5a') continue;
+      // So does the one at the tower before it all begins.
+      if (k.shot === '5a' || k.shot === '1h') continue;
       camera(k.from, a!);
       camera(k.from + k.long - 0.01, b!);
       expect(a!.at.distanceTo(b!.at) + a!.to.distanceTo(b!.to), k.shot).toBeGreaterThan(0.3);
