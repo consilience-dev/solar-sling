@@ -21,8 +21,11 @@ const TUNING = {
   shoulder: 1.2,
   /** What is left of the even veil of look.js where the beams are at full strength. */
   veil: 0.12,
-  /** The torn hall: how far one sees into its dust (cm), how strong the sun is in it, and how much stronger towards the sun. */
-  torn: { reach: 5200, much: 0.2, towards: 3 },
+  /**
+   * The torn hall: how far one sees into its dust (cm), how strong the sun is in it, and how much stronger towards the sun.
+   * Before the open sky, which is further than `sky`, there is none: its air is gone, and it would lie there as a gray patch.
+   */
+  torn: { reach: 5200, much: 0.2, towards: 3, sky: 15000 },
 };
 
 /**
@@ -228,7 +231,12 @@ export function haze(stage, { THREE, T }, look) {
         sum.addAssign(q.rgb.mul(w));
         all.addAssign(w);
       }
-      const g = sum.div(all).mul(much).mul(stage.exposure).toVar();
+      const open = day.greaterThan(0).and(here.greaterThan(TUNING.torn.sky));
+      const g = sum
+        .div(all)
+        .mul(T.select(open, float(0), much))
+        .mul(stage.exposure)
+        .toVar();
       const soft = g.div(g.mul(TUNING.shoulder).add(1)).clamp(0, 1);
       const swallowed = exp(here.min(TUNING.reach).div(-1800).mul(dim).mul(much)).max(0);
       c.assign(
