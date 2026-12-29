@@ -841,8 +841,14 @@ export class AttackStage {
     const mirror = new PMREMGenerator(renderer).fromCubemap(mirrored.texture).texture;
     this.near.environment = this.far.environment = this.mirror = mirror;
     if (PROPOSED.ships) {
-      // Smooth, polished hulls show the sky as it is, so theirs is finer and has no lamps in it.
-      const sharp = bake('min(behind(d), 30.0) + vec3(0.004, 0.005, 0.008)', TUNING.polished);
+      // Smooth, polished hulls show the sky as it is, so theirs is finer. Above them it is almost black, and black is all that
+      // silver would show. So they mirror a long soft band of light round the sky, a fainter one below, and one overhead, as the plates
+      // of the Titan do with their lamps.
+      const band = `min(behind(d), 30.0) + vec3(0.03, 0.036, 0.05) * smoothstep(-0.1, 0.9, d.y)
+        + vec3(2.7, 2.85, 3.1) * smoothstep(0.26, 0.31, d.y) * smoothstep(0.66, 0.36, d.y) * (0.35 + 0.65 * smoothstep(-0.7, 0.8, dot(normalize(d.xz + 1e-4), vec2(-0.75, 0.66))))
+        + vec3(0.9, 1.05, 1.3) * smoothstep(-0.16, -0.22, d.y) * smoothstep(-0.62, -0.3, d.y) * (0.4 + 0.6 * smoothstep(-0.6, 0.8, dot(normalize(d.xz + 1e-4), vec2(0.8, -0.6))))
+        + vec3(1.0, 1.1, 1.3) * smoothstep(0.17, 0.12, abs(d.x + 0.1)) * smoothstep(0.75, 0.85, d.y)`;
+      const sharp = bake(band, TUNING.polished);
       const theirs = new PMREMGenerator(renderer).fromCubemap(sharp.texture).texture;
       for (const b of this.boats) craftOf(b)?.mirror(theirs);
     }

@@ -35,9 +35,9 @@ const TUNING = {
   /** Half as wide as the gaps between plates are, in metres, and how much of the light they swallow. */
   seam: { half: 0.006, dark: 0.88 },
   /** Paint: pearl, over metal; below bare metal; the crew's orange. */
-  paint: { top: '#d2d8df', belly: '#7d858e', stripe: '#c8430f', dark: '#0c0d0f' },
-  metal: { top: 0.85, belly: 0.85 },
-  rough: { top: 0.4, belly: 0.34 },
+  paint: { top: '#cdd3da', belly: '#7d858e', stripe: '#c8430f', dark: '#0c0d0f' },
+  metal: { top: 0.94, belly: 0.85 },
+  rough: { top: 0.17, belly: 0.34 },
   /** The clear coat over it, and how strongly it mirrors the sky. */
   coat: { strength: 1, rough: 0.02, mirrors: 1.4 },
   glass: { colour: '#020304', hides: 0.66, mirrors: 1.8 },
