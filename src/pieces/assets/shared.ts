@@ -140,6 +140,7 @@ export const PLUMBING: Readonly<Record<string, string>> = {
   'render/rehearse.ts': 'draws once out of sight, so that nothing stutters in play',
   'render/story/study/': 'stills and models for a story opening, not in the game',
   'render/story/attack/': 'a scene of the story on a page of its own, not in the game yet',
+  'render/story/ships/': 'the two small ships of that scene, not in the game yet',
   'app/attack/': 'the page that plays that scene',
   'app/film/': 'the page that plays the whole opening scene, with the engines that draw it',
   'render/transit/camera.ts': 'camera of the 2D map',

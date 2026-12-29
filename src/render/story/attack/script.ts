@@ -21,12 +21,14 @@ const S = SHOT;
  * `still`: cameras without pans and zooms, as in STILLS. PG has said yes to the one in 5a.
  * `fight`: guns on the Titan, small shots both ways, and the ship turns away, as in fight.ts.
  * `space`: nothing hangs or drifts like smoke outside. The wound's lips are rolled rims with beads, the air shoots out straight.
+ * `ships`: the two new small ships, the Drop and the Ray, at their true size.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
   still: asked.includes('still'),
   space: asked.includes('space'),
   fight: asked.includes('fight'),
+  ships: asked.includes('ships'),
 };
 /** Is it the picture from his window, with the wreckage of the ship? */
 export const inHisWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;

@@ -60,12 +60,11 @@ import { BloomChain } from '../../post/bloom';
 import { FullscreenPass } from '../../post/fullscreen';
 import safeSample from '../../post/safe-sample.glsl?raw';
 import common from '../../shaders/common.glsl?raw';
-import { NOZZLES } from '../study/boat';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { BOAT_SCALE, boats, scorched } from './boats';
+import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
 import boltFrag from './bolt.frag.glsl?raw';
 import boltVert from './bolt.vert.glsl?raw';
 import { type Bridge, bridge } from './bridge';
@@ -148,6 +147,10 @@ const TUNING = {
   rays: { share: 0.8, narrow: 0.025, wide: 0.3 },
   /** The last of them is his. The others leave this long after one another. */
   boats: 7,
+  /** The sky that their hulls mirror: points along the edge of its box. */
+  polished: 512,
+  /** Where one of them stands to have its picture taken. */
+  portrait: new Vector3(-24, 5, -4),
   apart: 0.42,
   /** How far to the side of the hangar they keep. */
   berth: 17,
@@ -465,7 +468,9 @@ export interface Fire {
 }
 export interface Mode {
   /** `film` follows the script, the others circle one ship at rest. */
-  view: 'film' | 'claw' | 'home';
+  view: 'film' | 'claw' | 'home' | 'boat';
+  /** Which of the small ships `boat` shows, from how far (in metres), and whether it stands on its legs. */
+  boat?: { which: number; far: number; fov: number; legs?: boolean };
   style: Style;
   /** Turns the viewer has made round what the camera looks at, and how much closer they have come. */
   turn: { x: number; y: number; zoom: number };
@@ -667,7 +672,7 @@ export class AttackStage {
       ...curve,
       mips,
     });
-    this.corner = new FullscreenPass(corner, {
+    this.corner = new FullscreenPass(`${PROPOSED.ships ? '#define SMOOTH\n' : ''}${corner}`, {
       ...{ tDepth: depth, uRange: range, uTan: { value: new Vector2() } },
       ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
     });
@@ -835,6 +840,12 @@ export class AttackStage {
     const mirrored = bake(lamps, 128);
     const mirror = new PMREMGenerator(renderer).fromCubemap(mirrored.texture).texture;
     this.near.environment = this.far.environment = this.mirror = mirror;
+    if (PROPOSED.ships) {
+      // Smooth, polished hulls show the sky as it is, so theirs is finer and has no lamps in it.
+      const sharp = bake('min(behind(d), 30.0) + vec3(0.004, 0.005, 0.008)', TUNING.polished);
+      const theirs = new PMREMGenerator(renderer).fromCubemap(sharp.texture).texture;
+      for (const b of this.boats) craftOf(b)?.mirror(theirs);
+    }
     this.far.environmentIntensity = 0.6;
     const dome = new Mesh(
       new BoxGeometry(2, 2, 2),
@@ -990,6 +1001,10 @@ export class AttackStage {
       look.at.set(Math.sin(a) * 760, -40, Math.cos(a) * 760).add(look.to);
       look.to.y += 45;
       look.fov = 44;
+    } else if (mode.view === 'boat') {
+      look.to.copy(TUNING.portrait);
+      look.fov = mode.boat?.fov ?? 26;
+      look.at.set(0, 0, -(mode.boat?.far ?? 26) / 10).add(look.to);
     } else {
       const a = -2.35 + clock * 0.1;
       look.to.set(0, 0.4, -1);
@@ -1091,6 +1106,7 @@ export class AttackStage {
         // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
         u.uDriveWay.value.copy(boatWay);
         for (const [i, g] of u.uNozzles.value.entries()) {
+          if (!NOZZLES[i]) continue;
           o.localToWorld(this.place.set(...NOZZLES[i]!).multiplyScalar(BOAT_SCALE));
           g.set(...this.place.toArray(), hard);
         }
@@ -1291,9 +1307,21 @@ export class AttackStage {
     this.fx.uT.value = t;
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
+      if (mode.view === 'boat' && i === (mode.boat?.which ?? TUNING.boats - 1)) {
+        b.visible = true;
+        b.position.copy(TUNING.portrait);
+        b.rotation.set(0, 0, 0);
+        b.scale.setScalar(1);
+      }
       const speck = b.getObjectByName('speck')!;
       const far = b.position.distanceTo(this.camera.position);
       speck.visible = i < TUNING.boats - 1 && far > TUNING.speck.from;
+      const craft = craftOf(b);
+      if (craft && b.visible) {
+        const lens = 2 * Math.tan((this.camera.fov * Math.PI) / 360);
+        craft.detail((this.size.h * BOAT_SCALE * b.scale.x) / (lens * far));
+        craft.legs(mode.view === 'boat' && (mode.boat?.legs ?? false));
+      }
       speck.scale.setScalar(
         far * TUNING.speck.size * Math.tan((this.camera.fov * Math.PI) / 360) * 2,
       );

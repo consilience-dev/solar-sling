@@ -9,13 +9,15 @@ import {
   SphereGeometry,
   type Texture,
 } from 'three';
-import { boat } from '../study/boat';
+import { burnt, type Craft, shipyard } from '../ships/craft';
+import { boat, NOZZLES as OLD } from '../study/boat';
+import { PROPOSED } from './script';
 import { weld } from './weld';
 
 /** The boats that get away: the one of the story, 14 m long, made light enough to fly seven of them. */
 const TUNING = {
   /** One unit of the scene is 10 m, and the boats are drawn a little larger than they are. */
-  scale: 0.135,
+  scale: PROPOSED.ships ? 0.1 : 0.135,
   /** How much of the engines' light is left, so that it stays inside the nozzles. */
   engine: 0.8,
   /** From here back the hull is black with what the engines throw out. */
@@ -33,7 +35,7 @@ const TUNING = {
 };
 
 /** How black the boats are all over, once the last blast has gone over them: 0 to 1. */
-export const scorched = { value: 0 };
+export const scorched = PROPOSED.ships ? burnt : { value: 0 };
 
 /** Dirt behind the arms and round the engines. */
 function sooty(m: MeshStandardMaterial): Material {
@@ -73,7 +75,34 @@ function sooty(m: MeshStandardMaterial): Material {
 
 /** How much larger than one of its metres a boat's is, in the scene. */
 export const BOAT_SCALE = TUNING.scale;
+const RAY = PROPOSED.ships ? shipyard('ray') : null;
+/** Where the fire comes out of his. */
+export const NOZZLES = RAY ? RAY.nozzles : OLD;
+/** The new ones: the last is his, a Ray. The others are Drops. */
+function fleet(many: number, ray: ReturnType<typeof shipyard>): Group[] {
+  const drop = shipyard('drop');
+  return Array.from({ length: many }, (_, i) => {
+    const whole = new Group();
+    const craft = (i === many - 1 ? ray : drop).build();
+    craft.scale.setScalar(TUNING.scale);
+    whole.add(craft, light());
+    whole.userData.craft = craft;
+    return whole;
+  });
+}
+/** All that is seen of one far off. */
+function light(): Mesh {
+  const speck = new Mesh(
+    new SphereGeometry(1, 8, 6),
+    new MeshBasicMaterial({ color: TUNING.speck }),
+  );
+  speck.name = 'speck';
+  return speck;
+}
+export const craftOf = (boat: Group): Craft | undefined => boat.userData.craft;
+
 export function boats(many: number): Group[] {
+  if (RAY) return fleet(many, RAY);
   const one = boat();
   const isSign = (o: unknown) =>
     ((o as Mesh).material as { map?: Texture | null } | undefined)?.map != null;
@@ -106,12 +135,7 @@ export function boats(many: number): Group[] {
       if (material.transparent) mesh.renderOrder = 5;
       inner.add(mesh);
     }
-    const speck = new Mesh(
-      new SphereGeometry(1, 8, 6),
-      new MeshBasicMaterial({ color: TUNING.speck }),
-    );
-    speck.name = 'speck';
-    whole.add(inner, speck);
+    whole.add(inner, light());
     return whole;
   });
 }
