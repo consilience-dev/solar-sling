@@ -23,10 +23,10 @@ Everything is worked out from the time alone, so the scene can be stopped, wound
 The enemy ship is used as its model comes, so a change to the model shows here by itself.
 
 The recorded fire (`fire-heat.webp`, `fire-cover.webp`) is not in the repository. It stands beside the built page. Without
-it the page hides the button for movie fireballs. The two on the bridge come from `bridge-people.bin`, which stands there too. With `alarm` four people
-move there: their steps are in `bridge-moves.bin`, and their bodies come from the engine for inside.
+it the page hides the button for movie fireballs. The four on the bridge
+come from `bridge-moves.bin`, which stands there too, with their bodies from the engine for inside. Without it two simple figures stand there.
 
 ## What waits for a word
 
 `PROPOSED` in `script.ts` names changes that are not in the film yet. They are built only on request:
-`VITE_PROPOSED=mixedWreck,tornPlates npm run film:build -- <folder> <film>`.
+`VITE_PROPOSED=still npm run film:build -- <folder> <film>`.

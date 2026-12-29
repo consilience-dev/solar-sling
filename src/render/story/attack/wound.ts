@@ -34,7 +34,6 @@ import {
   FIRE,
   hasRim,
   PIECES,
-  PROPOSED,
   pieceOf,
   piecePose,
   SHOT,
@@ -105,8 +104,8 @@ const FRONT = `mix(${n(FIRE.from)}, ${n(FIRE.to)}, clamp((uT - ${n(WHEN.spread)}
 /** The grid of numbers that all soft noise here is read from: it repeats after so many. */
 const GRID = 32;
 
-/** From his window on, the wreck is drawn as PG last saw it, without the melting, unless a new one is asked for. */
-const KEEPS = `(uT >= ${n(PROPOSED.olderWreck || PROPOSED.mixedWreck ? SHOT.s64 : SHOT.s62)})`;
+/** Once she is gone the wreck is drawn as PG last saw it, without the melting. */
+const KEEPS = `(uT >= ${n(SHOT.s64)})`;
 /** A plate beside the cut peels off its frame: the side towards the cut stands up, and the sheet is crooked. */
 const CURLS = `
     float offC = dot(c - ${vec(CUT.from)}, ${vec(CUT_FACE)}), uC = dot(c - ${vec(CUT.from)}, ${vec(CUT_RUN)});
@@ -168,7 +167,7 @@ const VERTEX = (rim: boolean) => `
     if (bLoose > 0.5 && when >= ${n(WHEN.blast)}) bTurn *= s.z < 0.35 ? 0.16 + 0.2 * r.y : s.z < 0.8 ? 0.6 : 1.0;
     // The bridge's own tower stands where these slabs would be, until the last blast.
     if (abs(c.x + 0.45) < 1.05 && c.y > 1.8 && c.y < 3.2 && abs(c.z - 7.0) < 2.0 && uT < ${n(WHEN.blast)}) bTurn = mat3(0.0);
-    ${PROPOSED.mixedWreck ? `if (bLoose > 0.5 && uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)} && r.z > ${n(TUNING.mixed)}) bTurn = mat3(0.0);` : ''}
+    if (bLoose > 0.5 && uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)} && r.z > ${n(TUNING.mixed)}) bTurn = mat3(0.0);
     mat4 m = uPieces[int(aPiece + 0.5)];
     bShift = (m * vec4(c + go * age + bend * bent, 1.0)).xyz - mat3(m) * (bTurn * c); bTurn = mat3(m) * bTurn;
   }
@@ -243,8 +242,6 @@ const TEARS = `float off9 = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)}))
           if (left9 < gone9) left9 += 0.12 * pf(vShip * 17.0);
           gTorn = left9 < gone9 ? 0.0 : min(gTorn, 9.0);
         }`;
-/** Is it the picture that shows the older wreckage? */
-const OLDER = PROPOSED.olderWreck ? `(uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)})` : 'false';
 
 /** The wound's edge must be the same line for the hull and for the lip that lies on it. */
 const WIDE = lipEdge(
@@ -459,19 +456,18 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
           outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * ${rim ? 'low8 * ' : ''}(0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
-        if (uT > ${n(WHEN.blast)} && vLoose > 0.5 && !${OLDER}) {
+        if (uT > ${n(WHEN.blast)} && vLoose > 0.5) {
           // A rag of plate went through the fire: black, blistered, with bare steel only in scratches.
           float blister = 0.6 * pf(vShip * 6.0 + 1.0) + 0.4 * pf(vShip * 19.0);
           outgoingLight *= mix(0.05, 0.30, smoothstep(0.5, 0.75, blister)) + ${n(TUNING.bare)} * smoothstep(0.62, 0.70, pf(vShip * vec3(3.0, 3.0, 23.0)));
         }
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
-          // The older wreckage kept its light paint, and its thick ends glow longer: dark red, never flat orange.
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
-          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * (${OLDER} ? 0.07 : 0.16));
+          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.16);
           float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
           // The fire went over all of it: black, with streaks away from the tears, and bare only where a plate shielded another.
           float lick = pf(vec3(vShip.xy * 1.7, vShip.z * 0.35) + 5.0), char1 = smoothstep(${n(WHEN.blast)}, ${n(WHEN.blast + 1)}, uT) * mix(${n(TUNING.charred.least)}, ${n(TUNING.charred.most)}, smoothstep(0.30, 0.62, 0.6 * lick + 0.4 * burnt));
-          if (!${OLDER}) outgoingLight *= 1.0 - char1;
+          outgoingLight *= 1.0 - char1;
           outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0)));
         }
         #include <opaque_fragment>`,
@@ -788,7 +784,6 @@ function oneShip(rim: boolean): HomeShip {
  */
 export function breakableShip(): HomeShip {
   const plain = oneShip(false);
-  if (PROPOSED.oldRim) return plain;
   const rim = oneShip(true);
   const group = new Group().add(plain.group, rim.group);
   return {

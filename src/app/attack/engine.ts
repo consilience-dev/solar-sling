@@ -3,7 +3,7 @@ import type { Engine, EngineOptions } from '@/app/film/engine';
 import { readMoves } from '@/render/story/attack/bridge-crew';
 import { drawPane, paneScene } from '@/render/story/attack/pane';
 import { PANES, paneView } from '@/render/story/attack/pane-view';
-import { momentOf, PROPOSED, SHOT, TAKES } from '@/render/story/attack/script';
+import { momentOf, SHOT, TAKES } from '@/render/story/attack/script';
 import { AttackStage } from '@/render/story/attack/stage';
 
 /** Everything seen from outside the ships, as an engine for the film page. */
@@ -23,14 +23,13 @@ const PANE_FROM: Record<PaneShot, number> = { '1b': SHOT.s1b, '1d': SHOT.s1d };
 const isPane = (id: string): id is PaneShot => id in PANES;
 
 /** The people of the hallway are on the bridge too. Their bodies come from the engine for inside, their steps from here. */
-async function alarm(stage: AttackStage, base: string): Promise<void> {
+async function alarm(stage: AttackStage, base: string, moves: ArrayBuffer): Promise<void> {
   const get = async (url: string) => {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
     return r;
   };
   const light = `${base}../inside/crew/light/`;
-  const moves = await (await get(`${base}bridge-moves.bin`)).arrayBuffer();
   const list = await (await get(`${light}people.json`)).json();
   const files = new Map<string, ArrayBuffer>();
   await Promise.all(
@@ -54,9 +53,8 @@ export async function create({
   const stage = new AttackStage(renderer);
   onProgress?.(0.5);
   await stage.loadFire({ heat: `${base}fire-heat.webp`, cover: `${base}fire-cover.webp` });
-  const crew = await fetch(`${base}bridge-people.bin`).catch(() => null);
-  if (PROPOSED.alarm) await alarm(stage, base);
-  else if (crew?.ok) stage.loadCrew(await crew.arrayBuffer());
+  const moves = await fetch(`${base}bridge-moves.bin`).catch(() => null);
+  if (moves?.ok) await alarm(stage, base, await moves.arrayBuffer());
   const wall = paneScene();
   wall.environment = stage.mirror;
   wall.environmentIntensity = TUNING.mirrored;

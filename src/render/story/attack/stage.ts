@@ -89,11 +89,9 @@ import {
   camera as film,
   fireAt,
   HIS_PUFFS,
-  isMixed,
-  isOlder,
+  inHisWindow,
   type Look,
   NIGHTS,
-  PROPOSED,
   runOfLight,
   SHIELD_HIT,
   SHOT,
@@ -479,9 +477,8 @@ export class AttackStage {
   private readonly people = people();
   private readonly debris: Debris = debris();
   /** The wreckage as it was, for his window. */
-  private readonly older: Debris | null = PROPOSED.olderWreck ? debris(true) : null;
   /** The mix of large and middle pieces, for his window. */
-  private readonly mixed: Wreck | null = PROPOSED.mixedWreck ? wreck() : null;
+  private readonly wreck: Wreck = wreck();
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
   private readonly fill = new DirectionalLight(new Color(1.1, 0.34, 0.09), 1);
   /** The planet's cool light on the claw. For a moment the blast's own light takes its place. */
@@ -534,8 +531,7 @@ export class AttackStage {
     // The ships.
     this.ship = breakableShip();
     near.add(this.ship.group, this.people.group, this.debris.group, ...this.boats);
-    if (this.older) near.add(this.older.group);
-    if (this.mixed) near.add(this.mixed.group);
+    near.add(this.wreck.group);
     this.ship.group.add(this.bridge.group);
     let triangles = this.ship.triangles + this.people.triangles + this.bridge.triangles;
     const enemy = enemyShip();
@@ -678,15 +674,10 @@ export class AttackStage {
     });
   }
 
-  /** The bridge with the alarm, instead of the two who stand there. */
+  /** The four real people on the bridge, and its alarm lamp. Without them it has two simple figures. */
   loadAlarm(...given: Parameters<Bridge['alarmed']>): void {
     this.bridge.alarmed(...given);
   }
-  /** The two real people on the bridge. Without them it has two simple figures. */
-  loadCrew(file: ArrayBuffer): void {
-    this.bridge.people(file);
-  }
-
   /** The recorded fire. Without it the scene runs with jets and sparks only. */
   async loadFire(fire: Fire): Promise<void> {
     const load = new TextureLoader();
@@ -1239,9 +1230,8 @@ export class AttackStage {
       );
     });
     this.lightUp(t, clock);
-    this.debris.update(mode.view === 'film' && !isOlder(t) && !isMixed(t) ? t : 0);
-    this.mixed?.update(mode.view === 'film' ? t : 0);
-    this.older?.update(mode.view === 'film' && isOlder(t) ? t : 0);
+    this.debris.update(mode.view === 'film' && !inHisWindow(t) ? t : 0);
+    this.wreck.update(mode.view === 'film' ? t : 0);
     scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     // What burns on something that flies needs its place.
     this.burn(t);

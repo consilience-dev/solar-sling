@@ -15,27 +15,17 @@ export const SHOT = {
 } as const;
 const S = SHOT;
 /**
- * What waits for PG's word. The film is built without it. `VITE_PROPOSED=mixedWreck` builds a copy with it.
- * `olderWreck`: his window shows the wreckage as it was on 28 December. `mixedWreck`: a mix of that and the film's.
- * `still`: cameras without pans and zooms, as in STILLS.
- * `alarm`: the people on the bridge act on the alarm in 5a and 5b, and a lamp blinks there.
- * `oldRim`: shot 35 without the melted rim, as it was before 29 December.
+ * What waits for PG's word. The film is built without it. `VITE_PROPOSED=still` builds a copy with it.
+ * `still`: cameras without pans and zooms, as in STILLS. PG has said yes to the one in 5a.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
-  olderWreck: asked.includes('olderWreck'),
-  mixedWreck: asked.includes('mixedWreck'),
-  oldRim: asked.includes('oldRim'),
   still: asked.includes('still'),
-  alarm: asked.includes('alarm'),
 };
-const inWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
+/** Is it the picture from his window, with the wreckage of the ship? */
+export const inHisWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
 /** Is it the picture from above the cut, where its edge melts to a rim? */
-export const hasRim = (t: number) => !PROPOSED.oldRim && t >= SHOT.s35 && t < SHOT.s35 + 4.7;
-/** Is it the picture from his window that shows the older wreckage? */
-export const isOlder = (t: number) => PROPOSED.olderWreck && inWindow(t);
-/** Is it the picture from his window that shows the mixed wreckage? */
-export const isMixed = (t: number) => PROPOSED.mixedWreck && inWindow(t);
+export const hasRim = (t: number) => t >= SHOT.s35 && t < SHOT.s35 + 4.7;
 /** The blast that tears the ship apart: so long the blasts before it take to run through the right side. */
 const LAST = S.s60 - 0.02;
 export const WHEN = {
@@ -287,18 +277,17 @@ export function shipPose(t: number, out: Matrix4): Matrix4 {
   return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
 }
 /**
- * In his window the burnt nose goes by, close and large: from where to where in how many seconds, straight on and
- * always as fast, and how it turns. At first it hides the claw's heart.
+ * In his window the burnt nose goes by among the other wreckage, about a third as wide as the picture, straight on and
+ * always as fast: from where to where, across, up and how far away, and how it turns.
  */
 export const GOES_BY = {
   piece: 0,
   about: v(0, 0, -9.3),
-  from: v(-16.3, -17.4, -25.6),
-  to: v(-24.8, -20.1, -22.4),
-  takes: 1.7,
+  from: [-0.18, -0.2, 58],
+  to: [-0.5, -0.32, 50],
   start: v(0.5, 1.9, 0.3),
   spin: v(0.05, 0.12, 0.09),
-};
+} as const;
 /** When the view from his window begins and ends, in seconds of its shot. */
 export const WINDOW_62 = [0.05, 3.5] as const;
 /** A place in the view from his window at a time of the shot: across and up, -1 to 1, and how far from his eyes. */
@@ -328,29 +317,13 @@ export function inWindow62(
     .addScaledVector(right, across * far * high * (16 / 9))
     .addScaledVector(right.cross(ahead), up * far * high);
 }
-/** In the mix the nose goes by further away, about a third as wide as the picture: from where to where. */
-const MIXED_NOSE = { from: [-0.18, -0.2, 58], to: [-0.5, -0.32, 50] } as const;
-/** The older wreckage: what the blast gave each piece, a slower push. */
-const OLDER: readonly [push: Vector3, tumble: Vector3][] = [
-  [v(0.1, 0.5, -1.7), v(0.05, 0.05, 0.1)],
-  [v(-0.9, -1.2, -2.2), v(-0.16, 0.12, 0.2)],
-  [v(0.6, 0.2, 2.6), v(0.3, 0.1, 0.1)],
-  [v(-2.4, 0.5, -1.6), v(0.1, 0.22, 0.24)],
-  [v(2.6, 1.1, -1.8), v(-0.1, -0.16, 0.2)],
-  [v(0.9, 0.8, 9), v(0.22, 0.14, 0.3)],
-];
 const goBy = new Quaternion();
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
-  const older = isOlder(t);
-  if (!older && piece === GOES_BY.piece && t >= SHOT.s62 && t < SHOT.s64) {
+  if (piece === GOES_BY.piece && inHisWindow(t)) {
     const { about, start, spin } = GOES_BY;
-    const mixed = isMixed(t);
-    const [from, to] = mixed
-      ? [inWindow62(0, MIXED_NOSE.from), inWindow62(WINDOW_62[1], MIXED_NOSE.to)]
-      : [GOES_BY.from, GOES_BY.to];
-    const takes = mixed ? WINDOW_62[1] : GOES_BY.takes;
+    const [from, to] = [inWindow62(0, GOES_BY.from), inWindow62(WINDOW_62[1], GOES_BY.to)];
     const s = t - SHOT.s62;
-    shift.copy(from).addScaledVector(turn.copy(to).sub(from), s / takes);
+    shift.copy(from).addScaledVector(turn.copy(to).sub(from), s / WINDOW_62[1]);
     turn.copy(spin);
     const fast = turn.length();
     q.setFromAxisAngle(turn.divideScalar(fast), fast * s);
@@ -361,17 +334,10 @@ export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
     return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
   }
   const d = DRIFTS[piece]!;
-  const [kick, tumble] = older ? OLDER[piece]! : [d.kick, d.tumble];
-  // The nose broke off at once then, not at the last of a chain of blasts.
-  const from = !older
-    ? d.from
-    : piece === 0
-      ? WHEN.blast + 0.06
-      : WHEN.blast + d.from - WHEN.breakAft;
-  const a = coast(t - from, 2.2);
+  const a = coast(t - d.from, 2.2);
   const b = coast(t - WHEN.blast, 0.12);
-  shift.copy(d.go).multiplyScalar(a).addScaledVector(kick, b).add(d.about);
-  turn.copy(d.spin).multiplyScalar(a).addScaledVector(tumble, b);
+  shift.copy(d.go).multiplyScalar(a).addScaledVector(d.kick, b).add(d.about);
+  turn.copy(d.spin).multiplyScalar(a).addScaledVector(d.tumble, b);
   const angle = turn.length();
   q.identity();
   if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);
@@ -722,7 +688,7 @@ export const STILLS: Readonly<Record<string, { shot?: string; held: readonly Hel
   },
   '2a': { shot: '2b', held: [{ until: 99, as: 1.2 }] },
   '2b': { held: [{ until: 99, as: 1.2 }] },
-  '5a': { held: [{ until: 99, as: PROPOSED.alarm ? 3.13 : 1.5 }] },
+  '5a': { held: [{ until: 99, as: 3.13 }] },
   '8': { held: [{ until: 99, as: 1.19 }] },
   '9': {
     held: [
@@ -769,7 +735,7 @@ function hold(t: number, out: Look, shot: string): Look {
 export function camera(t: number, out: Look, shot?: string): Look {
   const i = shot ? TAKES.findIndex((k) => k.shot === shot) : Math.max(0, takeAt(t));
   const take = TAKES[i]!;
-  if (PROPOSED.still && take.shot in STILLS) return hold(t, out, take.shot);
+  if ((PROPOSED.still || take.shot === '5a') && take.shot in STILLS) return hold(t, out, take.shot);
   move(t - take.from, take, out);
   const far = out.at.distanceTo(out.to);
   // The narrower the view, the steadier the hand has to be.

@@ -11,7 +11,6 @@ import {
   cutPoint,
   GOES_BY,
   HIS_PUFFS,
-  isOlder,
   PIECES,
   PROPOSED,
   piecePose,
@@ -20,6 +19,7 @@ import {
   TAKES,
   takeAt,
   WHEN,
+  WINDOW_62,
 } from './script';
 import { hisPlace } from './stage';
 
@@ -49,6 +49,8 @@ describe('the script of the attack', () => {
   it('never holds a picture still from its start to its end', () => {
     const [a, b] = [0, 1].map(() => ({ at: new Vector3(), to: new Vector3(), fov: 0 }));
     for (const k of TAKES) {
+      // PG wants 5a's camera to stand still: the people on the bridge move in it.
+      if (k.shot === '5a') continue;
       camera(k.from, a!);
       camera(k.from + k.long - 0.01, b!);
       expect(a!.at.distanceTo(b!.at) + a!.to.distanceTo(b!.to), k.shot).toBeGreaterThan(0.3);
@@ -154,7 +156,7 @@ describe('the wreck in empty space', () => {
   });
 });
 
-describe('the large piece in his window', () => {
+describe('the burnt nose in his window', () => {
   const seen = (s: number) => {
     const look = { at: new Vector3(), to: new Vector3(), fov: 0 };
     const t = SHOT.s62 + s;
@@ -169,10 +171,19 @@ describe('the large piece in his window', () => {
     return { heart: heart.project(eye), piece: middle.project(eye) };
   };
 
-  it('hides the heart of the ring at first, and has left the picture by 1.5 seconds', () => {
-    const first = seen(0);
-    expect(first.piece.distanceTo(first.heart)).toBeLessThan(0.2);
-    expect(seen(1.5).piece.y).toBeLessThan(-1.4);
+  it('goes by where it is asked to, and never before the heart of the ring', () => {
+    const [first, last] = [seen(0), seen(WINDOW_62[1])];
+    for (const [{ piece }, [x, y]] of [
+      [first, GOES_BY.from],
+      [last, GOES_BY.to],
+    ] as const) {
+      expect(piece.x).toBeCloseTo(x, 1);
+      expect(piece.y).toBeCloseTo(y, 1);
+    }
+    for (let s = 0; s < WINDOW_62[1]; s += 0.1) {
+      const { heart, piece } = seen(s);
+      expect(Math.hypot(piece.x - heart.x, piece.y - heart.y)).toBeGreaterThan(0.25);
+    }
   });
 });
 
@@ -312,12 +323,7 @@ describe('bursts', () => {
 describe('what waits for a word', () => {
   it('is not in the film unless it is asked for', () => {
     expect(PROPOSED).toEqual({
-      alarm: false,
-      olderWreck: false,
-      mixedWreck: false,
-      oldRim: false,
       still: false,
     });
-    expect(isOlder(SHOT.s62 + 1)).toBe(false);
   });
 });
