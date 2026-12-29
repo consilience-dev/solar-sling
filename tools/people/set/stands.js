@@ -31,3 +31,12 @@ export function remembered(work) {
     return last.got;
   };
 }
+
+/**
+ * How high a picture of a person must be (cm) and where its middle stands, so that the person is `tall` from hair to sole and
+ * the soles are on the floor. `head` and `feet`: where both lie in the picture, as shares of its height from the top.
+ */
+export function onFloor(tall, head, feet) {
+  const high = tall / (feet - head);
+  return { high, middle: high * (feet - 0.5) };
+}

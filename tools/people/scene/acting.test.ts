@@ -21,4 +21,11 @@ describe('his face at the window', () => {
     expect(beat(36.8).lipCornerDepressor ?? 0).toBe(0);
     expect(beat(37.5).lipCornerDepressor).toBeGreaterThan(0.1);
   });
+
+  it('never pulls his mouth down for long while he looks at her through the glass', () => {
+    for (let t = 18.8; t < 21.2; t += 0.1) {
+      const pulled = (beat(t).lipCornerDepressor ?? 0) + (beat(t).chinRaiser ?? 0);
+      expect(pulled).toBeLessThan(0.2);
+    }
+  });
 });

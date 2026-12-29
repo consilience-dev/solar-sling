@@ -175,10 +175,10 @@ export const BEATS = [
     eyes: [-0.4, 0.6],
     ease: 0.45,
   },
-  // His voice breaks.
+  // His voice breaks. The mouth stays a little open: pulled down for two seconds it looked like sulking.
   {
     at: 19.2,
-    face: { innerBrowRaiser: 1.45, browLowerer: 0.8, lipCornerDepressor: 0.18, chinRaiser: 0.2 },
+    face: { innerBrowRaiser: 1.45, browLowerer: 0.8, lipStretcher: 0.12, jawDrop: 0.08 },
     head: { bend: 0.06, lean: 0.1 },
     ease: 0.25,
   },

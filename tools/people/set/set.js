@@ -8,6 +8,7 @@ import { mirror } from './mirror.js';
 import { nightSky } from './night-sky.js';
 import { pieces, slices } from './pieces.js';
 import { remains } from './remains.js';
+import { onFloor } from './stands.js';
 
 /** The hallway, the sealed door and the great hall that the laser sliced open, at any second. Centimetres; he runs towards +z. */
 export const TUNING = {
@@ -894,17 +895,21 @@ export async function build(gfx, { base = './set/', marks, breath } = {}) {
   return { group, whole, before, play, shake, reflect, soften, look: k };
 }
 
+/** From her hair to her soles (cm), where both lie in the picture of her (shares of its height, from the top), and where she stands. */
+const STANDS = { tall: 175, head: 0.062, feet: 0.951, x: 10, z: 1330 };
+
 /** Her in the open doorway, small and against the light: a picture of her, as she is never larger than a finger in 18. */
 async function standing(THREE, base) {
   const map = await new THREE.TextureLoader().loadAsync(`${base}plates/18-mira-cutout.png`);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;
-  const [high, z] = [182, 1330];
+  const { tall, head, feet, x, z } = STANDS;
+  const { high, middle } = onFloor(tall, head, feet);
   const o = new THREE.Mesh(
     new THREE.PlaneGeometry(high / 2, high),
     new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, color: new THREE.Color(0.58, 1.12, 1.06) }),
   );
-  o.position.set(10, high / 2, z);
+  o.position.set(x, middle, z);
   o.rotation.y = Math.PI;
   o.visible = false;
   return o;

@@ -3,6 +3,11 @@
  * wrinkle map, never quite off), a sculpted face (bags, folds, hollows, a heavier brow), tired eyes, stubble and grey.
  */
 /** `swept` is drawn by haircut.js. */
+/**
+ * How tall he stands, for Human Lab (cm). PG wants 5'10", which is 177.8 from his bare sole to the crown of his skull, and
+ * Human Lab's own number comes out 0.2 lower than that.
+ */
+const TALL = 177.6;
 const HAIR = { color: '#2b1d15', style: 'swept' };
 const EYES = { color: '#38220f', inner: '#4a2c14' };
 
@@ -308,5 +313,5 @@ export function recipeOf(man, lab, base) {
   let coef = { ...base.coef };
   for (const [k, sd] of Object.entries(man.build))
     coef = M.set(k, M.get(k, coef) + sd * M.sd(k), coef);
-  return { ...base, ...man.recipe, asym: man.asym ?? 1, scale: { height: 173 }, coef };
+  return { ...base, ...man.recipe, asym: man.asym ?? 1, scale: { height: TALL }, coef };
 }

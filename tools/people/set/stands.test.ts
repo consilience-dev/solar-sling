@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { remembered, secondIn, standing } from './stands.js';
+import { onFloor, remembered, secondIn, standing } from './stands.js';
 
 const cast = {
   ...{ name: 'thrown', x: 5, z: -1040 },
@@ -30,5 +30,12 @@ describe('where he stands', () => {
     for (const second of [1, 1, 1, 2, 1]) pose(second, 'running');
     pose(1, 'thrown');
     expect(asked).toEqual(['running 1', 'running 2', 'running 1', 'thrown 1']);
+  });
+
+  it('sets a picture of a person on the floor, as tall as the person is', () => {
+    const { high, middle } = onFloor(175, 0.062, 0.951);
+    const y = (share: number) => middle + high * (0.5 - share);
+    expect(y(0.951)).toBeCloseTo(0);
+    expect(y(0.062)).toBeCloseTo(175);
   });
 });
