@@ -327,6 +327,8 @@ export function windows(
   return out;
 }
 
+/** Small houses stand in rows, at places so far apart (in their own size), along the hull and across it. */
+const ROWS = { along: 2.3, across: 1.25 } as const;
 /** Machinery and small houses set on a strip in clusters: boxes, some with another on top, and long pipes. */
 export function crust(
   ribs: readonly Rib[],
@@ -339,6 +341,7 @@ export function crust(
   along(ribs, span, strip, (at, n, run, wide) => {
     const clusters = Math.max(1, Math.round(run / 2.4));
     const middles = Array.from({ length: clusters }, () => [rng.float(), rng.float()] as const);
+    const taken = new Set<string>();
     for (let i = 0; i < many * run; i++) {
       const [mu, mv] = middles[rng.int(0, clusters - 1)]!;
       const pipe = rng.float() < 0.28;
@@ -346,8 +349,18 @@ export function crust(
         ? [size * rng.range(2.5, 7), size * 0.16]
         : [size * rng.range(0.5, 2.2), size * rng.range(0.35, 1.1)];
       const h = pipe ? size * 0.22 : size * rng.range(0.25, 1.1);
-      const u = mu + (rng.normal() * 0.7) / run;
-      const s = mv + (rng.normal() * 0.42) / wide;
+      let u = mu + (rng.normal() * 0.7) / run;
+      let s = mv + (rng.normal() * 0.42) / wide;
+      let isFree = true;
+      let place = '';
+      if (!pipe) {
+        // One place holds one house: scattered over the plates they would look like dice.
+        const [du, dv] = [(size * ROWS.along) / run, (size * ROWS.across) / wide];
+        const [row, col] = [Math.round((u - mu) / du), Math.round((s - mv) / dv)];
+        [u, s] = [mu + row * du, mv + col * dv];
+        place = `${mu} ${row} ${col}`;
+        isFree = !taken.has(place);
+      }
       const box = (k: number, up: number, high: number) => {
         const [du, dv] = [(l * k) / run / 2, (w * k) / wide / 2];
         if (u - du < 0.01 || u + du > 0.99 || s - dv < 0.03 || s + dv > 0.97) return false;
@@ -360,11 +373,13 @@ export function crust(
           ] as const
         ).map(([a, b]) => at(a, b).addScaledVector(n, up));
         const tone = rng.float() < 0.3 ? 0.35 : rng.range(0.7, 1.1);
-        to.slab(q, n, high, Math.min(high, w * k) * 0.22, tone);
+        if (isFree) to.slab(q, n, high, Math.min(high, w * k) * 0.22, tone);
         return true;
       };
       // Nothing stands on a house that found no room.
-      if (box(1, lift, h) && !pipe && rng.float() < 0.4)
+      const stands = box(1, lift, h);
+      if (stands && place) taken.add(place);
+      if (stands && !pipe && rng.float() < 0.4)
         box(rng.range(0.4, 0.7), lift + h, h * rng.range(0.4, 1.1));
     }
   });

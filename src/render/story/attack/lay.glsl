@@ -10,14 +10,20 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
   for (int i = 0; i < 2; i++) {
     float at = i == 0 ? t.x : t.y; if (at < 0.0 || at / l > depth) continue;
     vec3 p = oo + dd * at; float far = acos(clamp(dot(p, hit), -1.0, 1.0)); vec2 g = vec2(dot(p, e1), dot(p, e2)) * 26.0;
+    // The warning shot lights a band that bends down over both flanks, not a plate that floats above the ship.
+    float weak = smoothstep(0.62, 0.40, uLoad) * step(uGone, 0.0); vec2 band = vec2(atan(p.x, p.y) - atan(hit.x, hit.y), p.z - hit.z);
+    far = mix(far, length(band * vec2(0.36, 1.15)), weak); g = mix(g, band * vec2(9.0, 26.0), weak);
     // Cells show only close to the hit, and thinly.
-    float line = (1.0 - smoothstep(0.012, 0.05, hexEdge(g))) * exp(-pow(far / (0.30 + 0.25 * uLoad), 2.0)) * smoothstep(0.02, 0.0, uGone);
+    float cell1 = at / l * 0.004; float line = (1.0 - smoothstep(0.012, 0.05 + 0.5 * cell1, hexEdge(g))) * smoothstep(0.34, 0.10, cell1) * exp(-pow(far / (0.42 + 0.25 * uLoad), 2.0)) * smoothstep(0.02, 0.0, uGone);
     float ring = 0.18 + 0.52 * min(since, 1.0) + 0.05 * sin(since * 9.0), wide = 0.75 + 0.9 * uLoad;
     // Ripples run out from the hit: bright at their front, fading behind it, and their front is never a clean circle.
     float bent = far + 0.16 * n1(p * 3.3 + 1.0) + 0.05 * n1(p * 11.0), run = fract(since * 0.9), f0 = bent - ring, f1 = bent - run * 1.5;
     float wave = (f0 > 0.0 ? exp(-f0 / (0.05 * wide)) + 0.34 * exp(-f0 / (0.42 * wide)) * smoothstep(-0.25, 0.45, n1(p * vec3(2.6, 7.0, 6.0) + vec3(0.0, since * 1.4, 0.0))) : exp(f0 / (0.22 * wide))) + 0.9 * (f1 > 0.0 ? exp(-f1 / 0.035) : exp(f1 / 0.20)) * pow(1.0 - run, 1.6);
     float core = exp(-pow(far / (0.35 * wide), 2.0));
     float n = fbm(p * 5.0 + 3.0, 4), fleck = 0.35 + 1.3 * max(0.0, n + 0.35);
+    // It is only there where it is hit: a torn field round that place, about a third of the ship long, that goes in patches.
+    float after = uGone > 0.0 ? 0.0 : (1.0 - uShield) * smoothstep(0.6, 0.1, uPress), tear = 0.5 * n1(p * 4.6 + 9.0) + 0.3 * n1(p * 12.0 + 1.0) + 0.2 * n1(p * 31.0);
+    float field = smoothstep(0.0, 0.16, 0.52 + 2.4 * smoothstep(0.45, 0.95, uLoad) - far + 0.62 * tear) * smoothstep(after - 0.12, after + 0.10, 0.62 + 0.8 * n1(p * 7.0 + 4.0));
     float rim = 0.55 + 0.7 * pow(1.0 - abs(dot(normalize(p / r), d)), 2.0);
     // It goes white from the beam outward as it is overloaded. Then it tears: a ragged hole runs outward, its edge flares, and nothing stays behind.
     float white = smoothstep(0.25, -0.15, far - uLoad * 2.1);
@@ -27,8 +33,8 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
     vec2 round1 = normalize(g + 1e-4); float split = abs(n1(vec3(round1 * (3.2 + 2.4 * far), 7.0) + 0.22 * vec3(n1(p * 9.0), n1(p * 9.0 + 3.0), 0.0)));
     float thread = uGone > 0.0 ? patchy * pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.1, 0.4, n1(p * 5.0 + 8.0)) * exp(-max(hole, 0.0) / 0.30) * smoothstep(1.0, 0.4, uGone)
       : pow(1.0 - min(1.0, split * (9.0 + 10.0 * far)), 3.0) * smoothstep(-0.25, 0.3, n1(p * 5.0 + 8.0)) * smoothstep(0.0, 0.25, (uLoad - 0.72) * 5.0 - far) * 2.2;
-    vec3 tint = mix(vec3(0.16, 0.55, 1.6), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
-    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white + 0.5 * smoothstep(0.6, 1.0, uLoad) * exp(-far * far * 2.2)) * fleck * rim * (0.13 + 0.75 * line) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy;
+    vec3 tint = mix(mix(vec3(0.16, 0.55, 1.6), vec3(0.62, 1.55, 1.75), weak), vec3(0.75, 1.25, 2.3), white * smoothstep(2.2, 0.3, far));
+    sum += (tint * (wave + 1.5 * core * uPress + 0.42 * white + 0.5 * smoothstep(0.6, 1.0, uLoad) * exp(-far * far * 2.2)) * fleck * rim * (0.13 + 0.75 * line) * (1.0 + 2.6 * weak) + vec3(1.2, 1.7, 2.4) * exp(-pow(far / (0.09 * wide), 2.0)) * 2.0 * uPress + vec3(1.0, 1.6, 2.6) * (0.8 * edge + 0.45 * thread)) * patchy * field;
   }
   return sum * uShield;
 }
@@ -39,10 +45,10 @@ vec3 warpLight(vec3 o, vec3 d, float depth) {
   c += flare(o, d, 1e9, uWarpAt, 150.0 * exp(-age * 3.0) + 20.0, vec3(4.6, 3.4, 3.6)) * exp(-age * 11.0) * 5.0;
   float k = dot(d, uWarpWay), t = dot(uWarpAt - o, uWarpWay) / k;
   if (t > 0.0 && t < depth) {
-    vec3 p = o + d * t - uWarpAt; float r = length(p), far = 2600.0 * (1.0 - exp(-age * 1.1)) + 120.0, w = 14.0 + 90.0 * age;
+    vec3 p = o + d * t - uWarpAt; float r = length(p), far = 2600.0 * (1.0 - exp(-age * 1.1)) + 120.0, w = 40.0 + 260.0 * age;
     float n = fbm(normalize(p + 0.01) * 3.0 + vec3(0.0, 0.0, age * 0.2), 4), s = (r - far * (1.0 + 0.035 * n)) / w;
     // Thin gas that is lit for a moment: torn, and never a drawn ring.
-    float rags = fbm(vec3(p.xy, p.z + 300.0) / (far * 0.55 + 90.0) * 3.0, 4); c += vec3(1.5, 0.34, 0.20) * exp(-abs(s) * (s > 0.0 ? 2.2 : 0.45)) * pow(max(0.0, 0.25 + 1.5 * n + 0.8 * rags), 2.0) * 0.55 * exp(-age * 3.0);
+    float rags = fbm(vec3(p.xy, p.z + 300.0) / (far * 0.55 + 90.0) * 3.0, 4); c += vec3(1.5, 0.34, 0.20) * exp(-abs(s) * (s > 0.0 ? 2.2 : 0.45)) * pow(max(0.0, 0.25 + 1.5 * n + 0.8 * rags), 2.0) * 1.1 * pow(max(0.0, 0.1 + 1.5 * n1(normalize(p + 0.01) * 0.9 + 5.0)), 1.5) * exp(-age * 3.0);
   }
   // Scraps of light that it dragged along, drawn out along its way.
   vec3 q = toLine(o, d, uWarpAt - uWarpWay * 9000.0, uWarpAt); vec3 near0 = o + d * q.y - uWarpAt; vec3 side = near0 - uWarpWay * dot(near0, uWarpWay);
@@ -57,16 +63,16 @@ void main() {
   vec2 seen = vUv;
   if (uWarp > -1.6 && uWarp < 2.0 && depth > 1500.0) {
     vec3 way = uWarpAt - o; vec3 off = d - normalize(way) * dot(d, normalize(way)); float a = length(off), lead = clamp(1.0 + uWarp / 1.6, 0.0, 1.0), at = uWarp < 0.0 ? 0.03 + 0.17 * lead * lead : 0.12 + 1.1 * uWarp;
-    float push = (uWarp < 0.0 ? 0.11 * lead * lead * (1.0 + 0.12 * sin(uWarp * 34.0) * lead) : 0.07 * exp(-uWarp * 2.4)) * exp(-pow((a - at) / (0.09 + 0.10 * max(uWarp, 0.0)), 2.0));
+    float push = (uWarp < 0.0 ? 0.16 * lead * lead * (1.0 + 0.12 * sin(uWarp * 34.0) * lead) : 0.07 * exp(-uWarp * 2.4)) * exp(-pow((a - at) / (0.09 + 0.10 * max(uWarp, 0.0)), 2.0));
     vec4 there = inverse(uUnproject) * vec4(o + (d - off / max(a, 1e-4) * push) * 5000.0, 1.0); vec2 to = there.xy / there.w * 0.5 + 0.5; vec2 px = 1.5 / vec2(textureSize(tDepth, 0));
     if (min(min(texture(tDepth, to + px).r, texture(tDepth, to - px).r), min(texture(tDepth, to + px * vec2(1.0, -1.0)).r, texture(tDepth, to - px * vec2(1.0, -1.0)).r)) >= 1.0) seen = to;
   }
   vec3 c = texture(tWorld, seen).rgb;
-  // A point of light grows where it will come out, and a thin bright rim round the bent sky.
+  // A point of light grows where it will come out. Only the bent stars show the hole round it.
   if (uWarp > -1.6 && uWarp < 0.0) {
     vec3 way = normalize(uWarpAt - o); float lead = 1.0 + uWarp / 1.6, a = acos(clamp(dot(d, way), -1.0, 1.0)), rim = 0.03 + 0.17 * lead * lead;
     c *= 1.0 - 0.55 * lead * lead * smoothstep(rim * 1.05, rim * 0.5, a) * step(1500.0, depth);
-    c += step(1500.0, depth) * (vec3(0.55, 0.65, 1.3) * 0.13 * lead * lead * exp(-abs(a - rim) / 0.016) * (0.45 + max(0.0, 1.1 * n1(vec3((d - way * dot(d, way)) / max(a, 1e-3) * 2.6 + uWarp * 1.4)))) + vec3(3.0, 1.6, 1.5) * lead * lead * lead * exp(-pow(a / (0.004 + 0.010 * lead * lead), 2.0)));
+    c += step(1500.0, depth) * (vec3(3.0, 1.6, 1.5) * lead * lead * lead * exp(-pow(a / (0.004 + 0.010 * lead * lead), 2.0)));
   }
   // Corners where little light comes. What shines by itself keeps its light.
   float corner = texture(tShade, vUv).r, bright = max(c.r, max(c.g, c.b)); c *= mix(corner, 1.0, smoothstep(0.35, 1.4, bright));

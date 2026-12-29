@@ -264,7 +264,34 @@ export function shipPose(t: number, out: Matrix4): Matrix4 {
   out.makeRotationFromQuaternion(q).setPosition(about);
   return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
 }
+/**
+ * In his window the burnt nose goes by, close and large: from where to where in how many seconds, straight on and
+ * always as fast, and how it turns. At first it hides the claw's heart.
+ */
+export const GOES_BY = {
+  piece: 0,
+  about: v(0, 0, -9.3),
+  from: v(-16.3, -17.4, -25.6),
+  to: v(-24.8, -20.1, -22.4),
+  takes: 1.7,
+  start: v(0.5, 1.9, 0.3),
+  spin: v(0.05, 0.12, 0.09),
+};
+const goBy = new Quaternion();
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
+  if (piece === GOES_BY.piece && t >= SHOT.s62 && t < SHOT.s64) {
+    const { about, from, to, takes, start, spin } = GOES_BY;
+    const s = t - SHOT.s62;
+    shift.copy(from).addScaledVector(turn.copy(to).sub(from), s / takes);
+    turn.copy(spin);
+    const fast = turn.length();
+    q.setFromAxisAngle(turn.divideScalar(fast), fast * s);
+    turn.copy(start);
+    const far = turn.length();
+    q.multiply(goBy.setFromAxisAngle(turn.divideScalar(far), far));
+    out.makeRotationFromQuaternion(q).setPosition(shift);
+    return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
+  }
   const d = DRIFTS[piece]!;
   const a = coast(t - d.from, 2.2);
   const b = coast(t - WHEN.blast, 0.12);
@@ -712,7 +739,7 @@ export function shieldAt(t: number, out: Shield): Shield {
     const rest = Math.max(0, t - WHEN.warnEnd);
     out.press = Math.exp(-rest / 0.18);
     out.load = 0.42 * smooth(from + 0.1, WHEN.warnEnd, t) * Math.exp(-rest / 1.1);
-    out.on = Math.exp(-rest / 1.3) * (1 - smooth(4, 6, rest));
+    out.on = Math.exp(-rest / 2) * (1 - smooth(2, 3.4, rest));
   } else {
     out.press = 1 - smooth(WHEN.pierce, WHEN.pierce + 0.15, t);
     out.load = 0.25 + 0.75 * smooth(from, WHEN.shieldFails, t);

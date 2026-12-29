@@ -1,6 +1,6 @@
 import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { bursts, exitPoint, isShown } from './bursts';
+import { bursts, exitPoint, isShown, leaves } from './bursts';
 import { THROWN } from './debris';
 import {
   beamEnd,
@@ -9,6 +9,7 @@ import {
   camera,
   clawPose,
   cutPoint,
+  GOES_BY,
   HIS_PUFFS,
   PIECES,
   piecePose,
@@ -151,6 +152,28 @@ describe('the wreck in empty space', () => {
   });
 });
 
+describe('the large piece in his window', () => {
+  const seen = (s: number) => {
+    const look = { at: new Vector3(), to: new Vector3(), fov: 0 };
+    const t = SHOT.s62 + s;
+    camera(t, look, '62');
+    const eye = new PerspectiveCamera(look.fov, 16 / 9, 0.1, 5000);
+    eye.position.copy(look.at);
+    eye.lookAt(look.to);
+    eye.updateMatrixWorld();
+    const heart = new Vector3();
+    clawPose(t, heart, new Quaternion());
+    const middle = GOES_BY.about.clone().applyMatrix4(piecePose(GOES_BY.piece, t, new Matrix4()));
+    return { heart: heart.project(eye), piece: middle.project(eye) };
+  };
+
+  it('hides the heart of the ring at first, and has left the picture by 1.5 seconds', () => {
+    const first = seen(0);
+    expect(first.piece.distanceTo(first.heart)).toBeLessThan(0.2);
+    expect(seen(1.5).piece.y).toBeLessThan(-1.4);
+  });
+});
+
 describe('his ship as it turns back', () => {
   const at = (s: number) => hisPlace(WHEN.last + s, new Vector3());
   const speed = (s: number) =>
@@ -188,6 +211,20 @@ describe('his ship as it turns back', () => {
 describe('bursts', () => {
   it('are the same every time, so that the scene can be wound back', () => {
     expect(JSON.stringify(bursts())).toBe(JSON.stringify(bursts()));
+  });
+
+  it('let sparks leave from where their part is by then, and fly on with it', () => {
+    const late = bursts().sprays.filter((s) => s.piece >= 0 && s.from > WHEN.blast + 3);
+    expect(late.length).toBeGreaterThan(5);
+    const pose = new Matrix4();
+    for (const s of late) {
+      const { at, go } = leaves(s);
+      expect(
+        at.distanceTo(s.at.clone().applyMatrix4(piecePose(s.piece, s.from, pose))),
+      ).toBeLessThan(1e-6);
+      expect(at.distanceTo(s.at)).toBeGreaterThan(1);
+      expect(go.length()).toBeGreaterThan(0.5);
+    }
   });
 
   it('never start before the first shot', () => {

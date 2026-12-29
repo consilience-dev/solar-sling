@@ -45,7 +45,7 @@ const TUNING = {
   /** What hangs in the cut is burnt this dark. */
   rag: 0.3,
   /** The finest layer of plates: how large a point of the picture may be, in cells, for it to begin and to be all there. */
-  finer: { from: 0.03, to: 0.011, stained: 0.5 },
+  finer: { from: 0.055, to: 0.02, stained: 0.5 },
   charred: { least: 0.5, most: 0.93 },
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
@@ -73,9 +73,9 @@ const VERTEX = `
     // Slabs that the beam passes close by are bent up by the heat, away from the cut. A few tear off.
     float off = dot(c - ${vec(CUT.from)}, ${vec(CUT_FACE)}), u = dot(c - ${vec(CUT.from)}, ${vec(CUT_RUN)});
     if (!frame && u > -0.03 && u < 1.03 && abs(off) < 1.05) {
-      when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.03 + 0.5 * r.x * r.x;
+      when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.02 + 0.3 * r.x * r.x;
       vec3 out0 = normalize(vec3(c.x - (c.x < -2.45 ? -4.4 : c.x > 2.6 ? 3.9 : 0.0), c.y + 0.1, 0.0) + 0.001);
-      if (lot > 0.86) { go = out0 * (0.5 + 2.2 * r.y * r.y) + s * 0.4; spin = 1.1; }
+      if (lot > 0.78) { go = out0 * (0.7 + 6.0 * r.y * r.y * r.y) + s * 0.5; spin = 1.5; }
       else {
         bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y); bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
       }
@@ -297,9 +297,11 @@ function lamps(uniforms: Wound): ShaderMaterial {
         float dies = ${n(WHEN.blast)} + 1.5 * lot;
         if (c.x > 2.6) dies = mix(${n(WHEN.rightDark)}, ${n(WHEN.rightOut)}, clamp((12.0 - c.z) / 22.0, 0.0, 1.0)) + 0.35 * lot;
         else if (c.z < -7.0) dies = ${n(WHEN.blast + 1)} + 1.6 * lot;
-        else if (c.x > -2.45 && lot < 0.5) dies = at + 0.2 + 3.0 * lot * lot;
+        else if (c.x > -2.45 && lot < 0.7) dies = at + 0.15 + 1.6 * lot * lot;
         float flick = step(0.5, fract(sin(floor(uT * 11.0) * 91.7 + lot * 77.0) * 4375.5));
         float on = uT < dies - 0.5 ? 1.0 : uT < dies ? flick : 0.0;
+        // Darkness runs out from the cut, room by room. What is far enough from it comes back.
+        float ran = age * 5.0 - abs(c.x - 0.4) - 0.6 * lot; on *= 1.0 - step(0.0, ran) * step(ran, 3.0 + 3.0 * lot) * (ran < 0.5 ? flick : 1.0);
         // The shield draws on the lamps while it holds.
         float drawn = step(${n(WHEN.beam)}, uT) * step(uT, ${n(WHEN.pierce)}) + step(${n(WHEN.warn)}, uT) * step(uT, ${n(WHEN.warnEnd + 0.9)});
         on *= 1.0 - 0.45 * drawn * flick * step(lot, 0.6);

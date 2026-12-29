@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { derive, makeRng } from '@/core/prng';
 import { drifters, pose, skinOf } from './people';
-import { TAKES, WHEN } from './script';
+import { SHOT, TAKES, WHEN } from './script';
 
 describe('a body', () => {
   const g = skinOf(pose(makeRng(derive(0, 'body')), false));
@@ -37,10 +37,11 @@ describe('a body', () => {
 });
 
 describe('the crew', () => {
-  it('leaves only after the ship is cut open, and some are there at the end', () => {
+  it('leaves only after the ship is cut open, and nobody drifts there at the end', () => {
     const all = drifters();
     for (const d of all) expect(d.from).toBeGreaterThan(WHEN.pierce);
-    expect(all.filter((d) => d.until > WHEN.end).length).toBeGreaterThan(5);
+    // Just before he asks for her, a body out there would be taken for hers.
+    expect(all.filter((d) => d.until > SHOT.s62).length).toBe(0);
   });
 
   it('goes down and away, and nobody is left near the ship while two people look out of its windows', () => {

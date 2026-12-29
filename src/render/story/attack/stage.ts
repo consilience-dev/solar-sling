@@ -66,7 +66,7 @@ import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { boats, scorched } from './boats';
 import { bridge } from './bridge';
-import { type Ball, bursts, carried, isShown, type Style } from './bursts';
+import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
 import finish from './finish.glsl?raw';
@@ -830,18 +830,22 @@ export class AttackStage {
     const rng = makeRng(derive(0, 'attack-sparks'));
     const [from, go, life]: number[][] = [[], [], []];
     const [p, w] = [new Vector3(), new Vector3()];
-    // The parts have hardly moved while most sparks leave, so sparks start from the ship at rest.
     const { share, narrow, wide } = TUNING.rays;
     for (const s of this.bursts.sprays) {
+      const { at, way, go: along } = leaves(s);
       const rays = Array.from({ length: s.rays ?? 0 }, () => ({
-        way: new Vector3(rng.normal(), rng.normal(), rng.normal()).normalize(),
+        way: new Vector3(rng.normal(), rng.normal(), rng.normal())
+          .normalize()
+          .multiplyScalar(s.wide < 2 ? s.wide : 1)
+          .addScaledVector(way, s.wide < 2 ? 1 : 0)
+          .normalize(),
         wide: narrow + (wide - narrow) * rng.float() ** 2,
         fast: 0.35 + 0.75 * rng.float(),
       }));
       for (let i = 0; i < s.many; i++) {
         p.set(rng.normal(), rng.normal(), rng.normal());
         p.normalize();
-        w.copy(s.way);
+        w.copy(way);
         if (s.wide >= 2) w.copy(p);
         else w.addScaledVector(p, s.wide * rng.float() ** 0.5).normalize();
         // The first bundles hold the most.
@@ -850,7 +854,8 @@ export class AttackStage {
         if (ray) w.copy(ray.way).addScaledVector(p, ray.wide).normalize();
         w.multiplyScalar(s.speed[0] + (s.speed[1] - s.speed[0]) * rng.float() ** 1.8);
         if (ray) w.multiplyScalar(ray.fast);
-        from!.push(s.at.x + p.x * 0.12, s.at.y + p.y * 0.12, s.at.z + p.z * 0.12);
+        w.add(along);
+        from!.push(at.x + p.x * 0.12, at.y + p.y * 0.12, at.z + p.z * 0.12);
         go!.push(w.x, w.y, w.z);
         const long = s.life[0] + (s.life[1] - s.life[0]) * rng.float() ** 1.5;
         const seed = 0.02 + 0.98 * rng.float();
@@ -1017,7 +1022,7 @@ export class AttackStage {
         260 * Math.exp(-blast * 0.5) +
         (second > 0 ? 2600 * Math.exp(-second * 3) : 0);
       glow[2]!.set(TANK.x, TANK.y, TANK.z, 5);
-      tint[2]!.set(2.4, 0.9, 0.3).multiplyScalar(Math.exp(-blast * 0.9));
+      tint[2]!.set(2.4, 0.9, 0.3).multiplyScalar(Math.exp(-blast * 1.7));
       if (last) {
         glow[1]!.set(
           last.at.x,
@@ -1034,7 +1039,7 @@ export class AttackStage {
         .addScaledVector(this.place.set(0.5, 1, -0.1), isShield ? 0 : 1.1);
       fire.color.setRGB(isShield ? 0.45 : 1, isShield ? 0.65 : 0.42, isShield ? 1 : 0.16);
       fire.intensity =
-        on * (isShield ? 90 + 160 * u.uLoad.value : 18) * (1 + 0.2 * Math.sin(t * 61));
+        on * (isShield ? 90 + 160 * u.uLoad.value : 75) * (1 + 0.2 * Math.sin(t * 61));
     } else if (this.mode.view === 'film' && t > WHEN.warp && t < WHEN.warp + TUNING.arrival.long) {
       // The light of its arrival runs along the hull.
       const { from, to, long, bright, fade } = TUNING.arrival;
@@ -1123,7 +1128,10 @@ export class AttackStage {
         if (j.piece >= 0) w.transformDirection(poses[j.piece]!);
         // Pressure falls as the room empties. Flames sputter as they run out of air.
         let strong = Math.min(1, age * 7) * (1 - k) ** (j.hot ? 0.7 : 1.4);
-        if (j.hot && j.life > TUNING.pushes.least) strong *= push(t, j.seed);
+        if (j.life > TUNING.pushes.least) {
+          const now = push(t, j.seed);
+          strong *= j.hot ? now : 0.45 + 0.55 * now;
+        }
         set(jets, 'iAt', n, p.x, p.y, p.z, age);
         set(jets, 'iWay', n, w.x, w.y, w.z, j.dense);
         set(

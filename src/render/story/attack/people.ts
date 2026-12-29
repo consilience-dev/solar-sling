@@ -29,7 +29,7 @@ const TUNING = {
   suits: 2,
   /** How many leave through the cut, and how many drift, far off, among the wreckage at the end. */
   cut: 20,
-  left: 12,
+  left: 0,
   /** How far from the camera those are, in units. */
   far: [9, 19] as [number, number],
 };
@@ -325,7 +325,7 @@ export function people(): People {
   const kinds = Array.from({ length: KINDS }, (_, i) => {
     const body = skinOf(pose(rng, i >= TUNING.uniforms));
     const own = all.filter((d) => d.body === i);
-    const mesh = new InstancedMesh(body, cloth, own.length);
+    const mesh = new InstancedMesh(body, cloth, Math.max(1, own.length));
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
