@@ -849,39 +849,6 @@ const PLANS: Record<Form, Plan> = {
   },
 };
 
-/** Fins that stand up: from which lean on, and the ribs that stiffen them, with a rail along their edge. */
-const TALL = { from: 0.9, ribs: 7, rib: 0.045, rail: 0.06, box: 0.16 } as const;
-/** The bones of a fin, on both of its faces: seen from its edge it is a built thing, not a plank. */
-function finBones(line: readonly [number, number][], thick: number): BufferGeometry {
-  const f = new Faces(false);
-  const tip = Math.max(...line.map(([x]) => x));
-  /** Where a line across the fin comes in and goes out. */
-  const across = (x: number) => {
-    const at: number[] = [];
-    line.forEach(([x0, z0], i) => {
-      const [x1, z1] = line[(i + 1) % line.length]!;
-      if (x0 === x1 || (x - x0) * (x - x1) > 0) return;
-      at.push(z0 + ((x - x0) / (x1 - x0)) * (z1 - z0));
-    });
-    return [Math.min(...at), Math.max(...at)] as const;
-  };
-  for (const s of [-1, 1]) {
-    const y = s * thick * 0.52;
-    for (let i = 0; i < TALL.ribs; i++) {
-      // Closer together towards the tip.
-      const [x, next] = [i, i + 1].map((k) => tip * (0.06 + 0.9 * (k / TALL.ribs) ** 0.8));
-      const [a, b] = across(x!);
-      const [c] = across(next!);
-      strut(new Vector3(x!, y, a), new Vector3(x!, y, b), TALL.rib, f, 0.8);
-      strut(new Vector3(x!, y, a), new Vector3(next!, y, c), TALL.rail, f, 0.7);
-      // Every other rib ends in a box at the edge: what moves the fin's flap, or a sensor.
-      if (i % 2 === 0)
-        strut(new Vector3(x!, y, a - 0.1), new Vector3(x!, y, a + 0.35), TALL.box, f, 0.9);
-    }
-  }
-  return f.done();
-}
-
 export function warship(
   form: Form,
   torn: [number, number, number, number][] = [],
@@ -986,10 +953,6 @@ export function warship(
       if (side < 0) flip(g.scale(-1, 1, 1));
       add(g, shell);
       ship.add(clutter(g, shell, rng, 60, 0.12));
-      if (b.lean < TALL.from) continue;
-      const bones = finBones(b.line, b.thick).rotateZ(b.lean).translate(b.x, b.y, 0);
-      if (side < 0) flip(bones.scale(-1, 1, 1));
-      add(bones, frame);
     }
   }
 
