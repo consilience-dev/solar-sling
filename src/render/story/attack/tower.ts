@@ -2,22 +2,10 @@ import { BoxGeometry, BufferGeometry, Float32BufferAttribute, Matrix4, Vector3 }
 import type { makeRng } from '@/core/prng';
 
 /**
- * Round towers with the bridge in them, as proposals. Each is one outline that is turned about the middle of the room,
- * in metres: ahead is -z, and the room's floor is at 0. Outlines run from the foot up, how far out and how high.
+ * The round tower with the bridge in it. It is one outline that is turned about the middle of the room, in metres: ahead
+ * is -z, and the room's floor is at 0. Outlines run from the foot up, how far out and how high.
  */
-export type Kind = 'disc' | 'lens' | 'crown';
 type Point = readonly [number, number];
-interface Shape {
-  /** How much longer than wide it is. */
-  long: number;
-  under: readonly Point[];
-  over: readonly Point[];
-  /** The glass: its foot and its top. */
-  glass: readonly [Point, Point];
-  /** Rows of windows: how high, and how many of the places round it have one. */
-  rows: readonly Point[];
-  bars: number;
-}
 /** Points on a part of an ellipse: its middle, how wide and high it is, and from which angle to which. */
 function arc(
   mid: Point,
@@ -49,103 +37,44 @@ const TUNING = {
   /** Two parts of an outline that meet at less than this are one smooth curve. */
   smooth: 0.75,
   slit: { wide: 0.6, high: 0.36, apart: 0.86, each: 3.4, lit: 0.84 },
-  shapes: {
-    disc: {
-      long: 1,
-      under: [
-        [12.5, -21],
-        [8, -18.6],
-        [5.5, -15],
-        [4.4, -11],
-        [4.3, -7],
-        [5.3, -4.4],
-        [12.9, -1.7],
-        [13.9, -0.95],
-        [13.9, -0.45],
-        [13, 0.15],
-        [9.7, 0.6],
-        [9.5, 0.78],
-      ],
-      over: [
-        [10, 3.05],
-        [10.9, 3.2],
-        [10.9, 3.55],
-        ...arc([0.02, 3.7], 10.3, 1.35, 0.06, QUARTER, 7),
-      ],
-      glass: [
-        [9.4, 0.75],
-        [10, 3.1],
-      ],
-      rows: [
-        [-6.2, 0.7],
-        [-9.2, 0.6],
-        [-12.4, 0.5],
-      ],
-      bars: 26,
-    },
-    lens: {
-      long: 1.28,
-      under: [
-        [17, -21],
-        [13, -17],
-        [10.8, -12.5],
-        [10, -8.4],
-        [9.2, -8],
-        [9.2, -7.2],
-        ...arc([9.4, -2.7], 4.8, 4.5, -1.5, 0.86, 9),
-      ],
-      over: [...arc([0.02, 2.6], 9.9, 2.9, 0.17, QUARTER, 8)],
-      glass: [
-        [12.4, 0.72],
-        [9.7, 3.1],
-      ],
-      rows: [
-        [-2.4, 0.6],
-        [-11, 0.4],
-        [-14.6, 0.4],
-      ],
-      bars: 22,
-    },
-    crown: {
-      long: 1,
-      under: [
-        [16, -21],
-        [11.6, -17],
-        [8.9, -12.6],
-        [7.7, -8.6],
-        [7.7, -5.2],
-        [8.5, -2.2],
-        [9.7, 0.1],
-        [10.1, 0.78],
-      ],
-      over: [
-        [11.3, 3.1],
-        [12.3, 3.3],
-        [12.3, 3.7],
-        [11.2, 4],
-        [8.8, 4],
-        ...arc([0.02, 4.3], 8.6, 1.8, 0, QUARTER, 7),
-      ],
-      glass: [
-        [10, 0.75],
-        [11.3, 3.15],
-      ],
-      rows: [
-        [-1.5, 0.95],
-        [-4.2, 0.8],
-        [-7, 0.65],
-        [-10, 0.5],
-      ],
-      bars: 28,
-    },
-  } as Readonly<Record<Kind, Shape>>,
-  /** The ring round the disc: how far out, how high, how wide and thick, and its spokes. */
-  ring: { r: 17.6, y: -0.7, wide: 0.95, thick: 0.5, spokes: 6, spoke: 0.55, lamps: 48 },
-  /** Fins up the crown's side: how many, how deep at the foot and at the top, how thick, and how high they go. */
+  /** Its wall below the glass, and the roof above it. */
+  under: [
+    [15.6, -28],
+    [16, -21],
+    [11.6, -17],
+    [8.9, -12.6],
+    [7.7, -8.6],
+    [7.7, -5.2],
+    [8.5, -2.2],
+    [9.7, 0.1],
+    [10.1, 0.78],
+  ],
+  over: [
+    [11.3, 3.1],
+    [12.3, 3.3],
+    [12.3, 3.7],
+    [11.2, 4],
+    [8.8, 4],
+    ...arc([0.02, 4.3], 8.6, 1.8, 0, QUARTER, 7),
+  ],
+  /** The glass: its foot and its top. */
+  glass: [
+    [10, 0.75],
+    [11.3, 3.15],
+  ],
+  /** Rows of windows: how high, and how many of the places round it have one. */
+  rows: [
+    [-1.5, 0.95],
+    [-4.2, 0.8],
+    [-7, 0.65],
+    [-10, 0.5],
+  ],
+  bars: 28,
+  /** Fins up its side: how many, how deep at the foot and at the top, how thick, and how high they go. */
   fins: { many: 12, deep: [2.8, 0.45], thick: 0.42, top: 0.4 },
 } as const;
 
-export interface Round {
+export interface Tower {
   armour: BufferGeometry[];
   dark: BufferGeometry[];
   lit: BufferGeometry[];
@@ -187,10 +116,8 @@ class Skin {
   }
 }
 
-/** The tower of this kind. */
-export function roundTower(kind: Kind, rng: Rng): Round {
-  const { middle, back, around, plate, smooth, slit, shapes, ring, fins } = TUNING;
-  const shape = shapes[kind];
+export function roundTower(rng: Rng): Tower {
+  const { middle, back, around, plate, smooth, slit, fins } = TUNING;
   const [armour, dark, lit, glass, room] = [0, 0, 0, 0, 0].map(() => new Skin()) as [
     Skin,
     Skin,
@@ -199,9 +126,8 @@ export function roundTower(kind: Kind, rng: Rng): Round {
     Skin,
   ];
   const place = (r: number, y: number, a: number) =>
-    v(r * Math.sin(a), y, middle - r * Math.cos(a) * shape.long);
-  const facing = ([r, y]: Point, a: number) =>
-    v(r * Math.sin(a), y, (-r * Math.cos(a)) / shape.long).normalize();
+    v(r * Math.sin(a), y, middle - r * Math.cos(a));
+  const facing = ([r, y]: Point, a: number) => v(r * Math.sin(a), y, -r * Math.cos(a)).normalize();
 
   /** One outline, plated: rows of curved plates of many lengths. */
   const plated = (line: readonly Point[]) => {
@@ -285,7 +211,7 @@ export function roundTower(kind: Kind, rng: Rng): Round {
           t += many;
         }
       // Windows in rows, three by three, along the curve.
-      for (const [y, share] of shape.rows) {
+      for (const [y, share] of TUNING.rows) {
         if (y <= Math.min(a[1], b[1]) || y > Math.max(a[1], b[1]) || Math.abs(out[0]) < 0.5)
           continue;
         const k = (y - a[1]) / (b[1] - a[1]);
@@ -313,11 +239,11 @@ export function roundTower(kind: Kind, rng: Rng): Round {
       up += long;
     });
   };
-  plated(shape.under);
-  plated(shape.over);
+  plated(TUNING.under);
+  plated(TUNING.over);
 
   // The glass runs round the front and the sides; behind the room's back wall it is dark.
-  const [foot, top] = shape.glass;
+  const [foot, top] = TUNING.glass;
   const bars: BufferGeometry[] = [];
   const beam = (a: Vector3, b: Vector3, wide: number, high: number) => {
     const g = new BoxGeometry(wide, high, a.distanceTo(b));
@@ -342,62 +268,30 @@ export function roundTower(kind: Kind, rng: Rng): Round {
       skin.flat(isUp ? [m, q, p, p] : [m, p, q, q], 1);
     }
   }
-  for (let i = 0; i < shape.bars; i++) {
-    const a = ((i + 0.5) / shape.bars) * Math.PI * 2 - Math.PI;
+  for (let i = 0; i < TUNING.bars; i++) {
+    const a = ((i + 0.5) / TUNING.bars) * Math.PI * 2 - Math.PI;
     bars.push(beam(place(...foot, a), place(...top, a), 0.11, 0.2));
   }
 
-  if (kind === 'disc') {
-    // A ring stands free round the disc, on spokes. Lamps shine along its inner side.
-    const { r, y, wide, thick, spokes, spoke, lamps } = ring;
-    plated([
-      [r - wide, y - thick * 0.4],
-      [r, y - thick],
-      [r + wide, y - thick * 0.3],
-      [r + wide, y + thick * 0.3],
-      [r, y + thick],
-      [r - wide, y + thick * 0.4],
-      [r - wide - 0.01, y - thick * 0.4],
-    ]);
-    for (let i = 0; i < spokes; i++) {
-      const a = ((i + 0.5) / spokes) * Math.PI * 2;
-      bars.push(beam(place(13.4, y, a), place(r - wide * 0.8, y, a), spoke * 1.5, spoke));
-    }
-    for (let i = 0; i < lamps; i++) {
-      const [a0, a1] = [i, i + 0.45].map((k) => (k / lamps) * Math.PI * 2) as [number, number];
-      const [far, h] = [r + wide + plate.thick[1] + 0.03, 0.07];
-      lit.flat(
-        [
-          place(far, y - h, a0),
-          place(far, y + h, a0),
-          place(far, y + h, a1),
-          place(far, y - h, a1),
-        ],
-        1,
-      );
-    }
-  }
-  if (kind === 'crown') {
-    // Slim fins run up its side and lean out under the glass, like the ribs of a sail.
-    const line = shape.under.filter(([, y]) => y < fins.top);
-    for (let i = 0; i < fins.many; i++) {
-      const a = ((i + 0.5) / fins.many) * Math.PI * 2;
-      const side = v(Math.cos(a), 0, Math.sin(a)).multiplyScalar(fins.thick / 2);
-      const spots = line.map(([r, y], k) => {
-        const deep = fins.deep[0] + ((fins.deep[1] - fins.deep[0]) * k) / (line.length - 1);
-        return [place(r - 0.1, y, a), place(r + deep, y + deep * 0.25, a)] as const;
-      });
-      for (let k = 0; k + 1 < spots.length; k++) {
-        const [[p, q], [s, u]] = [spots[k]!, spots[k + 1]!];
-        const at = (o: Vector3, far: number) => o.clone().addScaledVector(side, far);
-        armour.flat([at(p, 1), at(s, 1), at(u, 0.35), at(q, 0.35)], 0.95);
-        armour.flat([at(q, -0.35), at(u, -0.35), at(s, -1), at(p, -1)], 0.95);
-        armour.flat([at(q, 0.35), at(u, 0.35), at(u, -0.35), at(q, -0.35)], 1.05);
-      }
-      const [p, q] = spots[spots.length - 1]!;
+  // Slim fins run up its side and lean out under the glass, like the ribs of a sail.
+  const line = TUNING.under.filter(([, y]) => y < fins.top);
+  for (let i = 0; i < fins.many; i++) {
+    const a = ((i + 0.5) / fins.many) * Math.PI * 2;
+    const side = v(Math.cos(a), 0, Math.sin(a)).multiplyScalar(fins.thick / 2);
+    const spots = line.map(([r, y], k) => {
+      const deep = fins.deep[0] + ((fins.deep[1] - fins.deep[0]) * k) / (line.length - 1);
+      return [place(r - 0.1, y, a), place(r + deep, y + deep * 0.25, a)] as const;
+    });
+    for (let k = 0; k + 1 < spots.length; k++) {
+      const [[p, q], [s, u]] = [spots[k]!, spots[k + 1]!];
       const at = (o: Vector3, far: number) => o.clone().addScaledVector(side, far);
-      armour.flat([at(p, 1), at(p, -1), at(q, -0.35), at(q, 0.35)], 0.95);
+      armour.flat([at(p, 1), at(s, 1), at(u, 0.35), at(q, 0.35)], 0.95);
+      armour.flat([at(q, -0.35), at(u, -0.35), at(s, -1), at(p, -1)], 0.95);
+      armour.flat([at(q, 0.35), at(u, 0.35), at(u, -0.35), at(q, -0.35)], 1.05);
     }
+    const [p, q] = spots[spots.length - 1]!;
+    const at = (o: Vector3, far: number) => o.clone().addScaledVector(side, far);
+    armour.flat([at(p, 1), at(p, -1), at(q, -0.35), at(q, 0.35)], 0.95);
   }
   return {
     ...{ armour: [armour.done(true)], dark: [dark.done(false)], lit: [lit.done(false)] },

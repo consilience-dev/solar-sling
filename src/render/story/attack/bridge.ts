@@ -1,16 +1,13 @@
 import {
   BoxGeometry,
-  BufferGeometry,
+  type BufferGeometry,
   Color,
-  Float32BufferAttribute,
   Group,
   type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Shape,
-  ShapeGeometry,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -18,47 +15,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
 import { lampLight, movingMember, readMoves, readPerson } from './bridge-crew';
 import { type Bone, skinOf } from './people';
-import { roundTower } from './round';
-import { PROPOSED, piecePose, SHOT, smooth, WHEN } from './script';
+import { piecePose, SHOT, smooth, WHEN } from './script';
+import { roundTower } from './tower';
 import { wornMetal } from './worn';
 
 /**
- * The bridge on top of the ship's tower: a room behind tall windows, with the captain and an officer in it.
+ * The bridge at the top of the ship's tower: a round room behind tall windows, with the captain and an officer in it.
  * It is built in metres. Ahead is -z, and the floor is at 0.
  */
 const TUNING = {
   /** Where its floor is on the ship, and how much of the scene's unit a metre is. */
   at: new Vector3(-0.5, 3.06, 6.05),
   scale: 0.1,
-  /** The corners of its walls, from the back on the left round the front: across and along. */
-  plan: [
-    [-7, 5],
-    [-7, -2.6],
-    [-3.8, -6],
-    [3.8, -6],
-    [7, -2.6],
-    [7, 5],
-  ] as const,
-  /** Heights: the foot of the glass, its top, and the top of the roof. The glass leans out by so much. */
-  sill: 0.75,
-  head: 3.25,
-  roof: 4.15,
-  leans: 0.45,
-  /** How far apart the bars in the glass stand, and how thick they are. */
-  bars: 2.3,
-  bar: 0.1,
+  /** Where the back wall of the room is, along the ship. */
+  back: 5,
   /** The two in it are drawn a little larger than they are, so that they read from outside. */
   tall: 1.18,
-  /** The tower under it, from the top down: how high, how much wider than the room, and how far back it reaches. */
-  tower: [
-    [-0.7, 0.9, 1],
-    [-1.7, 0.8, 1],
-    [-6.2, 0.98, 2.6],
-    [-21, 1.42, 6.2],
-  ] as const,
-  /** Rows of windows in the tower's walls: how high, and how many of the places have one. */
-  slits: { rows: [-3, -5.1, -8, -10.6], share: 0.42, wide: 0.62, high: 0.42 },
-  rail: { high: 0.9, each: 1.6, thick: 0.045 },
   light: {
     wall: new Color(1.9, 1.32, 0.8),
     ceiling: new Color(4.2, 3.1, 2),
@@ -82,7 +54,6 @@ const TUNING = {
   spare: 0.5,
 } as const;
 
-type Rng = ReturnType<typeof makeRng>;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const CLOTH = [0.008, 0.01, 0.014] as const;
 const SKIN = [0.07, 0.042, 0.03] as const;
@@ -139,169 +110,6 @@ function person(isCaptain: boolean, cloth: Material): Person {
   return { whole, upper, head };
 }
 
-/** A bar from one place to another, `wide` across and `high` up. */
-function beam(a: Vector3, b: Vector3, wide: number, high: number): BoxGeometry {
-  const g = new BoxGeometry(wide, high, a.distanceTo(b));
-  const m = new Matrix4().lookAt(a, b, Math.abs(b.y - a.y) > 0.9 ? v(1, 0, 0) : v(0, 1, 0));
-  return g.applyMatrix4(m.setPosition(a.clone().lerp(b, 0.5)));
-}
-
-/** Its walls, bars and roof, and what stands on the roof. */
-function shell(rng: Rng): { hull: BoxGeometry[]; bars: BoxGeometry[]; panes: BoxGeometry[] } {
-  const { plan, sill, head, roof, leans, bars, bar } = TUNING;
-  const [hull, frame, panes]: [BoxGeometry[], BoxGeometry[], BoxGeometry[]] = [[], [], []];
-  for (let i = 0; i + 1 < plan.length; i++) {
-    const [[ax, az], [bx, bz]] = [plan[i]!, plan[i + 1]!];
-    const long = Math.hypot(bx - ax, bz - az);
-    // Outward of this wall.
-    const out = v((bz - az) / long, 0, -(bx - ax) / long);
-    if (out.dot(v((ax + bx) / 2, 0, (az + bz) / 2)) < 0) out.negate();
-    const at = (k: number, y: number, far = 0) =>
-      v(ax + (bx - ax) * k, y, az + (bz - az) * k).addScaledVector(out, far);
-    hull.push(beam(at(-0.02, sill / 2 - 0.1), at(1.02, sill / 2 - 0.1), 0.5, sill + 0.2));
-    hull.push(beam(at(-0.03, sill - 0.05, 0.18), at(1.03, sill - 0.05, 0.18), 0.5, 0.16));
-    const high = roof - head;
-    hull.push(
-      beam(at(-0.04, head + high / 2, 0.42), at(1.04, head + high / 2, 0.42), 0.7, high * 0.9),
-    );
-    hull.push(beam(at(-0.06, head + 0.05, 0.75), at(1.06, head + 0.05, 0.75), 0.5, 0.18));
-    const many = Math.max(1, Math.round(long / bars));
-    for (let k = 0; k <= many; k++) {
-      const thick = k === 0 || k === many ? bar * 2.4 : bar;
-      frame.push(beam(at(k / many, sill), at(k / many, head, leans), thick, thick * 1.8));
-    }
-    for (const y of [0, 1])
-      frame.push(
-        beam(
-          at(0, sill + y * (head - sill), y * leans),
-          at(1, sill + y * (head - sill), y * leans),
-          0.16,
-          0.12,
-        ),
-      );
-    // The glass itself, a little inside the bars.
-    const g = new BoxGeometry(long, Math.hypot(head - sill, leans), 0.02);
-    const m = new Matrix4().makeBasis(
-      v((bx - ax) / long, 0, (bz - az) / long),
-      v(0, head - sill, 0)
-        .addScaledVector(out, leans)
-        .normalize(),
-      out.clone(),
-    );
-    panes.push(g.applyMatrix4(m.setPosition(at(0.5, (sill + head) / 2, leans / 2 - 0.05))));
-  }
-  for (let i = 0; i < 26; i++) {
-    const [w, h, d] = [rng.range(0.5, 2.4), rng.range(0.2, 0.8), rng.range(0.5, 2.6)];
-    const g = new BoxGeometry(w, h, d);
-    hull.push(g.translate(rng.range(-5, 5), roof + h / 2 - 0.15, rng.range(-3.4, 4.4)));
-  }
-  return { hull, bars: frame, panes };
-}
-
-type Quad = readonly [Vector3, Vector3, Vector3, Vector3];
-/** Flat faces, each with its own normal. Corners go round against the clock, seen from outside. */
-function faces(quads: readonly Quad[]): BufferGeometry {
-  const [at, way]: [number[], number[]] = [[], []];
-  for (const [a, b, c, d] of quads) {
-    const n = b.clone().sub(a).cross(d.clone().sub(a)).normalize();
-    for (const p of [a, b, c, a, c, d]) {
-      at.push(p.x, p.y, p.z);
-      way.push(n.x, n.y, n.z);
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(at, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(way, 3));
-  g.setAttribute('uv', new Float32BufferAttribute(new Array((at.length / 3) * 2).fill(0), 2));
-  return g;
-}
-
-interface Tower {
-  walls: BufferGeometry[];
-  dark: BufferGeometry[];
-  lit: BufferGeometry[];
-}
-/** The tower: closed walls with ribs, pipes and rows of windows that lie in frames. */
-function tower(rng: Rng): Tower {
-  const { plan, tower: levels, slits } = TUNING;
-  const [walls, dark, lit]: [BufferGeometry[], BufferGeometry[], BufferGeometry[]] = [[], [], []];
-  const corner = (i: number, level: number) => {
-    const [[x, z], [y, wide, back]] = [plan[i]!, levels[level]!];
-    return v(x * wide, y, z > 0 ? z * back : z * wide);
-  };
-  const quads: Quad[] = [];
-  for (let i = 0; i + 1 < plan.length; i++)
-    for (let j = 0; j + 1 < levels.length; j++) {
-      const q: Quad = [corner(i, j + 1), corner(i, j), corner(i + 1, j), corner(i + 1, j + 1)];
-      const out = q[1].clone().sub(q[0]).cross(q[3].clone().sub(q[0])).normalize();
-      const isOut = out.dot(q[0].clone().add(q[2]).setY(0)) > 0;
-      if (!isOut) out.negate();
-      quads.push(isOut ? q : [q[3], q[2], q[1], q[0]]);
-      const at = (k: number, h: number, far: number) =>
-        q[1].clone().lerp(q[2], k).lerp(q[0].clone().lerp(q[3], k), h).addScaledVector(out, far);
-      const long = q[0].distanceTo(q[3]);
-      // Ribs from the foot to the top, a band where the wall bends, and pipes that run between them.
-      const ribs = Math.max(1, Math.round(long / 3.4));
-      for (let r = 0; r <= ribs; r++) {
-        const k = 0.02 + (0.96 * r) / ribs;
-        walls.push(beam(at(k, 0, 0.12), at(k, 1, 0.12), 0.34, 0.5));
-        if (j > 0 && r < ribs && rng.float() < 0.5) {
-          const p = k + (rng.range(0.25, 0.75) * 0.96) / ribs;
-          const next = p + 0.25 / long;
-          dark.push(beam(at(p, 0, 0.1), at(p, 1, 0.1), 0.13, 0.13));
-          dark.push(beam(at(next, 0.1, 0.08), at(next, 0.8, 0.08), 0.08, 0.08));
-        }
-      }
-      walls.push(beam(at(0, 1, 0.1), at(1, 1, 0.1), 0.55, 0.3));
-      const [top, foot] = [q[1].y, q[0].y];
-      for (const row of slits.rows) {
-        if (row > top - 0.5 || row < foot + 0.5) continue;
-        const h = (top - row) / (top - foot);
-        for (let r = 0; r < ribs; r++) {
-          if (rng.float() > slits.share) continue;
-          const first = 0.02 + (0.96 * (r + 0.28)) / ribs;
-          for (let w = 0; w < 3; w++) {
-            const k = first + (w * (slits.wide + 0.16)) / long;
-            const put = (wide: number, high: number, far: number) => {
-              const [e, u] = [wide / long / 2, high / 2 / (top - foot)];
-              const f: Quad = [
-                at(k - e, h + u, far),
-                at(k - e, h - u, far),
-                at(k + e, h - u, far),
-                at(k + e, h + u, far),
-              ];
-              return faces([isOut ? f : [f[3], f[2], f[1], f[0]]]);
-            };
-            dark.push(put(slits.wide + 0.13, slits.high + 0.13, 0.03));
-            if (rng.float() < 0.8) lit.push(put(slits.wide, slits.high, 0.045));
-          }
-        }
-      }
-    }
-  walls.push(faces(quads));
-  return { walls, dark, lit };
-}
-
-/** A rail round the roof. */
-function rails(): BufferGeometry[] {
-  const { plan, roof, rail } = TUNING;
-  const out: BufferGeometry[] = [];
-  for (let i = 0; i + 1 < plan.length; i++) {
-    const [[ax, az], [bx, bz]] = [plan[i]!, plan[i + 1]!];
-    const [a, b] = [v(ax * 1.05, roof, az * 1.05), v(bx * 1.05, roof, bz * 1.05)];
-    const many = Math.max(1, Math.round(a.distanceTo(b) / rail.each));
-    for (let k = 0; k <= many; k++) {
-      const p = a.clone().lerp(b, k / many);
-      out.push(beam(p, p.clone().setY(roof + rail.high), rail.thick, rail.thick));
-    }
-    for (const h of [0.5, 1]) {
-      const y = roof + rail.high * h;
-      out.push(beam(a.clone().setY(y), b.clone().setY(y), rail.thick, rail.thick));
-    }
-  }
-  return out;
-}
-
 /** Gives a glowing surface a pattern of its own, worked out from where a place is (`vAt`) and from its `uv` (`vOn`). */
 function drawn(m: MeshBasicMaterial, key: string, code: string): MeshBasicMaterial {
   m.customProgramCacheKey = () => `bridge ${key}`;
@@ -332,28 +140,6 @@ const SCREEN = `float who = floor((vAt.x + 20.0) / 1.45), row = floor(vOn.y * 14
   float shown = mix(curve + 0.35 * step(vOn.y, wave) + 0.12 * step(0.9, fract(vOn.x * 8.0)), text, one(vec2(who, 4.0)) < 0.3 ? 1.0 : step(0.52, vOn.y));
   diffuseColor.rgb *= rim * (0.13 + 1.15 * shown);`;
 
-/** A flat sheet with the outline of the room, a little wider. */
-function sheet(y: number, more: number, down: boolean): ShapeGeometry {
-  const s = new Shape();
-  TUNING.plan.forEach(([x, z], i) => {
-    if (i === 0) s.moveTo(x * more, z * more);
-    else s.lineTo(x * more, z * more);
-  });
-  s.closePath();
-  const g = new ShapeGeometry(s);
-  // The sheet lies in x and y, and its y becomes z.
-  g.rotateX(down ? Math.PI / 2 : -Math.PI / 2);
-  if (!down) g.scale(1, 1, -1);
-  const index = g.index!;
-  if (!down)
-    for (let i = 0; i < index.count; i += 3) {
-      const a = index.getX(i);
-      index.setX(i, index.getX(i + 1));
-      index.setX(i + 1, a);
-    }
-  return g.translate(0, y, 0);
-}
-
 export interface Bridge {
   group: Group;
   triangles: number;
@@ -373,7 +159,7 @@ export function bridge(): Bridge {
     lamps.push({ m, own });
     return m;
   };
-  const { light, roof, plan } = TUNING;
+  const { light, back } = TUNING;
   const add = (m: Material, ...g: BufferGeometry[]) => {
     const flat = g.map((one) => (one.index ? one.toNonIndexed() : one));
     const mesh = new Mesh(mergeGeometries(flat)!, m);
@@ -381,34 +167,23 @@ export function bridge(): Bridge {
     group.add(mesh);
     return mesh;
   };
-  const metal = wornMetal({ color: '#a9b1bc', metalness: 0.72, roughness: 0.3 }, 0.32);
-  const pipes = wornMetal({ color: '#3a3e45', metalness: 0.5, roughness: 0.5 }, 0.6);
-  const frame = new MeshStandardMaterial({ color: '#23262c', roughness: 0.5, metalness: 0.7 });
-  const round = PROPOSED.round ? roundTower(PROPOSED.round, rng) : null;
-  const square = round ? null : shell(rng);
-  const panes: BufferGeometry[] = round?.panes ?? square!.panes;
-  if (round) {
-    const own = { color: '#8d95a1', metalness: 0.62, roughness: 0.42 };
-    add(wornMetal(own, 0.36, undefined, true), ...round.armour);
-    add(pipes, ...round.dark);
-    add(lit(light.slit), ...round.lit);
-    add(frame, ...round.bars);
-  } else {
-    const { hull, bars } = square!;
-    const under = tower(rng);
-    const floor = new BoxGeometry(13, 1.6, 10.5);
-    add(metal, ...hull, ...under.walls, sheet(roof - 0.1, 1.05, false), floor);
-    add(pipes, ...under.dark, ...rails());
-    add(lit(light.slit), ...under.lit);
-    add(frame, ...bars);
-  }
+  const { armour, dark: gaps, lit: slits, bars, panes, room } = roundTower(rng);
+  const plates = wornMetal(
+    { color: '#8d95a1', metalness: 0.62, roughness: 0.42 },
+    0.36,
+    undefined,
+    true,
+  );
+  add(plates, ...armour);
+  add(wornMetal({ color: '#3a3e45', metalness: 0.5, roughness: 0.5 }, 0.6), ...gaps);
+  add(lit(light.slit), ...slits);
+  add(new MeshStandardMaterial({ color: '#23262c', roughness: 0.5, metalness: 0.7 }), ...bars);
   const dark = new MeshStandardMaterial({ color: '#15171c', roughness: 0.6, metalness: 0.3 });
 
   // The room. Its walls hold the light that the lamps in it would give, softest at the floor.
-  const [, back] = plan[0]!;
   const wall = new BoxGeometry(13.6, 3.4, 0.2, 24, 8, 1).translate(0, 1.7, back - 0.3);
   add(drawn(lit(light.wall), 'wall', WALL), wall);
-  add(dark, ...(round?.room ?? [sheet(0.82, 0.96, false), sheet(3.6, 0.99, true)]));
+  add(dark, ...room);
   const desks: BoxGeometry[] = [];
   const screens: BoxGeometry[] = [];
   const keys: BoxGeometry[] = [];
@@ -447,7 +222,7 @@ export function bridge(): Bridge {
   add(lit(light.amber), ...ambers);
   add(
     lit(light.ceiling),
-    ...[-4, 0, 4].map((x) => new BoxGeometry(0.22, 0.05, 7).translate(x, round ? 3.02 : 3.52, 0.4)),
+    ...[-4, 0, 4].map((x) => new BoxGeometry(0.22, 0.05, 7).translate(x, 3.02, 0.4)),
   );
   const glass = new MeshStandardMaterial({
     ...{ color: '#0c1418', roughness: 0.06, metalness: 0 },

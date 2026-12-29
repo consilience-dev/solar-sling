@@ -17,12 +17,10 @@ const S = SHOT;
 /**
  * What waits for PG's word. The film is built without it. `VITE_PROPOSED=still` builds a copy with it.
  * `still`: cameras without pans and zooms, as in STILLS. PG has said yes to the one in 5a.
- * `disc`, `lens`, `crown`: three round towers with the bridge in it, instead of the square one.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
   still: asked.includes('still'),
-  round: (['disc', 'lens', 'crown'] as const).find((k) => asked.includes(k)),
 };
 /** Is it the picture from his window, with the wreckage of the ship? */
 export const inHisWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
