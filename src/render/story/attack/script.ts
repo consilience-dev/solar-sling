@@ -15,16 +15,21 @@ export const SHOT = {
 } as const;
 const S = SHOT;
 /**
- * What waits for PG's word. The film is built without it. `VITE_PROPOSED=melts,olderWreck` builds a copy with it.
- * `melts`: the hull melts along the cut. `olderWreck`: his window shows the wreckage as it was on 28 December.
+ * What waits for PG's word. The film is built without it. `VITE_PROPOSED=mixedWreck` builds a copy with it.
+ * `olderWreck`: his window shows the wreckage as it was on 28 December. `mixedWreck`: a mix of that and the film's.
+ * `tornPlates`: the plates beside the cut are bent and torn further out.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
-  melts: asked.includes('melts'),
   olderWreck: asked.includes('olderWreck'),
+  mixedWreck: asked.includes('mixedWreck'),
+  tornPlates: asked.includes('tornPlates'),
 };
+const inWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
 /** Is it the picture from his window that shows the older wreckage? */
-export const isOlder = (t: number) => PROPOSED.olderWreck && t >= SHOT.s62 && t < SHOT.s64;
+export const isOlder = (t: number) => PROPOSED.olderWreck && inWindow(t);
+/** Is it the picture from his window that shows the mixed wreckage? */
+export const isMixed = (t: number) => PROPOSED.mixedWreck && inWindow(t);
 /** The blast that tears the ship apart: so long the blasts before it take to run through the right side. */
 const LAST = S.s60 - 0.02;
 export const WHEN = {

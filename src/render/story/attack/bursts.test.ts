@@ -311,7 +311,7 @@ describe('bursts', () => {
 
 describe('what waits for a word', () => {
   it('is not in the film unless it is asked for', () => {
-    expect(PROPOSED).toEqual({ melts: false, olderWreck: false });
+    expect(PROPOSED).toEqual({ olderWreck: false, mixedWreck: false, tornPlates: false });
     expect(isOlder(SHOT.s62 + 1)).toBe(false);
   });
 });
