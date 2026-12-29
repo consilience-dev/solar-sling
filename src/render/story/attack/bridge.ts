@@ -11,11 +11,20 @@ import {
   MeshStandardMaterial,
   Shape,
   ShapeGeometry,
+  SphereGeometry,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { derive, makeRng } from '@/core/prng';
-import { type CrewMember, crewMember, readCrew } from './bridge-crew';
+import {
+  type CrewMember,
+  crewMember,
+  lampLight,
+  movingMember,
+  readCrew,
+  readMoves,
+  readPerson,
+} from './bridge-crew';
 import { type Bone, skinOf } from './people';
 import { piecePose, SHOT, smooth, WHEN } from './script';
 import { wornMetal } from './worn';
@@ -68,6 +77,14 @@ const TUNING = {
   alarm: new Color(1.15, 0.16, 0.08),
   /** The officer bends over the desk, and looks up when they speak: how far, from when in the shot, in how long. */
   officer: { bent: 0.62, up: 0.2, nod: 0.5, speaks: 0.45, takes: 0.55 },
+  /** The alarm lamp on the back wall: where, how large, its light, how often it blinks, and when it begins. */
+  lamp: {
+    at: new Vector3(-4.75, 2.62, 4.25),
+    r: 0.13,
+    light: new Color(9, 0.75, 0.2),
+    often: 1.6,
+    glows: 9,
+  },
   /** The real people take a little longer to turn, and are drawn for so long before and after the shots that show them (s). */
   real: { officer: 1.1, captain: 1.4, spare: 0.5 },
 } as const;
@@ -349,6 +366,11 @@ export interface Bridge {
   triangles: number;
   /** Real people instead of the two simple figures, from their own file. */
   people(file: ArrayBuffer): void;
+  /** Four real people who move as if the alarm had just gone off, and the lamp that blinks. */
+  alarmed(
+    moves: ArrayBuffer,
+    person: (who: string) => { file: ArrayBuffer; points: number; triangles: number },
+  ): void;
   update(t: number): void;
 }
 export function bridge(): Bridge {
@@ -443,7 +465,35 @@ export function bridge(): Bridge {
   for (const { whole } of [captain, officer]) whole.scale.setScalar(TUNING.tall);
   group.add(captain.whole, officer.whole);
 
+  /** The alarm lamp's light now. It is black until somebody puts the lamp there. */
+  const lamp = { value: new Color(0, 0, 0) };
+  const bulb = new MeshBasicMaterial({ color: 0 });
+  const moving: { mesh: Mesh; moment: { value: number } }[] = [];
+  let moves: ReturnType<typeof readMoves> | undefined;
+
   const real: Partial<Record<'captain' | 'officer', CrewMember>> = {};
+
+  /** Desks, floor and wall take the lamp's light too. */
+  const lightUp = () => {
+    dark.customProgramCacheKey = () => 'bridge dark lamp';
+    dark.onBeforeCompile = (s) => {
+      s.uniforms.uLamp = lamp;
+      const own = '#include <common>\nvarying vec3 vRoom; varying vec3 vWay;';
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', own)
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvRoom = position; vWay = normal;',
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', `${own}\n${lampLight(TUNING.lamp.at)}`)
+        .replace(
+          '#include <emissivemap_fragment>',
+          'totalEmissiveRadiance += diffuseColor.rgb * lampLight(vRoom, vWay);',
+        );
+    };
+    dark.needsUpdate = true;
+  };
 
   let triangles = 0;
   group.traverse((o) => {
@@ -470,6 +520,27 @@ export function bridge(): Bridge {
         real[part.role] = one;
       }
     },
+    alarmed(file, person) {
+      moves = readMoves(file);
+      captain.whole.removeFromParent();
+      officer.whole.removeFromParent();
+      const { at, r } = TUNING.lamp;
+      for (const one of moves.people) {
+        const { file: own, points, triangles: many } = person(one.who);
+        const m = movingMember(readPerson(own, points, many), one, lamp, {
+          ...{ tall: TUNING.tall, floor: 0.82, lampAt: at },
+        });
+        group.add(m.mesh);
+        moving.push(m);
+      }
+      const body = new Mesh(new BoxGeometry(r * 3.4, r * 2.6, r).translate(0, 0, r), dark);
+      const light = new Mesh(new SphereGeometry(r, 16, 12), bulb);
+      for (const o of [body, light]) {
+        o.position.copy(at);
+        group.add(o);
+      }
+      lightUp();
+    },
     update(t) {
       // The last blast leaves nothing of it.
       group.visible = t < WHEN.blast;
@@ -482,6 +553,19 @@ export function bridge(): Bridge {
       const from = SHOT.s5a + speaks;
       const k = smooth(from, from + takes, t);
       const { real: slow } = TUNING;
+      if (moves) {
+        // It is quick to light up and slow to fade, like a lamp with a filament.
+        const k = ((t - SHOT.s5a) * TUNING.lamp.often) % 1;
+        const on = smooth(0, 0.12, k) * (1 - smooth(0.2, 0.75, k));
+        bulb.color.copy(TUNING.lamp.light).multiplyScalar(0.05 + on);
+        lamp.value.copy(TUNING.lamp.light).multiplyScalar(on * (TUNING.lamp.glows / 9));
+        const s = (t - SHOT.s5a - moves.from) * moves.fps;
+        for (const [i, m] of moving.entries()) {
+          const last = moves.people[i]!.poses - 2;
+          m.moment.value = Math.min(last, Math.max(0, s));
+          m.mesh.visible = t > SHOT.s5a + moves.from && t < SHOT.s6a + slow.spare;
+        }
+      }
       const isNear = t > SHOT.s5a - slow.spare && t < SHOT.s6a + slow.spare;
       for (const one of [real.captain, real.officer]) if (one) one.whole.visible = isNear;
       if (real.officer) real.officer.turned.value = smooth(from, from + slow.officer, t);

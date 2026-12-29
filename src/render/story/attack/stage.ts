@@ -65,7 +65,7 @@ import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { boats, scorched } from './boats';
-import { bridge } from './bridge';
+import { type Bridge, bridge } from './bridge';
 import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
@@ -92,6 +92,7 @@ import {
   type Look,
   NIGHTS,
   PROPOSED,
+  runOfLight,
   SHIELD_HIT,
   SHOT,
   type Shield,
@@ -145,6 +146,8 @@ const TUNING = {
   /** What is left of its windows, and how strongly the fire in its gaps lights the plates beside them. */
   clawWindows: 0.45,
   /** How strong its heart's red falls on the prongs that hold it: at rest, more as it charges, and its slow breath. */
+  /** The light that runs round the ring: how bright its lamps and the plates beside them get, how dark the rest is, how short its head and its tail are, how bright the tail is, and how fast that flickers. */
+  run: { lamps: 11, plates: 8, rest: 0.6, head: 14, tail: 4, left: 0.45, flicker: 90 },
   breath: { rest: 2.2, more: 7, by: 0.35, each: 2.6 },
   gapLight: 0.9,
   /** The planet's light on its edges. */
@@ -424,7 +427,16 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
 }
 
 /** How bright the lights are at a place on the claw. As it wakes they come on one after another, from the root round. */
-const LIT = `uniform float uAwake;
+const NO_RUN = -9;
+const LIT = `uniform float uAwake; uniform float uRun;
+  // One bright light that runs along the ring, with a tail in which the lamps flicker out.
+  float runs(vec3 p) {
+    if (uRun < -8.0) return 0.0;
+    float a = atan(p.x, p.y), behind = uRun - a, lamp = floor(a * ${TUNING.lamps}.0);
+    float beat = 0.55 + 0.45 * sin(uRun * ${TUNING.run.flicker}.0 + lamp * 2.4);
+    return smoothstep(-0.05, 0.02, behind) * (exp(-max(behind, 0.0) * ${TUNING.run.head}.0) + ${TUNING.run.left} * beat * exp(-max(behind, 0.0) * ${TUNING.run.tail}.0));
+  }
+  float glows(vec3 p, float most) { return uRun < -8.0 ? 1.0 : ${TUNING.run.rest} + most * runs(p); }
   float lit(vec3 p) {
     float lamp = floor(abs(atan(p.x, p.y)) * ${TUNING.lamps}.0) / ${TUNING.lamps}.0 / 3.1416;
     return mix(${TUNING.asleep}, 1.0, uAwake > 0.999 ? 1.0 : smoothstep(0.0, 0.03, uAwake * 1.04 - lamp));
@@ -477,6 +489,7 @@ export class AttackStage {
   private readonly clawTime = { value: 0 };
   private readonly clawCharge = { value: 0 };
   private readonly clawAwake = { value: 1 };
+  private readonly clawRun = { value: NO_RUN };
   private readonly clawBreath = { value: 0 };
   private readonly bursts = bursts();
   private readonly jets: InstancedBufferGeometry;
@@ -656,6 +669,10 @@ export class AttackStage {
     });
   }
 
+  /** The bridge with the alarm, instead of the two who stand there. */
+  loadAlarm(...given: Parameters<Bridge['alarmed']>): void {
+    this.bridge.alarmed(...given);
+  }
   /** The two real people on the bridge. Without them it has two simple figures. */
   loadCrew(file: ArrayBuffer): void {
     this.bridge.people(file);
@@ -684,7 +701,11 @@ export class AttackStage {
     m.customProgramCacheKey = () => `${key} claw`;
     m.onBeforeCompile = (s, renderer) => {
       was.call(m, s, renderer);
-      Object.assign(s.uniforms, { uAwake: this.clawAwake, uBreath: this.clawBreath });
+      Object.assign(s.uniforms, {
+        uAwake: this.clawAwake,
+        uBreath: this.clawBreath,
+        uRun: this.clawRun,
+      });
       s.uniforms.uWindows!.value *= TUNING.clawWindows;
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${LIT}\nuniform float uBreath;`)
@@ -694,7 +715,7 @@ export class AttackStage {
             float round1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - CLAW.open).toFixed(4)}), full = (1.0 - pow(round1, 1.7)) * 0.94 + 0.06;
             float gap = abs(length(vShip.xy) - ${CLAW.r.toFixed(1)} + ${(CLAW.thick * 0.76).toFixed(1)} * full) / (9.0 * full + 1.0);
             float some = smoothstep(0.35, 0.75, pf(vShip * 0.055)) * (0.5 + pf(vShip * 0.4));
-            totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * (diffuseColor.rgb * 3.0 + 0.1);
+            totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.1);
           }
           totalEmissiveRadiance *= lit(vShip);
           { // The heart's own red falls on what is turned to it, and breathes.
@@ -715,12 +736,17 @@ export class AttackStage {
   private clawFire(): ShaderMaterial {
     return new ShaderMaterial({
       glslVersion: GLSL3,
-      uniforms: { uT: this.clawTime, uCharge: this.clawCharge, uAwake: this.clawAwake },
+      uniforms: {
+        uT: this.clawTime,
+        uCharge: this.clawCharge,
+        uAwake: this.clawAwake,
+        uRun: this.clawRun,
+      },
       vertexShader: `${LIT} in vec3 color; uniform float uT, uCharge; out vec3 vLight; out vec3 vPlace;
         void main() {
           float a = abs(atan(position.x, position.y));
           float pulse = pow(0.5 + 0.5 * sin(a * 5.0 + uT * (2.0 + 7.0 * uCharge)), 3.0);
-          vLight = color * (0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse)) * lit(position); vPlace = position;
+          vLight = color * (0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse)) * lit(position) * glows(position, ${TUNING.run.lamps}.0); vPlace = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
@@ -953,6 +979,7 @@ export class AttackStage {
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
     this.clawAwake.value = this.mode.view === 'film' ? awake(t) : 1;
+    this.clawRun.value = (this.mode.view === 'film' ? runOfLight(t) : null) ?? NO_RUN;
     const { rest, more, by, each } = TUNING.breath;
     const breath = 1 + by * Math.sin((this.clawTime.value * 2 * Math.PI) / each);
     this.clawBreath.value = Math.max(0, rest + more * heat) * breath;

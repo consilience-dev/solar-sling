@@ -17,6 +17,8 @@ const S = SHOT;
 /**
  * What waits for PG's word. The film is built without it. `VITE_PROPOSED=mixedWreck` builds a copy with it.
  * `olderWreck`: his window shows the wreckage as it was on 28 December. `mixedWreck`: a mix of that and the film's.
+ * `still`: cameras without pans and zooms, as in STILLS.
+ * `alarm`: the people on the bridge act on the alarm in 5a and 5b, and a lamp blinks there.
  * `oldRim`: shot 35 without the melted rim, as it was before 29 December.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
@@ -24,6 +26,8 @@ export const PROPOSED = {
   olderWreck: asked.includes('olderWreck'),
   mixedWreck: asked.includes('mixedWreck'),
   oldRim: asked.includes('oldRim'),
+  still: asked.includes('still'),
+  alarm: asked.includes('alarm'),
 };
 const inWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
 /** Is it the picture from above the cut, where its edge melts to a rim? */
@@ -683,13 +687,108 @@ function rate(keys: readonly Key[], i: number, isEased: boolean, of: (k: Key) =>
   // Where it stops or turns round it stops for a moment, so that it never overshoots.
   return r0 * r1 <= 0 ? 0 : (2 * r0 * r1) / (r0 + r1);
 }
+interface Held {
+  /** Until which second of the shot. */
+  until: number;
+  /** Stands as the moving camera stands at this second. */
+  as: number;
+  /** Travels with its aim, always as fast: units a second. It never turns and never zooms. */
+  go?: Vector3;
+  /** Turns once after something that goes by, from when to when: so far to the right and up, in radians. */
+  turns?: { from: number; until: number; right: number; up: number };
+}
+/** Cameras that hold still, with hard cuts between places. All seconds are those of the take, not of the film. */
+const inFilm = (long: number, dur: number) => (seconds: number) => (seconds * long) / dur;
+const [in1a, in8, in9] = [inFilm(3, 2.76), inFilm(2.5, 3.14), inFilm(3.4, 4.27)];
+/** Slow travels in 9, in units a second: along the ring where the camera stands, and past his ship. */
+const ALONG = onRing(S.s9, -0.74 + Math.PI / 2, 1, 0).sub(onRing(S.s9, 0, 0, 0));
+const PAST = onRing(S.s9, 0.12, 98, 60)
+  .cross(v(0, 1, 0))
+  .normalize();
+/**
+ * With still cameras the light itself runs round the ring in 9: at which angle it is, or null when none runs. It goes
+ * by again and again, each time in so many seconds.
+ */
+const RUNS = { from: -1.62, to: 0.2, each: 1.1 } as const;
+export function runOfLight(t: number): number | null {
+  if (!PROPOSED.still || t < S.s9 || t >= S.s9 + in9(2.25)) return null;
+  const k = ((t - S.s9) / in9(RUNS.each)) % 1;
+  return RUNS.from + k * (RUNS.to - RUNS.from);
+}
+export const STILLS: Readonly<Record<string, { shot?: string; held: readonly Held[] }>> = {
+  '1a': {
+    held: [
+      { until: in1a(1.3), as: 0, go: v(0.2, 0.1, -1.2) },
+      { until: 99, as: in1a(2.63), go: v(0, 0.2, -1) },
+    ],
+  },
+  '2a': { shot: '2b', held: [{ until: 99, as: 1.2 }] },
+  '2b': { held: [{ until: 99, as: 1.2 }] },
+  '5a': { held: [{ until: 99, as: PROPOSED.alarm ? 3.13 : 1.5 }] },
+  '8': { held: [{ until: 99, as: in8(1.5) }] },
+  '9': {
+    held: [
+      { until: in9(2.25), as: in9(1.13), go: ALONG.multiplyScalar(8) },
+      { until: 99, as: in9(3.5), go: PAST.multiplyScalar(1.1) },
+    ],
+  },
+  '56': {
+    held: [
+      { until: 1.85, as: 1.13, turns: { from: 1.15, until: 1.8, right: 0.13, up: 0.34 } },
+      { until: 99, as: 2.5 },
+    ],
+  },
+};
+/** The one knock that a still camera gets as the claw drops out of warp: how long it lasts, and how far it goes. */
+const KNOCK = { lasts: 0.45, far: 0.05, fast: 7 } as const;
+const UP = v(0, 1, 0);
+/** A still camera: where the moving one is at one moment, and from there at most a slow travel along one line. */
+function hold(t: number, out: Look, shot: string): Look {
+  const { shot: like = shot, held } = STILLS[shot]!;
+  const s = t - TAKES.find((k) => k.shot === shot)!.from;
+  const i = held.findIndex((h) => s < h.until);
+  const { as, go, turns } = held[i]!;
+  move(as, TAKES.find((k) => k.shot === like)!, out);
+  const since = s - (held[i - 1]?.until ?? 0);
+  if (go) for (const p of [out.at, out.to]) p.addScaledVector(go, since);
+  if (turns) {
+    const way = out.to.clone().sub(out.at);
+    const right = v(-way.z, 0, way.x).normalize();
+    const k = smooth(turns.from, turns.until, s);
+    way.applyAxisAngle(right, turns.up * k).applyAxisAngle(UP, -turns.right * k);
+    out.to.copy(out.at).add(way);
+  }
+  // Every hit turns it by smooth noise, and dies out softly, back to exactly the same picture.
+  const left = 1 - (t - WHEN.warp) / KNOCK.lasts;
+  if (left > 0 && left <= 1) {
+    const much = KNOCK.far * out.at.distanceTo(out.to) * left * left * smooth(1, 0.9, left);
+    out.to.x += much * wave(t * KNOCK.fast, 3);
+    out.to.y += much * wave(t * KNOCK.fast, 4);
+  }
+  return out;
+}
 /** `shot` keeps to one picture, also a little before it starts and after it ends, where its camera glides on. */
 export function camera(t: number, out: Look, shot?: string): Look {
   const i = shot ? TAKES.findIndex((k) => k.shot === shot) : Math.max(0, takeAt(t));
-  const { keys, from, long, shake, isEased = false } = TAKES[i]!;
-  const s = Math.min(long, Math.max(0, t - from));
+  const take = TAKES[i]!;
+  if (PROPOSED.still && take.shot in STILLS) return hold(t, out, take.shot);
+  move(t - take.from, take, out);
+  const far = out.at.distanceTo(out.to);
+  // The narrower the view, the steadier the hand has to be.
+  const lens = out.fov / 40;
+  const hand = take.shake * 0.0022 * far * lens;
+  out.to.x += hand * wave(t, 1);
+  out.to.y += hand * wave(t, 2);
+  const j = 0.004 * far * jolt(t) * lens;
+  out.to.x += j * Math.sin(t * 47);
+  out.to.y += j * Math.sin(t * 61 + 1);
+  return out;
+}
+/** Where a take's camera is, `seconds` into it, before any hand holds it. */
+function move(seconds: number, { keys, long, isEased = false }: Take, out: Look): void {
+  const s = Math.min(long, Math.max(0, seconds));
   // Over its ends a clip goes on as it was moving there.
-  const over = t - from - s;
+  const over = seconds - s;
   const k = Math.min(
     keys.length - 2,
     Math.max(
@@ -720,16 +819,6 @@ export function camera(t: number, out: Look, shot?: string): Look {
       read((q) => q[n].z),
     );
   out.fov = read((q) => q[3]);
-  const far = out.at.distanceTo(out.to);
-  // The narrower the view, the steadier the hand has to be.
-  const lens = out.fov / 40;
-  const hand = shake * 0.0022 * far * lens;
-  out.to.x += hand * wave(t, 1);
-  out.to.y += hand * wave(t, 2);
-  const j = 0.004 * far * jolt(t) * lens;
-  out.to.x += j * Math.sin(t * 47);
-  out.to.y += j * Math.sin(t * 61 + 1);
-  return out;
 }
 
 /** How far back the fire inside has come: a place along the ship. */
@@ -745,7 +834,17 @@ export const awake = (t: number) =>
 const SPENT = -0.345;
 const EMBER = -0.25;
 /** From 0 to 1: how much fire the heart has gathered. Below 0 it is dark. */
+/**
+ * How hot the claw's heart is. Before a still camera (8) it grows to the last picture, slowly first and then faster:
+ * nothing else moves there.
+ */
 export const charge = (t: number) => {
+  const [from, to] = [S.s8, S.s8 + 2.5];
+  if (!PROPOSED.still || t < from || t >= to) return heatAt(t);
+  const k = ((t - from) / (to - from)) ** 2.2;
+  return heatAt(from) + (heatAt(to) - heatAt(from)) * k;
+};
+const heatAt = (t: number) => {
   const hump = (from: number, full: number, end: number, fade: number) =>
     Math.max(0, smooth(from, full, t) - smooth(end, end + fade, t));
   // The short rest after its warning, and the long one after the shot that counts, up to one spark.

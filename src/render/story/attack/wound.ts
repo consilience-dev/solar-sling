@@ -228,14 +228,21 @@ const FIRELIGHT = `
         if (gl_FrontFacing && deep8 < 1.0 && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && uT < ${n(WHEN.blast)}) {
           vec3 room8 = floor(vec3(vShip.x * 0.8, vShip.y * 2.5 + 0.02, (vShip.z + 8.6) / 0.62)); float lot8 = fract(sin(dot(room8, vec3(12.7, 78.2, 37.7))) * 4375.5);
           float beat8 = 0.75 + 0.25 * sin(uT * (6.0 + 9.0 * lot8) + lot8 * 40.0);
-          outgoingLight += diffuseColor.rgb * mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.42, 0.12), lot8) * ${n(TUNING.inside.fire)} * step(0.3, lot8) * lot8 * beat8 * (0.4 + 0.9 * pf(vShip * 2.0 - vec3(0.0, uT * 0.5, 0.0))) * smoothstep(1.0, 0.8, deep8);
+          if (lot8 >= 0.3) outgoingLight += diffuseColor.rgb * mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.42, 0.12), lot8) * ${n(TUNING.inside.fire)} * lot8 * beat8 * (0.4 + 0.9 * pf(vShip * 2.0 - vec3(0.0, uT * 0.5, 0.0))) * smoothstep(1.0, 0.8, deep8);
         }`;
 /** The wound lies in the top of the ship. Where it reaches the side it ends, and does not run down it like a curtain. */
 const SIDE = `{ vec3 from8 = vShip - ${vec(CUT.from)}; float down8 = dot(from8, ${vec(BEAM_WAY)}) - dot(from8, ${vec(CUT_RUN)}) * ${n(CUT.to.clone().sub(CUT.from).dot(BEAM_WAY))};
-          gCut += ${n(TUNING.pours.side)} * smoothstep(0.8, 1.1, abs(dot(from8, ${vec(CUT_FACE)}))) * max(0.0, down8 - 0.25 - 0.5 * pf(vShip * 1.6)); }`;
+          float far8 = abs(dot(from8, ${vec(CUT_FACE)}));
+          if (far8 > 0.8 && down8 > 0.25) gCut += ${n(TUNING.pours.side)} * smoothstep(0.8, 1.1, far8) * max(0.0, down8 - 0.25 - 0.5 * pf(vShip * 1.6)); }`;
 /** Bits of those plates are gone, with ragged edges. */
 const TEARS = `float off9 = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})), k9 = smoothstep(${n(TUNING.melt.plates.reach)}, 0.8, off9) * step(0.0, cutAge(vShip)) * step(gCut, 60.0);
-        if (k9 > 0.0 && vLoose < 0.5) gTorn = min(gTorn, 0.62 + 3.0 * (0.6 * pf(vShip * vec3(2.1, 2.1, 1.3) + 4.0) + 0.28 * pf(vShip * 6.0) + 0.12 * pf(vShip * 17.0) - 0.22 - ${n(TUNING.melt.plates.gone)} * k9 * 0.55));`;
+        // It only matters whether a place is gone. The finer noise is read only where the coarse one leaves that open.
+        if (k9 > 0.0 && vLoose < 0.5) {
+          float gone9 = 0.22 + ${n(TUNING.melt.plates.gone * 0.55)} * k9, left9 = 0.6 * pf(vShip * vec3(2.1, 2.1, 1.3) + 4.0);
+          if (left9 < gone9) left9 += 0.28 * pf(vShip * 6.0);
+          if (left9 < gone9) left9 += 0.12 * pf(vShip * 17.0);
+          gTorn = left9 < gone9 ? 0.0 : min(gTorn, 9.0);
+        }`;
 /** Is it the picture that shows the older wreckage? */
 const OLDER = PROPOSED.olderWreck ? `(uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)})` : 'false';
 
@@ -376,7 +383,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
         gTorn = max(gTorn, min(gAtCut, 9.0));
         // How far the metal here has melted, 0 to 1, and the shape of its skin.
         float gMelt = 0.0; vec3 gFlow = vec3(0.0);
-        if (!${KEEPS} && gCut < 9.0 && vLoose < 0.5) {
+        if (!${KEEPS} && gCut < 3.9 && vLoose < 0.5) {
           float age1 = max(0.0, cutAge(vShip)); gMelt = smoothstep(1.7 + 1.5 * smoothstep(0.0, ${n(TUNING.melt.spreads)}, age1), 1.05, gCut + 1.3 * (pf(vShip * 1.7 + 5.0) - 0.5)) * smoothstep(0.0, 0.25, age1);
           if (gMelt > 0.0) {
           vec3 q = vShip * 26.0; float f0 = pn3(q) + 0.45 * pn3(q * 2.3);
@@ -394,7 +401,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
           float some2 = step(ph(vec2(floor(at.x / uCell * 0.8), floor(at.y / uCell * 1.7) + 4.0)), 0.62) * near2;
           float seam2 = (1.0 - smoothstep(wTiny, wTiny + gPix, eTiny)) * min(1.0, 2.0 * wTiny / gPix);
           diffuseColor.rgb *= 1.0 - some2 * (0.55 * seam2 + 0.16 * lot2 + (lot2 > 0.94 ? 0.45 : 0.0));
-          float run2 = pf(vec3(at.x * 0.55, at.y * 6.5, big.z * 0.37) / uCell), patch2 = pf(vShip * 0.9 / uCell + 11.0);
+          float run2 = pf(vec3(at.x * 0.55, at.y * 6.5, big.z * 0.37) / uCell), patch2 = run2 > 0.46 ? pf(vShip * 0.9 / uCell + 11.0) : 0.0;
           diffuseColor.rgb *= 1.0 - near2 * ${n(TUNING.finer.stained)} * smoothstep(0.46, 0.72, run2) * smoothstep(0.36, 0.6, patch2);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.052, 0.028), near2 * 0.4 * smoothstep(0.60, 0.80, run2) * smoothstep(0.5, 0.7, patch2));
         }`,
@@ -569,7 +576,7 @@ function firstPass(uniforms: Wound, rim: boolean): ShaderMaterial {
 const ROOMS = (rim: boolean) => [
   { x: 0, y: 0, w: rim ? TUNING.inside.rooms : 0.98, h: 0.8, from: -8.6, to: 6.2 },
 ];
-function guts(rim: boolean): Group {
+export function guts(rim: boolean): Group {
   const rng = makeRng(derive(0, 'attack-guts'));
   const fit = makeRng(derive(0, 'attack-rooms-inside'));
   const f = new Faces(false);
@@ -697,7 +704,7 @@ function guts(rim: boolean): Group {
 }
 
 /** Plates near the cut are made of many small faces, so that they can run. */
-const meltable =
+export const meltable =
   (rim: boolean) =>
   ([x, y, z]: readonly [number, number, number], reach: number): number | null => {
     const p = new Vector3(x, y, z).sub(CUT.from);

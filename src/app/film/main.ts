@@ -1,3 +1,4 @@
+import { instead } from './instead';
 import '@fontsource-variable/exo-2';
 import './film.css';
 import { FilmClock } from './clock';
@@ -33,6 +34,8 @@ interface Parts {
   stills: Record<string, string[]>;
   /** Engines that draw with WebGL although the browser has WebGPU. */
   webgl?: string[];
+  /** Files that are kept under another name: see instead.ts. */
+  instead?: Record<string, string>;
   /** The module that works a mouth out from a track, and the tracks by the name of their line. */
   mouths?: { module: string; tracks: string };
 }
@@ -70,6 +73,8 @@ const clockText = (t: number) =>
 
 async function start(): Promise<void> {
   const [plan, parts] = await Promise.all([read<Plan>('film.json'), read<Parts>('parts.json')]);
+  if (parts.instead)
+    window.fetch = instead(window.fetch.bind(window), location.href, parts.instead);
   const { shots } = plan;
   const load = $<HTMLProgressElement>('load');
   const layers = new Map<string, Layer>();

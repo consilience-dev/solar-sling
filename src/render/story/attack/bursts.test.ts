@@ -312,9 +312,11 @@ describe('bursts', () => {
 describe('what waits for a word', () => {
   it('is not in the film unless it is asked for', () => {
     expect(PROPOSED).toEqual({
+      alarm: false,
       olderWreck: false,
       mixedWreck: false,
       oldRim: false,
+      still: false,
     });
     expect(isOlder(SHOT.s62 + 1)).toBe(false);
   });

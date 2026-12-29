@@ -1,5 +1,5 @@
 import {
-  type BufferGeometry,
+  BufferGeometry,
   Float32BufferAttribute,
   Group,
   Mesh,
@@ -8,290 +8,238 @@ import {
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
+import { warship } from '../study/warship';
 import { MOLTEN } from './melt';
 import { inWindow62, SHOT, WINDOW_62 } from './script';
+import { type Finer, type Welded, weld } from './weld';
+import { guts } from './wound';
 
 /**
- * What he sees from his window, as a mix: a few large pieces that one knows for parts of the ship, some chunks of middle
- * size at different distances, and space between them. Each is solid: hull on one side, and torn decks on the others.
+ * What he sees from his window, as a mix: a few large pieces that one knows for parts of the ship, some of middle size,
+ * and few small ones, with space between them. Each is cut out of the real ship, with its own plates, paint, guns and
+ * floors, and torn where it broke.
  */
+type Three = readonly [number, number, number];
+interface Section {
+  /** The box of the ship it is cut from. */
+  low: Three;
+  high: Three;
+  /** Which ends are torn: -1 the front, 1 the back, 0 both. */
+  torn: -1 | 0 | 1;
+  /** Where it is in his window at its start and end: across and up, -1 to 1, and how far away. */
+  from: Three;
+  to: Three;
+  /** Which way its open end looks, to the right, up and to us, so that the sun shines into it, and how it lies then. */
+  faces: Three;
+  roll: number;
+  spin: number;
+  /** How hot it still is deep inside. */
+  hot: number;
+}
 const TUNING = {
-  /** Where each is in his window at its start and its end: across and up, -1 to 1, and how far away. Then its size, how
-   * many decks it has, how fast it turns, and how hot
-   * it still is deep inside. `faces`: where its torn side looks, to the right, up and to us, so that the sun shines into
-   * it. `roll`: how it lies then. */
-  seen: [
+  sections: [
+    // The middle of the ship: three floors with rooms, the thick hull round them, and its blue roof.
     {
-      from: [0.7, -0.1, 40],
-      to: [0.56, -0.28, 36],
-      size: 5.0,
-      decks: 6,
-      spin: 0.07,
-      shape: [1, 1],
-      hot: 0.55,
-      faces: [-0.35, 0.45, 0.82],
-      roll: 0.5,
+      low: [-2.4, -2, -3.2],
+      high: [2.45, 3, 2.6],
+      ...{ torn: 0, from: [0.74, -0.2, 27], to: [0.6, -0.38, 25] },
+      ...{ faces: [-0.45, 0.3, 0.84], roll: 0.35, spin: 0.05, hot: 0.36 },
     },
+    // The right hull with two of its guns.
     {
-      from: [0.26, -0.56, 34],
-      to: [0.06, -0.66, 32],
-      size: 2.3,
-      decks: 4,
-      spin: 0.12,
-      shape: [1.4, 0.75],
-      hot: 0.45,
-      faces: [0.5, 0.45, 0.74],
-      roll: -0.6,
+      low: [2.45, -2, 3.4],
+      high: [5.9, 2, 11.2],
+      ...{ torn: 0, from: [0.5, 0.82, 44], to: [0.42, 0.7, 42] },
+      ...{ faces: [0.35, 0.3, 0.88], roll: 2.6, spin: 0.07, hot: 0 },
     },
+    // The end of the left hull with its engines.
     {
-      from: [-0.34, 0.4, 48],
-      to: [-0.46, 0.6, 45],
-      size: 2.3,
-      decks: 3,
-      spin: 0.12,
-      shape: [0.8, 1.2],
-      hot: 0.35,
-      faces: [0.6, 0.5, 0.62],
-      roll: 1.2,
+      low: [-6.2, -2, 11.8],
+      high: [-2.4, 2, 19],
+      ...{ torn: -1, from: [1.0, 0.62, 36], to: [0.92, 0.72, 35] },
+      ...{ faces: [-0.6, 0.35, 0.7], roll: 0.9, spin: 0.09, hot: 0.3 },
     },
+    // A wing.
     {
-      from: [0.46, 0.66, 52],
-      to: [0.36, 0.52, 48],
-      size: 2.6,
-      decks: 5,
-      spin: 0.1,
-      shape: [1.5, 0.9],
-      hot: 0.5,
-      faces: [0.3, 0.6, 0.74],
-      roll: 2.2,
+      low: [5.6, -3, 2.6],
+      high: [11, 3, 16],
+      ...{ torn: -1, from: [-0.5, 0.42, 50], to: [-0.62, 0.62, 48] },
+      ...{ faces: [0.55, 0.62, 0.56], roll: 0.4, spin: 0.1, hot: 0 },
     },
-    {
-      from: [0.94, 0.62, 36],
-      to: [0.88, 0.72, 34],
-      size: 1.6,
-      decks: 4,
-      spin: 0.18,
-      shape: [1, 0.7],
-      hot: 0.35,
-      faces: [-0.2, 0.6, 0.77],
-      roll: 0.2,
-    },
-    {
-      from: [0.02, -0.18, 70],
-      to: [0.16, -0.14, 66],
-      size: 1.9,
-      decks: 3,
-      spin: 0.22,
-      shape: [1.3, 1],
-      hot: 0.4,
-      faces: [0.6, 0.3, 0.74],
-      roll: 2.8,
-    },
-    {
-      from: [0.55, -0.74, 26],
-      to: [0.42, -0.98, 23],
-      size: 0.9,
-      decks: 3,
-      spin: 0.3,
-      shape: [0.8, 0.8],
-      hot: 0.55,
-      faces: [0.4, 0.6, 0.7],
-      roll: 1.0,
-    },
-    {
-      from: [-0.68, 0.16, 46],
-      to: [-0.78, 0.06, 44],
-      size: 1.3,
-      decks: 3,
-      spin: 0.25,
-      shape: [1.6, 0.7],
-      hot: 0.3,
-      faces: [0.7, 0.4, 0.6],
-      roll: -0.3,
-    },
-  ],
-  /** Points round a deck, how uneven its edge is, and how thick decks are, as shares of the piece's size. */
-  round: 18,
-  uneven: 0.45,
-  thick: 0.035,
-  /** How far apart decks are. */
-  tall: 0.3,
-  /** The hull runs round so much of it. */
-  hull: 2.6,
-  /** Wrung, bent and dented. */
-  wrung: { twist: 0.5, bend: 0.16, dent: 0.07, each: 3.1 },
-  /** Smaller solid ones that have just come off the first and the fourth: how many each, how large, how far apart they drift. */
+  ] as readonly Section[],
+  /** Small ones: which part of the ship, and where they go, as above. */
+  small: [
+    { low: [-2.3, 0.4, 3], high: [0.2, 2.4, 5.2] },
+    { low: [2.5, -1, -3], high: [4.6, 1.4, -0.6] },
+    { low: [0, -1.8, -9], high: [2.2, 0.2, -6.8] },
+  ] as readonly { low: Three; high: Three }[],
   crumbs: {
-    of: [0, 0, 0, 1, 3],
-    each: 3,
-    size: [0.16, 0.55],
-    apart: [0.09, 0.24],
-    kinds: 4,
-    hot: 0.35,
+    many: 12,
+    far: [30, 58],
+    wide: 1.1,
+    high: 0.8,
+    drift: 0.08,
+    scale: [0.35, 1],
+    hot: 0,
   },
-  /** How black the inside and the hull are. */
-  charred: [0.55, 0.3],
+  /** The first second and a half are short: the middle of the ring stays free of small ones. */
+  free: 0.62,
+  /** How far the torn end wanders, how much further the frame and floors reach out than the plates, and how many plates are gone near it. */
+  tear: { wander: 0.55, frame: 0.75, gone: 0.6, near: 1.3 },
+  /** How far in from the end metal is bent, and how much; what is long is cut into edges of this length there. */
+  bend: { deep: 1.5, much: 0.2, floors: 0.3, edge: 0.45 },
+  /** The whole piece is a little wrung. */
+  wrung: 0.035,
+  charred: [0.82, 0.5],
+  /** How black the fire left the rest of the hull, in patches. */
+  scorched: 0.85,
   /** The planet fills the sky below: its light on them. */
-  planet: { from: [0.284, -0.853, 0.474], color: [0.5, 0.75, 1.15] },
-  /** The ship's blue stripe, on what is left of its hull. */
-  stripe: { at: 0.22, wide: 0.17, color: [0.2, 0.42, 0.85] },
+  planet: { from: [0.284, -0.853, 0.474], color: [0.35, 0.52, 0.8] },
 } as const;
 
 type Rng = ReturnType<typeof makeRng>;
-const rgb = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+const rgb = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(3)).join(', ')})`;
+const wave = (x: number, y: number, z: number) =>
+  (Math.sin(x * 2.1 + y * 1.3) +
+    Math.sin(y * 2.7 - z * 1.9 + 1) +
+    Math.sin(x * 4.3 - y * 3.7 + 2)) /
+  3;
 
-/** A part of the ship, about one unit in half its length, with as many decks as asked for. */
-export function chunk(
+/** Metal near a torn end is cut finer, so that it can bend. */
+const finer: Finer = ([x, y, z], reach) => {
+  const { deep, edge } = TUNING.bend;
+  const near = TUNING.sections.some(
+    ({ low, high, torn }) =>
+      x > low[0] &&
+      x < high[0] &&
+      y > low[1] &&
+      ((torn < 1 && Math.abs(z - low[2]) < deep + reach) ||
+        (torn > -1 && Math.abs(z - high[2]) < deep + reach)),
+  );
+  return near ? edge : null;
+};
+
+/** Cuts a part out of the ship. Its middle becomes the origin. */
+export function cutOut(
+  ship: readonly Welded[],
+  low: Three,
+  high: Three,
+  torn: -1 | 0 | 1,
   rng: Rng,
-  decks: number,
-  shape = [1, 1] as readonly [number, number],
 ): BufferGeometry {
-  const f = new Faces(false);
-  const { round, uneven, thick, tall, hull } = TUNING;
-  const [long, wide] = [rng.range(0.92, 1.08) * shape[0], rng.range(0.55, 0.75) * shape[1]];
-  const step = (tall * 4) / (decks + 1);
-  const waves = Array.from({ length: 5 }, () => [rng.float() * 6.3, rng.normal()] as const);
-  const rough = Array.from({ length: (decks + 1) * round }, () => rng.range(-1, 0.35));
-  const isHull = (a: number) => a > Math.PI - hull / 2 && a < Math.PI + hull / 2;
-  /** The edge of a deck: smooth under the hull, torn where the ship broke. */
-  const edge = (d: number, k: number, share = 1) => {
-    const a = ((k % round) / round) * Math.PI * 2;
-    const torn = isHull(a) ? 0 : 1;
-    const wave = waves.reduce(
-      (s, [at, much], i) => s + 0.12 * much * Math.sin(a * (i + 1) + at),
-      0,
-    );
-    const r = (1 + torn * (uneven * 0.6 * wave + uneven * rough[d * round + (k % round)]!)) * share;
-    const y = (d - decks / 2) * step;
-    const lean = 1 - 0.16 * (y / tall) ** 2 * 0.5;
-    return v(Math.cos(a) * wide * r * lean, y, Math.sin(a) * long * r);
+  const { tear, bend, wrung } = TUNING;
+  const mid = v(...low)
+    .add(v(...high))
+    .multiplyScalar(0.5);
+  const [p, c, skin, deep, soot]: number[][] = [[], [], [], [], []];
+  const seed = rng.float() * 9;
+  /** How far inside the torn end a place is. */
+  const inside = (x: number, y: number, z: number) => {
+    const front = z - low[2] - tear.wander * wave(x + seed, y, 0);
+    const back = high[2] - z - tear.wander * wave(x, y + seed, 3);
+    return torn < 0 ? front : torn > 0 ? back : Math.min(front, back);
   };
-  const up = v(0, 1, 0);
-  for (let d = 0; d <= decks; d++)
-    for (let k = 0; k < round; k++) {
-      const tone = rng.range(0.35, 0.75);
-      const q = [edge(d, k, 0.45), edge(d, k + 1, 0.45), edge(d, k + 1), edge(d, k)];
-      const sag = rng.normal() * 0.05;
-      q[2]!.y += sag;
-      q[3]!.y += sag * 0.6;
-      f.slab(q, up, thick * rng.range(0.7, 1.6), thick * 0.15, tone);
-      const a = (k / round) * Math.PI * 2;
-      // Beams under the deck stick out over its torn edge.
-      if (!isHull(a) && rng.float() < 0.2) {
-        const [from, to] = [edge(d, k, 0.5), edge(d, k, rng.range(1.02, 1.22))];
-        to.y += rng.normal() * 0.05;
-        strut(from.setY(from.y - 0.015), to, thick * 0.55, f, tone);
-      }
-      if (d === decks) continue;
-      const [a0, a1, b1, b0] = [edge(d, k), edge(d, k + 1), edge(d + 1, k + 1), edge(d + 1, k)];
-      if (isHull(a)) {
-        // The hull: thick plates, and smaller ones on them, one of them loose now and then.
-        const out = v(Math.cos(a), 0, Math.sin(a));
-        f.slab([a0, a1, b1, b0], out, 0.06, 0.012, rng.range(0.8, 1.15));
-        if (rng.float() < 0.6) {
-          const lift = rng.float() < 0.25 ? 0.08 : 0.055;
-          const [s0, s1] = [rng.range(0.05, 0.3), rng.range(0.6, 0.95)];
-          const [low, high] = [a0.clone().lerp(b0, 0.15), a0.clone().lerp(b0, 0.8)];
-          const [low1, high1] = [a1.clone().lerp(b1, 0.15), a1.clone().lerp(b1, 0.8)];
-          const small = [
-            low.clone().lerp(low1, s0),
-            low.clone().lerp(low1, s1),
-            high.clone().lerp(high1, s1),
-            high.clone().lerp(high1, s0),
-          ].map((p) => p.addScaledVector(out, lift));
-          f.slab(small, out, 0.03, 0.008, rng.range(0.6, 1.2));
-        }
-        strut(edge(d, k, 0.95), edge(d + 1, k, 0.95), 0.022, f, 0.6);
+  const [turnX, turnY, turnZ] = [rng.normal(), rng.normal(), rng.normal()].map((k) => k * wrung);
+  const axis = (low[0] + high[0]) / 2;
+  const half = [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2] as const;
+  for (const { geometry, material, isLight } of ship) {
+    if (isLight) continue;
+    const [at, tone, bit] = ['position', 'color', 'aBit'].map((k) => geometry.getAttribute(k)!);
+    const paint = (material as MeshStandardMaterial).color;
+    for (let i = 0; i < at!.count; i += 3) {
+      const [x, y, z, w] = [bit!.getX(i), bit!.getY(i), bit!.getZ(i), bit!.getW(i)];
+      if (x < low[0] || x > high[0] || y < low[1] || y > high[1]) continue;
+      if (z < low[2] - 1.5 || z > high[2] + 1.5) continue;
+      const isFrame = w > 1.5;
+      const lot = w % 1;
+      const off = Math.hypot((x - axis) / half[0], y / half[1]);
+      // Floors, rooms and frame lie deeper than the plates, and reach out further where it broke.
+      const isIn = isFrame || off < 0.62;
+      const from = inside(x, y, z) + (isIn ? tear.frame * (0.4 + lot) : -0.5 * lot);
+      if (from < 0 || (!isIn && from < tear.near && lot < tear.gone * (1 - from / tear.near)))
         continue;
-      }
-      // Inside: the wall round the core, dark, and walls between rooms that end in a torn edge.
-      const core = [0.5, 0.5].map((s, i) => edge(d + i, k, s));
-      const next = [0.5, 0.5].map((s, i) => edge(d + i, k + 1, s));
-      const out = v(Math.cos(a), 0, Math.sin(a));
-      f.slab([core[0]!, next[0]!, next[1]!, core[1]!], out, 0.02, 0.004, rng.range(0.15, 0.45));
-      if (rng.float() < 0.5) {
-        const way = v(-Math.sin(a), 0, Math.cos(a));
-        const [w0, w1] = [rng.range(0.7, 0.98), rng.range(0.6, 0.95)];
-        const wall = [core[0]!, edge(d, k, w0), edge(d + 1, k, w1), core[1]!];
-        f.slab(wall, way, 0.018, 0.004, rng.range(0.3, 0.8));
+      for (let k = i; k < i + 3; k++) {
+        const [px, py, pz] = [at!.getX(k), at!.getY(k), at!.getZ(k)];
+        const d = Math.max(0, inside(px, py, pz));
+        // Near the end the metal is bent, each strip its own way, and more the further out it is.
+        const b = bend.much * (isIn ? bend.floors : 1) * Math.max(0, 1 - d / bend.deep) ** 2;
+        const [sx, sy] = [px - axis, py];
+        const out = Math.hypot(sx, sy) || 1;
+        const curl = b * (wave(px * 0.9, py * 0.9, seed) * 1.6 + (isIn ? 0 : 0.8));
+        const q = v(
+          px + (sx / out) * curl + b * 0.5 * wave(py * 1.7, pz, px),
+          py + (sy / out) * curl + b * 0.6 * wave(pz * 1.3, px, py),
+          pz + b * 0.4 * wave(px, pz * 2, py),
+        ).sub(mid);
+        const turn = turnZ! * q.z;
+        q.set(
+          q.x * Math.cos(turn) - q.y * Math.sin(turn) + turnX! * q.z * q.z * 0.3,
+          q.x * Math.sin(turn) + q.y * Math.cos(turn) + turnY! * q.z * q.z * 0.3,
+          q.z,
+        );
+        p!.push(q.x, q.y, q.z);
+        c!.push(paint.r * tone!.getX(k), paint.g * tone!.getY(k), paint.b * tone!.getZ(k));
+        skin!.push(isIn ? 0 : 1);
+        deep!.push(
+          isIn
+            ? Math.min(1, Math.max(0, (d - 0.9) / 1.6)) *
+                Math.min(1, Math.max(0, 1.4 * (0.9 - off)))
+            : 0,
+        );
+        soot!.push(Math.max(0, 1 - d / 2.4));
       }
     }
-  return wring(f.done(), rng);
-}
-
-/** Nothing in it stays straight. Marks how near the torn ends each place is. */
-function wring(g: BufferGeometry, rng: Rng): BufferGeometry {
-  const { twist, bend, dent, each } = TUNING.wrung;
-  const at = g.getAttribute('position');
-  const [turn, over, side] = [rng.normal() * twist, rng.normal() * bend, rng.normal() * bend];
-  const seeds = Array.from({ length: 6 }, () => rng.float() * 6.3);
-  const wave = (k: number, q: number) => Math.sin(q * each + seeds[k]!);
-  const far = new Float32Array(at.count);
-  const deep = new Float32Array(at.count);
-  const skin = new Float32Array(at.count);
-  const wide = Math.max(...Array.from({ length: at.count }, (_, i) => at.getX(i))) * 0.8;
-  for (let i = 0; i < at.count; i++) {
-    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
-    const a = turn * z;
-    // The hull's side is at -x: there it is whole, and cold.
-    far[i] = Math.min(1, Math.hypot(x * 0.9, y * 0.8, z)) * (x < -0.35 ? 0.72 : 1);
-    skin[i] = x < -0.35 * wide && Math.hypot(x / wide, z) > 0.62 ? 1 : 0;
-    // Deep between the decks, next to the core: there the heat stays longest.
-    deep[i] = x < -0.2 ? 0 : 1 - Math.min(1, Math.max(0, (Math.hypot(x / wide, z) - 0.45) / 0.35));
-    at.setXYZ(
-      i,
-      x * Math.cos(a) - y * Math.sin(a) + over * z * z + dent * wave(0, y) * wave(1, z * 1.3),
-      x * Math.sin(a) + y * Math.cos(a) + side * z * z + dent * wave(2, x) * wave(3, z),
-      z + dent * wave(4, x * 0.8) * wave(5, y),
-    );
   }
-  g.setAttribute('aDeep', new Float32BufferAttribute(deep, 1));
-  g.setAttribute('aSkin', new Float32BufferAttribute(skin, 1));
-  g.setAttribute('aFar', new Float32BufferAttribute(far, 1));
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(p!, 3));
+  g.setAttribute('color', new Float32BufferAttribute(c!, 3));
+  g.setAttribute('aSkin', new Float32BufferAttribute(skin!, 1));
+  g.setAttribute('aDeep', new Float32BufferAttribute(deep!, 1));
+  g.setAttribute('aSoot', new Float32BufferAttribute(soot!, 1));
   g.computeVertexNormals();
   return g;
 }
 
-/** Burnt black, with a little heat left deep inside. */
+/** Burnt black round the torn ends, with a little heat left deep inside. */
 function burnt(heat: number): MeshStandardMaterial {
-  const m = plating({ color: '#85888e', cell: 0.3, wear: 1, metal: 0.6, rough: 0.6 });
+  const m = plating({
+    color: '#ffffff',
+    cell: 0.9,
+    fine: 0.6,
+    wear: 0.9,
+    metal: 0.45,
+    rough: 0.55,
+  });
   m.vertexColors = true;
+  m.side = 2;
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
-  m.customProgramCacheKey = () => `${key} chunk ${heat}`;
+  m.customProgramCacheKey = () => `${key} part ${heat}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aFar, aDeep, aSkin; varying float vFar, vDeep, vHull, vLong;',
+        '#include <common>\nattribute float aSkin, aDeep, aSoot; varying vec3 vBurnt;',
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvFar = aFar; vDeep = aDeep; vHull = aSkin; vLong = position.z;',
+        '#include <begin_vertex>\nvBurnt = vec3(aSkin, aDeep, aSoot);',
       );
     s.fragmentShader = s.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying float vFar, vDeep, vHull, vLong;\n${MOLTEN}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        diffuseColor.rgb *= mix(vec3(1.0), ${rgb(TUNING.stripe.color)}, vHull * step(abs(vLong - ${TUNING.stripe.at.toFixed(3)}), ${TUNING.stripe.wide.toFixed(3)}));`,
-      )
+      .replace('#include <common>', `#include <common>\nvarying vec3 vBurnt;\n${MOLTEN}`)
       .replace(
         '#include <opaque_fragment>',
-        `{ float soot = smoothstep(0.35, 0.7, pf(vShip * 2.2 + 2.0) + 0.4 * (vFar - 0.4));
-        // The planet below is as wide as the sky: its light comes round the edges.
+        `{ // The planet below is as wide as the sky: its light comes round the edges.
         vec3 faces = inverseTransformDirection(normal, viewMatrix);
         outgoingLight += diffuseColor.rgb * ${rgb(TUNING.planet.color)} * pow(0.5 + 0.5 * dot(faces, ${rgb(TUNING.planet.from)}), 2.0);
-        outgoingLight *= 1.0 - mix(${TUNING.charred[0].toFixed(2)}, ${TUNING.charred[1].toFixed(2)}, vHull) * soot;
-        // The torn ends are cold and dark by now. A dull red is left only deep between the decks, darker towards the open side.
-        float hot = ${heat.toFixed(2)} * vDeep * vDeep * smoothstep(0.42, 0.72, pf(vShip * 2.6 + 8.0)) * (0.3 + 1.3 * pf(vShip * 7.0));
+        float soot = max(smoothstep(0.2, 0.7, vBurnt.z + 0.9 * (pf(vShip * 1.1 + 2.0) - 0.5)), ${TUNING.scorched.toFixed(2)} * smoothstep(0.42, 0.62, pf(vShip * 0.55 + 5.0)));
+        outgoingLight *= 1.0 - mix(${TUNING.charred[1].toFixed(2)}, ${TUNING.charred[0].toFixed(2)}, vBurnt.x) * soot;
+        // The torn ends are cold and dark by now. A dull red is left only deep between the floors.
+        // It fades evenly with the depth, without a pattern.
+        float hot = ${heat.toFixed(2)} * vBurnt.y * mix(0.55, 1.0, pn3(vShip * 0.6 + 3.0));
         outgoingLight = tempered(min(outgoingLight, vec3(1.2)), hot) + molten(hot, abs(dot(normal, normalize(vViewPosition)))); }
         // A face without an area has no normal. One such pixel would shine like a lamp.
         outgoingLight = all(greaterThanEqual(outgoingLight, vec3(0.0))) ? min(outgoingLight, vec3(2.0)) : vec3(0.0);
@@ -313,74 +261,72 @@ export interface Wreck {
   group: Group;
   update(t: number): void;
 }
-/** Turns a piece so that its torn side, +x, looks where it is asked to in his window. */
-function posed([right, up, near]: readonly [number, number, number], roll: number): Quaternion {
+/** Turns a piece so that its open end looks where it is asked to in his window. */
+function posed([right, up, near]: Three, end: Vector3, roll: number): Quaternion {
   const mid = WINDOW_62[1] / 2;
-  const [o, x, y, far] = (
-    [
-      [0, 0, 10],
-      [1, 0, 10],
-      [0, 1, 10],
-      [0, 0, 11],
-    ] as const
-  ).map((at) => inWindow62(mid, at));
-  const way = (p: Vector3) => p.sub(o!).normalize();
+  const at = (p: Three) => inWindow62(mid, p);
+  const o = at([0, 0, 10]);
+  const way = (p: Three) => at(p).sub(o).normalize();
   const faces = v(0, 0, 0)
-    .addScaledVector(way(x!), right)
-    .addScaledVector(way(y!), up)
-    .addScaledVector(way(far!), -near)
+    .addScaledVector(way([1, 0, 10]), right)
+    .addScaledVector(way([0, 1, 10]), up)
+    .addScaledVector(way([0, 0, 11]), -near)
     .normalize();
   return new Quaternion()
-    .setFromUnitVectors(v(1, 0, 0), faces)
-    .multiply(new Quaternion().setFromAxisAngle(v(1, 0, 0), roll));
+    .setFromUnitVectors(end, faces)
+    .multiply(new Quaternion().setFromAxisAngle(end, roll));
 }
-
 /** They fly straight on, always as fast, and turn slowly. */
 export function wreck(): Wreck {
   const rng = makeRng(derive(0, 'attack-mixed-wreck'));
   const group = new Group();
   const [first, last] = WINDOW_62;
-  const all: Piece[] = TUNING.seen.map(
-    ({ from, to, size, decks, spin, shape, hot, faces, roll }) => {
-      const mesh = new Mesh(chunk(rng, decks, shape), burnt(hot));
-      mesh.scale.setScalar(size);
-      mesh.castShadow = mesh.receiveShadow = true;
-      group.add(mesh);
-      const start = inWindow62(first, from);
-      const go = inWindow62(last, to)
-        .sub(start)
-        .divideScalar(last - first);
-      // It turns about where its torn side looks, more or less, so that one goes on looking into it.
-      const axis = v(1, 0, 0).applyQuaternion(posed(faces, roll));
-      axis.addScaledVector(v(rng.normal(), rng.normal(), rng.normal()), 0.25).normalize();
-      const pose = posed(faces, roll);
-      return { mesh, start, go, axis, pose, spin };
-    },
-  );
-  const { crumbs } = TUNING;
-  const small = Array.from({ length: crumbs.kinds }, () =>
-    chunk(rng, 2, [rng.range(0.7, 1.7), rng.range(0.6, 1.2)]),
-  );
-  const cold = burnt(TUNING.crumbs.hot);
-  crumbs.of.forEach((from, k) => {
-    for (let i = 0; i < crumbs.each; i++) {
-      const parent = all[from]!;
-      const mesh = new Mesh(small[(k + i) % small.length]!, cold);
-      mesh.scale.setScalar(rng.range(...crumbs.size) * (from === 0 ? 1 : 0.7));
-      mesh.castShadow = mesh.receiveShadow = true;
-      group.add(mesh);
-      const size = parent.mesh.scale.x;
-      const way = v(rng.normal(), rng.normal(), rng.normal()).normalize();
-      all.push({
-        mesh,
-        start: parent.start.clone().addScaledVector(way, size * rng.range(1.05, 1.7)),
-        go: parent.go.clone().addScaledVector(way, size * rng.range(...crumbs.apart)),
-        axis: v(rng.normal(), rng.normal(), rng.normal()).normalize(),
-        pose: new Quaternion().setFromAxisAngle(way, rng.float() * 6.3),
-        spin: rng.range(0.2, 0.9),
-      });
-    }
+  const whole = warship('home');
+  whole.add(guts(true));
+  const ship = weld(whole, true, finer);
+  const add = (
+    mesh: Mesh,
+    from: Vector3,
+    to: Vector3,
+    rest: Omit<Piece, 'mesh' | 'start' | 'go'>,
+  ) => {
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return { mesh, start: from, go: to.sub(from).divideScalar(last - first), ...rest };
+  };
+  const all: Piece[] = TUNING.sections.map((s) => {
+    const mesh = new Mesh(cutOut(ship, s.low, s.high, s.torn, rng), burnt(s.hot));
+    const pose = posed(s.faces, v(0, 0, s.torn > 0 ? 1 : -1), s.roll);
+    // It turns slowly, so that one goes on looking into it.
+    const axis = v(rng.normal(), rng.normal(), rng.normal()).normalize();
+    return add(mesh, inWindow62(first, s.from), inWindow62(last, s.to), {
+      axis,
+      pose,
+      spin: s.spin,
+    });
   });
+  const { crumbs, free } = TUNING;
+  const kinds = TUNING.small.map(({ low, high }) => cutOut(ship, low, high, 0, rng));
+  const cold = burnt(crumbs.hot);
+  for (let i = 0; i < crumbs.many; i++) {
+    const mesh = new Mesh(kinds[i % kinds.length]!, cold);
+    mesh.scale.setScalar(rng.range(...crumbs.scale));
+    let place = [0, 0];
+    while (Math.hypot(place[0]!, place[1]!) < free)
+      place = [rng.range(-crumbs.wide, crumbs.wide), rng.range(-crumbs.high, crumbs.high)];
+    const [x, y] = place as [number, number];
+    const far = rng.range(...crumbs.far);
+    const on = [x, y].map((k) => k + rng.normal() * crumbs.drift) as [number, number];
+    const way = v(rng.normal(), rng.normal(), rng.normal()).normalize();
+    const pose = new Quaternion().setFromAxisAngle(way, rng.float() * Math.PI * 2);
+    const axis = v(rng.normal(), rng.normal(), rng.normal()).normalize();
+    all.push(
+      add(mesh, inWindow62(first, [x, y, far]), inWindow62(last, [...on, far * 0.96]), {
+        ...{ axis, pose },
+        spin: rng.range(0.15, 0.6),
+      }),
+    );
+  }
   const turn = new Quaternion();
   return {
     group,
