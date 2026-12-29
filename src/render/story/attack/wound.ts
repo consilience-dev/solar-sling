@@ -369,13 +369,14 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           outgoingLight *= mix(0.05, 0.30, smoothstep(0.5, 0.75, blister)) + ${n(TUNING.bare)} * smoothstep(0.62, 0.70, pf(vShip * vec3(3.0, 3.0, 23.0)));
         }
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
+          // The older wreckage kept its light paint, and its thick ends glow longer: dark red, never flat orange.
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
           float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * (${OLDER} ? 0.07 : 0.16));
           float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
           // The fire went over all of it: black, with streaks away from the tears, and bare only where a plate shielded another.
           float lick = pf(vec3(vShip.xy * 1.7, vShip.z * 0.35) + 5.0), char1 = smoothstep(${n(WHEN.blast)}, ${n(WHEN.blast + 1)}, uT) * mix(${n(TUNING.charred.least)}, ${n(TUNING.charred.most)}, smoothstep(0.30, 0.62, 0.6 * lick + 0.4 * burnt));
           if (!${OLDER}) outgoingLight *= 1.0 - char1;
-          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + (${OLDER} ? vec3(2.7, 0.52, 0.07) * (hot1 * (0.35 + burnt) + 0.6 * vein) * cool : embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0))));
+          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0)));
         }
         #include <opaque_fragment>`,
       );
