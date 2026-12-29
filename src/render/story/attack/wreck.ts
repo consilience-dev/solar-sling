@@ -1,8 +1,10 @@
 import {
   BufferGeometry,
+  DoubleSide,
   Float32BufferAttribute,
   Group,
   Mesh,
+  MeshBasicMaterial,
   type MeshStandardMaterial,
   Quaternion,
   Vector3,
@@ -434,6 +436,10 @@ function posed([right, up, near]: Three, end: Vector3, roll: number): Quaternion
 export function wreck(): Wreck {
   const rng = makeRng(derive(0, 'attack-mixed-wreck'));
   const group = new Group();
+  const depthOnly = new MeshBasicMaterial({
+    ...{ colorWrite: false, side: DoubleSide },
+    ...{ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 },
+  });
   const [first, last] = WINDOW_62;
   const whole = warship('home');
   whole.add(guts(true), bones());
@@ -445,6 +451,10 @@ export function wreck(): Wreck {
     rest: Omit<Piece, 'mesh' | 'start' | 'go'>,
   ) => {
     mesh.castShadow = mesh.receiveShadow = true;
+    // Its depth is drawn first, so that no metal behind other metal is painted.
+    const before = new Mesh(mesh.geometry, depthOnly);
+    before.renderOrder = -1;
+    mesh.add(before);
     group.add(mesh);
     return { mesh, start: from, go: to.sub(from).divideScalar(last - first), ...rest };
   };

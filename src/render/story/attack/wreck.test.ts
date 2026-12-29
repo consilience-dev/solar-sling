@@ -1,4 +1,4 @@
-import type { Mesh } from 'three';
+import type { Material, Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
 import { inWindow62, WINDOW_62 } from './script';
 import { wreck } from './wreck';
@@ -14,6 +14,17 @@ describe('the mix of wreckage in his window', () => {
       g.computeBoundingSphere();
       expect(g.boundingSphere!.center.length()).toBeLessThan(3);
       expect(g.boundingSphere!.radius).toBeLessThan(10);
+    }
+  });
+
+  it('draws the depth of each part before its paint, so that no hidden metal is painted', () => {
+    for (const part of wreck().group.children as Mesh[]) {
+      const first = part.children[0] as Mesh;
+      expect(first.geometry).toBe(part.geometry);
+      expect(first.renderOrder).toBeLessThan(part.renderOrder);
+      expect((first.material as Material).colorWrite).toBe(false);
+      expect((first.material as Material).side).toBe((part.material as Material).side);
+      expect(first.castShadow).toBe(false);
     }
   });
 
