@@ -853,6 +853,7 @@ export function warship(
   form: Form,
   torn: [number, number, number, number][] = [],
   engines = 1,
+  hasGuns = true,
 ): Group {
   const plan = PLANS[form];
   const ship = new Group();
@@ -985,7 +986,7 @@ export function warship(
   }
 
   // Guns: a turning base, a sloped house, two barrels.
-  for (const [x, y, z, k, way] of plan.guns)
+  for (const [x, y, z, k, way] of hasGuns ? plan.guns : [])
     for (const side of sides(x)) {
       const f = new Faces();
       hull(

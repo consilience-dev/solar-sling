@@ -54,6 +54,48 @@ vec3 shieldNow(vec3 o, vec3 d, float depth) {
   }
   return sum * uShield;
 }
+#ifdef FIGHT
+uniform mat4 uShipFrom; uniform vec4 uHits[12], uTheir[8], uClawAt; uniform float uWorn, uDrive;
+// Small hits on a shield: each lights only the skin round it, a ring runs out and thins, and cells show for a moment.
+// `size` is how large one is, in the scene's units. What is worn stays torn for longer, and lets go in rags.
+vec3 struck(vec3 p, vec3 rayWay, vec3 out1, vec4 hit, float size, float worn) {
+  float age = hit.w; if (age < 0.0) return vec3(0.0);
+  vec3 q = (p - hit.xyz) / size; float far = length(q), most = 1.1 + 3.2 * age + 1.2 * worn; if (far > most * 1.7) return vec3(0.0);
+  float torn = 0.6 * n1(p / size * 1.3 + hit.xyz) + 0.35 * n1(p / size * 3.7 + 4.0) + 0.2 * n1(p / size * 9.0), bent = far * (1.0 + 0.35 * torn), front = bent - (0.25 + 3.4 * (1.0 - exp(-age * 2.6)));
+  float fade = pow(1.0 - age, 2.2), ring = (front > 0.0 ? exp(-front * 7.0) : exp(front * 1.5)) * fade, core = exp(-far * far * 1.6) * exp(-age * 9.0);
+  vec3 e1 = normalize(cross(out1, vec3(0.0, 1.0, 0.1))), e2 = cross(e1, out1); vec2 g = vec2(dot(q, e1), dot(q, e2)) * 2.4;
+  float line = (1.0 - smoothstep(0.02, 0.10, hexEdge(g))) * exp(-far * 0.55) * fade, rim = 0.5 + 1.1 * pow(1.0 - abs(dot(out1, rayWay)), 2.0);
+  float rags = mix(1.0, smoothstep(-0.05, 0.25, torn + 0.25 - 0.5 * age), worn);
+  // Where it is worn, bright cracks stay behind in it.
+  float crack = pow(max(0.0, 1.0 - abs(n1(q * 0.8 + hit.xyz)) * 9.0), 3.0) * exp(-far * 0.7) * worn * pow(1.0 - age, 1.2);
+  return (vec3(0.16, 0.55, 1.6) * (0.8 * ring + 1.5 * line) * rim + vec3(1.2, 1.8, 2.8) * (2.6 * core + 1.1 * crack)) * rags;
+}
+vec3 fight(vec3 o, vec3 d, float depth) {
+  vec3 sum = vec3(0.0); if (uClawAt.w <= 0.0) return sum;
+  vec3 c = vec3(0.0, 0.0, -1.0), r = vec3(8.8, 5.1, 22.5), o1 = (uShipFrom * vec4(o, 1.0)).xyz, d1 = mat3(uShipFrom) * d;
+  vec3 oo = (o1 - c) / r, dd = d1 / r; float l = length(dd); vec2 t = ballHit(oo, dd / l, vec3(0.0), 1.0);
+  if (t.x < 1e8) for (int i = 0; i < 2; i++) {
+    float at = (i == 0 ? t.x : t.y) / l; if (at < 0.0 || at > depth) continue;
+    vec3 p = o1 + d1 * at, out1 = normalize((p - c) / (r * r));
+    for (int j = 0; j < 12; j++) sum += struck(p, d1, out1, uHits[j], 1.15, uWorn);
+    // As it weakens, all of it shows for a blink with every hit.
+    if (uHits[0].w >= 0.0) sum += vec3(0.16, 0.55, 1.6) * uWorn * uWorn * 0.22 * exp(-uHits[0].w * 16.0) * pow(1.0 - abs(dot(out1, d1)), 2.0) * smoothstep(0.1, 0.5, n1(p * vec3(0.7, 0.9, 0.35) + uHits[0].w * 2.0)) * (1.0 - smoothstep(0.03, 0.12, hexEdge(vec2(atan(p.x, p.y) * 7.0, p.z) * 1.2)));
+  }
+  vec2 far = ballHit(o, d, uClawAt.xyz, uClawAt.w);
+  if (far.x < 1e8) for (int i = 0; i < 2; i++) {
+    float at = i == 0 ? far.x : far.y; if (at < 0.0 || at > depth) continue;
+    vec3 p = o + d * at - uClawAt.xyz; for (int j = 0; j < 8; j++) sum += struck(p, d, p / uClawAt.w, uTheir[j], 13.0, 0.0) * vec3(3.4, 0.42, 0.16);
+  }
+  // Her engines push: white-hot at each nozzle, and a wide cone behind it that is soon too thin to be seen.
+  const vec3 AT[6] = vec3[6](vec3(-2.3, 1.05, 18.1), vec3(2.3, 1.05, 18.1), vec3(-2.3, -1.2, 18.1), vec3(2.3, -1.2, 18.1), vec3(-5.9, 0.1, 18.0), vec3(5.9, 0.1, 18.0));
+  if (uDrive > 0.0) for (int i = 0; i < 6; i++) {
+    float mouth = i < 4 ? 0.85 : 0.55; vec3 q = toLine(o1, d1, AT[i], AT[i] + vec3(0.0, 0.0, 26.0 * mouth)); if (q.y > depth) continue;
+    float w = mouth * (0.8 + 7.0 * q.z), s = q.x / w, thin = mouth / w;
+    sum += (vec3(0.35, 0.75, 1.6) * exp(-s * s * 2.2) * pow(thin, 1.4) * (1.0 - q.z) * (1.0 - q.z) * 1.1 + vec3(5.0, 6.5, 9.0) * 0.4 * exp(-pow(q.x / mouth * 1.8, 2.0)) * exp(-q.z * 60.0)) * uDrive;
+  }
+  return sum;
+}
+#endif
 // The claw drops out of warp: a line of light, a flash, and a ring that runs out from the place where it stops.
 vec3 warpLight(vec3 o, vec3 d, float depth) {
   vec3 c = vec3(0.0); float age = uWarp;
@@ -93,6 +135,9 @@ void main() {
   // Corners where little light comes. What shines by itself keeps its light.
   float corner = texture(tShade, vUv).r, bright = max(c.r, max(c.g, c.b)); c *= mix(corner, 1.0, smoothstep(0.35, 1.4, bright));
   if (uShield > 0.0) c += shieldNow(o, d, depth);
+#ifdef FIGHT
+  c += fight(o, d, depth);
+#endif
   vec4 soft = texture(tSoft, vUv); c = c * (1.0 - soft.a) + soft.rgb;
   // The sun itself, unless something stands before it.
   float near1 = dot(d, uSun);

@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { FIGHTING, turnAway } from './fight-script';
 import { OPENING } from './opening';
 
 /**
@@ -18,12 +19,14 @@ const S = SHOT;
 /**
  * What waits for PG's word. The film is built without it. `VITE_PROPOSED=still` builds a copy with it.
  * `still`: cameras without pans and zooms, as in STILLS. PG has said yes to the one in 5a.
+ * `fight`: guns on the Titan, small shots both ways, and the ship turns away, as in fight.ts.
  * `space`: nothing hangs or drifts like smoke outside. The wound's lips are rolled rims with beads, the air shoots out straight.
  */
 const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
 export const PROPOSED = {
   still: asked.includes('still'),
   space: asked.includes('space'),
+  fight: asked.includes('fight'),
 };
 /** Is it the picture from his window, with the wreckage of the ship? */
 export const inHisWindow = (t: number) => t >= SHOT.s62 && t < SHOT.s64;
@@ -277,7 +280,8 @@ export function shipPose(t: number, out: Matrix4): Matrix4 {
   q.identity();
   if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);
   out.makeRotationFromQuaternion(q).setPosition(about);
-  return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
+  out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
+  return PROPOSED.fight ? turnAway(t, out, back) : out;
 }
 /**
  * In his window the burnt nose goes by among the other wreckage, about a third as wide as the picture, straight on and
@@ -531,6 +535,7 @@ export const TAKES: readonly Take[] = [
       [4.6, v(-9.6, 0.1, -5), v(-4.6, -0.5, 4.6), 40],
     ],
   },
+  ...(PROPOSED.fight ? FIGHTING : []),
   {
     ...{ shot: '20', from: S.s20, long: 2, shake: 0.1 },
     keys: [

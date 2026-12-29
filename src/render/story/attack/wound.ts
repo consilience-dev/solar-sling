@@ -799,7 +799,8 @@ function oneShip(rim: boolean): HomeShip {
     uPieces: { value: PIECES.map(() => new Matrix4()) },
     tGrain: { value: grain() },
   };
-  const whole = warship('home');
+  // In the fight they turn and fire, and come from fight.ts.
+  const whole = warship('home', [], 1, !PROPOSED.fight);
   whole.add(guts(rim));
   const group = new Group();
   const cast = shadow(uniforms, rim);

@@ -66,10 +66,14 @@ import kit from '../study/kit.glsl?raw';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, scorched } from './boats';
+import boltFrag from './bolt.frag.glsl?raw';
+import boltVert from './bolt.vert.glsl?raw';
 import { type Bridge, bridge } from './bridge';
 import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
+import { Fight } from './fight';
+import { FIGHT, LEAVE } from './fight-script';
 import finish from './finish.glsl?raw';
 import hazeFrag from './haze.frag.glsl?raw';
 import haze from './haze.glsl?raw';
@@ -395,7 +399,9 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
     o.rotateZ(turned * 0.6);
     return true;
   }
-  const s = t - (WHEN.launch + i * TUNING.apart);
+  const starts = PROPOSED.fight && t < FIGHT.until ? LEAVE.from + LEAVE.first : WHEN.launch;
+  if (PROPOSED.fight && t < LEAVE.from) return false;
+  const s = t - (starts + i * TUNING.apart);
   // Three stand in the hall from the start. The next three roll up from behind as soon as there is room.
   const place = PARK.at(i % 3);
   const ready = i < 3 ? PARK.takes : s + 3 * TUNING.apart - PARK.runs * 0.4;
@@ -520,6 +526,8 @@ export class AttackStage {
   private readonly fx;
   private size = { w: 2, h: 2 };
   private frame = 0;
+  /** The guns and the small shots, if they are asked for. */
+  private readonly fight = PROPOSED.fight ? new Fight() : null;
   private readonly place = new Vector3();
   private readonly pull = new Matrix4();
   private readonly way = new Quaternion();
@@ -647,6 +655,12 @@ export class AttackStage {
     const sparks = layer(sparkVert, sparkFrag, true);
     sparks.side = 2;
     put(this.bright, this.makeSparks(), sparks, 0);
+    if (this.fight) {
+      const bolts = layer(boltVert, boltFrag, true);
+      bolts.side = 2;
+      put(this.bright, this.fight.bolts, bolts, 1);
+      near.add(this.fight.group);
+    }
 
     const { mips, ...curve } = TUNING.bloom;
     this.bloom = new BloomChain((s) => resolveIncludes(s, { common, 'safe-sample': safeSample }), {
@@ -659,7 +673,7 @@ export class AttackStage {
     });
     const lights = () => Array.from({ length: 6 }, () => new Vector4());
     this.lay = new FullscreenPass(
-      `${PROPOSED.space ? '#define STRAIGHT\n' : ''}${noise}\n${kit}\n${haze}\n${layGlsl}`,
+      `${PROPOSED.space ? '#define STRAIGHT\n' : ''}${PROPOSED.fight ? '#define FIGHT\n' : ''}${noise}\n${kit}\n${haze}\n${layGlsl}`,
       {
         ...{ tWorld: tex(this.world.texture), tDepth: depth, tSoft: tex(this.softly.texture) },
         ...{ tShade: tex(this.corners.texture), tHaze: tex(this.rags.texture) },
@@ -687,6 +701,7 @@ export class AttackStage {
           uGlow: { value: lights() },
           uGlowTint: { value: Array.from({ length: 6 }, () => new Vector3()) },
         },
+        ...this.fight?.uniforms,
         ...{ uFade: { value: 1 }, uSun: { value: SUN }, uSunAt: { value: new Vector4() } },
       },
     );
@@ -1142,6 +1157,11 @@ export class AttackStage {
       fire.intensity =
         t > WHEN.pierce ? (11 + 22 * runs) * (1 + 0.4 * Math.sin(t * 13) * Math.sin(t * 7.7)) : 0;
     }
+    if (this.fight && this.fight.lamp.bright > 0) {
+      fire.position.copy(this.fight.lamp.at);
+      fire.color.setRGB(0.4, 0.68, 1);
+      fire.intensity = this.fight.lamp.bright;
+    }
     this.fx.uFlash.value
       .copy(fire.color)
       .multiplyScalar(blast > 0 ? 2.5 * Math.exp(-blast * 2.5) : 0.25 * on);
@@ -1278,6 +1298,7 @@ export class AttackStage {
         far * TUNING.speck.size * Math.tan((this.camera.fov * Math.PI) / 360) * 2,
       );
     });
+    this.fight?.update(mode.view === 'film' ? t : 0);
     this.lightUp(t, clock);
     this.debris.update(mode.view === 'film' && !inHisWindow(t) ? t : 0);
     this.wreck.update(mode.view === 'film' ? t : 0);
