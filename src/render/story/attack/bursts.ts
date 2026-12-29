@@ -127,12 +127,20 @@ const TORCH = {
   spread: [0.4, 0.6],
   dense: [3, 5],
 } as const;
+interface Burning {
+  at: [number, number, number];
+  way: [number, number, number];
+  piece: number;
+  /** Seconds after the blast. */
+  after: number;
+  long: number;
+}
 /** Fire on the torn ends of the great pieces: where on the ship, which way, and how long. */
-const GREAT = [
+const GREAT: readonly Burning[] = [
   { at: [0, 0.3, -6.2], way: [0.3, 0.5, 1], piece: 0, after: 1.3, long: 9 },
   { at: [0.2, 0.4, 8], way: [-0.4, 0.6, -1], piece: 2, after: 1.2, long: 10 },
   { at: [4, 0.6, -2], way: [0.6, 1, 0.3], piece: 4, after: 1, long: 8 },
-] as const;
+];
 /** What is left in the halves goes up later: where, when after the blast, and how large. */
 const LATER = [
   { at: [0.4, 0.5, -6.6], after: 2.7, size: 11 },
