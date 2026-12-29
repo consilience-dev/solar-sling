@@ -87,8 +87,10 @@ import {
   camera as film,
   fireAt,
   HIS_PUFFS,
+  isOlder,
   type Look,
   NIGHTS,
+  PROPOSED,
   SHIELD_HIT,
   SHOT,
   type Shield,
@@ -460,6 +462,8 @@ export class AttackStage {
   private readonly bridge = bridge();
   private readonly people = people();
   private readonly debris: Debris = debris();
+  /** The wreckage as it was, for his window. */
+  private readonly older: Debris | null = PROPOSED.olderWreck ? debris(true) : null;
   private readonly suns: { ship: DirectionalLight; claw: DirectionalLight };
   private readonly fill = new DirectionalLight(new Color(1.1, 0.34, 0.09), 1);
   /** The planet's cool light on the claw. For a moment the blast's own light takes its place. */
@@ -509,6 +513,7 @@ export class AttackStage {
     // The ships.
     this.ship = breakableShip();
     near.add(this.ship.group, this.people.group, this.debris.group, ...this.boats);
+    if (this.older) near.add(this.older.group);
     this.ship.group.add(this.bridge.group);
     let triangles = this.ship.triangles + this.people.triangles + this.bridge.triangles;
     const enemy = enemyShip();
@@ -1192,7 +1197,8 @@ export class AttackStage {
       );
     });
     this.lightUp(t, clock);
-    this.debris.update(mode.view === 'film' ? t : 0);
+    this.debris.update(mode.view === 'film' && !isOlder(t) ? t : 0);
+    this.older?.update(mode.view === 'film' && isOlder(t) ? t : 0);
     scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     // What burns on something that flies needs its place.
     this.burn(t);

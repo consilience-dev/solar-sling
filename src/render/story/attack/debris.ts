@@ -44,6 +44,16 @@ const TUNING = {
     { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
+  /** The wreckage as it was on 28 December: slower, not wrung, not burnt black. Only his window shows it, if at all. */
+  older: {
+    speed: [0.7, 5.5],
+    blocks: [0.9, 4.2],
+    seen: [
+      { at: WHEN.blast + 1.9, place: [-62, 13, -30], size: 1.9, kind: 'block' },
+      { at: WHEN.blast + 2.4, place: [-64, 27, -22], size: 1.5, kind: 'skin' },
+      { at: WHEN.blast + 1.5, place: [-55, 23, -34], size: 1.3, kind: 'girder' },
+    ],
+  },
   /** How black the fire left the pieces, at least and at most. */
   charred: [0, 0.62],
   /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
@@ -287,10 +297,10 @@ function wrung(g: BufferGeometry, rng: Rng): BufferGeometry {
   return g;
 }
 /** Metal that was torn a moment ago: its ends glow, unevenly, and cool from white over orange to a dark red. */
-function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
+function cooling(m: MeshStandardMaterial, heat: { value: number }, older = false): void {
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
-  m.customProgramCacheKey = () => `${key} cooling`;
+  m.customProgramCacheKey = () => `${key} cooling ${older}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
     s.uniforms.uHeat = heat;
@@ -301,7 +311,14 @@ function cooling(m: MeshStandardMaterial, heat: { value: number }): void {
       .replace('#include <common>', '#include <common>\nvarying float vFar; uniform float uHeat;')
       .replace(
         '#include <opaque_fragment>',
-        `// The fire went over it: black towards its torn ends, with bare steel left in between.
+        older
+          ? `if (uHeat > 0.003) {
+          float rough = pf(vShip * 4.2) * 0.7 + pf(vShip * 11.0) * 0.3;
+          float hot = clamp((smoothstep(0.5, 1.0, vFar) * 0.6 + rough * 1.1 - 0.84) * 2.2, 0.0, 1.0) * uHeat;
+          outgoingLight += (mix(vec3(0.55, 0.02, 0.0), vec3(2.2, 0.5, 0.06), smoothstep(0.02, 0.3, hot)) + vec3(1.6, 1.3, 0.8) * smoothstep(0.45, 1.0, hot)) * smoothstep(0.004, 0.09, hot) * ${TUNING.hot.toFixed(1)} * hot;
+        }
+        #include <opaque_fragment>`
+          : `// The fire went over it: black towards its torn ends, with bare steel left in between.
         outgoingLight *= 1.0 - mix(${TUNING.charred[0].toFixed(2)}, ${TUNING.charred[1].toFixed(2)}, smoothstep(0.35, 0.7, pf(vShip * vec3(1.1, 1.1, 0.5) + 2.0) + 0.3 * (vFar - 0.4)));
         if (uHeat > 0.003) {
           float rough = pf(vShip * 4.2) * 0.7 + pf(vShip * 11.0) * 0.3;
@@ -330,24 +347,25 @@ export interface Debris {
   thrown: Object3D[];
   update(t: number): void;
 }
-export function debris(): Debris {
+export function debris(older = false): Debris {
   const rng = makeRng(derive(0, 'attack-debris'));
   const steel = plating({ color: '#5b5d62', cell: 0.5, wear: 1, metal: 0.6, rough: 0.6 });
   steel.vertexColors = true;
   const rubber = plating({ color: '#17181b', cell: 0.6, wear: 0.4, metal: 0.1, rough: 0.7 });
   const heat = { value: 0 };
-  cooling(steel, heat);
+  cooling(steel, heat, older);
+  const bent = (g: BufferGeometry) => (older ? g : wrung(g, lot));
   // Rooms and dents are drawn by their own lot, so that all the rest stays where it was.
   const lot = makeRng(derive(0, 'attack-rooms'));
   const { skins, girders, ribs, cables } = TUNING.kinds;
   const shapes = [
-    ...Array.from({ length: skins }, () => ({ g: ends(wrung(skin(rng).done(), lot)), m: steel })),
+    ...Array.from({ length: skins }, () => ({ g: ends(bent(skin(rng).done())), m: steel })),
     ...Array.from({ length: girders }, () => ({ g: ends(girder(rng).done()), m: steel })),
     ...Array.from({ length: ribs }, () => ({ g: ends(rib(rng).done()), m: steel })),
     ...Array.from({ length: cables }, () => ({ g: cable(rng).toNonIndexed(), m: rubber })),
   ];
   const blocks = Array.from({ length: TUNING.blocks.kinds }, () => ({
-    ...{ g: ends(wrung(block(lot).done(), lot)), m: steel },
+    ...{ g: ends(bent(block(lot).done())), m: steel },
   }));
   const kindOf = {
     ...{ block: blocks, skin: shapes.slice(0, skins) },
@@ -370,26 +388,31 @@ export function debris(): Debris {
   const all = [
     ...Array.from({ length: TUNING.many }, (_, i) => {
       const way = v(rng.normal(), rng.normal(), rng.normal() * 1.3 - 0.3).normalize();
-      return make(way.multiplyScalar(pick(TUNING.speed)), pick(TUNING.size), i);
-    }),
-    ...TUNING.seen.map(({ at, place, size, kind }, i) =>
-      make(
-        v(...(place as readonly [number, number, number]))
-          .sub(TANK)
-          .divideScalar(at - WHEN.blast),
-        size,
+      return make(
+        way.multiplyScalar(pick(older ? TUNING.older.speed : TUNING.speed)),
+        pick(TUNING.size),
         i,
-        kindOf[kind],
-      ),
+      );
+    }),
+    ...(older ? [...TUNING.older.seen, ...TUNING.seen.slice(3)] : TUNING.seen).map(
+      ({ at, place, size, kind }, i) =>
+        make(
+          v(...(place as readonly [number, number, number]))
+            .sub(TANK)
+            .divideScalar(at - WHEN.blast),
+          size,
+          i,
+          kindOf[kind],
+        ),
     ),
     ...Array.from({ length: TUNING.blocks.many }, (_, i) => {
       const way = v(lot.normal(), lot.normal(), lot.normal() * 1.3 - 0.3).normalize();
-      const { speed: range, turned } = TUNING.blocks;
+      const { speed, turned } = TUNING.blocks;
       // Left alone, these would hang before the claw's heart when he looks at it from his window.
       if ((turned as readonly number[]).includes(i)) way.negate();
-      const [slow, fast] = range;
-      const speed = slow + (fast - slow) * lot.float() ** 1.6;
-      return make(way.multiplyScalar(speed), pick(TUNING.size), i, blocks);
+      const [slow, fast] = older ? TUNING.older.blocks : speed;
+      const go = slow + (fast - slow) * lot.float() ** 1.6;
+      return make(way.multiplyScalar(go), pick(TUNING.size), i, blocks);
     }),
   ];
   const { last } = TUNING;
@@ -399,8 +422,8 @@ export function debris(): Debris {
   const way = v(...last.place)
     .sub(TANK)
     .divideScalar(last.at - WHEN.blast);
-  all.push(make(way, last.size, 1, [{ g: shapes[1]!.g, m: burnt }]));
-  const thrown = Array.from({ length: THROWN }, (_, i) => {
+  if (!older) all.push(make(way, last.size, 1, [{ g: shapes[1]!.g, m: burnt }]));
+  const thrown = Array.from({ length: older ? 0 : THROWN }, (_, i) => {
     const { speed, spin, size, clear } = TUNING.thrown;
     const to = v(0, 0, 0);
     do to.set(lot.normal(), lot.normal(), lot.normal()).normalize();

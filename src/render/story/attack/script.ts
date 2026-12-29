@@ -14,6 +14,17 @@ export const SHOT = {
   ...{ s60: 227.33, s62: 236, s64: 244.1, end: 249.1 },
 } as const;
 const S = SHOT;
+/**
+ * What waits for PG's word. The film is built without it. `VITE_PROPOSED=melts,olderWreck` builds a copy with it.
+ * `melts`: the hull melts along the cut. `olderWreck`: his window shows the wreckage as it was on 28 December.
+ */
+const asked = String(import.meta.env.VITE_PROPOSED ?? '').split(',');
+export const PROPOSED = {
+  melts: asked.includes('melts'),
+  olderWreck: asked.includes('olderWreck'),
+};
+/** Is it the picture from his window that shows the older wreckage? */
+export const isOlder = (t: number) => PROPOSED.olderWreck && t >= SHOT.s62 && t < SHOT.s64;
 /** The blast that tears the ship apart: so long the blasts before it take to run through the right side. */
 const LAST = S.s60 - 0.02;
 export const WHEN = {
@@ -277,9 +288,19 @@ export const GOES_BY = {
   start: v(0.5, 1.9, 0.3),
   spin: v(0.05, 0.12, 0.09),
 };
+/** The older wreckage: what the blast gave each piece, a slower push. */
+const OLDER: readonly [push: Vector3, tumble: Vector3][] = [
+  [v(0.1, 0.5, -1.7), v(0.05, 0.05, 0.1)],
+  [v(-0.9, -1.2, -2.2), v(-0.16, 0.12, 0.2)],
+  [v(0.6, 0.2, 2.6), v(0.3, 0.1, 0.1)],
+  [v(-2.4, 0.5, -1.6), v(0.1, 0.22, 0.24)],
+  [v(2.6, 1.1, -1.8), v(-0.1, -0.16, 0.2)],
+  [v(0.9, 0.8, 9), v(0.22, 0.14, 0.3)],
+];
 const goBy = new Quaternion();
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
-  if (piece === GOES_BY.piece && t >= SHOT.s62 && t < SHOT.s64) {
+  const older = isOlder(t);
+  if (!older && piece === GOES_BY.piece && t >= SHOT.s62 && t < SHOT.s64) {
     const { about, from, to, takes, start, spin } = GOES_BY;
     const s = t - SHOT.s62;
     shift.copy(from).addScaledVector(turn.copy(to).sub(from), s / takes);
@@ -293,10 +314,17 @@ export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
     return out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
   }
   const d = DRIFTS[piece]!;
-  const a = coast(t - d.from, 2.2);
+  const [kick, tumble] = older ? OLDER[piece]! : [d.kick, d.tumble];
+  // The nose broke off at once then, not at the last of a chain of blasts.
+  const from = !older
+    ? d.from
+    : piece === 0
+      ? WHEN.blast + 0.06
+      : WHEN.blast + d.from - WHEN.breakAft;
+  const a = coast(t - from, 2.2);
   const b = coast(t - WHEN.blast, 0.12);
-  shift.copy(d.go).multiplyScalar(a).addScaledVector(d.kick, b).add(d.about);
-  turn.copy(d.spin).multiplyScalar(a).addScaledVector(d.tumble, b);
+  shift.copy(d.go).multiplyScalar(a).addScaledVector(kick, b).add(d.about);
+  turn.copy(d.spin).multiplyScalar(a).addScaledVector(tumble, b);
   const angle = turn.length();
   q.identity();
   if (angle > 0) q.setFromAxisAngle(turn.divideScalar(angle), angle);

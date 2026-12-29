@@ -31,8 +31,10 @@ import {
   CUT_RUN,
   FIRE,
   PIECES,
+  PROPOSED,
   pieceOf,
   piecePose,
+  SHOT,
   TANK,
   WHEN,
 } from './script';
@@ -61,10 +63,10 @@ const TUNING = {
     sinks: [0.02, 0.14],
     back: 0.36,
     torn: 0.93,
-    edge: 0.2,
-    near: 1.15,
+    edge: 0.26,
+    near: 0.95,
     drawn: 1.6,
-    coarse: 0.45,
+    coarse: 0.6,
   },
   glint: 1.5,
   /** The hangar's opening: how wide its paint is, how thick its lamps, how long, and how far apart. */
@@ -97,10 +99,10 @@ const VERTEX = `
     if (!frame && u > -0.03 && u < 1.03 && abs(off) < 1.05) {
       when = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)} + 0.02 + 0.3 * r.x * r.x;
       vec3 out0 = normalize(vec3(c.x - (c.x < -2.45 ? -4.4 : c.x > 2.6 ? 3.9 : 0.0), c.y + 0.1, 0.0) + 0.001);
-      if (lot > ${n(TUNING.melt.torn)}) { go = out0 * (0.7 + 6.0 * r.y * r.y * r.y) + s * 0.5; spin = 1.5; }
+      if (lot > ${n(PROPOSED.melts ? TUNING.melt.torn : 0.78)}) { go = out0 * (0.7 + 6.0 * r.y * r.y * r.y) + s * 0.5; spin = 1.5; }
       else {
         // The plates lean away from the cut a little. Their metal itself runs: see melted().
-        bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y) * 0.25; bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
+        bent = smoothstep(0.0, 0.7, uT - when) * (1.05 - abs(off)) * (0.35 + 0.65 * r.y) * ${n(PROPOSED.melts ? 0.25 : 1)}; bend = out0 * 0.16 + ${vec(CUT_FACE)} * sign(off) * 0.10; when = 1e9;
       }
     }
     // Where the ship gives way, plates come loose slowly.
@@ -136,20 +138,24 @@ const VERTEX = `
    * edge sinks in and is drawn into tongues, and further out the plates only sag.
    */
   vec3 melted(vec3 p) {
+    ${PROPOSED.melts ? '' : 'return p;'}
     vec3 c = aBit.xyz; float off = dot(p - ${vec(CUT.from)}, ${vec(CUT_FACE)}), u = dot(p - ${vec(CUT.from)}, ${vec(CUT_RUN)});
+    float gapZ = min(abs(p.z - ${n(BREAKS[0])}), abs(p.z - ${n(BREAKS[1])})), broke = uT - (p.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)});
+    bool tears = broke > 0.0 && gapZ < ${n(TUNING.melt.drawn)}, runs = u > -0.03 && u < 1.03 && abs(off) < ${n(TUNING.melt.reach)} && aBit.w < 1.5 && uT > ${n(WHEN.sweep)};
+    // Most of the ship stays as it is, and costs nothing more.
+    if (bLoose < 0.5 && !tears && !runs) return p;
     vec3 grow = vec3(soft3(p * 1.9), soft3(p * 1.9 + 11.0), soft3(p * 1.9 + 23.0)) - 0.5;
     // What flies is crumpled by the blow that tore it off.
     if (bLoose > 0.5) { vec3 q = p - c; vec3 e = normalize(brk(c * 2.3) - 0.5); float l = dot(q, e); return p + (cross(e, vec3(0.3, 0.8, 0.5)) * l * l * 0.7 + grow * 0.35) * min(1.0, length(q) * 2.0); }
     // Where the ship breaks, the metal is drawn out before it parts: long tongues, bent all ways, over the torn edge.
-    float gapZ = min(abs(p.z - ${n(BREAKS[0])}), abs(p.z - ${n(BREAKS[1])})), broke = uT - (p.z < 1.0 ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)});
-    if (broke > 0.0 && gapZ < ${n(TUNING.melt.drawn)}) {
+    if (tears) {
       float k = smoothstep(${n(TUNING.melt.drawn)}, 0.15, gapZ) * smoothstep(0.0, 1.2, broke), way = sign(p.z - (p.z < 1.0 ? ${n(BREAKS[0])} : ${n(BREAKS[1])}));
       float turn = atan(p.y, p.x - (p.x < -2.45 ? -4.4 : p.x > 2.6 ? 3.9 : 0.0)), strip = soft3(vec3(turn * 5.0, p.x * 0.7, 3.0)), strip2 = soft3(vec3(turn * 13.0, p.x * 0.7, 9.0));
       vec3 out2 = vec3(cos(turn), sin(turn), 0.0);
       p.z -= way * k * k * (1.5 * smoothstep(0.42, 0.85, strip) - 0.5 * smoothstep(0.55, 0.2, strip) + 0.4 * (strip2 - 0.5));
       p += out2 * k * k * (0.9 * (strip2 - 0.45) + 0.5 * (strip - 0.4)) + grow * 0.35 * k;
     }
-    if (u < -0.03 || u > 1.03 || abs(off) > ${n(TUNING.melt.reach)} || aBit.w > 1.5) return p;
+    if (!runs) return p;
     float age = uT - (${n(WHEN.sweep)} + clamp(u, 0.0, 1.0) * ${n(WHEN.sweepEnd - WHEN.sweep)}); if (age < 0.0) return p;
     vec3 out0 = normalize(vec3(p.x - (p.x < -2.45 ? -4.4 : p.x > 2.6 ? 3.9 : 0.0), p.y + 0.1, 0.0) + 0.001);
     float front = ${n(TUNING.melt.reach)} * (0.45 + 0.55 * smoothstep(0.0, ${n(TUNING.melt.spreads)}, age)) * (0.75 + 0.9 * (grow.x + 0.5) - 0.2), d = abs(off) / front;
@@ -162,6 +168,9 @@ const VERTEX = `
     p += ${vec(CUT_FACE)} * sign(off) * edge * (${n(TUNING.melt.back)} * smoothstep(0.72, 0.42, lobe) - 0.12 * (fine - 0.5));
     return p + (vec3(soft3(p * 0.8 + 3.0), soft3(p * 0.8 + 17.0), soft3(p * 0.8 + 29.0)) - 0.5) * 0.09 * hot;
   }`;
+/** Is it the picture that shows the older wreckage? */
+const OLDER = PROPOSED.olderWreck ? `(uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)})` : 'false';
+
 /** How open the ship is at a place at rest: 0 in the middle of the cut, 1 at its edge. */
 const OPEN = `
   uniform float uT; varying float vLoose;
@@ -278,14 +287,16 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
         `float gCut = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})) < 2.0 ? openAt(vShip, pf(vShip * 2.6)) : 99.0; float gHot = 1.0, gNew = 0.0;
         if (gCut < 60.0) { gHot = exp(-max(0.0, cutAge(vShip)) * 0.62); gNew = exp(-max(0.0, cutAge(vShip)) * 1.7); gTorn = min(gTorn, 0.62 * gCut); }
         // What has torn loose is a rag of metal, not a block.
-        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = uT < ${n(WHEN.blast)} ? 0.6 * gHot : 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
+        if (vLoose > 0.5) { gTorn = min(gTorn, 0.06 + 1.0 * pf(vShip * 3.2 + 7.0) + 0.3 * pf(vShip * 7.0)); gHot = ${PROPOSED.melts} && uT < ${n(WHEN.blast)} ? 0.6 * gHot : 0.012; gNew = 0.0; diffuseColor.rgb *= ${n(TUNING.rag)} * (0.4 + 0.9 * pf(vShip * 5.0 + 2.0)); }
         if (gTorn < 0.62) discard;
         // How far the metal here has melted, 0 to 1, and the shape of its skin.
         float gMelt = 0.0; vec3 gFlow = vec3(0.0);
-        if (gCut < 9.0 && vLoose < 0.5) {
+        if (${PROPOSED.melts} && gCut < 9.0 && vLoose < 0.5) {
           float age1 = max(0.0, cutAge(vShip)); gMelt = smoothstep(1.7 + 1.5 * smoothstep(0.0, ${n(TUNING.melt.spreads)}, age1), 1.05, gCut + 1.3 * (pf(vShip * 1.7 + 5.0) - 0.5)) * smoothstep(0.0, 0.25, age1);
-          vec3 q = vShip * vec3(26.0, 26.0, 26.0); float f0 = pn3(q) + 0.45 * pn3(q * 2.3);
+          if (gMelt > 0.0) {
+          vec3 q = vShip * 26.0; float f0 = pn3(q) + 0.45 * pn3(q * 2.3);
           gFlow = vec3(pn3(q + vec3(0.18, 0, 0)) + 0.45 * pn3((q + vec3(0.18, 0, 0)) * 2.3), pn3(q + vec3(0, 0.18, 0)) + 0.45 * pn3((q + vec3(0, 0.18, 0)) * 2.3), pn3(q + vec3(0, 0, 0.18)) + 0.45 * pn3((q + vec3(0, 0, 0.18)) * 2.3)) - f0;
+          }
         }`,
       )
       .replace(
@@ -352,19 +363,19 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound): void {
           outgoingLight = outgoingLight * mix(1.0, 0.25 + 0.4 * left1, ran) + embers((0.42 + 0.9 * left1) * smoothstep(0.38, 0.70, 0.55 * blaze + 0.45 * fine)) * ran * (0.9 + 1.4 * left1) * (1.0 - 0.9 * deck) * (1.0 - smoothstep(${n(WHEN.blast + 1)}, ${n(WHEN.blast + 8)}, uT));
         }
         // Where the ship broke apart the ends are black with soot, and their edges glow for a while.
-        if (uT > ${n(WHEN.blast)} && vLoose > 0.5) {
+        if (uT > ${n(WHEN.blast)} && vLoose > 0.5 && !${OLDER}) {
           // A rag of plate went through the fire: black, blistered, with bare steel only in scratches.
           float blister = 0.6 * pf(vShip * 6.0 + 1.0) + 0.4 * pf(vShip * 19.0);
           outgoingLight *= mix(0.05, 0.30, smoothstep(0.5, 0.75, blister)) + ${n(TUNING.bare)} * smoothstep(0.62, 0.70, pf(vShip * vec3(3.0, 3.0, 23.0)));
         }
         if (uT > ${n(WHEN.blast)} && vLoose < 0.5) {
           float gap = min(abs(vShip.z - ${n(BREAKS[0])}), abs(vShip.z - ${n(BREAKS[1])})), burnt = pf(vShip * 2.3 + 3.0);
-          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * 0.16);
+          float soot1 = smoothstep(2.6, 0.5, gap + 1.6 * (burnt - 0.5)), cool = exp(-(uT - ${n(WHEN.blast)}) * (${OLDER} ? 0.07 : 0.16));
           float hot1 = smoothstep(0.95, 0.1, gap + 1.5 * (pf(vShip * 5.0) - 0.45)), vein = smoothstep(0.55, 0.75, pf(vShip * 6.5 + 9.0)) * soot1;
           // The fire went over all of it: black, with streaks away from the tears, and bare only where a plate shielded another.
           float lick = pf(vec3(vShip.xy * 1.7, vShip.z * 0.35) + 5.0), char1 = smoothstep(${n(WHEN.blast)}, ${n(WHEN.blast + 1)}, uT) * mix(${n(TUNING.charred.least)}, ${n(TUNING.charred.most)}, smoothstep(0.30, 0.62, 0.6 * lick + 0.4 * burnt));
-          outgoingLight *= 1.0 - char1;
-          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0)));
+          if (!${OLDER}) outgoingLight *= 1.0 - char1;
+          outgoingLight = outgoingLight * (1.0 - 0.9 * soot1) + (${OLDER} ? vec3(2.7, 0.52, 0.07) * (hot1 * (0.35 + burnt) + 0.6 * vein) * cool : embers((hot1 * (0.25 + burnt) + 0.5 * vein) * pow(cool, 0.5 + 5.0 * pf(vShip * 1.3 + 6.0))));
         }
         #include <opaque_fragment>`,
       );
@@ -586,6 +597,7 @@ function guts(): Group {
 
 /** Plates near the cut are made of many small faces, so that they can run. */
 function meltable([x, y, z]: readonly [number, number, number], reach: number): number | null {
+  if (!PROPOSED.melts) return null;
   const p = new Vector3(x, y, z).sub(CUT.from);
   const [off, u] = [Math.abs(p.dot(CUT_FACE)), p.dot(CUT_RUN)];
   const gap = Math.min(...BREAKS.map((at) => Math.abs(z - at)));
@@ -642,7 +654,7 @@ export function breakableShip(): HomeShip {
     before.renderOrder = -1;
     group.add(before);
   }
-  group.add(moltenMetal(uniforms));
+  if (PROPOSED.melts) group.add(moltenMetal(uniforms));
   return {
     ...{ group, uniforms, triangles },
     update(t) {
