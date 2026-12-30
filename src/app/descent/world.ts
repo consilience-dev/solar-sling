@@ -85,3 +85,17 @@ const TONES = {
 const EARTH_KM = 6371;
 const AU_KM = voyage.AU / 1000;
 export const PLANET = `${TUNING.id}-0`;
+
+/** The way down of this test: over a forest, and up a river valley between two snowy ranges. */
+export const ROUTE: voyage.Route = {
+  low: [-104.4, 12.595],
+  then: [
+    [-104.335, 12.625],
+    [-104.26, 12.662],
+    [-104.215, 12.688],
+    [-104.165, 12.688],
+    [-104.155, 12.64],
+  ],
+  from: 250,
+  ...{ high: 400_000, end: 90, arrive: 1300 },
+};

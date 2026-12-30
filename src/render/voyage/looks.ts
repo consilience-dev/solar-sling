@@ -22,6 +22,8 @@ export interface GroundLook {
   litter?: readonly [number, number, number];
   /** A picture of the whole planet from orbit for the wide colours, and its mean colour, linear. */
   map?: { url: string; mean: readonly [number, number, number] };
+  /** Drawn with more care, for a world that a story goes down to: see FINE in the shaders. */
+  isFine?: boolean;
   /** How bright it looks from so far that it is a point: the share of light that it gives back. */
   albedo: number;
 }

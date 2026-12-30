@@ -130,7 +130,7 @@ export function workLand(
     const steep = Math.sqrt(bit.x * bit.x + bit.y * bit.y + bit.z * bit.z);
     let off = (bit.h * net) / Math.max(flat, steep);
     const near = Math.abs(off) < 6 * wide + 4000;
-    const [gx, gy, gz] = [bit.x / steep, bit.y / steep, bit.z / steep];
+    const [gx, gy, gz] = [bit.x / (steep + 1e-9), bit.y / (steep + 1e-9), bit.z / (steep + 1e-9)];
     if (near)
       for (let t = 0; t < turns.length; t++) {
         const [w, by] = turns[t]!;
@@ -175,6 +175,6 @@ export function workLand(
   carved.h = h;
   carved.free = free;
   carved.wet = wet;
-  carved.least = least - round;
+  carved.least = least < 1e8 ? least - round : -1e9;
   return carved;
 }

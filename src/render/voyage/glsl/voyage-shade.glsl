@@ -14,6 +14,11 @@ float cloudOpen(vec3 up, float high, vec3 toEye, float far, float pixel) {
   float way = max(cloud - high, 0.0) / rise;
   vec3 above = normalize(up * uAirSize.x + uAirSun * way);
   at = vec2(0.5 + atan(above.x, above.z) / 6.28318531, 0.5 + asin(clamp(above.y, -1.0, 1.0)) / 3.14159265);
+#ifdef FINE
+  vec3 n0 = texture(uCloudNoise, (uCloudAt - toEye * far * 0.001 + uAirSun * way) / (uTile * 6.0)).xzw - vec3(0.5, 0.5, 0.4);
+  above = normalize(above + n0 * ASTRAY / uAirSize.x);
+  at = vec2(0.5 + atan(above.x, above.z) / 6.28318531, 0.5 + asin(clamp(above.y, -1.0, 1.0)) / 3.14159265);
+#endif
   float cover = textureLod(uWeather, at, max(0.0, log2(far * pixel * 0.0001))).x;
   vec3 place = uCloudAt - toEye * far * 0.001 + uAirSun * way;
   float known = smoothstep(0.5, 0.12, far * pixel * 0.001 / uTile);

@@ -53,7 +53,7 @@ const TUNING = {
   /** Points of a planet's weather map from west to east. */
   map: { bands: 4096, weather: 3072 },
   noise: 128,
-  steps: { half: 72, small: 40 },
+  steps: { half: 72, small: 40, fine: 96 },
   /** The half-size picture never has more lines than this: soft things need no more, and it saves half the work at 4K. */
   lines: 600,
   /** From this half angle on, rad, a planet fills so much of the picture that its clouds are worked out at half the size. */
@@ -92,6 +92,8 @@ export class CloudKit {
   readonly target: WebGLRenderTarget;
   private readonly smoother = new Scene();
   private isMade = false;
+  /** Points along a side that one smooth point is the mean of. */
+  readonly blur = { value: 4 };
 
   constructor(readonly ctx: RenderContext) {
     const { noise } = TUNING;
@@ -113,7 +115,7 @@ export class CloudKit {
     const material = new ShaderMaterial({
       ...{ name: 'cloud-smooth', glslVersion: GLSL3, vertexShader: mapVert, depthTest: false },
       fragmentShader: smoothFrag,
-      uniforms: { uClouds: { value: clouds }, uCloudsAway: { value: away } },
+      uniforms: { uClouds: { value: clouds }, uCloudsAway: { value: away }, uBlur: this.blur },
     });
     this.smoother.add(new Mesh(plane, material));
   }
@@ -232,6 +234,7 @@ export class Clouds {
       uEyeAxes: { value: new Matrix3() },
       uClouds: { value: kit.target.textures[0]! },
       uCloudsAway: { value: kit.target.textures[1]! },
+      uBlur: kit.blur,
     };
     const { uWeather, uCloudNoise, uCloudAt, uTile } = this.uniforms;
     const { base, top } = clouds.layers[0]!;
@@ -242,6 +245,7 @@ export class Clouds {
       MAP_KM: ((2 * Math.PI * radius) / 1000 / wide).toFixed(4),
       ...(clouds.kind === 'bands' && { DEEP: '' }),
       LIFT: planets.MOST_LIFT.toFixed(1),
+      ...(look.isFine && { FINE: '', ASTRAY: '46.0' }),
       ...(hasAir && { HAS_AIR: '' }),
       ...(rings && { RINGS: '' }),
     };
@@ -264,10 +268,10 @@ export class Clouds {
       mesh.frustumCulled = false;
       return mesh;
     };
-    const { half, small } = TUNING.steps;
+    const { half, small, fine } = TUNING.steps;
     this.object = make('far', cloudsFrag, { STEPS: small });
     this.join = make('join', joinFrag, {});
-    this.near = make('near', cloudsFrag, { STEPS: half, HALF: '' });
+    this.near = make('near', cloudsFrag, { STEPS: look.isFine ? fine : half, HALF: '' });
     this.scene.add(this.near);
   }
 
@@ -307,6 +311,7 @@ export class Clouds {
     const { uPixel } = this.near.material.uniforms;
     uPixel!.value = this.object.material.uniforms.uPixel!.value * this.kit.fit();
     draw(this.kit.ctx.renderer, this.scene, this.kit.rough);
+    this.kit.blur.value = this.look.isFine ? 2 : 4;
     this.kit.smoothen();
   }
 

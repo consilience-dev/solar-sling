@@ -175,7 +175,8 @@ export class Planet {
     this.sun.normalize();
     const { world } = body;
     this.look = GROUND_LOOKS[id] ?? (world && groundLookOf(world)) ?? null;
-    this.cloudLook = (world && cloudLookOf(world)) ?? null;
+    const cloudLook = (world && cloudLookOf(world)) ?? null;
+    this.cloudLook = cloudLook && { ...cloudLook, isFine: this.look?.isFine };
     const airLook = this.look?.air ?? (world?.gas ? airLookOf(world) : null);
     this.hasAir = airLook !== null;
     const ball = world ? undefined : BALL_LOOKS[id];

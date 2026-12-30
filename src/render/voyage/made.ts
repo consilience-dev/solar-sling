@@ -54,6 +54,8 @@ export interface CloudLook {
   shell: readonly [number, number];
   tile: number;
   seed: number;
+  /** See `GroundLook`. */
+  isFine?: boolean;
   /** How much the land lifts the clouds, on a grid of so many columns and rows. */
   lift?: () => Float32Array;
   liftSize?: readonly [columns: number, rows: number];

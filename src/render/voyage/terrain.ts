@@ -160,6 +160,7 @@ export class Terrain {
         PERIOD: `${period}.0`,
         PATTERN: `${period}`,
         GROUND_STEPS: `${steps}`,
+        ...(look.isFine && { FINE: '', ASTRAY: '46.0' }),
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
         ...(forest && { FOREST: '' }),
