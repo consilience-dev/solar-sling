@@ -28,6 +28,11 @@ layout(location = 1) out vec4 outAway;
 out vec4 outColor;
 #endif
 
+// The noise, `wide` km from one repeat to the next, no finer than `foot` km. Finer would only flicker, and it is much
+// slower to read, because every look comes from another end of the memory.
+vec4 puffs(vec3 at, float wide, float foot) {
+  return textureLod(uCloudNoise, at / wide, log2(max(1.0, foot * NOISE / wide)));
+}
 // Where a line from a height `h` meets the ball at the height `a`: near and far. `c` and `s` are its cosine to straight
 // up and the square of its sine.
 vec2 meet(float h, float c, float s, float a) {
@@ -47,7 +52,7 @@ vec2 meet(float h, float c, float s, float a) {
 vec4 weatherAt(vec3 up, vec3 at, float foot) {
   float known = smoothstep(24.0, 6.0, foot);
   if (known > 0.0) {
-    vec3 n = texture(uCloudNoise, at / (uTile * 6.0)).xzw - vec3(0.5, 0.5, 0.4);
+    vec3 n = puffs(at, uTile * 6.0, foot).xzw - vec3(0.5, 0.5, 0.4);
     up += n * known * ASTRAY / uAirSize.x;
   }
   return textureLod(uWeatherBox, uToAxis * up, log2(max(1.0, foot / MAP_KM)));
@@ -58,17 +63,17 @@ float cloudAt(vec3 at, float x, float cover, float known, float finest, int most
   float n = 0.5;
   float fine = 0.55;
   if (known > 0.0) {
-    float a = texture(uCloudNoise, at / uTile).x;
+    float a = puffs(at, uTile, finest).x;
     // Fields of heads, with smooth cloud between them.
-    float field = texture(uCloudNoise, at / (uTile * 8.0)).z;
+    float field = puffs(at, uTile * 8.0, finest).z;
     n = mix(0.5, 0.5 + (a - 0.5) * mix(0.35, 1.25, smoothstep(0.36, 0.62, field)) + 0.55 * (field - 0.5), known);
     if (most > 0) {
       float more = smoothstep(0.5, 0.12, finest / (uTile * 0.125));
       if (more > 0.0) {
-        float b = texture(uCloudNoise, at / (uTile * 0.125)).y;
+        float b = puffs(at, uTile * 0.125, finest).y;
         fine = mix(fine, b, more);
         float last = most > 1 ? smoothstep(0.5, 0.12, finest / (uTile * 0.015625)) : 0.0;
-        if (last > 0.0) fine = mix(fine, 0.68 * b + 0.32 * texture(uCloudNoise, at / (uTile * 0.015625)).y, last);
+        if (last > 0.0) fine = mix(fine, 0.68 * b + 0.32 * puffs(at, uTile * 0.015625, finest).y, last);
       }
     }
   }

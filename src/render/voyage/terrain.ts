@@ -70,6 +70,8 @@ interface Piece {
   mesh: Mesh<BufferGeometry, ShaderMaterial>;
   middle: readonly [number, number, number];
   reach: number;
+  /** The three half edges of the box that it fills, m, for a look that is fine. */
+  box: readonly Vector3[] | null;
   low: number;
   high: number;
   /** Frames and seconds: when it was last wanted, last drawn, and first drawn in a row. */
@@ -110,6 +112,8 @@ export class Terrain {
   /** The four sides of what the frame shows, pointing in, from the eye. */
   private readonly sides = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
   private readonly spot = new Vector3();
+  private readonly off = new Vector3();
+  private readonly isFine: boolean;
   private readonly wishes = new Map<string, { wish: Wish; score: number }>();
   private readonly show: Piece[] = [];
   /** Pieces drawn, and wanted in sight but not there, in the last frame. */
@@ -128,6 +132,7 @@ export class Terrain {
   ) {
     const { relief, forest, hasSea, shade, kit } = parts;
     this.relief = relief;
+    this.isFine = look.isFine ?? false;
     const { finest, period, steps } = TUNING;
     this.finest = Math.max(0, Math.ceil(Math.log2(ground.tileCell(body.radius, 0) / finest)));
     this.material = new ShaderMaterial({
@@ -148,7 +153,8 @@ export class Terrain {
         uLitter: { value: new Vector3(...(look.litter ?? [0, 0, 0])) },
         uHeight: { value: 0 },
         uWall: { value: new Vector3(...look.wall) },
-        ...(look.isFine && kit && { uNoise: kit.even, uThings: kit.things, uCrowns: kit.crowns }),
+        ...(look.isFine &&
+          kit && { uSoft: kit.soft, uCrags: kit.crags, uThings: kit.things, uCrowns: kit.crowns }),
         ...relief?.uniforms,
         ...shade,
         uMetres: { value: METRES },
@@ -224,7 +230,8 @@ export class Terrain {
     mesh.userData.height = Math.hypot(...middle) - this.body.radius;
     mesh.userData.cell = ground.tileCell(this.body.radius, tile.level);
     this.pieces.set(key, {
-      ...{ key, id, mesh, middle, reach, low, high, wanted: this.frame, drawn: -2, born: 0 },
+      ...{ key, id, mesh, middle, reach, box: this.boxOf(id, tile) },
+      ...{ low, high, wanted: this.frame, drawn: -2, born: 0 },
     });
   }
 
@@ -357,6 +364,41 @@ export class Terrain {
     return ground.tileCell(this.body.radius, l) * TILE.steps * 0.75;
   }
 
+  /** A ball round a flat piece reaches far beyond it. With its box, a third fewer pieces are made and drawn. */
+  private boxOf(id: ground.TileId, tile: ground.TileData): Vector3[] | null {
+    // The widest pieces bulge out of any box.
+    if (!this.isFine || id.level < 3) return null;
+    const { middle, low, high } = tile;
+    const { radius } = this.body;
+    const wide = 2 / 2 ** id.level;
+    const [x, y] = [id.x * wide - 1, id.y * wide - 1];
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((c) => {
+      ground.directionOf(id.face, x + (c & 1) * wide, y + ((c >> 1) & 1) * wide, nextDirection);
+      const at = new Vector3(...nextDirection).multiplyScalar(radius + (c > 3 ? high : low));
+      return at.sub(new Vector3(...middle));
+    });
+    const up = new Vector3(...middle).normalize();
+    const along = new Vector3().subVectors(corners[1]!, corners[0]!).cross(up).normalize();
+    const over = new Vector3().crossVectors(up, along);
+    return [up, along, over].map((axis) => {
+      const most = Math.max(...corners.map((c) => Math.abs(c.dot(axis))));
+      return axis.multiplyScalar(most);
+    });
+  }
+
+  /** How far the eye is from the nearest place of a piece whose middle is `spot`, m. */
+  private nearTo(box: readonly Vector3[] | null, reach: number): number {
+    if (!box) return Math.max(0, this.spot.distanceTo(this.eye) - reach);
+    const off = this.off.subVectors(this.eye, this.spot);
+    let sum = 0;
+    for (const half of box) {
+      const l = half.length();
+      const out = Math.max(0, Math.abs(off.dot(half)) / l - l);
+      sum += out * out;
+    }
+    return Math.sqrt(sum);
+  }
+
   /** Hidden behind the bulge of the planet. */
   private isBelow(reach: number): boolean {
     const { radius } = this.body;
@@ -370,12 +412,15 @@ export class Terrain {
     return spot.distanceTo(eye) - reach > seen;
   }
 
-  private isInSight(reach: number): boolean {
+  private isInSight(reach: number, box: readonly Vector3[] | null = null): boolean {
     const { spot, eye } = this;
     const x = spot.x - eye.x;
     const y = spot.y - eye.y;
     const z = spot.z - eye.z;
-    return this.sides.every((s) => s.x * x + s.y * y + s.z * z > -reach);
+    return this.sides.every((s) => {
+      const out = box ? box.reduce((sum, half) => sum + Math.abs(s.dot(half)), 0) : reach;
+      return s.x * x + s.y * y + s.z * z > -out;
+    });
   }
 
   private wish(f: number, l: number, x: number, y: number, score: number): void {
@@ -392,8 +437,8 @@ export class Terrain {
       const reach = this.boundsOf(f, l, x, y);
       if (this.isBelow(reach)) return;
       const wide = ground.tileCell(this.body.radius, l) * TILE.steps;
-      const near = Math.max(0, this.spot.distanceTo(this.eye) - reach);
       const piece = this.pieces.get(keyOf(f, l, x, y));
+      const near = this.nearTo(piece?.box ?? null, reach);
       if (piece) piece.wanted = this.frame;
       else {
         this.wish(f, l, x, y, l + Math.log2(weight) + near / wide / 4);
@@ -412,8 +457,9 @@ export class Terrain {
     if (piece) piece.wanted = this.frame;
     if (this.isBelow(reach)) return;
     const wide = ground.tileCell(this.body.radius, l) * TILE.steps;
-    const near = Math.max(0, this.spot.distanceTo(this.eye) - reach);
-    const sees = this.isInSight(reach);
+    const box = piece?.box ?? null;
+    const near = this.nearTo(box, reach);
+    const sees = this.isInSight(reach, box);
     if (!piece) {
       this.wish(f, l, x, y, l + (sees ? 0 : Math.log2(TUNING.behind)));
       if (sees) this.missing++;

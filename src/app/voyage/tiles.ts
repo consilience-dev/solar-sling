@@ -4,6 +4,8 @@ import type { ToHelper } from './helper';
 const TUNING = {
   /** Helpers in the background. Each keeps its own copy of the measured heights, so there are few. */
   helpers: 2,
+  /** With a world that is made up as one goes, and few maps to keep, there can be more. */
+  most: 4,
   /** Pieces that a helper has at once: the one it builds and the next, so that it never waits for the page. */
   ahead: 2,
 };
@@ -15,8 +17,11 @@ export class HelperTiles implements TileSource {
   private readonly built: Built[] = [];
   private list: readonly Wish[] = [];
 
-  constructor(planets: readonly Planetary[], onFail: () => void) {
-    const count = Math.max(1, Math.min(TUNING.helpers, (navigator.hardwareConcurrency || 4) - 1));
+  constructor(planets: readonly Planetary[], onFail: () => void, isMany = false) {
+    const count = Math.max(
+      1,
+      Math.min(isMany ? TUNING.most : TUNING.helpers, (navigator.hardwareConcurrency || 4) - 1),
+    );
     for (let i = 0; i < count; i++) {
       const worker = new Worker(new URL('./helper.ts', import.meta.url), { type: 'module' });
       const helper = { worker, has: 0 };

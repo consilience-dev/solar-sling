@@ -54,10 +54,14 @@ const { game, view } = await openVoyage(
 );
 let tiles: TileSource = new OwnTiles(planetary, isStepped ? 1000 : 1);
 if (!isStepped)
-  tiles = new HelperTiles(planetary, () => {
-    tiles = new OwnTiles(planetary);
-    view.load({ tiles, maps: {}, grounds });
-  });
+  tiles = new HelperTiles(
+    planetary,
+    () => {
+      tiles = new OwnTiles(planetary);
+      view.load({ tiles, maps: {}, grounds });
+    },
+    true,
+  );
 view.load({ tiles, maps: {}, grounds });
 view.setCameraValues(TUNING.camera);
 const resize = () =>

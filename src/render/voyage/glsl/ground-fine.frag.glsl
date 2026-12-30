@@ -12,7 +12,8 @@ uniform vec4 uShip;       // the ship over this ground: where, in the pattern's 
 uniform vec3 uShipDown;   // straight up at the ship
 uniform float uStarK;
 uniform float uTime;
-uniform sampler3D uNoise;    // smooth noise, 8 cells across, and its slope
+uniform sampler3D uSoft;     // rough ground of three sizes: slope and height
+uniform sampler3D uCrags;    // the same, broken as rock is
 uniform sampler3D uThings;   // stones: height and slope, 8 cells across
 uniform sampler3D uCrowns;   // the same for crowns of trees
 centroid in vec3 vNormal;
@@ -35,18 +36,24 @@ centroid in float vHeight;
 uniform vec3 uWall;       // slopes where bare rock begins and is all there is, and how clearly its beds stand out
 out vec4 outColor;
 
-// Repeats of the block over the pattern's period, widest first, and the width of a cell, m: 2048 / repeats.
-const int SIZES = 12;
-const float OFTEN[SIZES] = float[12](1.0, 2.0, 5.0, 11.0, 23.0, 47.0, 97.0, 197.0, 397.0, 797.0, 1597.0, 3203.0);
+// Repeats of a block over the pattern's period, widest first. A block holds three sizes, so four looks give twelve.
+const int LOOKS = 4;
+// The copy that is read is a little sharper than the size of a pixel asks for.
+const float CRISP = -0.8;
+const float OFTEN[LOOKS] = float[4](1.0, 11.0, 113.0, 1201.0);
 
-// One size of roughness about 0, and its slope. The axes change places from one size to the next.
-vec4 rough(int i) {
-  vec3 p = vPattern / PERIOD;
-  float k = OFTEN[i];
+// Roughness of three sizes: its slope, and then its height. The axes change places from one look to the next, so that
+// nothing lies over itself. What is smaller than a pixel is not in it, for the block has smaller copies of itself.
+vec4 rough(sampler3D block, int i) {
+  vec3 p = vPattern / PERIOD * OFTEN[i];
   int turn = i % 3;
-  if (turn == 0) return texture(uNoise, p * k + 0.13 * float(i));
-  if (turn == 1) return texture(uNoise, vec3(p.y, -p.x, p.z) * k + 0.29 * float(i)).xzyw * vec4(1.0, -1.0, 1.0, 1.0);
-  return texture(uNoise, vec3(p.z, p.y, -p.x) * k + 0.41 * float(i)).xwzy * vec4(1.0, -1.0, 1.0, 1.0);
+  vec4 r = turn == 0 ? texture(block, p, CRISP)
+    : turn == 1 ? texture(block, vec3(p.y, -p.x, p.z) + 0.29, CRISP).yxzw
+    : texture(block, vec3(p.z, p.y, -p.x) + 0.41, CRISP).zyxw;
+  r = vec4((r.xyz - 0.5) * 9.0, (r.w - 0.5) * 3.0);
+  if (turn == 1) r.x = -r.x;
+  if (turn == 2) r.x = -r.x;
+  return r;
 }
 
 float cell(int a, int b) {
@@ -83,22 +90,23 @@ void main() {
     vec3 slope = vec3(0.0);
     float cracks = 0.0;
     float tint = 0.0;
-    for (int i = 0; i < SIZES; i++) {
-      float size = 2048.0 / OFTEN[i];
-      // Each size comes in while it is still smaller than two pixels, so nothing is seen to switch on.
-      float show = smoothstep(1.2, 3.5, size / foot);
-      if (show <= 0.0) break;
+    for (int i = 0; i < LOOKS; i++) {
+      // The middle one of its sizes.
+      float size = PERIOD / 11.0 / OFTEN[i];
+      if (size * 2.2 < foot * 1.5) break;
       // Wide ones are only for ground whose points are too far apart to have them.
-      float weight = size > 90.0 ? 0.2 * smoothstep(1.0, 0.4, size / (vCell * 3.0)) : 0.5;
+      float weight = size > 60.0 ? 0.2 * smoothstep(1.0, 0.4, size / (vCell * 3.0)) : 0.5;
       if (weight <= 0.0) continue;
-      vec4 g = rough(i) * 0.6;
-      float side = g.x < 0.0 ? -1.0 : 1.0;
-      float fold = 0.34 - 1.6 * abs(g.x);
-      vec4 r = mix(g, vec4(fold, -1.6 * side * g.yzw), craggy);
-      slope += r.yzw * show * weight;
-      shade += r.x * show * weight;
-      cracks += smoothstep(0.075, 0.0, abs(g.x)) * show * weight;
-      if (i == 4 || i == 6 || i == 1) tint += g.x * show;
+      vec4 r = vec4(0.0);
+      if (craggy < 0.98) r = rough(uSoft, i) * (1.0 - craggy);
+      if (craggy > 0.02) {
+        vec4 rock = rough(uCrags, i);
+        r += rock * craggy;
+        cracks += smoothstep(0.35, 0.85, rock.w) * weight;
+      }
+      slope += r.xyz * weight;
+      shade += r.w * weight;
+      if (i == 1 || i == 2) tint += r.w;
     }
     slope *= uGrain.x * mix(0.62, 1.15, craggy);
 
@@ -186,16 +194,16 @@ void main() {
   if (wet > 0.0) {
     vec3 wave = vec3(0.0);
     float hides = 0.012;
-    for (int i = 3; i < SIZES; i++) {
-      float size = 2048.0 / OFTEN[i];
+    for (int i = 1; i < LOOKS; i++) {
+      float size = PERIOD / 11.0 / OFTEN[i];
       float show = smoothstep(1.5, 5.0, size / foot);
-      float steep = i < 5 ? 0.03 : 0.07;
+      float steep = i < 2 ? 0.05 : 0.11;
       // Two trains of waves cross each other, and shorter ones run slower.
       if (show > 0.0) {
         float run = uTime * 0.9 / sqrt(size) / 8.0;
         vec3 p = vPattern / PERIOD * OFTEN[i];
-        vec3 a = texture(uNoise, p + vec3(run, 0.3 * run, -0.6 * run)).yzw;
-        vec3 b = texture(uNoise, p.zxy + vec3(-0.4 * run, run, 0.5 * run) + 0.37).zwy;
+        vec3 a = (texture(uSoft, p + vec3(run, 0.3 * run, -0.6 * run)).xyz - 0.5) * 9.0;
+        vec3 b = (texture(uSoft, p.zxy + vec3(-0.4 * run, run, 0.5 * run) + 0.37).yzx - 0.5) * 9.0;
         wave += (a + b) * 0.6 * steep * show;
       }
       hides += steep * steep * (1.0 - show) * 0.35;
@@ -216,7 +224,7 @@ void main() {
     vec3 body = vTone * (sun * max(dot(up, uAirSun), 0.0) + vSky);
     vec3 sea = body * (1.0 - back) + mirror * back + sun * min(glint, 40.0);
     // A line of foam where it meets the land, near enough to see one.
-    float foam = smoothstep(0.62, 0.5, vWater) * smoothstep(-0.1, 0.35, rough(5).x) * smoothstep(3.0, 0.5, foot);
+    float foam = smoothstep(0.62, 0.5, vWater) * smoothstep(-0.1, 0.35, rough(uSoft, 2).w) * smoothstep(3.0, 0.5, foot);
     sea = mix(sea, vec3(0.7) * (sun * 0.6 + vSky), 0.6 * foam);
     color = mix(color, sea, wet);
   }

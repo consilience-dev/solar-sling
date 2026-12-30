@@ -42,6 +42,7 @@ import noiseFrag from './glsl/cloud-noise.frag.glsl?raw';
 import smoothFrag from './glsl/cloud-smooth.frag.glsl?raw';
 import cloudsFrag from './glsl/clouds.frag.glsl?raw';
 import fineFrag from './glsl/clouds-fine.frag.glsl?raw';
+import roughFrag from './glsl/rough.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import thingsFrag from './glsl/things.frag.glsl?raw';
 import type { CloudLook } from './made';
@@ -58,10 +59,10 @@ const TUNING = {
   /** Sizes of the noise in the weather, on the flat map and on the box. */
   octaves: { flat: 7, box: 8 },
   /** How far the noise pulls the shapes of the weather apart, km, and the smallest step for each km from the eye. */
-  ...{ astray: 24, finest: 0.012 },
+  ...{ astray: 24, finest: 0.018 },
   things: 128,
   noise: 128,
-  steps: { half: 72, small: 40, fine: 72 },
+  steps: { half: 72, small: 40, fine: 56 },
   /** The half-size picture never has more lines than this: soft things need no more, and it saves half the work at 4K. */
   lines: 600,
   /** From this half angle on, rad, a planet fills so much of the picture that its clouds are worked out at half the size. */
@@ -96,10 +97,11 @@ function draw(renderer: WebGLRenderer, scene: Scene, to: WebGLRenderTarget | nul
 /** What all cloudy planets of a flight share: the noise, and the half-size picture. */
 export class CloudKit {
   readonly noise: { value: WebGL3DRenderTarget['texture'] };
-  /** Blocks of stones and of crowns, for the ground of a world that is drawn with more care. */
+  /** Blocks of stones, of crowns, of soft and of broken ground, for the ground of a world that is drawn with more care. */
   readonly things: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
   readonly crowns: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
-  readonly even: { value: Data3DTexture };
+  readonly soft: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
+  readonly crags: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
   private readonly blocks: WebGL3DRenderTarget[] = [];
   private readonly block: WebGL3DRenderTarget;
   readonly smooth: Data3DTexture = makeWorldNoise();
@@ -118,7 +120,6 @@ export class CloudKit {
     texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
     texture.minFilter = texture.magFilter = LinearFilter;
     this.noise = { value: texture };
-    this.even = { value: this.smooth };
     const half = { count: 2, type: HalfFloatType, depthBuffer: false } as const;
     this.rough = new WebGLRenderTarget(8, 8, half);
     this.target = new WebGLRenderTarget(8, 8, half);
@@ -162,6 +163,8 @@ export class CloudKit {
     scene.add(new Mesh(plane, material));
     for (let i = 0; i < TUNING.noise; i++) {
       slice.value = (i + 0.5) / TUNING.noise;
+      if (this.blocks.length > 0)
+        this.block.texture.generateMipmaps = i === 0 || i === TUNING.noise - 1;
       draw(this.ctx.renderer, scene, this.block as unknown as WebGLRenderTarget, i);
     }
     material.dispose();
@@ -171,12 +174,17 @@ export class CloudKit {
   /** Asks for the two blocks of things. They are drawn with the noise. */
   wantThings(): void {
     if (this.blocks.length > 0) return;
+    this.block.texture.minFilter = LinearMipmapLinearFilter;
+    this.block.texture.generateMipmaps = true;
     const { things } = TUNING;
-    for (const slot of [this.things, this.crowns]) {
+    for (const slot of [this.things, this.crowns, this.soft, this.crags]) {
       const block = new WebGL3DRenderTarget(things, things, things, { depthBuffer: false });
       const { texture } = block;
       texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
-      texture.minFilter = texture.magFilter = LinearFilter;
+      texture.magFilter = LinearFilter;
+      // From afar the smaller copies are read. Without them each look would fetch from another end of the memory.
+      texture.minFilter = LinearMipmapLinearFilter;
+      texture.generateMipmaps = true;
       this.blocks.push(block);
       slot.value = texture;
     }
@@ -187,22 +195,17 @@ export class CloudKit {
     const slice = { value: 0 };
     this.blocks.forEach((block, n) => {
       const material = new ShaderMaterial({
-        ...{
-          name: 'things',
-          glslVersion: GLSL3,
-          vertexShader: mapVert,
-          fragmentShader: thingsFrag,
-        },
-        ...{
-          uniforms: { uSlice: slice },
-          depthTest: false,
-          defines: n === 1 ? { CROWNS: '' } : {},
-        },
+        ...{ name: 'things', glslVersion: GLSL3, vertexShader: mapVert, depthTest: false },
+        fragmentShader: n < 2 ? thingsFrag : roughFrag,
+        uniforms: { uSlice: slice },
+        defines: n === 1 ? { CROWNS: '' } : n === 3 ? { CRAGS: '' } : {},
       });
       const mesh = new Mesh(plane, material);
       scene.add(mesh);
       for (let i = 0; i < TUNING.things; i++) {
         slice.value = (i + 0.5) / TUNING.things;
+        // The smaller copies are made once, when the last slice is there.
+        block.texture.generateMipmaps = i === 0 || i === TUNING.things - 1;
         draw(this.ctx.renderer, scene, block as unknown as WebGLRenderTarget, i);
       }
       mesh.removeFromParent();
@@ -313,7 +316,12 @@ export class Clouds {
       ...(clouds.kind === 'bands' && { DEEP: '' }),
       LIFT: planets.MOST_LIFT.toFixed(1),
       ...(look.isFine && {
-        ...{ FINE: '', ASTRAY: TUNING.astray.toFixed(1), FINEST: TUNING.finest.toFixed(4) },
+        ...{
+          FINE: '',
+          ASTRAY: TUNING.astray.toFixed(1),
+          FINEST: TUNING.finest.toFixed(4),
+          NOISE: TUNING.noise.toFixed(1),
+        },
       }),
       ...(hasAir && { HAS_AIR: '' }),
       ...(rings && { RINGS: '' }),
@@ -342,6 +350,8 @@ export class Clouds {
     this.object = make('far', frag, { STEPS: small });
     this.join = make('join', joinFrag, {});
     this.near = make('near', frag, { STEPS: look.isFine ? fine : half, HALF: '' });
+    // For the speed tests, which change it.
+    this.join.userData.near = this.near.material;
     this.scene.add(this.near);
   }
 
