@@ -268,7 +268,12 @@ export const VOYAGE_THINGS: readonly Thing[] = [
   {
     ...{ id: 'voyage/trees', kind: 'world', name: 'Forest', places: ['voyage'] },
     about: 'Black-leaved trees on Proxima b, a dark land from orbit and single trees on landing.',
-    files: ['sim/ground/forest.ts', `${IN}/trees.ts`],
+    files: [
+      'sim/ground/forest.ts',
+      `${IN}/trees.ts`,
+      `${IN}/tree-shade.ts`,
+      `${IN}/glsl/tree-cast.vert.glsl`,
+    ],
     still: 'voyage-proxima-low',
     variety: 'part: One kind of tree in several shapes and sizes.',
     checks: {

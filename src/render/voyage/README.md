@@ -28,5 +28,9 @@ much cloud stands where, and a block of noise gives the shapes. A small ball is 
 one is worked out at half the size, with how far away it is, and laid over the picture. The same map throws the shadows on
 the ground. They hide no loading: the ground below them is there before the ship comes in.
 
+A look that says `isTall` has clouds with relief (`cloud-tall`, `clouds-tall`). Of those only one in four points is looked at
+in each picture, in turn, and `cloud-past` fills in the rest from the pictures before, moved with the eye. After a jump the
+first pictures are softer. Each jump of a ray to the next cloud has another length: with a fixed share, rings showed.
+
 A forest is one rule in `sim/ground/forest.ts`. Far away the ground is painted by it. Within `TREES.reach` every tree
 stands at its own place by the same rule, and the paint gives way to them over the last part of that distance.
