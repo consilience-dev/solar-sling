@@ -119,14 +119,17 @@ function lay(
   colors: number[] | null,
   breaks: boolean,
   finer?: Finer,
+  /** The corners of what this is only a part of: both stay together, and share one lot. */
+  partOf?: number[],
 ): void {
   const whole = breaks ? bits(corners) : new Int32Array(corners.length / 9);
   const boxes = new Map<number, number[]>();
   if (breaks)
     whole.forEach((k, t) => {
       const box = boxes.get(k) ?? [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
-      for (let i = 0; i < 9; i++) {
-        const v = corners[t * 9 + i]!;
+      const from = partOf ?? corners.slice(t * 9, t * 9 + 9);
+      for (let i = 0; i < from.length; i++) {
+        const v = from[i]!;
         const x = i % 3;
         box[x] = Math.min(box[x]!, v);
         box[x + 3] = Math.max(box[x + 3]!, v);
@@ -249,7 +252,15 @@ export function weld(root: Object3D, breaks: boolean, finer?: Finer): Welded[] {
           if (lamp) tint.multiply(lamp);
           const colors: number[] = [];
           for (let j = 0; j < corners.length / 3; j++) colors.push(tint.r, tint.g, tint.b);
-          lay(pile, corners, colors, breaks, lamp ? undefined : finer);
+          const { partOf } = many.userData as { partOf?: { size: Vector3; y: number } };
+          const outer: number[] = [];
+          for (let j = 0; partOf && j < BOX.length; j += 3) {
+            v.fromArray(BOX, j).multiply(partOf.size);
+            v.y -= partOf.y;
+            v.applyMatrix4(one);
+            outer.push(v.x, v.y, v.z);
+          }
+          lay(pile, corners, colors, breaks, lamp ? undefined : finer, partOf ? outer : undefined);
         }
         return;
       }

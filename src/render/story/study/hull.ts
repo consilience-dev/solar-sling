@@ -41,6 +41,8 @@ export interface Paint {
   wrapped?: boolean;
   /** 0 to 1: how strongly the seams between plates show. */
   seam?: number;
+  /** 0 to 1: how much of what is only seen close by the plates have: hatches, bolts, streaks, scratches, tints. */
+  detail?: number;
   /** The size that windows are measured by, if it is not that of the plates. */
   pane?: number;
   /** An opening with cut corners through both sides, with a lit edge: its middle (z, y), half its length and height. */
@@ -49,12 +51,17 @@ export interface Paint {
   visor?: [number, number, number];
 }
 
+/** The switch: `?hull=0` in the address draws the ships as they were, without fine detail and rooms behind the windows. */
+export const NICER = !/[?&]hull=0/.test(globalThis.location?.search ?? '');
+
 export function plating(p: Paint): MeshStandardMaterial {
   const look = { color: p.color, roughness: p.rough ?? 0.55, metalness: p.metal ?? 0.35 };
   const m = p.neat
     ? new MeshPhysicalMaterial({ ...look, clearcoat: p.neat, clearcoatRoughness: 0.06 })
     : new MeshStandardMaterial(look);
   if (p.wrapped) m.defines = { ...m.defines, WRAPPED: '' };
+  const detail = NICER ? (p.detail ?? 0) : 0;
+  if (detail > 0) m.defines = { ...m.defines, DETAIL: detail.toFixed(2) };
   const torn = Array.from({ length: 8 }, (_, i) => new Vector4(...(p.torn?.[i] ?? [0, 0, 0, 0])));
   return patch(m, (s) => {
     Object.assign(s.uniforms, {
@@ -130,6 +137,10 @@ export function plating(p: Paint): MeshStandardMaterial {
         diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;
         diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, smoothstep(0.17 + gPix, 0.17, gDoor));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), gVisor);
+        #ifdef DETAIL
+          vec4 tiny; bool hasTiny; float gStreak, gScratch, gBolt;
+          diffuseColor.rgb *= detailed(at, vShip, big, fine, hasFine, eBig, gPix, grime, dirt, tiny, hasTiny, gStreak, gScratch, gBolt);
+        #endif
         float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
         diffuseColor.rgb *= 1.0 - 0.93 * soot;`,
       )
@@ -137,6 +148,9 @@ export function plating(p: Paint): MeshStandardMaterial {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) * (1.0 - 0.8 * uNeat) + 0.4 * soot, 0.12, 1.0);
+        #ifdef DETAIL
+          roughnessFactor = clamp(roughnessFactor + DETAIL * (0.30 * gStreak - 0.10 - 0.16 * gScratch + (hasTiny ? 0.22 * (ph(vec2(tiny.z, 6.0)) - 0.4) : 0.0)), 0.12, 1.0);
+        #endif
         roughnessFactor = mix(roughnessFactor, 0.08, gVisor);`,
       )
       .replace(
@@ -145,6 +159,11 @@ export function plating(p: Paint): MeshStandardMaterial {
           float r1 = uCell * 0.05, r2 = uCell * 0.022;
           vec2 tilt = normalize(big.xy + 1e-6) * smoothstep(r1, 0.0, eBig) * 0.7 * smoothstep(r1 * 3.0, r1, gPix);
           if (hasFine) tilt += normalize(fine.xy + 1e-6) * smoothstep(r2, 0.0, eFine) * 0.5 * smoothstep(r2 * 3.0, r2, gPix);
+          #ifdef DETAIL
+            float r3 = uCell * 0.012;
+            if (hasTiny) tilt += normalize(tiny.xy + 1e-6) * smoothstep(r3, 0.0, length(tiny.xy)) * 0.6 * smoothstep(r3 * 2.0, r3 * 0.5, gPix) * (ph(vec2(tiny.z, 12.0)) < 0.5 ? 1.0 : -1.0) / max(uSeam, 0.3);
+            tilt += gLean * DETAIL;
+          #endif
           normal = normalize(normal + uSeam * (normalMatrix * (gU * tilt.x + gV * tilt.y))); }`,
       )
       .replace(

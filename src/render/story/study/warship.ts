@@ -37,7 +37,7 @@ import {
   windows,
 } from './armour';
 import { patch } from './develop';
-import { clutter, type Paint, plating } from './hull';
+import { clutter, NICER, type Paint, plating } from './hull';
 
 /**
  * The ship the crew lives on, hard-edged: layers of flat armour over dark machinery, open decks full of light, guns and
@@ -849,6 +849,16 @@ const PLANS: Record<Form, Plan> = {
   },
 };
 
+/** What a window shows, from the top down: middle, height and width of each strip, and its share of the window's light. */
+const ROOMS = [
+  { y: 0.029, high: 0.013, wide: 0.055, light: 2.4 },
+  { y: 0.0065, high: 0.03, wide: 0.055, light: 1.15 },
+  { y: -0.0235, high: 0.028, wide: 0.055, light: 0.5 },
+];
+/** A whole window. Its strips and its frame go dark, turn red and break off together. */
+const WINDOW = new Vector3(0.055, 0.075, 0.03);
+const FRAME = [0.067, 0.089, 0.022] as const;
+
 export function warship(
   form: Form,
   torn: [number, number, number, number][] = [],
@@ -860,7 +870,7 @@ export function warship(
   const rng = makeRng(derive(0, `warship-${form}`));
   const base: Paint = {
     ...{ color: plan.color, cell: 1.5, fine: 0.8, seam: 0.45, windows: 0, torn },
-    ...{ wear: 0.3, neat: 1, rough: 0.33, metal: 0.7 },
+    ...{ wear: 0.3, neat: 1, rough: 0.33, metal: 0.7, detail: 1 },
   };
   const shell = plating(base);
   shell.vertexColors = true;
@@ -930,21 +940,40 @@ export function warship(
     if (h) hangar(add, h, [x, y]);
   }
   // Every window is a small pane that shines, some dim, a few cool.
-  const panes = new InstancedMesh(
-    new BoxGeometry(0.055, 0.075, 0.03),
-    new MeshBasicMaterial(),
-    Math.max(1, spots.length),
-  );
+  // Behind each one sees a room: its lamp under the ceiling, a lit wall, dark below. A frame holds the glass.
+  const rows = NICER ? ROOMS : [{ y: 0, high: 0.075, wide: 0.055, light: 1 }];
+  const layers = rows.map(({ y, wide, high }) => {
+    const panes = new InstancedMesh(
+      new BoxGeometry(wide, high, 0.03),
+      new MeshBasicMaterial(),
+      Math.max(1, spots.length),
+    );
+    panes.userData.isLight = true;
+    if (NICER) panes.userData.partOf = { size: WINDOW, y };
+    ship.add(panes);
+    return panes;
+  });
+  const holds = NICER
+    ? new InstancedMesh(new BoxGeometry(...FRAME), under, Math.max(1, spots.length))
+    : null;
+  if (holds) {
+    holds.userData.partOf = { size: WINDOW, y: 0 };
+    ship.add(holds);
+  }
   const [place, look, up] = [new Matrix4(), new Matrix4(), new Vector3(0, 1, 0)];
+  const moved = new Matrix4();
   spots.forEach(({ at, way }, i) => {
     look.lookAt(way, new Vector3(), Math.abs(way.y) > 0.98 ? new Vector3(0, 0, 1) : up);
-    panes.setMatrixAt(i, place.copy(look).setPosition(at));
+    place.copy(look).setPosition(at);
     const k = rng.range(0.5, 1.5);
     const c = rng.float() < 0.12 ? new Color(1.6, 2.6, 3.8) : new Color(4.6, 3.0, 1.5);
-    panes.setColorAt(i, c.multiplyScalar(k));
+    c.multiplyScalar(k);
+    rows.forEach(({ y, light }, j) => {
+      layers[j]!.setMatrixAt(i, moved.makeTranslation(0, y, 0).premultiply(place));
+      layers[j]!.setColorAt(i, new Color().copy(c).multiplyScalar(light));
+    });
+    holds?.setMatrixAt(i, place);
   });
-  panes.userData.isLight = true;
-  ship.add(panes);
 
   for (const b of plan.blades) {
     const one = new Faces(false);

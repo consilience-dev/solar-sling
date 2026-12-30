@@ -37,7 +37,7 @@ export function enemyShip(): Group {
   const red = new Color(9, 0.9, 0.35);
   const base: Paint = {
     ...{ color: '#54525f', cell: 11, rough: 0.42, metal: 0.55, wear: 0.6 },
-    ...{ windows: 0.16, windowColor: red },
+    ...{ windows: 0.16, windowColor: red, detail: 1 },
   };
   const skin = plating(base);
   const inner = plating({ ...base, color: '#2a2830', cell: 5, windows: 0.5 });
