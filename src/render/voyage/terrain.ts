@@ -26,6 +26,7 @@ import type { GroundLook } from './looks';
 import { RELIEF, type Relief, type ReliefSpot } from './relief';
 import { METRES } from './scale';
 import type { Wish } from './source';
+import type { TreeShade } from './tree-shade';
 import { TREES } from './trees';
 
 const { TILE } = ground;
@@ -100,6 +101,8 @@ export interface TerrainParts {
   shade: Clouds['shade'] | null;
   /** Blocks of noise and of things, for a look that is fine. */
   kit?: CloudKit | null;
+  /** The map of the trees' shadows. */
+  treeShade?: TreeShade | null;
 }
 
 /** The ground of one planet, drawn from pieces that fit each other at every distance. */
@@ -137,7 +140,7 @@ export class Terrain {
     depth: { value: Vector4 },
     parts: TerrainParts,
   ) {
-    const { relief, forest, hasSea, shade, kit } = parts;
+    const { relief, forest, hasSea, shade, kit, treeShade } = parts;
     this.relief = relief;
     this.isFine = look.isFine ?? false;
     const { finest, period, steps } = TUNING;
@@ -164,6 +167,7 @@ export class Terrain {
           kit && { uSoft: kit.soft, uCrags: kit.crags, uThings: kit.things, uCrowns: kit.crowns }),
         ...relief?.uniforms,
         ...shade,
+        ...treeShade?.uniforms,
         uMetres: { value: METRES },
         uDepth: depth,
         uGrain: { value: new Vector2(...look.grain) },
@@ -184,6 +188,7 @@ export class Terrain {
         ...(forest && { FOREST: '' }),
         ...(hasSea && { SEA: '' }),
         ...(shade && { SHADE: '', LIFT: planets.MOST_LIFT.toFixed(1) }),
+        ...(treeShade && { CASTS: '' }),
         ...(relief && { RELIEF: `${relief.count}`, RELIEF_BLUR: RELIEF.blur.toFixed(2) }),
       },
       // Not see-through, but drawn after the sky and the air, which the renderer takes for see-through.

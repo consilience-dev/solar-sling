@@ -32,6 +32,7 @@ uniform vec2 uTreesEnd;   // m from the eye: where the ground under single trees
 uniform vec3 uLitter;     // the floor of the woods
 centroid in float vWater;
 #include <voyage-shade>
+#include <tree-shade>
 centroid in float vCell;
 centroid in float vHeight;
 uniform vec3 uWall;       // slopes where bare rock begins and is all there is, and how clearly its beds stand out
@@ -90,6 +91,9 @@ void main() {
   }
   hidden *= step(0.0, along) * smoothstep(-0.1, 0.05, dot(uAirSun, uShipDown));
   sun *= 1.0 - hidden;
+#ifdef CASTS
+  sun *= treeOpen(-vToEye * vFar, 0.3);
+#endif
 
   vec3 color = vec3(0.0);
   float shade = 0.0;

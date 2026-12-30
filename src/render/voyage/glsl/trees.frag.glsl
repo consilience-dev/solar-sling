@@ -5,6 +5,7 @@ precision highp int;
 #ifdef SHADE
 #include <voyage-shade>
 #endif
+#include <tree-shade>
 uniform vec3 uLeaf;       // light that a leaf gives back, that of the wood, and that of the whole roof from afar
 uniform vec3 uRoof;
 uniform vec3 uLie;        // straight out of the ground here
@@ -124,6 +125,10 @@ void main() {
   vec3 sun = uAirLight * airSun(uTileAt) * smoothstep(-0.006, 0.006, sunUp);
 #ifdef SHADE
   sun *= cloudOpen(uUp, length(uTileAt) - uAirSize.x, vToEye, vFar, uPixel);
+#endif
+#ifdef CASTS
+  // Trees stand in each other's shadow. Their own is in the light of their leaves already, so it is left out.
+  sun *= treeOpen(-vToEye * vFar, 3.5);
 #endif
   float lit = max(dot(n, uAirSun), 0.0);
   // Leaves let some of the light through.

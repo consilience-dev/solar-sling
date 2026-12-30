@@ -333,6 +333,7 @@ export class PostChain {
     u.tExposure.value = this.exposureNow.texture;
     u.uBloom.value = this.bloomLevel * TUNING.bloomIntensity * this.bloom.normalise;
     u.uExposure.value = params.exposure;
+    u.uContrast.value = TUNING.contrast * params.contrast;
     u.uAutoExposure.value = params.autoExposure;
     u.uAberration.value = params.aberration * TUNING.maxAberration;
     u.uVignette.value = params.vignette;

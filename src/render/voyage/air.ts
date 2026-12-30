@@ -18,6 +18,7 @@ import tallChunk from './glsl/cloud-tall.glsl?raw';
 import ringsChunk from './glsl/rings.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
+import treeShadeChunk from './glsl/tree-shade.glsl?raw';
 import airChunk from './glsl/voyage-air.glsl?raw';
 import depthChunk from './glsl/voyage-depth.glsl?raw';
 import shadeChunk from './glsl/voyage-shade.glsl?raw';
@@ -51,6 +52,7 @@ export function registerAir(ctx: RenderContext): void {
   ctx.registerChunk('voyage-air', airChunk);
   ctx.registerChunk('voyage-depth', depthChunk);
   ctx.registerChunk('cloud-tall', tallChunk);
+  ctx.registerChunk('tree-shade', treeShadeChunk);
   ctx.registerChunk('voyage-shade', shadeChunk);
   ctx.registerChunk('voyage-rings', ringsChunk);
 }

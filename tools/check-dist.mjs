@@ -29,7 +29,9 @@ for (const f of files) {
     for (const url of findExternalUrls(text)) {
       // The film's other engines come finished from elsewhere: the host blocks such addresses, so it is only said.
       const isGiven = /^engines[\\/]/.test(name);
-      if (isGiven) console.log(`Note: ${name} names ${url}`);
+      // A link that a person may press fetches nothing.
+      const isLink = url.startsWith('https://claude.ai/artifact/');
+      if (isGiven || isLink) console.log(`Note: ${name} names ${url}`);
       else problems.push(`${name}: external URL ${url}`);
     }
     if (name.endsWith('.html') && /\b(?:src|href)="\//.test(text)) {

@@ -26,8 +26,11 @@ export const EYE_WAY = {
   fov: 60,
   /** The land counts wholly below the first height, m, and not at all above the second. */
   land: [20_000, 60_000] as const,
-  /** Near the ground the height follows the land over so many m, so that no hill stands in the way. */
-  smooth: 1200,
+  /**
+   * Near the ground the height follows the highest land from behind the eye to ahead of it, m, looked at so finely, m. Each
+   * place counts by e for so many m that it is higher, so the eye rises softly before a ridge.
+   */
+  ...{ around: [-900, -600, -300, 0, 300, 600, 900] as const, smooth: 250, soft: 45 },
 };
 
 /** A curve without corners through the places of a list. */
@@ -83,7 +86,18 @@ export function eyeAt(
   const go = target.map((x, i) => head[i]! * c - x * s) as Vec;
   const [low, high] = EYE_WAY.land;
   const counts = Math.min(Math.max((high - height) / (high - low), 0), 1);
-  const land = counts > 0 ? landAt(up, EYE_WAY.smooth) * counts : 0;
+  let land = 0;
+  if (counts > 0) {
+    const { around, smooth, soft } = EYE_WAY;
+    const heights = around.map((m) => {
+      const a = m / radius;
+      return landAt(up.map((x, i) => x * cos(a) + go[i]! * sin(a)) as Vec, smooth);
+    });
+    const most = Math.max(...heights);
+    land =
+      (most + soft * log(heights.reduce((s, h) => s + exp((h - most) / soft), 0) / around.length)) *
+      counts;
+  }
   const dip = acos(radius / (radius + height));
   const near = Math.min(Math.max(1 - log(height / 300) / log(1000), 0), 1);
   const [far, close] = EYE_WAY.tip;

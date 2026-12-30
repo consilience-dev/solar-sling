@@ -9,6 +9,7 @@ import {
   IcosahedronGeometry,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  Matrix4,
   Mesh,
   OneFactor,
   type PerspectiveCamera,
@@ -27,6 +28,7 @@ import treesFrag from './glsl/trees.frag.glsl?raw';
 import treesVert from './glsl/trees.vert.glsl?raw';
 import { METRES } from './scale';
 import type { Wish } from './source';
+import type { TreeShade } from './tree-shade';
 
 export const TREES = {
   /** Single trees stand this far from the eye, m. From this share of it on they give way to a roof of leaves. */
@@ -51,6 +53,8 @@ export const TREES = {
     [3, 0, 3, 24],
     [1, 0, 0, 0],
   ] as readonly (readonly [number, number, number, number])[],
+  /** The same for the shape that throws the shadows. */
+  cast: [5, 0, 3, 0] as const,
   /** How soon a square is wanted beside the ground: the ground's pieces count by their level. */
   score: 15,
   /** Light left on the crown behind its sprays, for each shape. */
@@ -239,6 +243,7 @@ export class Trees {
   /** The place on the ground right below the eye. */
   private readonly under = new Vector3();
   private readonly spot = new Vector3();
+  private readonly matrix = new Matrix4();
   private readonly out: [number, number, number] = [0, 0, 0];
   private frame = 0;
   /** Squares near enough to be seen that are not there. */
@@ -254,6 +259,7 @@ export class Trees {
     roof: ground.Tone,
     shade: Clouds['shade'] | null,
     look: { isFine?: boolean; isTall?: boolean } = {},
+    private readonly cast: TreeShade | null = null,
   ) {
     this.level = ground.groveLevel(body.radius);
     this.wide = ground.tileCell(body.radius, this.level) * ground.TILE.steps;
@@ -281,6 +287,7 @@ export class Trees {
             uDepth: depth,
             uRange: { value: new Vector4(...range) },
             ...shade,
+            ...cast?.uniforms,
             uLie: { value: new Vector3(0, 1, 0) },
             uBlends: { value: new Vector2(...TREES.blends) },
             uRoof: { value: new Vector3(...roof) },
@@ -294,6 +301,7 @@ export class Trees {
             defines: {
               ...{ SHADE: '', LIFT: planets.MOST_LIFT.toFixed(1) },
               ...cloudDefines(look, body.radius),
+              ...(cast && { CASTS: '' }),
             },
           }),
           // Drawn among the pieces of the ground, which the renderer takes for see-through.
@@ -324,6 +332,8 @@ export class Trees {
       own.anchor.set(...(middle.map((v) => v % TREES.period) as [number, number, number]));
       this.object.add(mesh);
     }
+    const all = meshes.at(-1);
+    if (all) this.cast?.add(key, all.geometry, (all.userData as { up: Vector3 }).up);
     this.squares.set(key, {
       ...{ key, meshes, middle, place, nature, wanted: this.frame },
       picked: TREES.shapes.map(() => new Vector3(Number.POSITIVE_INFINITY, 0, 0)),
@@ -348,6 +358,7 @@ export class Trees {
       .multiplyScalar(METRES)
       .add(spot.set(...(ship as voyage.Vec)));
     const base = body.radius + floor;
+    this.cast?.aim(eye, eye.length() - base, camera);
     const { reach, ahead } = TREES;
     if (eye.length() - base > 2 * (reach + ahead)) {
       this.forget();
@@ -416,6 +427,17 @@ export class Trees {
     const round = (meshes[0]!.geometry.boundingSphere as Sphere).radius;
     const near = this.spot.distanceTo(this.eye) - round;
     const far = near + 2 * round;
+    if (this.cast) {
+      const { matrix } = this;
+      matrix
+        .makeScale(1 / METRES, 1 / METRES, 1 / METRES)
+        .setPosition(
+          (middle[0] - ship[0]) / METRES,
+          (middle[1] - ship[1]) / METRES,
+          (middle[2] - ship[2]) / METRES,
+        );
+      this.cast.show(square.key, matrix, this.eye, this.spot);
+    }
     const ends = [
       [0, a],
       [a * (1 - blend), b],
@@ -523,6 +545,7 @@ export class Trees {
       .slice(0, over);
     for (const { key, meshes } of old) {
       this.squares.delete(key);
+      this.cast?.drop(key);
       for (const mesh of meshes) {
         mesh.removeFromParent();
         mesh.geometry.dispose();

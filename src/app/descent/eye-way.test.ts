@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ground, voyage } from '@/sim';
-import { EYE_END, EYE_WAY, eyeAt } from './eye-way';
-import { PLANET, ROUTE, storySystem } from './world';
+import { EYE_END, eyeAt } from './eye-way';
+import { landing, PLANET, storySystem } from './world';
 
 const system = storySystem();
 const planet = system.bodies.find((b) => b.id === PLANET)!;
 const { files: _, paint: __, ...spec } = ground.groundFor(planet)!;
 const land = new ground.Ground({ ...spec, maps: [] });
-const target = voyage.directionAt(...ROUTE.over[1]!);
-const before = voyage.directionAt(...ROUTE.low);
-const head = voyage.levelAt(target, target.map((x, i) => x - before[i]!) as voyage.Vec);
+const { target, head } = landing(planet.radius);
 const at = (t: number) =>
   eyeAt(t, target, head, planet.radius, (up, wide) => land.height(up[0], up[1], up[2], wide));
 
@@ -18,8 +16,9 @@ describe('the way down of the comparison', () => {
     const start = at(0);
     expect((start.far - planet.radius) / 1000).toBeCloseTo(2600, 0);
     const end = at(1);
-    const under = land.height(end.up[0], end.up[1], end.up[2], EYE_WAY.smooth);
-    expect(end.far - planet.radius - under).toBeCloseTo(160, 0);
+    const over = end.far - planet.radius - land.height(end.up[0], end.up[1], end.up[2]);
+    expect(over).toBeGreaterThan(80);
+    expect(over).toBeLessThan(400);
   });
   it('never touches the ground', () => {
     let least = Number.POSITIVE_INFINITY;

@@ -117,7 +117,7 @@ export interface VoyageView extends SceneSource {
   warm(): void;
   look(x: number, y: number): void;
   /** With an eye there is no ship: the picture is what an eye at the ship's place sees along its nose, `fov` degrees high. */
-  setEye(fov: number | null): void;
+  setEye(eye: { fov: number; exposure: number; contrast: number } | null): void;
   /** Clouds in the picture or not. */
   setClouds(isOn: boolean): void;
   setCameraValues(values: Partial<CameraValues>): void;
@@ -196,7 +196,7 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
   let eye = 1;
   let isNew = true;
   let isTurned = false;
-  let bare: number | null = null;
+  let bare: Parameters<VoyageView['setEye']>[0] = null;
   const aim = new Vector3();
   let level = 0;
   const status = { drawn: 0, missing: 0, waiting: 0 };
@@ -326,8 +326,8 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
         camera.position.set(0, 0, 0);
         camera.up.copy(pose.up);
         camera.lookAt(aim.copy(pose.nose));
-        if (camera.fov !== bare) {
-          camera.fov = bare;
+        if (camera.fov !== bare.fov) {
+          camera.fov = bare.fov;
           camera.updateProjectionMatrix();
         }
         camera.updateMatrixWorld();
@@ -391,6 +391,15 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       sky.update(follow, frame, level, isThere);
       const { paletteFrom } = sky.spec.backdrop;
       post.lift.copy(PALETTES[paletteFrom][0]!).multiplyScalar(skyLight(level) * eye);
+
+      if (bare) {
+        // As a camera sees it: one exposure from orbit to the ground, and black where nothing is.
+        post.autoExposure = 0;
+        post.exposure = bare.exposure;
+        post.contrast = bare.contrast;
+        post.lift.setRGB(0, 0, 0);
+        post.vignette = 0;
+      }
 
       const { knot, bar, onHull } = TUNING;
       const patch = Math.min(bar.most, 1 / boost.value);
@@ -465,8 +474,8 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       target.dispose();
     },
     look: (x, y) => chase.setLook(x, y),
-    setEye(fov) {
-      bare = fov;
+    setEye(eye) {
+      bare = eye;
     },
     setClouds(isOn) {
       for (const planet of planets) planet.hasClouds = isOn;
@@ -489,7 +498,10 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
     },
     prepare(frame) {
       sky.prepare(frame, level);
-      for (const planet of planets) planet.prepareClouds();
+      for (const planet of planets) {
+        planet.prepareClouds();
+        planet.prepareShade();
+      }
     },
     resize(aspect) {
       camera.aspect = aspect;

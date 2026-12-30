@@ -16,7 +16,8 @@ import { Relief } from './relief';
 import { RINGS, Rings, toAxisOf } from './rings';
 import { METRES } from './scale';
 import { Terrain } from './terrain';
-import { Trees } from './trees';
+import { TreeShade } from './tree-shade';
+import { TREES, Trees, treeShape } from './trees';
 
 type Vec = voyage.Vec;
 
@@ -161,8 +162,11 @@ export class Planet {
   /** Off, its clouds are left out of the picture. */
   hasClouds = true;
 
+  private readonly treeShade: TreeShade | null = null;
+  private camera: PerspectiveCamera | null = null;
+
   constructor(
-    ctx: RenderContext,
+    private readonly ctx: RenderContext,
     readonly body: voyage.Body,
     star: voyage.Body,
     map: Texture | null,
@@ -219,6 +223,8 @@ export class Planet {
     }
     if (this.look) {
       const relief = heights.length > 0 ? new Relief(heights, radius) : null;
+      if (forest && this.look.isTall)
+        this.treeShade = new TreeShade(treeShape(...TREES.cast), this.sun);
       this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, {
         ...{
           relief,
@@ -226,6 +232,7 @@ export class Planet {
           hasSea: (world?.sea ?? 0) > 0,
           shade: this.clouds?.shade ?? null,
           kit,
+          treeShade: this.treeShade,
         },
       });
       this.parts.push(this.terrain.object as never);
@@ -239,6 +246,7 @@ export class Planet {
           forest.roof,
           this.clouds?.shade ?? null,
           this.look,
+          this.treeShade,
         );
         this.parts.push(this.trees.object as never);
       }
@@ -261,6 +269,7 @@ export class Planet {
   update(s: Sight, rank: number, wants: boolean): void {
     const { body, ship, next } = this;
     const { frame, camera, pixel } = s;
+    this.camera = camera;
     let speed2 = 0;
     for (let k = 0; k < 3; k++) {
       ship[k] = s.at[k]! - body.at[k]!;
@@ -337,13 +346,20 @@ export class Planet {
     if (this.rings) this.rings.object.visible = false;
   }
 
+  /** The shadows of its trees, before the picture itself. */
+  prepareShade(): void {
+    if (this.treeShade && this.camera) this.treeShade.render(this.ctx.renderer, this.camera);
+  }
   /** The half-size picture of its clouds, before the picture itself. */
   prepareClouds(): void {
     this.clouds?.prepare();
   }
   /** Everything that is drawn once for its clouds, and once more when the graphics card lost it. */
   readyClouds(isLost = false): void {
-    if (isLost) this.clouds?.lost();
+    if (isLost) {
+      this.clouds?.lost();
+      this.treeShade?.lost();
+    }
     this.clouds?.make();
   }
 
@@ -393,6 +409,7 @@ export class Planet {
   dispose(): void {
     this.terrain?.dispose();
     this.trees?.dispose();
+    this.treeShade?.dispose();
     this.sky?.dispose();
     this.clouds?.dispose();
     this.rings?.dispose();

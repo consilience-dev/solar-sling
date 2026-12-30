@@ -6,7 +6,7 @@ import { HelperTiles } from '../voyage/tiles';
 import { EYE_END, EYE_WAY, eyeAt } from './eye-way';
 import { dress } from './look';
 import { ReadOut } from './read-out';
-import { PLANET, ROUTE, storySystem } from './world';
+import { landing, PLANET, ROUTE, storySystem } from './world';
 
 /** The same flight as the WebGPU test page, in WebGL2, live, with the same numbers on the screen. */
 type Vec = voyage.Vec;
@@ -20,6 +20,8 @@ const TUNING = {
   /** Free flight: speed for each m of height, 1/s, the least, m/s, how much faster with Shift, and the lowest eye, m. */
   free: { by: 0.7, least: 3, fast: 5, eye: 2.5 },
   longestFrame: 0.1,
+  /** Of the picture, beside the game's own. */
+  film: { exposure: 1.6, contrast: 1.55 },
   /** Pieces are asked for this far ahead of a flight no faster than this, m/s. */
   ahead: 200_000,
   every: 250,
@@ -27,7 +29,7 @@ const TUNING = {
   ready: 4000,
 };
 /** The other page of the pair. */
-const OTHER = '';
+const OTHER = 'https://claude.ai/artifact/QCSX9SxgtB8xRvJBuhwGnR';
 
 const query = new URLSearchParams(location.search);
 const isStepped = query.has('step');
@@ -70,7 +72,7 @@ if (!isStepped)
     true,
   );
 view.load({ tiles, maps: {}, grounds });
-view.setEye(EYE_WAY.fov);
+view.setEye({ fov: EYE_WAY.fov, ...TUNING.film });
 
 let size = 0;
 const shown: [number, number] = [0, 0];
@@ -88,13 +90,10 @@ function resize(): void {
 addEventListener('resize', resize);
 resize();
 
-// The landing place: in the river valley, and the flight comes up along it.
-const target = voyage.directionAt(...ROUTE.over[1]!);
-const before = voyage.directionAt(...ROUTE.low);
-const head = voyage.levelAt(target, target.map((x, i) => x - before[i]!) as Vec);
+const { target, head } = landing(planet.radius);
 const landAt = (up: Readonly<Vec>, wide: number) => own.height(up[0], up[1], up[2], wide);
 
-const state = voyage.createVoyage(PLANET, grounds, 1000, ROUTE.over[1]!, head);
+const state = voyage.createVoyage(PLANET, grounds, 1000, ROUTE.low, head);
 const eye = {
   /** From the planet's middle, m, the level way it looks, and radians over level. */
   at: [0, 0, 0] as Vec,
@@ -281,8 +280,12 @@ Object.assign(window, {
       return height;
     },
     /** A still at `t`, or at another height and look, with all its ground there. */
-    still(t: number, o: { alt?: number; pitch?: number; turn?: number } = {}) {
+    still(
+      t: number,
+      o: { alt?: number; pitch?: number; turn?: number; exposure?: number; contrast?: number } = {},
+    ) {
       auto = -1;
+      view.setEye({ fov: EYE_WAY.fov, ...TUNING.film, ...o });
       place(t);
       const up = unit(eye.at);
       if (o.alt !== undefined) {

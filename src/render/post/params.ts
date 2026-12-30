@@ -6,6 +6,8 @@ import type { RenderContext } from '../core/types';
 /** Look of the current frame. Views change these fields; the chain reads them on every render. */
 export interface PostParams {
   exposure: number;
+  /** Multiplier on the standard contrast. */
+  contrast: number;
   /** 0 = fixed exposure (Transit), 1 = eye adaptation (Cruise). */
   autoExposure: number;
   /** Multiplier on the standard bloom. */
@@ -23,6 +25,7 @@ export interface PostParams {
 export function defaultPostParams(): PostParams {
   return {
     exposure: 1,
+    contrast: 1,
     autoExposure: 0,
     bloom: 1,
     aberration: 0,

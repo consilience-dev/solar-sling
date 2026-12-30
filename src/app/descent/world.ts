@@ -101,3 +101,21 @@ export const ROUTE: voyage.Route = {
   from: 250,
   ...{ high: 400_000, end: 90, arrive: 1300 },
 };
+
+/** Where the flight without a ship ends: over wide woods before the valley, and which way it goes there. */
+export function landing(radius: number): { target: voyage.Vec; head: voyage.Vec } {
+  /** From the mouth of the valley, along the way and to the right of it, m. */
+  const [along, aside] = [-10_000, -6000];
+  const mouth = voyage.directionAt(...ROUTE.low);
+  const beyond = voyage.directionAt(...ROUTE.over[1]!);
+  const way = voyage.levelAt(mouth, mouth.map((x, i) => beyond[i]! - x) as voyage.Vec);
+  const right = [
+    mouth[1] * way[2] - mouth[2] * way[1],
+    mouth[2] * way[0] - mouth[0] * way[2],
+    mouth[0] * way[1] - mouth[1] * way[0],
+  ];
+  const target = voyage.unitOf(
+    mouth.map((x, i) => x + (way[i]! * along + right[i]! * aside) / radius) as voyage.Vec,
+  );
+  return { target, head: voyage.levelAt(target, way) };
+}
