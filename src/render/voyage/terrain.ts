@@ -50,8 +50,9 @@ const TUNING = {
   keep: 460,
   /** Pieces of these levels stay as long as the planet is there. */
   always: 1,
-  /** Ground out of sight waits this much longer than ground in sight, and ground for later this much. */
-  behind: 6,
+  /** Ground out of sight waits this much longer than ground in sight, and ground for later this much. With 6, coarse
+   *  ground behind the eye went before fine ground in front of it. */
+  behind: 64,
   later: 2.5,
   /** What the frame shows, and a little more, as a tangent. */
   margin: 0.08,

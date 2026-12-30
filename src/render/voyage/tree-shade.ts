@@ -28,6 +28,8 @@ const TUNING = {
   ...{ half: 440, deep: 1400, ahead: 330 },
   /** Higher than this over the ground, m, no single tree is seen. */
   most: 1200,
+  /** The map stays as it is until its middle should lie this far from where it was drawn, m. Trees and sun stand still. */
+  slack: 12,
 };
 
 const NOTHING = 'out vec4 outColor;\nvoid main() { outColor = vec4(1.0); }';
@@ -53,6 +55,10 @@ export class TreeShade {
   private readonly spot = new Vector3();
   private readonly middle = new Vector3();
   private isDrawn = false;
+  /** Where the map lies, along its three ways from the planet's middle, and the squares that are in it. */
+  private readonly lies = new Vector3(Infinity, 0, 0);
+  private readonly drawn = new Set<string>();
+  private readonly shown = new Set<string>();
 
   constructor(
     private readonly shape: BufferGeometry,
@@ -107,11 +113,16 @@ export class TreeShade {
     caster?.mesh.removeFromParent();
     caster?.mesh.geometry.dispose();
     this.casters.delete(key);
+    this.drawn.delete(key);
+    this.shown.delete(key);
+    // A square of the same name may come back with other trees.
+    if (caster) this.lies.x = Infinity;
   }
 
   /** Lays the map for this frame. `eye` is the eye from the planet's middle and `high` how far it is over the ground, m. */
   aim(eye: Readonly<Vector3>, high: number, camera: PerspectiveCamera): void {
     for (const { mesh } of this.casters.values()) mesh.visible = false;
+    this.shown.clear();
     const { uShadeSide, uShadeRise, uShadeAt, uShadeSize } = this.uniforms;
     uShadeSize.value.z = high < TUNING.most && this.casters.size > 0 ? 1 : 0;
     if (uShadeSize.value.z === 0) return;
@@ -123,11 +134,21 @@ export class TreeShade {
     middle.addScaledVector(up, -high);
     // Whole points of the map at a time, or every edge of a shadow would crawl as the eye moves.
     const texel = (2 * TUNING.half) / TUNING.points;
-    const whole = (axis: Readonly<Vector3>) => {
-      const from = eye.dot(axis);
-      return Math.round((from + middle.dot(axis)) / texel) * texel - from;
-    };
-    uShadeAt.value.set(whole(uShadeSide.value), whole(uShadeRise.value), middle.dot(this.sun));
+    const whole = (n: number) => Math.round(n / texel) * texel;
+    const across = eye.dot(uShadeSide.value);
+    const rise = eye.dot(uShadeRise.value);
+    const along = eye.dot(this.sun);
+    const { lies } = this;
+    const x = across + middle.dot(uShadeSide.value);
+    const y = rise + middle.dot(uShadeRise.value);
+    const z = along + middle.dot(this.sun);
+    const off = Math.max(Math.abs(x - lies.x), Math.abs(y - lies.y), Math.abs(z - lies.z));
+    if (!(off < TUNING.slack)) {
+      lies.set(whole(x), whole(y), z);
+      this.drawn.clear();
+      this.isDrawn = false;
+    }
+    uShadeAt.value.set(lies.x - across, lies.y - rise, lies.z - along);
   }
   /** A square that is near enough, `matrix` as it stands in the picture. */
   show(key: string, matrix: Readonly<Matrix4>, eye: Readonly<Vector3>, square: Readonly<Vector3>) {
@@ -142,13 +163,19 @@ export class TreeShade {
     caster.mesh.matrix.copy(matrix as Matrix4);
     caster.mesh.matrixWorldNeedsUpdate = true;
     caster.mesh.visible = true;
+    this.shown.add(key);
   }
 
   /** Draws the map. The camera of the picture stands at the eye, and its place is all that counts here. */
   render(renderer: WebGLRenderer, eye: PerspectiveCamera): void {
     // Once even without a tree: ground that is to read a map that was never drawn would not be drawn itself.
-    if (this.uniforms.uShadeSize.value.z === 0 && this.isDrawn) return;
+    const { shown, drawn } = this;
+    const isOn = this.uniforms.uShadeSize.value.z > 0;
+    const isSame = shown.size === drawn.size && [...shown].every((key) => drawn.has(key));
+    if (this.isDrawn && (!isOn || isSame)) return;
     this.isDrawn = true;
+    drawn.clear();
+    for (const key of shown) drawn.add(key);
     this.camera.position.copy(eye.position);
     this.camera.updateMatrixWorld();
     const before = renderer.getRenderTarget();
