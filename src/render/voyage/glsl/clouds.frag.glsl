@@ -64,16 +64,6 @@ vec3 gloom(float h) {
 #endif
 }
 
-#ifdef FINE
-// The map of the weather has points of 13 km. Its shapes are pulled apart by the noise, so that no square of it shows.
-vec3 astray(vec3 up, vec3 at, float foot) {
-  float known = smoothstep(24.0, 6.0, foot);
-  if (known <= 0.0) return up;
-  vec3 n = texture(uCloudNoise, at / (uTile * 6.0)).xzw - vec3(0.5, 0.5, 0.4);
-  return normalize(up + n * known * ASTRAY / uAirSize.x);
-}
-#endif
-
 struct Cloud { float thick; float high; float x; int layer; };
 
 // How thick the cloud is at a place, 0 to 1 times what its layer takes on each km. `step` is the finest that counts.
@@ -182,12 +172,7 @@ void main() {
 
   ivec2 px = ivec2(gl_FragCoord.xy) & 3;
 #ifdef HALF
-#ifdef FINE
-  px &= 1;
-  float jitter = (ORDER[px.x + 4 * px.y] + 0.5) / 13.0;
-#else
   float jitter = (ORDER[px.x + 4 * px.y] + 0.5) / 16.0;
-#endif
 #else
   float jitter = 0.5;
 #endif
@@ -213,12 +198,7 @@ void main() {
     vec3 up = normalize(place);
     float foot = max((start + t) * uPixel, wide * 0.35);
     vec3 at = uCloudAt + dir * (start + t);
-#ifdef FINE
-    vec3 over = astray(up, at, foot);
-#else
-    vec3 over = up;
-#endif
-    vec4 weather = textureLod(uWeather, mapAt(uToAxis * over), log2(max(1.0, foot / MAP_KM)));
+    vec4 weather = textureLod(uWeather, mapAt(uToAxis * up), log2(max(1.0, foot / MAP_KM)));
     Cloud cloud = cloudAt(at, high, weather, foot, false);
     vec3 dim = gloom(high);
     float sunUp = dot(up, uAirSun);

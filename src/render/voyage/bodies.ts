@@ -215,7 +215,7 @@ export class Planet {
     if (this.look) {
       const relief = heights.length > 0 ? new Relief(heights, radius) : null;
       this.terrain = new Terrain(ctx, body, this.look, this.air, map, starK, depth, {
-        ...{ relief, forest, hasSea: (world?.sea ?? 0) > 0, shade: this.clouds?.shade ?? null },
+        ...{ relief, forest, hasSea: (world?.sea ?? 0) > 0, shade: this.clouds?.shade ?? null, kit },
       });
       this.parts.push(this.terrain.object as never);
       if (forest) {
@@ -227,6 +227,7 @@ export class Planet {
           depth,
           forest.roof,
           this.clouds?.shade ?? null,
+          this.look.isFine,
         );
         this.parts.push(this.trees.object as never);
       }

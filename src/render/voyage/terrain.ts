@@ -18,8 +18,9 @@ import {
 import { ground, planets, type voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
-import type { Clouds } from './clouds';
+import { CLOUDS, type CloudKit, type Clouds } from './clouds';
 import groundFrag from './glsl/ground.frag.glsl?raw';
+import fineFrag from './glsl/ground-fine.frag.glsl?raw';
 import groundVert from './glsl/ground.vert.glsl?raw';
 import type { GroundLook } from './looks';
 import { RELIEF, type Relief, type ReliefSpot } from './relief';
@@ -89,6 +90,8 @@ export interface TerrainParts {
   hasSea: boolean;
   /** Where clouds stand, for their shadows. */
   shade: Clouds['shade'] | null;
+  /** Blocks of noise and of things, for a look that is fine. */
+  kit?: CloudKit | null;
 }
 
 /** The ground of one planet, drawn from pieces that fit each other at every distance. */
@@ -123,7 +126,7 @@ export class Terrain {
     depth: { value: Vector4 },
     parts: TerrainParts,
   ) {
-    const { relief, forest, hasSea, shade } = parts;
+    const { relief, forest, hasSea, shade, kit } = parts;
     this.relief = relief;
     const { finest, period, steps } = TUNING;
     this.finest = Math.max(0, Math.ceil(Math.log2(ground.tileCell(body.radius, 0) / finest)));
@@ -131,7 +134,7 @@ export class Terrain {
       name: `ground-${body.id}`,
       glslVersion: GLSL3,
       vertexShader: ctx.glsl(groundVert),
-      fragmentShader: ctx.glsl(groundFrag),
+      fragmentShader: ctx.glsl(look.isFine ? fineFrag : groundFrag),
       uniforms: {
         ...ctx.shared,
         ...air,
@@ -145,6 +148,7 @@ export class Terrain {
         uLitter: { value: new Vector3(...(look.litter ?? [0, 0, 0])) },
         uHeight: { value: 0 },
         uWall: { value: new Vector3(...look.wall) },
+        ...(look.isFine && kit && { uNoise: kit.even, uThings: kit.things, uCrowns: kit.crowns }),
         ...relief?.uniforms,
         ...shade,
         uMetres: { value: METRES },
@@ -160,7 +164,7 @@ export class Terrain {
         PERIOD: `${period}.0`,
         PATTERN: `${period}`,
         GROUND_STEPS: `${steps}`,
-        ...(look.isFine && { FINE: '', ASTRAY: '46.0' }),
+        ...(look.isFine && { FINE: '', ASTRAY: CLOUDS.astray.toFixed(1) }),
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
         ...(forest && { FOREST: '' }),

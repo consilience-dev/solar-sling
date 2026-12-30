@@ -500,9 +500,11 @@ export async function openVoyage(
   quality: QualitySettings,
   renderer?: WebGLRenderer,
   hull?: HullMaker,
+  /** Off for a speed test: the picture keeps its size however slow it is. */
+  isDynamic = !renderer,
 ) {
   registerCruiseView((host) => createVoyageView(host, hull) as unknown as CruiseSceneView);
-  const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
+  const game = createRenderer({ renderer, dynamicResolution: isDynamic });
   await game.init(canvas, quality);
   game.setMode('cruise');
   return { game, view: game.cruise as unknown as VoyageView };

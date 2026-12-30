@@ -13,6 +13,7 @@ uniform float uLocked;
 uniform float uCover;
 uniform float uGreat;
 uniform sampler2D uLift;
+uniform int uSide;       // which side of the box, for a map without squeezed poles
 in vec2 vAt;
 out vec4 outColor;
 
@@ -100,9 +101,19 @@ void main() {
 }
 #else
 void main() {
+#ifdef BOX
+  vec2 b = vAt * 2.0 - 1.0;
+  vec3 dir = normalize(uSide == 0 ? vec3(1.0, -b.y, -b.x) : uSide == 1 ? vec3(-1.0, -b.y, b.x)
+    : uSide == 2 ? vec3(b.x, 1.0, b.y) : uSide == 3 ? vec3(b.x, -1.0, -b.y)
+    : uSide == 4 ? vec3(b.x, -b.y, 1.0) : vec3(-b.x, -b.y, -1.0));
+  float lat = asin(clamp(dir.y, -1.0, 1.0));
+  vec2 flatAt = vec2(0.5 + atan(dir.x, dir.z) / 6.28318531, 0.5 + lat / 3.14159265);
+#else
   float lon = (vAt.x - 0.5) * 6.28318531;
   float lat = (vAt.y - 0.5) * 3.14159265;
   vec3 dir = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+  vec2 flatAt = vAt;
+#endif
   vec3 p = dir;
   float storm = 0.0;
   float calm = 0.0;
@@ -127,7 +138,7 @@ void main() {
   float n = 0.0;
   float much = 0.5;
   float often = 4.0;
-  for (int k = 0; k < 7; k++) {
+  for (int k = 0; k < OCTAVES; k++) {
     n += much * waves(p * vec3(1.0, 1.35, 1.0), often).x;
     often *= 2.07;
     much *= 0.62;
@@ -141,6 +152,6 @@ void main() {
   float x = n * 1.5 + zone + 0.62 * storm - 0.45 * calm + (uCover - 0.5) * 1.3;
   float cover = smoothstep(-0.12, 0.62, x);
   float tall = clamp(0.18 + 0.75 * smoothstep(0.15, 1.0, x) * (0.6 + 0.6 * waves(dir, 40.0).x) + 0.25 * storm, 0.05, 1.0);
-  outColor = vec4(cover, tall, texture(uLift, vAt).r, 0.0);
+  outColor = vec4(cover, tall, texture(uLift, flatAt).r, 0.0);
 }
 #endif

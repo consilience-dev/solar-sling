@@ -26,6 +26,7 @@ import {
   Vector3,
   Vector4,
   WebGL3DRenderTarget,
+  WebGLCubeRenderTarget,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
@@ -40,7 +41,9 @@ import mapVert from './glsl/cloud-map.vert.glsl?raw';
 import noiseFrag from './glsl/cloud-noise.frag.glsl?raw';
 import smoothFrag from './glsl/cloud-smooth.frag.glsl?raw';
 import cloudsFrag from './glsl/clouds.frag.glsl?raw';
+import fineFrag from './glsl/clouds-fine.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
+import thingsFrag from './glsl/things.frag.glsl?raw';
 import type { CloudLook } from './made';
 import type { Rings } from './rings';
 import { METRES } from './scale';
@@ -51,9 +54,14 @@ import { METRES } from './scale';
  */
 const TUNING = {
   /** Points of a planet's weather map from west to east. */
-  map: { bands: 4096, weather: 3072 },
+  map: { bands: 4096, weather: 3072, box: 1536 },
+  /** Sizes of the noise in the weather, on the flat map and on the box. */
+  octaves: { flat: 7, box: 8 },
+  /** How far the noise pulls the shapes of the weather apart, km, and the smallest step for each km from the eye. */
+  ...{ astray: 24, finest: 0.012 },
+  things: 128,
   noise: 128,
-  steps: { half: 72, small: 40, fine: 96 },
+  steps: { half: 72, small: 40, fine: 72 },
   /** The half-size picture never has more lines than this: soft things need no more, and it saves half the work at 4K. */
   lines: 600,
   /** From this half angle on, rad, a planet fills so much of the picture that its clouds are worked out at half the size. */
@@ -63,6 +71,9 @@ const TUNING = {
   /** The noise repeats whole in this many of its widest tiles. */
   period: 64,
 };
+
+/** What the ground has to know to be in the same shadows. */
+export const CLOUDS = { astray: TUNING.astray };
 
 const plane = new PlaneGeometry(2, 2);
 const flat = new OrthographicCamera();
@@ -85,6 +96,11 @@ function draw(renderer: WebGLRenderer, scene: Scene, to: WebGLRenderTarget | nul
 /** What all cloudy planets of a flight share: the noise, and the half-size picture. */
 export class CloudKit {
   readonly noise: { value: WebGL3DRenderTarget['texture'] };
+  /** Blocks of stones and of crowns, for the ground of a world that is drawn with more care. */
+  readonly things: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
+  readonly crowns: { value: WebGL3DRenderTarget['texture'] | null } = { value: null };
+  readonly even: { value: Data3DTexture };
+  private readonly blocks: WebGL3DRenderTarget[] = [];
   private readonly block: WebGL3DRenderTarget;
   readonly smooth: Data3DTexture = makeWorldNoise();
   /** The clouds as they come out, and smooth. */
@@ -102,6 +118,7 @@ export class CloudKit {
     texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
     texture.minFilter = texture.magFilter = LinearFilter;
     this.noise = { value: texture };
+    this.even = { value: this.smooth };
     const half = { count: 2, type: HalfFloatType, depthBuffer: false } as const;
     this.rough = new WebGLRenderTarget(8, 8, half);
     this.target = new WebGLRenderTarget(8, 8, half);
@@ -148,6 +165,40 @@ export class CloudKit {
       draw(this.ctx.renderer, scene, this.block as unknown as WebGLRenderTarget, i);
     }
     material.dispose();
+    this.fillThings();
+  }
+
+  /** Asks for the two blocks of things. They are drawn with the noise. */
+  wantThings(): void {
+    if (this.blocks.length > 0) return;
+    const { things } = TUNING;
+    for (const slot of [this.things, this.crowns]) {
+      const block = new WebGL3DRenderTarget(things, things, things, { depthBuffer: false });
+      const { texture } = block;
+      texture.wrapS = texture.wrapT = texture.wrapR = RepeatWrapping;
+      texture.minFilter = texture.magFilter = LinearFilter;
+      this.blocks.push(block);
+      slot.value = texture;
+    }
+  }
+
+  private fillThings(): void {
+    const scene = new Scene();
+    const slice = { value: 0 };
+    this.blocks.forEach((block, n) => {
+      const material = new ShaderMaterial({
+        ...{ name: 'things', glslVersion: GLSL3, vertexShader: mapVert, fragmentShader: thingsFrag },
+        ...{ uniforms: { uSlice: slice }, depthTest: false, defines: n === 1 ? { CROWNS: '' } : {} },
+      });
+      const mesh = new Mesh(plane, material);
+      scene.add(mesh);
+      for (let i = 0; i < TUNING.things; i++) {
+        slice.value = (i + 0.5) / TUNING.things;
+        draw(this.ctx.renderer, scene, block as unknown as WebGLRenderTarget, i);
+      }
+      mesh.removeFromParent();
+      material.dispose();
+    });
   }
 
   lost(): void {
@@ -156,6 +207,7 @@ export class CloudKit {
 
   dispose(): void {
     this.block.dispose();
+    for (const block of this.blocks) block.dispose();
     this.smooth.dispose();
     this.rough.dispose();
     this.target.dispose();
@@ -177,7 +229,7 @@ export class Clouds {
   readonly join: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly scene = new Scene();
   private readonly near: Mesh<PlaneGeometry, ShaderMaterial>;
-  private readonly map: WebGLRenderTarget;
+  private readonly map: WebGLRenderTarget | WebGLCubeRenderTarget;
   private lift: Float32Array | null = null;
   private isDrawn = false;
   private isHalf = false;
@@ -186,7 +238,7 @@ export class Clouds {
   readonly shade: Record<
     'uWeather' | 'uCloudNoise' | 'uCloudAt' | 'uTile' | 'uCloudHigh',
     IUniform
-  >;
+  > & { uWeatherBox?: IUniform };
 
   constructor(
     private readonly kit: CloudKit,
@@ -205,17 +257,23 @@ export class Clouds {
     const { clouds, zone, belt, spot, under, gas, shell, tile } = look;
     const vec = (v: readonly [number, number, number]) => ({ value: new Vector3(...v) });
     const wide = clouds.kind === 'bands' ? TUNING.map.bands : TUNING.map.weather;
-    this.map = new WebGLRenderTarget(wide, wide / 2, {
+    const { box } = TUNING.map;
+    const smooth = {
       ...{ depthBuffer: false, generateMipmaps: true },
-      ...{ minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping },
-    });
+      ...{ minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter },
+    } as const;
+    if (look.isFine) kit.wantThings();
+    this.map = look.isFine
+      ? new WebGLCubeRenderTarget(box, smooth)
+      : new WebGLRenderTarget(wide, wide / 2, { ...smooth, wrapS: RepeatWrapping });
     const { texture } = this.map;
     this.uniforms = {
       ...ctx.shared,
       ...air,
       ...rings,
       uToAxis: { value: toAxis },
-      uWeather: { value: texture },
+      uWeather: { value: look.isFine ? null : texture },
+      uWeatherBox: { value: look.isFine ? texture : null },
       uCloudNoise: kit.noise,
       uEyeUp: { value: new Vector3() },
       uShell: { value: new Vector2(...shell) },
@@ -236,16 +294,18 @@ export class Clouds {
       uCloudsAway: { value: kit.target.textures[1]! },
       uBlur: kit.blur,
     };
-    const { uWeather, uCloudNoise, uCloudAt, uTile } = this.uniforms;
+    const { uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile } = this.uniforms;
     const { base, top } = clouds.layers[0]!;
     const uCloudHigh = { value: base + (top - base) * 0.2 };
-    this.shade = { uWeather, uCloudNoise, uCloudAt, uTile, uCloudHigh };
+    this.shade = { uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile, uCloudHigh };
     const defines = {
       LAYERS: clouds.layers.length,
-      MAP_KM: ((2 * Math.PI * radius) / 1000 / wide).toFixed(4),
+      MAP_KM: ((2 * Math.PI * radius) / 1000 / (look.isFine ? 4 * box : wide)).toFixed(4),
       ...(clouds.kind === 'bands' && { DEEP: '' }),
       LIFT: planets.MOST_LIFT.toFixed(1),
-      ...(look.isFine && { FINE: '', ASTRAY: '46.0' }),
+      ...(look.isFine && {
+        ...{ FINE: '', ASTRAY: TUNING.astray.toFixed(1), FINEST: TUNING.finest.toFixed(4) },
+      }),
       ...(hasAir && { HAS_AIR: '' }),
       ...(rings && { RINGS: '' }),
     };
@@ -269,9 +329,10 @@ export class Clouds {
       return mesh;
     };
     const { half, small, fine } = TUNING.steps;
-    this.object = make('far', cloudsFrag, { STEPS: small });
+    const frag = look.isFine ? fineFrag : cloudsFrag;
+    this.object = make('far', frag, { STEPS: small });
     this.join = make('join', joinFrag, {});
-    this.near = make('near', cloudsFrag, { STEPS: look.isFine ? fine : half, HALF: '' });
+    this.near = make('near', frag, { STEPS: look.isFine ? fine : half, HALF: '' });
     this.scene.add(this.near);
   }
 
@@ -352,7 +413,12 @@ export class Clouds {
     lift.needsUpdate = true;
     const material = new ShaderMaterial({
       ...{ name: 'cloud-map', glslVersion: GLSL3, vertexShader: mapVert, fragmentShader: mapFrag },
-      defines: { SPOTS: most, ...(isBands && { BANDS: '' }) },
+      defines: {
+        SPOTS: most,
+        OCTAVES: this.look.isFine ? TUNING.octaves.box : TUNING.octaves.flat,
+        ...(isBands && { BANDS: '' }),
+        ...(this.look.isFine && { BOX: '' }),
+      },
       depthTest: false,
       uniforms: {
         uNoise: { value: this.kit.smooth },
@@ -365,12 +431,17 @@ export class Clouds {
         uLocked: { value: clouds.isLocked ? 1 : 0 },
         uCover: { value: clouds.layers[0]!.cover },
         uLift: { value: lift },
+        uSide: { value: 0 },
         uGreat: { value: clouds.hasGreatSpot ? 1 : 0 },
       },
     });
     const scene = new Scene();
     scene.add(new Mesh(plane, material));
-    draw(this.kit.ctx.renderer, scene, this.map);
+    const sides = this.look.isFine ? 6 : 1;
+    for (let i = 0; i < sides; i++) {
+      material.uniforms.uSide!.value = i;
+      draw(this.kit.ctx.renderer, scene, this.map as WebGLRenderTarget, i);
+    }
     material.dispose();
     lift.dispose();
   }

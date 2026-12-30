@@ -41,7 +41,7 @@ const planetary: Planetary[] = [
 const own = new ground.Ground(planetary[0]!.spec);
 const grounds: voyage.Grounds = (id) => (id === PLANET ? own : undefined);
 
-const { game, view } = await openVoyage(canvas, defaultQuality('high'), undefined, makeRay);
+const { game, view } = await openVoyage(canvas, defaultQuality('high'), undefined, makeRay, !query.has('told'));
 let tiles: TileSource = new OwnTiles(planetary, isStepped ? 1000 : 1);
 if (!isStepped)
   tiles = new HelperTiles(planetary, () => {
