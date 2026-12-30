@@ -18,6 +18,7 @@ import {
   RepeatWrapping,
   ShaderMaterial,
   Vector3,
+  Vector4,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
@@ -364,6 +365,91 @@ function hallLight(m: MeshStandardMaterial): void {
   };
 }
 
+/** ?flood=0 leaves the ship without its floodlights. */
+const FLOODS = !/[?&]flood=0/.test(globalThis.location?.search ?? '');
+/**
+ * The ship's floodlights: lamps on short arms along the shoulders of the hulls, above and below, that wash the plates, as
+ * on a ship at sea. They stand at even places, so a dot asks only the two next to it, however many there are.
+ */
+const FLOOD = {
+  /** Middle of each row's hull (x, y), its side, how high its lamps stand, and where the arm starts. */
+  rows: [
+    { x: -4.4, y: -0.5, side: -1, high: 0.98, foot: 0.7 },
+    { x: 0, y: 0, side: -1, high: 0.98, foot: 0.7 },
+    { x: 0, y: 0, side: 1, high: 0.98, foot: 0.7 },
+    { x: 3.9, y: -0.2, side: 1, high: 0.68, foot: 0.42 },
+  ],
+  /** Apart along the ship, and the place of the first. */
+  ...{ every: 2.6, first: -8, many: 14 },
+  /** How wide the hull is there. No lamp at 0. */
+  wide: [
+    [0, 0, 0, 0, 0, 1.41, 1.59, 1.69, 2.01, 2.03, 1.56, 1.57, 1.84, 0],
+    [1.05, 1.29, 1.41, 1.58, 1.45, 1.5, 1.59, 0, 0, 0, 0, 0, 0, 0],
+    [1.09, 1.29, 1.47, 1.5, 1.5, 1.54, 1.48, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0.9, 0.94, 1.08, 1.14, 0.83, 0.97, 1.5, 1.61, 1.07, 0, 0, 0],
+  ],
+  ...{ arm: 0.1, much: 4.2, near: 0.14, color: [1.0, 0.6, 0.3] },
+  /** The blue in the light of their glass, by which the shader of all lamps knows them. */
+  glass: 1.277,
+  /** Half the size of a lamp's housing. */
+  size: [0.03, 0.022, 0.085],
+} as const;
+const FLOODED = `if (uT < ${n(WHEN.pierce)}) {
+  int row7 = vShip.x < -2.6 ? 0 : vShip.x > 2.55 ? 3 : vShip.x < 0.0 ? 1 : 2;
+  vec4 hull7 = uFloodRow[row7]; float up7 = vShip.y > hull7.y ? 1.0 : -1.0; vec3 face7 = normalize(vFace), aim7 = normalize(vec3(hull7.z * 0.55, up7, 0.0));
+  float at7 = vShip.z / ${n(FLOOD.every)} - 0.5, sum7 = 0.0;
+  for (int i = 0; i < 2; i++) {
+    int k7 = int(floor(at7)) + i - (${FLOOD.first}); if (k7 < 0 || k7 >= ${FLOOD.many}) continue;
+    float wide7 = uFloodWide[row7 * ${FLOOD.many} + k7]; if (wide7 == 0.0) continue;
+    vec3 l7 = vec3(hull7.x + hull7.z * (wide7 + ${n(FLOOD.arm)}), hull7.y + up7 * hull7.w, (float(k7 + (${FLOOD.first})) + 0.5) * ${n(FLOOD.every)}) - vShip;
+    float far7 = dot(l7, l7), d7 = sqrt(far7), on7 = 1.0;
+    if (uT > ${n(WHEN.warn)}) on7 = 0.55 + 0.45 * step(0.4, fract(sin(floor(uT * 11.0) * 91.7 + float(k7 * 7 + row7)) * 4375.5));
+    sum7 += on7 * smoothstep(0.3, 0.85, dot(l7, aim7) / d7) * max(0.0, dot(face7, l7) / d7) / (far7 + ${n(FLOOD.near)});
+  }
+  totalEmissiveRadiance += diffuseColor.rgb * ${vec(new Vector3(...FLOOD.color))} * (sum7 * ${n(FLOOD.much)});
+}
+`;
+const floodUniforms = {
+  uFloodRow: { value: FLOOD.rows.map((r) => new Vector4(r.x, r.y, r.side, r.high)) },
+  uFloodWide: { value: FLOOD.wide.flat() },
+};
+
+/** The lamps themselves: a housing on an arm, and the glass under it. */
+function floodLamps(): Group {
+  const steel = new Faces(false);
+  const glass = new Group();
+  const bright = new MeshBasicMaterial();
+  bright.color.setRGB(3.4, 2.3, FLOOD.glass);
+  const [a, b, c] = FLOOD.size;
+  const box = (at: Vector3, turn: number, down: number, h: number) =>
+    new BoxGeometry(a * 2, h * 2, c * 2)
+      .translate(0, down, 0)
+      .rotateZ(turn)
+      .translate(at.x, at.y, at.z);
+  const housings: BufferGeometry[] = [];
+  FLOOD.rows.forEach((r, i) => {
+    FLOOD.wide[i]!.forEach((w, k) => {
+      if (w === 0) return;
+      for (const up of [1, -1]) {
+        const z = (k + FLOOD.first + 0.5) * FLOOD.every;
+        const at = new Vector3(r.x + r.side * (w + FLOOD.arm), r.y + up * r.high, z);
+        const foot = new Vector3(r.x + r.side * (w - 0.12), r.y + up * r.foot, z);
+        for (const s of [-1, 1])
+          strut(foot.clone().setZ(z + s * 0.05), at.clone().setZ(z + s * 0.05), 0.01, steel, 0.6);
+        const turn = up * r.side * 0.5 + (up < 0 ? Math.PI : 0);
+        housings.push(box(at, turn, b * 1.2, b));
+        const pane = new Mesh(box(at, turn, -0.004, 0.006), bright);
+        pane.userData.isLight = true;
+        glass.add(pane);
+      }
+    });
+  });
+  const dark = plating({ color: '#6b7078', cell: 0.5, rough: 0.5, metal: 0.6, wear: 0.6 });
+  glass.add(new Mesh(steel.done(), dark));
+  for (const g of housings) glass.add(new Mesh(g, dark));
+  return glass;
+}
+
 function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void {
   const was = m.onBeforeCompile;
   const key = m.customProgramCacheKey();
@@ -371,8 +457,11 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
   m.customProgramCacheKey = () => `${key} wound ${rim}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
-    Object.assign(s.uniforms, uniforms);
+    Object.assign(s.uniforms, uniforms, floodUniforms);
     s.fragmentShader = doorway(lighter(s.fragmentShader));
+    if (FLOODS)
+      s.fragmentShader = `uniform vec4 uFloodRow[${FLOOD.rows.length}]; uniform float uFloodWide[${FLOOD.rows.length * FLOOD.many}];
+${swap(s.fragmentShader, /if \(uWindows > 0\.0/, `${FLOODED}      if (uWindows > 0.0`)}`;
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -544,6 +633,8 @@ function lamps(uniforms: Wound, rim: boolean): ShaderMaterial {
         float glow = dot(color, vec3(0.3, 0.5, 0.2)) * (1.05 + 0.35 * sin((uT - ${n(WHEN.alarm)}) * 4.2 - c.z * 0.12));
         // The hall for the boats keeps its white light.
         vec3 hall1 = abs(c - ${vec(TUNING.hall.at)}); if (hall1.x < 1.75 && hall1.y < 0.48 && hall1.z < 2.2) { red = 0.0; on = step(uT, ${n(WHEN.breakAft)}); flash = 0.0; }
+        // Floodlights stay as they are in an alarm, and fail with the shield.
+        if (abs(color.b - ${n(FLOOD.glass)}) < 0.001) { red = 0.0; flash = 0.0; on = step(uT, ${n(WHEN.pierce)}) * (uT > ${n(WHEN.warn)} ? 0.55 + 0.45 * flick : 1.0); }
         vLight = mix(color, vec3(1.9, 0.085, 0.045) * glow, red) * on * (c.x > 2.6 ? 1.0 + 0.9 * red : 1.0) * (1.0 + 2.0 * flash) + vec3(9.0, 8.0, 7.0) * flash;
         // The tower under the bridge has walls and windows of its own.
         if (abs(c.x + 0.45) < 1.1 && c.y > 1.75 && abs(c.z - 6.9) < 2.0) vLight = vec3(0.0);
@@ -802,6 +893,7 @@ function oneShip(rim: boolean): HomeShip {
   // In the fight they turn and fire, and come from fight.ts.
   const whole = warship('home', [], 1, !PROPOSED.fight);
   whole.add(guts(rim));
+  if (FLOODS) whole.add(floodLamps());
   const group = new Group();
   const cast = shadow(uniforms, rim);
   let triangles = 0;
