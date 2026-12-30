@@ -23,7 +23,9 @@ export class ReadOut {
     if (took === null) return;
     this.times.push({ at, took });
     while (this.times.length > 0 && at - this.times[0]!.at > TUNING.longest) this.times.shift();
-    if (at - this.first < TUNING.start) this.startLongest = Math.max(this.startLongest, took);
+    // A long one counts from where it began: the worst stutter must not fall out of the window by being long.
+    if (at - took - this.first < TUNING.start)
+      this.startLongest = Math.max(this.startLongest, took);
     this.log.push([at, took, waiting, late, height]);
   }
   /** The graphics device is gone. Said once, and it stays on the screen. */

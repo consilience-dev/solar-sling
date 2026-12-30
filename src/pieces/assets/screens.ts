@@ -102,6 +102,14 @@ export const SCREENS: readonly Picture[] = [
     ['voyage'],
   ),
   screen(
+    'duel-page',
+    'Page of the way down, to compare',
+    'The way down in WebGL2 beside the one in WebGPU: pictures a second, late pieces, the longest wait.',
+    ['app/descent/duel.css'],
+    undefined,
+    ['voyage'],
+  ),
+  screen(
     'crossing-page',
     'Page of a crossing',
     'The choices before a crossing.',

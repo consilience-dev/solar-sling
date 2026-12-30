@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ground, voyage } from '@/sim';
+import { ground } from '@/sim';
 import { EYE_END, eyeAt } from './eye-way';
 import { landing, PLANET, storySystem } from './world';
 
