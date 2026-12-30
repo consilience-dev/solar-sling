@@ -163,7 +163,7 @@ void main() {
       continue;
     }
     t += small;
-    float known = smoothstep(0.5, 0.12, foot / uTile);
+    float known = smoothstep(0.11, 0.025, foot / uTile);
     float x = (high - low) / tall;
     float d = cloudAt(at, x, weather.x, known, foot, 2);
     if (d <= 0.0) continue;

@@ -16,10 +16,10 @@ import {
   Vector2,
   Vector3,
 } from 'three';
-import { type Craft, shipyard } from '../story/ships/craft';
+import type { HullMaker } from '../../voyage';
+import { METRES } from '../../voyage/scale';
+import { type Craft, shipyard } from './craft';
 import aroundGlsl from './glsl/around.glsl?raw';
-import type { HullMaker } from './index';
-import { METRES } from './scale';
 
 /** Taren's ship, the Ray, over a planet: lit by the star, by the sky and by the ground, and it mirrors all three. */
 const TUNING = {

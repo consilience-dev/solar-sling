@@ -94,6 +94,14 @@ export const SCREENS: readonly Picture[] = [
     ['voyage'],
   ),
   screen(
+    'descent-page',
+    'Page of the way down',
+    'A test on a page of its own: height, speed, and who flies.',
+    ['app/descent/descent.css'],
+    undefined,
+    ['voyage'],
+  ),
+  screen(
     'crossing-page',
     'Page of a crossing',
     'The choices before a crossing.',

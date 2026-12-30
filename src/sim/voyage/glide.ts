@@ -9,7 +9,7 @@ import { type Grounds, levelAt, look, unitOf, type Voyage } from './flight';
 export interface Route {
   /** Where the flight is low for the first time, degrees east and north, and the places it passes after that. */
   low: readonly [longitude: number, latitude: number];
-  then: readonly (readonly [longitude: number, latitude: number])[];
+  over: readonly (readonly [longitude: number, latitude: number])[];
   /** The way it comes from, degrees round from north. */
   from: number;
   /** Height at the start and over the ground at the end, m. */
@@ -102,7 +102,7 @@ export function stepGlide(s: Voyage, glide: Glide, grounds: Grounds, dt: number)
 
   // The way along the ground: it turns toward the next place no faster than a ship can lie into it.
   const way = levelAt(up, s.v);
-  const spots = [route.low, ...route.then];
+  const spots = [route.low, ...route.over];
   while (glide.next < spots.length) {
     const goal = directionAt(...spots[glide.next]!);
     const off: Vec = [goal[0] - up[0], goal[1] - up[1], goal[2] - up[2]];

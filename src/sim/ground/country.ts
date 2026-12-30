@@ -26,7 +26,13 @@ const TUNING = {
   },
   /** Between these heights over the land round them hills turn to mountains, m, how high those are by their width, and
    * the widest, m. */
-  alps: { from: [300, 1700] as [number, number], high: 0.2, fade: 0.72, widest: 20_000 },
+  alps: {
+    from: [300, 1700] as [number, number],
+    high: 0.2,
+    fade: 0.72,
+    widest: 20_000,
+    crest: 0.07,
+  },
   seen: [2, 4] as const,
   /** Width of the net of each kind of valley, m, its floor beside the river, its river, and how its walls rise. */
   valleys: [
@@ -95,7 +101,11 @@ export function workLand(
   let tall = spec.hills * region * (1 - alps);
   let sharp = TUNING.alps.high * alps;
   let i = 0;
-  for (let w = hills.from; w > hills.to; w *= hills.step, tall *= hills.fade, sharp *= TUNING.alps.fade, i++) {
+  for (
+    let w = hills.from;
+    w > hills.to;
+    w *= hills.step, tall *= hills.fade, sharp *= TUNING.alps.fade, i++
+  ) {
     const share = smoothstep(seen[0], seen[1], w / cell);
     if (share <= 0) break;
     noise(qx / w, qy / w, qz / w, seed + 7220 + i, bit);
@@ -105,8 +115,11 @@ export function workLand(
     h += k * w * (up * up - 0.3);
     let lean = k * up;
     if (sharp > 0 && w < TUNING.alps.widest) {
-      const side = bit.h < 0 ? -1 : 1;
-      const ridge = Math.max(0, 1 - 1.9 * side * bit.h);
+      // Round at the very crest. Gullies follow the slope, and where it turned round at once they would tear a wall.
+      const { crest } = TUNING.alps;
+      const off = Math.sqrt(bit.h * bit.h + crest * crest);
+      const side = bit.h / off;
+      const ridge = Math.max(0, 1 - 1.9 * (off - crest));
       const much = sharp * share;
       h += much * w * (ridge * ridge - 0.45);
       lean -= much * 3.8 * side * ridge;
@@ -156,7 +169,10 @@ export function workLand(
       s.z += -s.z * part + gz * rise;
     }
     free = Math.min(free, 1 - share * (1 - smoothstep(0, 2.2 * wide, out)));
-    const drawn = Math.min(shown[1], Math.max(spec.river * river, cell * shown[0] * (v === 0 ? 1 : 0.5)));
+    const drawn = Math.min(
+      shown[1],
+      Math.max(spec.river * river, cell * shown[0] * (v === 0 ? 1 : 0.5)),
+    );
     // Side streams are not seen from orbit.
     if (cell < 3500 / (1 + 4 * v)) wet = Math.max(wet, drawn - away);
     // Side valleys come down to the main one, and are level with it where they meet.

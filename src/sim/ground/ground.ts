@@ -60,6 +60,8 @@ const TUNING = {
     steep: [0.1, 0.42] as const,
     /** The same in country that water has worked on. */
     country: [0.02, 0.2] as const,
+    worn: 0.8,
+    crest: [0.03, 0.6] as const,
   },
   /** Heights from one ledge to the next, m, how strongly they stand out, on what slopes, and how much wider a gully is
    * whose slope counts for them. */
@@ -247,7 +249,18 @@ export class Ground {
       land.x = sx;
       land.y = sy;
       land.z = sz;
-      const cut = workLand(spec.country, px, py, pz, h, low, land, seed, cell, (spec.sunk ?? 0) + (spec.sea ?? 0));
+      const cut = workLand(
+        spec.country,
+        px,
+        py,
+        pz,
+        h,
+        low,
+        land,
+        seed,
+        cell,
+        (spec.sunk ?? 0) + (spec.sea ?? 0),
+      );
       ({ h, free, wet, least } = cut);
       sx = land.x;
       sy = land.y;
@@ -289,7 +302,13 @@ export class Ground {
         const az = (x * sy - y * sx) / s;
         const n = gullies(px / w, py / w, pz / w, ax, ay, az, g.often, seed + 577 + i, bit);
         const made = this.unknown(w, shows.gullies);
-        const deep = g.deep * w * wear * share * made * Math.min(1, slope * 1.6);
+        // In worked country a crest has none, for the way down turns round there.
+        const lean = spec.country
+          ? smoothstep(g.crest[0], g.crest[1], s)
+          : Math.min(1, slope * 1.6);
+        // On walls that are steep already it would saw towers out of the rock.
+        const holds = spec.country ? g.worn * (1 - 0.85 * smoothstep(0.7, 1.7, s)) : 1;
+        const deep = g.deep * w * wear * share * made * lean * holds;
         h += deep * (n - 0.35);
         if (i < 3) this.gully += (n * wear) / 3;
         sx += (bit.x * deep) / w;

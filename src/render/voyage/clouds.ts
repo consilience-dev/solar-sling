@@ -187,8 +187,17 @@ export class CloudKit {
     const slice = { value: 0 };
     this.blocks.forEach((block, n) => {
       const material = new ShaderMaterial({
-        ...{ name: 'things', glslVersion: GLSL3, vertexShader: mapVert, fragmentShader: thingsFrag },
-        ...{ uniforms: { uSlice: slice }, depthTest: false, defines: n === 1 ? { CROWNS: '' } : {} },
+        ...{
+          name: 'things',
+          glslVersion: GLSL3,
+          vertexShader: mapVert,
+          fragmentShader: thingsFrag,
+        },
+        ...{
+          uniforms: { uSlice: slice },
+          depthTest: false,
+          defines: n === 1 ? { CROWNS: '' } : {},
+        },
       });
       const mesh = new Mesh(plane, material);
       scene.add(mesh);

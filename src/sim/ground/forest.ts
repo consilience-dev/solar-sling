@@ -24,6 +24,8 @@ export interface ForestSpec {
   above?: number;
   /** What the roof of leaves gives back of the light, seen from above with the gaps in it. */
   roof: Tone;
+  /** How far a tree stands off the middle of its place, as a share of it, if not `FOREST.astray`. */
+  astray?: number;
   /** The usual height of a grown tree, m. */
   tall: number;
   /** Glades that somebody cut: longitude and latitude in degrees, and half the width, m. */
@@ -141,7 +143,8 @@ export function growGrove(
   id: TileId,
   sun: readonly number[],
 ): GroveData {
-  const { side, astray, young, spread, feels } = FOREST;
+  const { side, young, spread, feels } = FOREST;
+  const astray = spec.astray ?? FOREST.astray;
   const { radius, seed } = ground.spec;
   const wide = 2 / pow2(id.level);
   const at = (n: number, i: number) => (n + i / side) * wide - 1;

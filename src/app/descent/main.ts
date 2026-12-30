@@ -2,8 +2,8 @@ import '@/ui/fonts';
 import '@/ui/tokens.css';
 import './descent.css';
 import { defaultQuality } from '@/render/core/quality';
+import { makeRay } from '@/render/story/ships/ray-flight';
 import { OwnTiles, openVoyage, type Planetary, sunOf, type TileSource } from '@/render/voyage';
-import { makeRay } from '@/render/voyage/ray';
 import { ground, voyage } from '@/sim';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
@@ -31,7 +31,11 @@ const host = byId('view');
 const canvas = document.createElement('canvas');
 host.append(canvas);
 
-voyage.SYSTEMS.splice(0, voyage.SYSTEMS.length, storySystem(Number(query.get('seed')) || undefined));
+voyage.SYSTEMS.splice(
+  0,
+  voyage.SYSTEMS.length,
+  storySystem(Number(query.get('seed')) || undefined),
+);
 const planet = voyage.findBody(PLANET).body;
 const { files: _, paint, ...rest } = ground.groundFor(planet)!;
 dress(planet);
@@ -41,7 +45,13 @@ const planetary: Planetary[] = [
 const own = new ground.Ground(planetary[0]!.spec);
 const grounds: voyage.Grounds = (id) => (id === PLANET ? own : undefined);
 
-const { game, view } = await openVoyage(canvas, defaultQuality('high'), undefined, makeRay, !query.has('told'));
+const { game, view } = await openVoyage(
+  canvas,
+  defaultQuality('high'),
+  undefined,
+  makeRay,
+  !query.has('told'),
+);
 let tiles: TileSource = new OwnTiles(planetary, isStepped ? 1000 : 1);
 if (!isStepped)
   tiles = new HelperTiles(planetary, () => {
@@ -78,7 +88,12 @@ const note = make('div', { className: 'note' });
 const proof = make('div', { className: 'proof', hidden: true });
 const button = (text: string, key: string, command: Command) =>
   make('button', { type: 'button', onclick: () => run(command) }, text, make('kbd', {}, key));
-const loading = make('div', { className: 'loading' }, 'Building the planet', make('b', {}, make('i')));
+const loading = make(
+  'div',
+  { className: 'loading' },
+  'Building the planet',
+  make('b', {}, make('i')),
+);
 page.append(
   make('div', { className: 'instruments' }, speedLine, heightLine),
   note,

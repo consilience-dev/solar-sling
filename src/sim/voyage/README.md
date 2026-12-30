@@ -8,6 +8,7 @@ star, and down onto the ground there. There are no maps to change between and no
   through `sim/planets`.
 - `made.ts`: `openSystem('1-1597')` adds a made star with its worlds, and finds a place to land on each.
 - `flight.ts`: `createVoyage` and `stepVoyage`. The hands go through the same ship as every other flight (`sim/flight`).
+- `glide.ts`: the computer's way down from orbit to low over the land, in one curve without a stop.
 - `computer.ts`: the main drive's line to a target, round whatever stands in the way.
 
 Axes are right-handed, in metres from the star of the system that the ship is in. The picture uses them as they are.

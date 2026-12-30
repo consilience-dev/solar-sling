@@ -20,7 +20,7 @@ float cloudOpen(vec3 up, float high, vec3 toEye, float far, float pixel) {
   vec3 above = up + (uAirSun * way + n0 * ASTRAY) / uAirSize.x;
   float cover = textureLod(uWeatherBox, above, max(0.0, log2(far * pixel * 0.0001))).x;
   if (cover < 0.01) return 1.0;
-  float known = smoothstep(0.5, 0.12, far * pixel * 0.001 / uTile);
+  float known = smoothstep(0.11, 0.025, far * pixel * 0.001 / uTile);
   float field = texture(uCloudNoise, place / (uTile * 8.0)).z;
   float n = 0.5 + (texture(uCloudNoise, place / uTile).x - 0.5) * mix(0.35, 1.25, smoothstep(0.36, 0.62, field)) + 0.55 * (field - 0.5);
   float d = clamp((n - mix(1.0, 0.16, cover)) / 0.3, 0.0, 1.0);

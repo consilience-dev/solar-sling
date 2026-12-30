@@ -18,6 +18,8 @@ const TUNING = {
   seed: 11,
   /** The land: hills by their width, half a main river and the depth of its valley, m. */
   country: { hills: 0.085, river: 130, deep: 60 },
+  /** Trees stand off the middle of their places by up to this share. */
+  astray: 0.95,
   lands: 2300,
   ranges: 3300,
   snow: { from: 2300, full: 3400 },
@@ -48,7 +50,7 @@ export function storySystem(seed = TUNING.seed): voyage.StarSystem {
   // Lower than bare rock could stand: water has worn this land for long.
   const land = {
     ...world.ground,
-    country: TUNING.country,
+    ...{ country: TUNING.country, craters: 0 },
     lands: { ...world.ground.lands!, high: TUNING.lands },
     ranges: { ...world.ground.ranges!, high: TUNING.ranges },
   };
@@ -64,7 +66,7 @@ export function storySystem(seed = TUNING.seed): voyage.StarSystem {
           ...paint,
           ...{ dust: meadow, sand: dry, scree, rock, rock2: dark },
           snow: { tone: snow, ...TUNING.snow },
-          forest: { ...paint.forest!, roof: wood, share: 0.6 },
+          forest: { ...paint.forest!, roof: wood, share: 0.6, astray: TUNING.astray },
         },
       },
     },
@@ -89,7 +91,7 @@ export const PLANET = `${TUNING.id}-0`;
 /** The way down of this test: over a forest, and up a river valley between two snowy ranges. */
 export const ROUTE: voyage.Route = {
   low: [-104.4, 12.595],
-  then: [
+  over: [
     [-104.335, 12.625],
     [-104.26, 12.662],
     [-104.215, 12.688],
