@@ -32,6 +32,7 @@
     "voyage:build": "vite build --config vite.voyage.config.ts && node tools/check-dist.mjs dist-voyage",
     "descent": "vite --config vite.descent.config.ts",
     "descent:build": "vite build --config vite.descent.config.ts && node tools/check-dist.mjs dist-descent",
+    "duel:build": "vite build --config vite.duel.config.ts && node tools/check-dist.mjs dist-duel",
     "run": "vite --config vite.run.config.ts",
     "run:build": "vite build --config vite.run.config.ts && node tools/check-dist.mjs dist-run",
     "run:frames": "npm run -s run:build && node tools/run-frames.mjs",

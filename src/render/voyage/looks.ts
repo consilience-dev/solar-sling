@@ -24,6 +24,8 @@ export interface GroundLook {
   map?: { url: string; mean: readonly [number, number, number] };
   /** Drawn with more care, for a world that a story goes down to: see FINE in the shaders. */
   isFine?: boolean;
+  /** Its clouds have relief: low decks, towers over them, and shadows tens of km long. Only with `isFine`. */
+  isTall?: boolean;
   /** How bright it looks from so far that it is a point: the share of light that it gives back. */
   albedo: number;
 }

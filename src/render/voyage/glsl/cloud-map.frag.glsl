@@ -149,9 +149,29 @@ void main() {
   // Under a star that never moves the air rises all day, and on the night side it sinks.
   float under = dot(dir, uSun);
   zone = mix(zone, 0.75 * smoothstep(0.45, 0.95, under) - 0.35 * smoothstep(0.1, -0.5, under), uLocked);
+#ifdef TALL
+  // Fronts: long bands where a slow wave that the wind has drawn out crosses zero, and more open sky between them.
+  vec3 bent = p + 0.03 * waves(p, 9.0).yzw;
+  float front = pow(clamp(1.0 - abs(waves(bent * vec3(1.0, 1.7, 1.0), 2.6).x) * 3.4, 0.0, 1.0), 2.0);
+  float thread = pow(clamp(1.0 - abs(waves(bent * vec3(1.0, 2.2, 1.0) + 5.0, 9.0).x) * 2.4, 0.0, 1.0), 2.0);
+  float x = n * 1.6 + zone + 0.5 * waves(dir + 11.0, 2.1).x + 0.62 * storm - 0.45 * calm
+    + (0.34 * front + 0.24 * thread) * (0.5 + 1.2 * clamp(n + 0.25, 0.0, 1.0)) + 0.25;
+  // Inside a front: ribs across it, and fields of cells 60 to 250 km wide with lanes between them.
+  float rib = waves(bent * vec3(1.0, 1.5, 1.0) + 2.0, 42.0).x;
+  float cells = waves(p + 0.004 * waves(p, 60.0).yzw + 8.0, 110.0).x;
+  float cover = smoothstep(-0.14, 0.66, x + 0.34 * rib + 0.26 * cells);
+  // Most of it lies low. Along fronts, in storms and where hot air rises it stands up.
+  float warm = exp(-a * a / 0.03);
+  float tall = clamp(0.1 + 0.55 * front * smoothstep(0.0, 0.5, x) + 0.45 * storm
+    + (0.3 + 0.45 * warm) * smoothstep(0.1, 0.6, waves(p, 34.0).x + 0.4 * n) + 0.34 * rib + 0.34 * cells, 0.0, 1.0);
+  // The thin ones ride ahead of the storms and along the wind.
+  float thin = smoothstep(0.05, 0.75, waves(p, 5.0).x + 0.5 * waves(p * vec3(1.0, 2.0, 1.0), 13.0).x + 0.35 * storm + 0.12 * smoothstep(0.3, 0.7, a));
+  outColor = vec4(cover, tall, texture(uLift, flatAt).r, thin);
+#else
   float x = n * 1.5 + zone + 0.62 * storm - 0.45 * calm + (uCover - 0.5) * 1.3;
   float cover = smoothstep(-0.12, 0.62, x);
   float tall = clamp(0.18 + 0.75 * smoothstep(0.15, 1.0, x) * (0.6 + 0.6 * waves(dir, 40.0).x) + 0.25 * storm, 0.05, 1.0);
   outColor = vec4(cover, tall, texture(uLift, flatAt).r, 0.0);
+#endif
 }
 #endif

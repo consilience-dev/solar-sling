@@ -42,6 +42,7 @@ import noiseFrag from './glsl/cloud-noise.frag.glsl?raw';
 import smoothFrag from './glsl/cloud-smooth.frag.glsl?raw';
 import cloudsFrag from './glsl/clouds.frag.glsl?raw';
 import fineFrag from './glsl/clouds-fine.frag.glsl?raw';
+import tallFrag from './glsl/clouds-tall.frag.glsl?raw';
 import roughFrag from './glsl/rough.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
 import thingsFrag from './glsl/things.frag.glsl?raw';
@@ -62,7 +63,9 @@ const TUNING = {
   ...{ astray: 24, finest: 0.018 },
   things: 128,
   noise: 128,
-  steps: { half: 72, small: 40, fine: 56 },
+  steps: { half: 72, small: 40, fine: 56, tall: 60 },
+  /** The lowest and the highest cloud where they have relief, km. The numbers of cloud-tall.glsl. */
+  tall: [1.1, 14.5] as const,
   /** The half-size picture never has more lines than this: soft things need no more, and it saves half the work at 4K. */
   lines: 600,
   /** From this half angle on, rad, a planet fills so much of the picture that its clouds are worked out at half the size. */
@@ -74,7 +77,18 @@ const TUNING = {
 };
 
 /** What the ground has to know to be in the same shadows. */
-export const CLOUDS = { astray: TUNING.astray };
+/** What the shaders of a finer world have to know about its clouds. */
+export const cloudDefines = (
+  look: { isFine?: boolean; isTall?: boolean },
+  radius: number,
+): Record<string, string> => ({
+  ...(look.isFine && {
+    ...{ FINE: '', ASTRAY: TUNING.astray.toFixed(1), NOISE: TUNING.noise.toFixed(1) },
+  }),
+  ...(look.isTall && { TALL: '', MAP_KM: mapKm(radius, 4 * TUNING.map.box) }),
+});
+const mapKm = (radius: number, points: number) =>
+  ((2 * Math.PI * radius) / 1000 / points).toFixed(4);
 
 const plane = new PlaneGeometry(2, 2);
 const flat = new OrthographicCamera();
@@ -250,7 +264,7 @@ export class Clouds {
   readonly shade: Record<
     'uWeather' | 'uCloudNoise' | 'uCloudAt' | 'uTile' | 'uCloudHigh',
     IUniform
-  > & { uWeatherBox?: IUniform };
+  > & { uWeatherBox?: IUniform; uTallAxis?: IUniform };
 
   constructor(
     private readonly kit: CloudKit,
@@ -284,11 +298,16 @@ export class Clouds {
       ...air,
       ...rings,
       uToAxis: { value: toAxis },
+      uTallAxis: { value: toAxis },
       uWeather: { value: look.isFine ? null : texture },
       uWeatherBox: { value: look.isFine ? texture : null },
       uCloudNoise: kit.noise,
       uEyeUp: { value: new Vector3() },
-      uShell: { value: new Vector2(...shell) },
+      uShell: {
+        value: look.isTall
+          ? new Vector2(TUNING.tall[0], TUNING.tall[1] + planets.MOST_LIFT)
+          : new Vector2(...shell),
+      },
       uEyeHigh: { value: 0 },
       uLayers: {
         value: clouds.layers.map((l) => new Vector4(l.base, l.top, l.thick, l.cover)),
@@ -306,22 +325,19 @@ export class Clouds {
       uCloudsAway: { value: kit.target.textures[1]! },
       uBlur: kit.blur,
     };
-    const { uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile } = this.uniforms;
+    const { uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile, uTallAxis } = this.uniforms;
     const { base, top } = clouds.layers[0]!;
     const uCloudHigh = { value: base + (top - base) * 0.2 };
-    this.shade = { uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile, uCloudHigh };
+    this.shade = {
+      ...{ uWeather, uWeatherBox, uCloudNoise, uCloudAt, uTile, uCloudHigh, uTallAxis },
+    };
     const defines = {
       LAYERS: clouds.layers.length,
-      MAP_KM: ((2 * Math.PI * radius) / 1000 / (look.isFine ? 4 * box : wide)).toFixed(4),
+      MAP_KM: mapKm(radius, look.isFine ? 4 * box : wide),
       ...(clouds.kind === 'bands' && { DEEP: '' }),
       LIFT: planets.MOST_LIFT.toFixed(1),
       ...(look.isFine && {
-        ...{
-          FINE: '',
-          ASTRAY: TUNING.astray.toFixed(1),
-          FINEST: TUNING.finest.toFixed(4),
-          NOISE: TUNING.noise.toFixed(1),
-        },
+        ...{ ...cloudDefines(look, radius), FINEST: TUNING.finest.toFixed(4) },
       }),
       ...(hasAir && { HAS_AIR: '' }),
       ...(rings && { RINGS: '' }),
@@ -345,11 +361,13 @@ export class Clouds {
       mesh.frustumCulled = false;
       return mesh;
     };
-    const { half, small, fine } = TUNING.steps;
-    const frag = look.isFine ? fineFrag : cloudsFrag;
+    const { half, small, fine, tall } = TUNING.steps;
+    const frag = look.isTall ? tallFrag : look.isFine ? fineFrag : cloudsFrag;
     this.object = make('far', frag, { STEPS: small });
     this.join = make('join', joinFrag, {});
-    this.near = make('near', frag, { STEPS: look.isFine ? fine : half, HALF: '' });
+    this.near = make('near', frag, {
+      ...{ STEPS: look.isTall ? tall : look.isFine ? fine : half, HALF: '' },
+    });
     // For the speed tests, which change it.
     this.join.userData.near = this.near.material;
     this.scene.add(this.near);
@@ -370,7 +388,8 @@ export class Clouds {
     const far = Math.sqrt(x * x + y * y + z * z);
     uniforms.uEyeUp.value.set(x / far, y / far, z / far);
     uniforms.uEyeHigh.value = (far - radius) / 1000;
-    const period = this.look.tile * TUNING.period * 1000;
+    // Some looks into the noise are stretched, and those would jump where a period ends.
+    const period = this.look.isTall ? 1e12 : this.look.tile * TUNING.period * 1000;
     uniforms.uCloudAt.value.set(x % period, y % period, z % period).multiplyScalar(1 / 1000);
     const high = Math.tan((camera.fov * Math.PI) / 360);
     uniforms.uHalf.value.set(high * camera.aspect, high);
@@ -437,6 +456,7 @@ export class Clouds {
         OCTAVES: this.look.isFine ? TUNING.octaves.box : TUNING.octaves.flat,
         ...(isBands && { BANDS: '' }),
         ...(this.look.isFine && { BOX: '' }),
+        ...(this.look.isTall && { TALL: '' }),
       },
       depthTest: false,
       uniforms: {

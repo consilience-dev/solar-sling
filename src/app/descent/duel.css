@@ -1,0 +1,64 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #dfe6ee;
+  font:
+    13px / 1.45 ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+#view {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  touch-action: none;
+  cursor: grab;
+}
+#read,
+#bar,
+#other {
+  position: fixed;
+  left: 12px;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 6px #000;
+}
+#read {
+  top: 10px;
+  white-space: pre;
+  pointer-events: none;
+}
+#read .lost {
+  color: #ff8f78;
+}
+#other {
+  top: 10px;
+  right: 14px;
+  left: auto;
+  color: #bfe0ff;
+}
+#bar {
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+#bar button {
+  padding: 6px 10px;
+  border: 1px solid rgb(160 190 220 / 35%);
+  border-radius: 6px;
+  background: rgb(20 28 38 / 72%);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#bar button:hover {
+  background: rgb(40 56 76 / 85%);
+}

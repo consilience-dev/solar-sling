@@ -116,6 +116,10 @@ export interface VoyageView extends SceneSource {
   /** Draws everything once where nobody sees it, so that no shader has to be made ready in the middle of the flight. */
   warm(): void;
   look(x: number, y: number): void;
+  /** With an eye there is no ship: the picture is what an eye at the ship's place sees along its nose, `fov` degrees high. */
+  setEye(fov: number | null): void;
+  /** Clouds in the picture or not. */
+  setClouds(isOn: boolean): void;
   setCameraValues(values: Partial<CameraValues>): void;
   punch(degrees: number): void;
   jolt(amount: number): void;
@@ -192,6 +196,8 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
   let eye = 1;
   let isNew = true;
   let isTurned = false;
+  let bare: number | null = null;
+  const aim = new Vector3();
   let level = 0;
   const status = { drawn: 0, missing: 0, waiting: 0 };
 
@@ -316,7 +322,16 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       // A new flight begins with the ground down, and not turned the way that the galaxy lies.
       chase.roof.free = isNew ? 'always' : 'galaxy';
       chase.update(pose, spot.copy(course).multiplyScalar(1e4), dt, time, ctx.quality.shake);
-      if (beside) liftCamera(beside, state.at);
+      if (bare !== null) {
+        camera.position.set(0, 0, 0);
+        camera.up.copy(pose.up);
+        camera.lookAt(aim.copy(pose.nose));
+        if (camera.fov !== bare) {
+          camera.fov = bare;
+          camera.updateProjectionMatrix();
+        }
+        camera.updateMatrixWorld();
+      } else if (beside) liftCamera(beside, state.at);
 
       level = voyage.levelOf(speed);
       boost.value = boostOf(level);
@@ -400,7 +415,8 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       groundLight.color.set(1, 0.72, 0.5);
       groundLight.intensity = onHull.ground * wide * wide * Math.max(0, noon) * (beside ? 1 : 0);
 
-      if (beside) beside.shadow(state.height, up, pose.nose);
+      if (beside)
+        beside.shadow(bare === null ? state.height : Number.POSITIVE_INFINITY, up, pose.nose);
       const byHand = state.ship.thrusting ? TUNING.hand : 0;
       const isBack = !state.order && state.ship.reverse > 0;
       const power = state.order ? state.drive : isBack ? TUNING.hand * 0.6 : byHand;
@@ -417,7 +433,9 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
           air: beside?.air ?? null,
         });
         ship.object.visible = drive.object.visible = false;
-      } else ship.update(flight, pose, camera, time, dt, [starLight, groundLight]);
+      } else if (bare !== null)
+        ship.object.visible = drive.object.visible = shield.object.visible = false;
+      else ship.update(flight, pose, camera, time, dt, [starLight, groundLight]);
       isNew = false;
     },
 
@@ -447,6 +465,12 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       target.dispose();
     },
     look: (x, y) => chase.setLook(x, y),
+    setEye(fov) {
+      bare = fov;
+    },
+    setClouds(isOn) {
+      for (const planet of planets) planet.hasClouds = isOn;
+    },
     setCameraValues(values) {
       Object.assign(chase.values, values);
     },

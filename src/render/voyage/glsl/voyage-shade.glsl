@@ -9,7 +9,31 @@ uniform vec3 uCloudAt;
 uniform float uTile;
 uniform float uCloudHigh;
 
-#ifdef FINE
+#ifdef TALL
+#include <cloud-tall>
+float cloudOpen(vec3 up, float high, vec3 toEye, float far, float pixel) {
+  float sunUp = dot(up, uAirSun);
+  if (sunUp < -0.02) return 1.0;
+  float rise = max(sunUp, 0.07);
+  float foot = far * pixel * 0.001;
+  float known = smoothstep(0.11, 0.025, foot / uTile);
+  vec3 point = uCloudAt - toEye * far * 0.001;
+  vec3 warp = tallWarp(point, foot);
+  float lift = LIFT * textureLod(uWeatherBox, uTallAxis * up, 2.0).z;
+  // Through the low decks, and through the towers farther toward the sun.
+  float depth = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float way = (TALL_BASE + lift + (k == 0 ? 0.7 : 4.6) - high) / rise;
+    if (way <= 0.0) continue;
+    vec3 q = up * (uAirSize.x + high) + uAirSun * way;
+    float ql = length(q);
+    vec4 there = tallPlace(q / ql + warp, point + uAirSun * way, foot);
+    float x = (ql - uAirSize.x - there.z) / there.y;
+    if (x < 1.0 && there.x > 0.01) depth += tallAt(point + uAirSun * way, max(x, 0.12), there, known, foot, false) * (k == 0 ? 1.0 : 1.3);
+  }
+  return 1.0 - 0.9 * smoothstep(0.06, 0.6, depth);
+}
+#elif defined(FINE)
 float cloudOpen(vec3 up, float high, vec3 toEye, float far, float pixel) {
   float rise = max(dot(up, uAirSun), 0.07);
   float cloud = uCloudHigh + LIFT * textureLod(uWeatherBox, up, 2.0).z;

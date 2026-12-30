@@ -158,6 +158,8 @@ export class Planet {
   /** m from the ship to its middle, and half the angle it fills. */
   away = Number.POSITIVE_INFINITY;
   half = 0;
+  /** Off, its clouds are left out of the picture. */
+  hasClouds = true;
 
   constructor(
     ctx: RenderContext,
@@ -176,7 +178,10 @@ export class Planet {
     const { world } = body;
     this.look = GROUND_LOOKS[id] ?? (world && groundLookOf(world)) ?? null;
     const cloudLook = (world && cloudLookOf(world)) ?? null;
-    this.cloudLook = cloudLook && { ...cloudLook, isFine: this.look?.isFine };
+    this.cloudLook = cloudLook && {
+      ...cloudLook,
+      ...{ isFine: this.look?.isFine, isTall: this.look?.isTall },
+    };
     const airLook = this.look?.air ?? (world?.gas ? airLookOf(world) : null);
     this.hasAir = airLook !== null;
     const ball = world ? undefined : BALL_LOOKS[id];
@@ -233,7 +238,7 @@ export class Planet {
           depth,
           forest.roof,
           this.clouds?.shade ?? null,
-          this.look.isFine,
+          this.look,
         );
         this.parts.push(this.trees.object as never);
       }
@@ -279,7 +284,11 @@ export class Planet {
       sky.update(camera);
       this.failing(this.skyLight.copy(this.light));
     }
-    clouds?.update({ camera, ship, half: this.half, pixel }, isDisc > 0, order + 0.55);
+    clouds?.update(
+      { camera, ship, half: this.half, pixel },
+      isDisc > 0 && this.hasClouds,
+      order + 0.55,
+    );
     if (this.rings) {
       this.rings.object.visible = isDisc > 0;
       // In front of the clouds, but for one who looks up at them out of the clouds.

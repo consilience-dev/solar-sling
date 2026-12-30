@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fly down in WebGL2</title>
+    <meta
+      name="claude:search"
+      content="A test page for a side by side comparison: one flight in 100 seconds from 2,600 km down to 150 m over an Earth-like planet with clouds, woods, rivers and snowy mountains, drawn live with WebGL2. It shows pictures a second, the longest frame, and pieces of ground that are waiting or late. A button starts the flight; drag to look and use W A S D to fly. It is the partner of the WebGPU page with the same flight."
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="read">loading</div>
+    <div id="bar">
+      <button id="fly" type="button">Fly down</button>
+      <button id="orbit" type="button">Back to orbit</button>
+      <button id="clouds" type="button">Clouds: on</button>
+      <button id="size" type="button">Picture size: 100%</button>
+      <span>drag to look · W A S D to fly · Space up · C down · Shift faster</span>
+    </div>
+    <script type="module" src="../src/app/descent/duel.ts"></script>
+  </body>
+</html>

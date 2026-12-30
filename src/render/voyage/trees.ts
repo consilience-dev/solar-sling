@@ -22,7 +22,7 @@ import {
 import { ground, planets, type voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
-import { CLOUDS, type Clouds } from './clouds';
+import { type Clouds, cloudDefines } from './clouds';
 import treesFrag from './glsl/trees.frag.glsl?raw';
 import treesVert from './glsl/trees.vert.glsl?raw';
 import { METRES } from './scale';
@@ -253,7 +253,7 @@ export class Trees {
     /** What the roof of leaves gives back, and the shadows of the clouds over it. */
     roof: ground.Tone,
     shade: Clouds['shade'] | null,
-    isFine = false,
+    look: { isFine?: boolean; isTall?: boolean } = {},
   ) {
     this.level = ground.groveLevel(body.radius);
     this.wide = ground.tileCell(body.radius, this.level) * ground.TILE.steps;
@@ -293,7 +293,7 @@ export class Trees {
           ...(shade && {
             defines: {
               ...{ SHADE: '', LIFT: planets.MOST_LIFT.toFixed(1) },
-              ...(isFine && { FINE: '', ASTRAY: CLOUDS.astray.toFixed(1) }),
+              ...cloudDefines(look, body.radius),
             },
           }),
           // Drawn among the pieces of the ground, which the renderer takes for see-through.

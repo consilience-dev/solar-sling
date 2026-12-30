@@ -14,6 +14,7 @@ import {
   Vector3,
 } from 'three';
 import type { RenderContext } from '../core/types';
+import tallChunk from './glsl/cloud-tall.glsl?raw';
 import ringsChunk from './glsl/rings.glsl?raw';
 import skyFrag from './glsl/sky.frag.glsl?raw';
 import skyVert from './glsl/sky.vert.glsl?raw';
@@ -49,6 +50,7 @@ export function airUniforms(look: AirLook | null, radius: number, sun: Vector3):
 export function registerAir(ctx: RenderContext): void {
   ctx.registerChunk('voyage-air', airChunk);
   ctx.registerChunk('voyage-depth', depthChunk);
+  ctx.registerChunk('cloud-tall', tallChunk);
   ctx.registerChunk('voyage-shade', shadeChunk);
   ctx.registerChunk('voyage-rings', ringsChunk);
 }

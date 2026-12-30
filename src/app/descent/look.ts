@@ -11,14 +11,14 @@ const TUNING = {
   wall: [0.45, 0.95, 0.6] as const,
 };
 
-export function dress(body: voyage.Body): void {
+export function dress(body: voyage.Body, more: Partial<GroundLook> = {}): void {
   const look = body.world && groundLookOf(body.world);
   if (!look?.air) throw new Error('The planet of this test has no air');
   const { gas, haze, grain, wall } = TUNING;
   const times = (v: readonly [number, number, number], k: number) =>
     [v[0] * k, v[1] * k, v[2] * k] as const;
   const fine: GroundLook = {
-    ...{ ...look, grain, wall, isFine: true },
+    ...{ ...look, grain, wall, isFine: true, ...more },
     air: { ...look.air, gas: times(look.air.gas, gas), dust: times(look.air.dust, haze) },
   };
   (GROUND_LOOKS as Record<string, GroundLook>)[body.id] = fine;

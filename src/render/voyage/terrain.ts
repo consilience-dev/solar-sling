@@ -18,7 +18,7 @@ import {
 import { ground, planets, type voyage } from '@/sim';
 import type { RenderContext } from '../core/types';
 import type { AirUniforms } from './air';
-import { CLOUDS, type CloudKit, type Clouds } from './clouds';
+import { type CloudKit, type Clouds, cloudDefines } from './clouds';
 import groundFrag from './glsl/ground.frag.glsl?raw';
 import groundVert from './glsl/ground.vert.glsl?raw';
 import fineFrag from './glsl/ground-fine.frag.glsl?raw';
@@ -178,7 +178,7 @@ export class Terrain {
         PERIOD: `${period}.0`,
         PATTERN: `${period}`,
         GROUND_STEPS: `${steps}`,
-        ...(look.isFine && { FINE: '', ASTRAY: CLOUDS.astray.toFixed(1) }),
+        ...cloudDefines(look, body.radius),
         ...(map && { HAS_MAP: '' }),
         ...(look.air && { HAS_AIR: '' }),
         ...(forest && { FOREST: '' }),
