@@ -2,13 +2,13 @@ import '@/ui/fonts';
 import '@/ui/tokens.css';
 import './descent.css';
 import { defaultQuality } from '@/render/core/quality';
-import { makeRay } from '@/render/story/ships/ray-flight';
 import { OwnTiles, openVoyage, type Planetary, sunOf, type TileSource } from '@/render/voyage';
 import { ground, voyage } from '@/sim';
 import type { Commands } from '../controls/bindings';
 import { aim, Controls, noHands, nothingHeld } from '../controls/input';
 import { HelperTiles } from '../voyage/tiles';
 import { lengthWords, speedWords } from '../voyage/words';
+import { makeCabin } from './cabin';
 import { dress } from './look';
 import { PLANET, ROUTE, storySystem } from './world';
 
@@ -21,7 +21,7 @@ const TUNING = {
   hands: 0.35,
   /** Seconds that a note stays, frames this long count as waits, ms, and frames that the first ground may take. */
   ...{ note: 6, wait: 33, ready: 1500 },
-  camera: { fov: 78, distance: 330, height: 62, angle: -5, stiffness: 0.55 },
+  camera: { fov: 78, distance: 0, height: 0, angle: 0, stiffness: 1 },
 };
 
 const query = new URLSearchParams(location.search);
@@ -49,7 +49,7 @@ const { game, view } = await openVoyage(
   canvas,
   defaultQuality('high'),
   undefined,
-  makeRay,
+  makeCabin,
   !query.has('told'),
 );
 let tiles: TileSource = new OwnTiles(planetary, isStepped ? 1000 : 1);

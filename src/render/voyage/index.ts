@@ -49,7 +49,7 @@ import type { TileSource, Wish } from './source';
 export { type Built, OwnTiles, type Planetary, sunOf, type TileSource, type Wish } from './source';
 
 const TUNING = {
-  near: 0.5,
+  near: 0.03,
   far: 60_000,
   hull: 4,
   /** The light from ahead takes over from the single stars between these levels. */
