@@ -24,6 +24,7 @@ import {
   ShaderMaterial,
   Vector2,
   Vector3,
+  type Vector3Tuple,
   Vector4,
   WebGL3DRenderTarget,
   WebGLCubeRenderTarget,
@@ -39,6 +40,7 @@ import joinFrag from './glsl/cloud-join.frag.glsl?raw';
 import mapFrag from './glsl/cloud-map.frag.glsl?raw';
 import mapVert from './glsl/cloud-map.vert.glsl?raw';
 import noiseFrag from './glsl/cloud-noise.frag.glsl?raw';
+import pastFrag from './glsl/cloud-past.frag.glsl?raw';
 import smoothFrag from './glsl/cloud-smooth.frag.glsl?raw';
 import cloudsFrag from './glsl/clouds.frag.glsl?raw';
 import fineFrag from './glsl/clouds-fine.frag.glsl?raw';
@@ -70,6 +72,8 @@ const TUNING = {
   lines: 600,
   /** From this half angle on, rad, a planet fills so much of the picture that its clouds are worked out at half the size. */
   half: 0.2,
+  /** From one picture to the next the eye moves less than this share of its way to the planet's middle, or it jumped. */
+  jump: 0.05,
   /** Spots of a giant and storms of a world with a sea, and how wide they are, rad. */
   spots: { most: 12, bands: [0.02, 0.055] as const, great: 0.115, storms: [0.1, 0.24] as const },
   /** The noise repeats whole in this many of its widest tiles. */
@@ -108,6 +112,112 @@ function draw(renderer: WebGLRenderer, scene: Scene, to: WebGLRenderTarget | nul
   renderer.autoClear = autoClear;
 }
 
+/**
+ * The clouds of a tall sky over many pictures. In each one only a quarter of the points is looked at, corner to corner, and
+ * the others keep what they had, moved with the eye.
+ */
+class CloudPast {
+  private readonly looks: WebGLRenderTarget;
+  private readonly both: [WebGLRenderTarget, WebGLRenderTarget];
+  private readonly scene = new Scene();
+  private count = 0;
+  private was: { at: Vector3Tuple; axes: Matrix3; half: Vector2 } | null = null;
+  /** For the shader that looks. */
+  readonly ask = {
+    ...{ uTurn: { value: new Vector2() }, uRound: { value: 0 } },
+    uSmooth: { value: new Vector2(8, 8) },
+  };
+  private readonly uniforms;
+
+  constructor(private readonly ctx: RenderContext) {
+    const make = () => {
+      const target = new WebGLRenderTarget(8, 8, {
+        count: 2,
+        type: HalfFloatType,
+        depthBuffer: false,
+      });
+      const away = target.textures[1]!;
+      away.type = FloatType;
+      away.minFilter = away.magFilter = NearestFilter;
+      return target;
+    };
+    this.looks = make();
+    this.both = [make(), make()];
+    this.uniforms = {
+      ...{
+        uLooks: { value: this.looks.textures[0]! },
+        uLooksAway: { value: this.looks.textures[1]! },
+      },
+      ...{
+        uPast: { value: this.both[0].textures[0]! },
+        uPastAway: { value: this.both[0].textures[1]! },
+      },
+      ...{ uTurn: this.ask.uTurn, uWent: { value: new Vector4() } },
+      ...{ uEyeAxes: { value: new Matrix3() }, uPastAxes: { value: new Matrix3() } },
+      ...{ uHalf: { value: new Vector2() }, uPastHalf: { value: new Vector2() } },
+    };
+    const material = new ShaderMaterial({
+      ...{ name: 'cloud-past', glslVersion: GLSL3, vertexShader: mapVert, depthTest: false },
+      ...{ fragmentShader: pastFrag, uniforms: this.uniforms },
+    });
+    this.scene.add(new Mesh(plane, material));
+  }
+
+  /** Draws `clouds` as seen from `at`, m from the planet's middle. */
+  draw(
+    clouds: Scene,
+    at: Vector3Tuple,
+    axes: Matrix3,
+    half: Vector2,
+    k: number,
+  ): WebGLRenderTarget {
+    const { ask, uniforms, both, looks } = this;
+    const { x, y } = this.ctx.shared.uResolution.value;
+    const [w, h] = [Math.max(8, Math.ceil(x * k)), Math.max(8, Math.ceil(y * k))];
+    if (both[0].width !== w || both[0].height !== h) {
+      for (const target of both) target.setSize(w, h);
+      looks.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
+      ask.uSmooth.value.set(w, h);
+      this.was = null;
+    }
+    const turn = this.count & 3;
+    ask.uTurn.value.set(turn === 1 || turn === 2 ? 1 : 0, turn === 1 || turn === 3 ? 1 : 0);
+    ask.uRound.value = (this.count >> 2) & 255;
+    draw(this.ctx.renderer, clouds, looks);
+    const { was } = this;
+    const [from, to] = this.count & 1 ? [both[0], both[1]] : [both[1], both[0]];
+    this.count++;
+    uniforms.uPast.value = from.textures[0]!;
+    uniforms.uPastAway.value = from.textures[1]!;
+    uniforms.uEyeAxes.value.copy(axes);
+    uniforms.uHalf.value.copy(half);
+    const went = was ? at.map((v, i) => v - was.at[i]!) : [0, 0, 0];
+    // After a jump the past shows another place.
+    const isNear = was !== null && Math.hypot(...went) < TUNING.jump * Math.hypot(...at);
+    uniforms.uWent.value.set(
+      went[0]! / METRES,
+      went[1]! / METRES,
+      went[2]! / METRES,
+      isNear ? 1 : 0,
+    );
+    if (was) {
+      uniforms.uPastAxes.value.copy(was.axes);
+      uniforms.uPastHalf.value.copy(was.half);
+    }
+    draw(this.ctx.renderer, this.scene, to);
+    this.was = { at: [...at], axes: axes.clone(), half: half.clone() };
+    return to;
+  }
+
+  forget(): void {
+    this.was = null;
+  }
+
+  dispose(): void {
+    for (const target of [this.looks, ...this.both]) target.dispose();
+  }
+}
+
 /** What all cloudy planets of a flight share: the noise, and the half-size picture. */
 export class CloudKit {
   readonly noise: { value: WebGL3DRenderTarget['texture'] };
@@ -120,6 +230,7 @@ export class CloudKit {
   private readonly block: WebGL3DRenderTarget;
   readonly smooth: Data3DTexture = makeWorldNoise();
   /** The clouds as they come out, and smooth. */
+  readonly past: CloudPast;
   readonly rough: WebGLRenderTarget;
   readonly target: WebGLRenderTarget;
   private readonly smoother = new Scene();
@@ -135,6 +246,7 @@ export class CloudKit {
     texture.minFilter = texture.magFilter = LinearFilter;
     this.noise = { value: texture };
     const half = { count: 2, type: HalfFloatType, depthBuffer: false } as const;
+    this.past = new CloudPast(ctx);
     this.rough = new WebGLRenderTarget(8, 8, half);
     this.target = new WebGLRenderTarget(8, 8, half);
     // How far away the cloud is needs more digits than its colour, or it would sink into the ground in stripes.
@@ -155,10 +267,14 @@ export class CloudKit {
   /** Half the picture's size, whatever that is now. Returns how many times wider its points are. */
   fit(): number {
     const { x, y } = this.ctx.shared.uResolution.value;
-    const k = Math.min(0.5, TUNING.lines / y);
+    const k = this.share();
     for (const target of [this.rough, this.target])
       target.setSize(Math.max(8, Math.ceil(x * k)), Math.max(8, Math.ceil(y * k)));
     return 1 / k;
+  }
+  /** The size of the soft clouds over that of the picture. */
+  share(): number {
+    return Math.min(0.5, TUNING.lines / this.ctx.shared.uResolution.value.y);
   }
   smoothen(): void {
     draw(this.ctx.renderer, this.smoother, this.target);
@@ -229,12 +345,14 @@ export class CloudKit {
 
   lost(): void {
     this.isMade = false;
+    this.past.forget();
   }
 
   dispose(): void {
     this.block.dispose();
     for (const block of this.blocks) block.dispose();
     this.smooth.dispose();
+    this.past.dispose();
     this.rough.dispose();
     this.target.dispose();
   }
@@ -259,6 +377,7 @@ export class Clouds {
   private lift: Float32Array | null = null;
   private isDrawn = false;
   private isHalf = false;
+  private readonly at: Vector3Tuple = [0, 0, 0];
   private readonly uniforms;
   /** For the ground below: what its shader needs to know where a cloud stands before the star. */
   readonly shade: Record<
@@ -321,6 +440,7 @@ export class Clouds {
       uStarK: { value: starK },
       uHalf: { value: new Vector2() },
       uEyeAxes: { value: new Matrix3() },
+      ...kit.past.ask,
       uClouds: { value: kit.target.textures[0]! },
       uCloudsAway: { value: kit.target.textures[1]! },
       uBlur: kit.blur,
@@ -386,6 +506,7 @@ export class Clouds {
       (v, k) => v + camera.position.getComponent(k) * METRES,
     ) as unknown as [number, number, number];
     const far = Math.sqrt(x * x + y * y + z * z);
+    this.at.splice(0, 3, x, y, z);
     uniforms.uEyeUp.value.set(x / far, y / far, z / far);
     uniforms.uEyeHigh.value = (far - radius) / 1000;
     // Some looks into the noise are stretched, and those would jump where a period ends.
@@ -408,7 +529,19 @@ export class Clouds {
     this.make();
     if (!this.isHalf) return;
     const { uPixel } = this.near.material.uniforms;
-    uPixel!.value = this.object.material.uniforms.uPixel!.value * this.kit.fit();
+    const { kit, uniforms } = this;
+    const pixel = this.object.material.uniforms.uPixel!.value;
+    if (this.look.isTall) {
+      const k = kit.share();
+      uPixel!.value = pixel / k;
+      const { uEyeAxes, uHalf } = uniforms;
+      const to = kit.past.draw(this.scene, this.at, uEyeAxes.value, uHalf.value, k);
+      uniforms.uClouds.value = to.textures[0]!;
+      uniforms.uCloudsAway.value = to.textures[1]!;
+      kit.blur.value = 2;
+      return;
+    }
+    uPixel!.value = pixel * kit.fit();
     draw(this.kit.ctx.renderer, this.scene, this.kit.rough);
     this.kit.blur.value = this.look.isFine ? 3 : 4;
     this.kit.smoothen();

@@ -15,6 +15,8 @@ import { PLANET, ROUTE, storySystem } from './world';
 /** One unbroken flight in Taren's ship: from orbit, through the air and the clouds, to just over the ground. */
 
 const TUNING = {
+  /** Pieces are built by so many helpers: this world is made up as one goes, and has few maps to keep. */
+  helpers: 4,
   step: 1 / 120,
   longestFrame: 0.25,
   /** The hands take over from the computer when they push further than this. */
@@ -60,7 +62,7 @@ if (!isStepped)
       tiles = new OwnTiles(planetary);
       view.load({ tiles, maps: {}, grounds });
     },
-    true,
+    TUNING.helpers,
   );
 view.load({ tiles, maps: {}, grounds });
 view.setCameraValues(TUNING.camera);

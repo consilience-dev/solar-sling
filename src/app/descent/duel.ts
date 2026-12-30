@@ -25,6 +25,8 @@ const TUNING = {
   /** Pieces are asked for this far ahead of a flight no faster than this, m/s. */
   ahead: 200_000,
   every: 250,
+  /** Pieces are built by so many helpers, if the computer has the cores: with 4 the land below 1 km came late. */
+  helpers: 7,
   /** Rounds that the first ground may take. */
   ready: 4000,
 };
@@ -69,7 +71,7 @@ if (!isStepped)
       tiles = new OwnTiles(planetary);
       view.load({ tiles, maps: {}, grounds });
     },
-    true,
+    TUNING.helpers,
   );
 view.load({ tiles, maps: {}, grounds });
 view.setEye({ fov: EYE_WAY.fov, ...TUNING.film });

@@ -23,6 +23,11 @@ const float THIN_HIGH = 12.5;
 const float CLOSE = 60.0;
 in vec3 vRay;
 #ifdef HALF
+uniform mat3 uEyeAxes;
+uniform vec2 uHalf;
+uniform vec2 uSmooth;        // points of the smooth clouds
+uniform ivec2 uTurn;         // the one of each two by two that is looked at in this picture
+uniform float uRound;        // how often all four had their turn
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outAway;
 #else
@@ -85,7 +90,16 @@ vec4 thinAt(vec3 dir, float t) {
 }
 
 void main() {
-  vec3 dir = relUnaberrate(normalize(vRay));
+#ifdef HALF
+  vec2 point = vec2(ivec2(gl_FragCoord.xy) * 2 + uTurn) + 0.5;
+  vec3 ray = uEyeAxes * vec3((point / uSmooth * 2.0 - 1.0) * uHalf, -1.0);
+  // Each point begins its steps elsewhere, and elsewhere again when its turn comes back.
+  float jitter = fract(fract(52.9829189 * fract(dot(point, vec2(0.06711056, 0.00583715)))) + uRound * 0.618034);
+#else
+  vec3 ray = vRay;
+  float jitter = 0.5;
+#endif
+  vec3 dir = relUnaberrate(normalize(ray));
   float h = uEyeHigh;
   float r = uAirSize.x + h;
   float c = dot(uEyeUp, dir);
@@ -134,12 +148,6 @@ void main() {
     } else if (c < 0.0 && base.x <= base.y && base.x >= 0.0) to = min(to, base.x);
   }
 
-#ifdef HALF
-  ivec2 px = ivec2(gl_FragCoord.xy) & 1;
-  float jitter = (float((px.x ^ px.y) * 2 + px.y) + 0.5) / 4.0;
-#else
-  float jitter = 0.5;
-#endif
   vec3 left = vec3(1.0);
   vec3 sum = vec3(0.0);
   float away = 0.0;
@@ -173,7 +181,8 @@ void main() {
     if (over > 0.0 || stand.x <= 0.01) {
       // To the height where these clouds are, but never past the next weather.
       float go = stand.x <= 0.01 ? 4.0 : over * 0.8 / max(slope, 0.02);
-      t += clamp(go * (0.8 + 0.2 * jitter), small, max(4.0, gone * 0.03));
+      // Each jump is of another length, or all rays would come in at the same few depths and draw rings on the cloud.
+      t += clamp(go * (0.55 + 0.45 * fract(jitter + float(i) * 0.618 + 0.37)), small, max(4.0, gone * 0.03));
       continue;
     }
     t += small;
@@ -250,8 +259,8 @@ void main() {
   mean *= 1.0 - 0.02 * smoothstep(60.0, 400.0, mean);
   outColor = vec4(sum, alpha);
 #ifdef HALF
-  outAway = vec4(log2(max(mean, 1e-3) * 1000.0 / uMetres / length(vRay)), 0.0, 0.0, 1.0);
+  outAway = vec4(log2(max(mean, 1e-3) * 1000.0 / uMetres / length(ray)), 0.0, 0.0, 1.0);
 #else
-  gl_FragDepth = clamp(0.5 + 0.5 * groundDepth(mean * 1000.0 / uMetres / length(vRay), uDepth), 0.0, 1.0);
+  gl_FragDepth = clamp(0.5 + 0.5 * groundDepth(mean * 1000.0 / uMetres / length(ray), uDepth), 0.0, 1.0);
 #endif
 }
