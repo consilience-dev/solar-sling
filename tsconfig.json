@@ -33,6 +33,7 @@
     "vite.pass.config.ts",
     "vite.crossing.config.ts",
     "vite.voyage.config.ts",
+    "vite.descent.config.ts",
     "vite.run.config.ts",
     "vite.bodies.config.ts",
     "vitest.config.ts"

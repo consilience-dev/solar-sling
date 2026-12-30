@@ -1,3 +1,4 @@
+export type { CountrySpec } from './country';
 export {
   FOREST,
   type ForestSpec,

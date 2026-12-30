@@ -25,6 +25,8 @@ export interface PaintSpec {
     /** On a planet that turns, ice lies round the poles: the two numbers are sines of the latitude. */
     isPolar?: boolean;
   };
+  /** Snow on what is high: heights where it begins to lie and where it covers all but the steep, m. */
+  snow?: { tone: Tone; from: number; full: number };
   /** What wells up through cracks in the ice. */
   stain?: Tone;
   /** Deep water, and how much of it takes the sight of the floor, 1/m. */
@@ -122,6 +124,12 @@ export function paint(
       ? smoothstep(spec.ice.from, spec.ice.full, Math.abs(y) + 0.05 * patch)
       : smoothstep(spec.ice.from, spec.ice.full, noon + 0.1 * patch)
     : 0;
+  // It slides off what is steep, and lies lower down where it finds a hollow.
+  const isSnow = spec.snow
+    ? smoothstep(spec.snow.from, spec.snow.full, height + 420 * patch + 350 * gully) *
+      (1 - smoothstep(0.55, 1.05, slope)) *
+      (depth > 0 ? 0 : 1)
+    : 0;
   const light = 1 - 0.35 * Math.max(-1, Math.min(1, patch)) - 0.12 * Math.max(0, gully);
   // Wet sand is darker already at the edge.
   const deep = depth > 0 && spec.water ? 1 - 0.45 * exp(-depth * spec.water.dims) : 0;
@@ -133,6 +141,7 @@ export function paint(
     c *= light;
     if (crack > 0 && spec.stain) c += (spec.stain[k]! - c) * 0.8 * crack;
     if (deep > 0) c += (spec.water!.tone[k]! - c) * deep;
+    if (isSnow > 0) c += (spec.snow!.tone[k]! - c) * isSnow;
     if (isIce > 0) c += (spec.ice!.tone[k]! * (1 - 0.5 * isRock) - c) * isIce;
     out[k] = Math.max(0, Math.min(1, c));
   }

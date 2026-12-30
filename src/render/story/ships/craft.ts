@@ -95,13 +95,14 @@ function hullPaint(
   size: number,
   scale: number,
   isWhole: boolean,
+  seen: string,
 ): MeshPhysicalMaterial {
   const { seam, paint, metal, rough, coat } = TUNING;
   const m = new MeshPhysicalMaterial({
     ...{ color: '#ffffff', metalness: 1, roughness: 1, clearcoat: coat.strength },
     ...{ clearcoatRoughness: coat.rough, envMapIntensity: coat.mirrors },
   });
-  m.customProgramCacheKey = () => `craft ${kind} ${isWhole}`;
+  m.customProgramCacheKey = () => `craft ${kind} ${isWhole} ${seen.length}`;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
@@ -113,7 +114,7 @@ function hullPaint(
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n#define SEAM ${n(seam.half)}\nvarying vec3 vAt, vOut; uniform float uBurnt; uniform vec3 uSun;\n${mirror}\n${marks}\n${KINDS[kind].marks}`,
+        `#include <common>\n#define SEAM ${n(seam.half)}\nvarying vec3 vAt, vOut; uniform float uBurnt; uniform vec3 uSun;\n${seen}\n${marks}\n${KINDS[kind].marks}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -199,8 +200,20 @@ export interface Craft extends Group {
   mirror(sky: Texture): void;
 }
 
-/** Makes ships of one kind that share all they are made of. Its nose toward -z, one unit is 1 m. */
-export function shipyard(kind: Kind): {
+/** What the hulls mirror beside the sky they were given: GLSL with `vec4 titan(vec3 from, vec3 way, float rough)`. */
+export interface Mirrored {
+  glsl: string;
+  uniforms: Record<string, IUniform>;
+}
+
+/**
+ * Makes ships of one kind that share all they are made of. Its nose toward -z, one unit is 1 m. Away from the Titan a
+ * scene says itself what they mirror.
+ */
+export function shipyard(
+  kind: Kind,
+  around: Mirrored = { glsl: mirror, uniforms: {} },
+): {
   build(): Craft;
   /** Mouths of its engines, in metres. */
   nozzles: [number, number, number][];
@@ -213,20 +226,21 @@ export function shipyard(kind: Kind): {
     tCurves: { value: curveMap(own.curves.rows) },
     uSpan: { value: new Vector2(own.curves.from, own.curves.long) },
     ...{ uBurnt: burnt, uSize: { value: head.reach }, uFire: { value: 1 }, uSun: { value: SUN } },
+    ...around.uniforms,
   };
-  const skin = hullPaint(kind, uniforms, head.reach, head.scale, false);
-  const whole = hullPaint(kind, uniforms, head.reach, head.scale, true);
+  const skin = hullPaint(kind, uniforms, head.reach, head.scale, false, around.glsl);
+  const whole = hullPaint(kind, uniforms, head.reach, head.scale, true, around.glsl);
   const { glass: g, cabin, screen, fire } = TUNING;
   const glass = new MeshPhysicalMaterial({
     ...{ color: g.colour, roughness: 0.02, metalness: 0, ior: 1.7, transparent: true },
     ...{ opacity: g.hides, depthWrite: false, envMapIntensity: g.mirrors },
     ...{ blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor },
   });
-  glass.customProgramCacheKey = () => 'craft glass';
+  glass.customProgramCacheKey = () => `craft glass ${around.glsl.length}`;
   glass.onBeforeCompile = (s) => {
-    s.uniforms.uSun = uniforms.uSun!;
+    Object.assign(s.uniforms, { uSun: uniforms.uSun, ...around.uniforms });
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 uSun;\n${mirror}`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uSun;\n${around.glsl}`)
       .replace('#include <lights_fragment_maps>', mirrored(false));
   };
   const room = partPaint(

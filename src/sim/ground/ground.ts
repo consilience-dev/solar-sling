@@ -1,5 +1,6 @@
 import { asin, atan2, cos, exp, PI, sin, smoothstep } from '@/core/dmath';
 import { derive, makeRng } from '@/core/prng';
+import { type CountrySpec, workLand } from './country';
 import { type HeightMap, halved, heightOn, insideBy } from './grid';
 import { craters, gullies, hash, newSlope, noise } from './noise';
 
@@ -25,6 +26,8 @@ export interface GroundSpec {
   sea?: number;
   /** Cracks in a shell of ice, each with a ridge along both its sides: the widest net of them and the height of a ridge, m. */
   cracks?: { wide: number; high: number; share: number };
+  /** Hills and river valleys between the wide lands and the smallest hills. */
+  country?: CountrySpec;
   /** How rough the ground is below the finest measured size: on plains and on slopes, as a share of the width. */
   plains: number;
   slopes: number;
@@ -36,6 +39,8 @@ export interface GroundSpec {
 }
 
 const TUNING = {
+  /** How deep a river is for each m from its bank. */
+  bank: 0.06,
   /** Widest and narrowest of the made-up hills below the measured ones, m, and the share from one size to the next. */
   hills: { from: 9000, to: 1.6, step: 0.47, fade: 1.06 },
   /** A size is drawn whole from this many cells on, and not at all below the other. */
@@ -53,6 +58,8 @@ const TUNING = {
     often: 1.4,
     deep: 0.075,
     steep: [0.1, 0.42] as const,
+    /** The same in country that water has worked on. */
+    country: [0.02, 0.2] as const,
   },
   /** Heights from one ledge to the next, m, how strongly they stand out, on what slopes, and how much wider a gully is
    * whose slope counts for them. */
@@ -95,6 +102,7 @@ export class Ground {
   private readonly fine = { h: 0, east: 0, north: 0 };
   private readonly bit = newSlope();
   private readonly lie = newSlope();
+  private readonly land = newSlope();
   /** The slope that each size of ledge follows. */
   private readonly ledges = new Float64Array(TUNING.layers.every.length);
   private readonly up: [number, number, number] = [0, 1, 0];
@@ -108,6 +116,8 @@ export class Ground {
 
   /** How deep the last place is under water, m, and less than 0 on land. */
   depth = Number.NEGATIVE_INFINITY;
+  /** How far inside the banks of a river, m, and less than 0 outside. */
+  wet = -1;
   /** How much of what wells up through cracks lies on the last place, 0 to 1. */
   crack = 0;
 
@@ -205,6 +215,7 @@ export class Ground {
         sz += (bit.z * k) / w;
       }
     }
+    const low = h;
     if (spec.ranges) {
       const { wide, high, share: covers } = spec.ranges;
       const belt = wide * 9;
@@ -227,6 +238,21 @@ export class Ground {
         sz += (bit.z * k) / w;
       }
     }
+    // Small shapes stay off the floor of a valley, and where a river runs.
+    let free = 1;
+    let wet = -1;
+    let least = Number.NEGATIVE_INFINITY;
+    if (spec.country) {
+      const { land } = this;
+      land.x = sx;
+      land.y = sy;
+      land.z = sz;
+      const cut = workLand(spec.country, px, py, pz, h, low, land, seed, cell, (spec.sunk ?? 0) + (spec.sea ?? 0));
+      ({ h, free, wet, least } = cut);
+      sx = land.x;
+      sy = land.y;
+      sz = land.z;
+    }
     this.crack = 0;
     const lean = sx * x + sy * y + sz * z;
     sx -= lean * x;
@@ -247,11 +273,12 @@ export class Ground {
     // Gullies and spurs follow the slope, and each smaller size follows the larger ones.
     this.gully = 0;
     const g = TUNING.gullies;
-    const wear = spec.gullies * smoothstep(g.steep[0], g.steep[1], slope);
+    const [gentle, full] = spec.country ? g.country : g.steep;
+    const wear = spec.gullies * free * smoothstep(gentle, full, slope);
     if (wear > 0) {
       let i = 0;
       // Mountains that nobody measured get their widest valleys here too.
-      for (let w = spec.ranges ? g.widest : g.from; w > g.to; w *= g.step, i++) {
+      for (let w = spec.ranges && !spec.country ? g.widest : g.from; w > g.to; w *= g.step, i++) {
         const share = smoothstep(TUNING.seen[0], TUNING.seen[1], w / g.often / cell);
         if (share <= 0) break;
         const s = Math.sqrt(sx * sx + sy * sy + sz * sz);
@@ -303,7 +330,7 @@ export class Ground {
       if (made <= 0) continue;
       noise(px / w, py / w, pz / w, seed + 31 * i, bit);
       const calm = 1 / (1 + TUNING.calm * (hx * hx + hy * hy + hz * hz));
-      const k = high * share * made * calm;
+      const k = high * share * made * calm * (0.12 + 0.88 * free);
       h += bit.h * w * k;
       sx += bit.x * k;
       sy += bit.y * k;
@@ -337,10 +364,16 @@ export class Ground {
       }
     }
     this.slope = slope;
+    h = Math.max(h, least);
     h -= spec.sunk ?? 0;
+    this.wet = wet;
     if (spec.sea === undefined) return h;
     this.depth = spec.sea - h;
-    if (this.depth <= 0) return h;
+    if (this.depth <= 0) {
+      // A river lies in its bed, a little below its banks.
+      if (wet > 0) this.depth = wet * TUNING.bank;
+      return h;
+    }
     this.slope = 0;
     this.gully = 0;
     return spec.sea;

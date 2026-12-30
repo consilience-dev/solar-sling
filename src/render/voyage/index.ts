@@ -34,11 +34,11 @@ import '../cruise';
 import { type CameraValues, FlightCamera } from '../momentum/camera';
 import type { Floor } from '../momentum/landmark-world';
 import { pointOn } from '../momentum/points';
-import { attitudeOf, createFlightPose } from '../momentum/pose';
+import { attitudeOf, createFlightPose, type FlightPose } from '../momentum/pose';
 import { TumblingShip } from '../momentum/ship';
 import { legFor, StandIn } from '../momentum/stand-in';
 import { installRelativityLUTs, setRelativity } from '../relativity/uniforms';
-import { registerAir } from './air';
+import { type AirUniforms, registerAir } from './air';
 import { Planet, type Sight, Star } from './bodies';
 import { CloudKit } from './clouds';
 import { depthNumbers } from './depth';
@@ -76,6 +76,31 @@ const smooth = (from: number, to: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Another ship in place of the saucer. Its fire is its own. */
+export interface VoyageHull {
+  readonly object: Object3D;
+  update(s: {
+    pose: FlightPose;
+    camera: PerspectiveCamera;
+    time: number;
+    dt: number;
+    /** Metres over the ground, and unit vectors straight up and to the star. */
+    height: number;
+    up: Vector3;
+    toStar: Vector3;
+    /** The star's light where the ship is, after air, hills and planet, in the picture's own units. */
+    star: Color;
+    air: AirUniforms | null;
+    /** Of the engine, 0 to 1, and how much the eye has closed. */
+    power: number;
+    eye: number;
+    /** How wide the planet is, as the sine of half its angle. */
+    wide: number;
+  }): void;
+  dispose(): void;
+}
+export type HullMaker = (ctx: ViewHost['ctx']) => VoyageHull;
+
 export interface VoyageView extends SceneSource {
   /** `heightAt` is the ground's height under a direction from a body's middle, for the camera. */
   load(parts: {
@@ -109,7 +134,7 @@ function clearSky(leg: momentum.FlightLeg): LegSpec {
 }
 
 /** The whole way from the ground of a planet to the ground of another star's planet, drawn in one space. */
-export function createVoyageView(host: ViewHost): VoyageView {
+export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageView {
   const { post } = host;
   const { ctx, boost } = levelContext(host.ctx);
   if (!ctx.shared.uBlackbodyLUT.value || !ctx.shared.uSpectrumLUT.value)
@@ -129,6 +154,8 @@ export function createVoyageView(host: ViewHost): VoyageView {
   const kit = new CloudKit(ctx);
   const ship = new TumblingShip(host.ctx, TUNING.hull);
   ship.hasJet = false;
+  const hull = makeHull?.(host.ctx) ?? null;
+  if (hull) scene.add(hull.object);
   scene.add(ship.object, drive.object, shield.object, ahead.object);
 
   const { rocks: _, ...rest } = momentum.makeLeg(1);
@@ -137,8 +164,11 @@ export function createVoyageView(host: ViewHost): VoyageView {
   const spec = clearSky(leg);
   const standIn = new StandIn(spec);
   const sky = new LevelSky(spec, ctx, camera);
-  const toProxima = new Vector3(...voyage.SYSTEMS[1]!.at);
-  sky.moveOn(toProxima.length() / voyage.LIGHT_YEAR, toProxima.normalize());
+  const next = voyage.SYSTEMS[1];
+  if (next) {
+    const toNext = new Vector3(...next.at);
+    sky.moveOn(toNext.length() / voyage.LIGHT_YEAR, toNext.normalize());
+  }
   scene.add(sky.object);
 
   const course = new Vector3(0, 0, -1);
@@ -154,6 +184,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
     ...{ position: new Vector3(), color: new Color(), intensity: 0, radius: 1 },
   };
   const through = new Color();
+  const hullLight = new Color();
   let stars: Star[] = [];
   let planets: Planet[] = [];
   let tiles: TileSource | null = null;
@@ -378,7 +409,15 @@ export function createVoyageView(host: ViewHost): VoyageView {
       drive.update(engine, fire, course, power, time);
       shield.update(pose.position, course, level);
       flight.thrusting = power > 0.2;
-      ship.update(flight, pose, camera, time, dt, [starLight, groundLight]);
+      if (hull) {
+        hull.update({
+          ...{ pose, camera, time, dt, height: state.height, up, power, eye, wide },
+          toStar: beside?.toStar ?? star.seen,
+          star: hullLight.copy(through).multiplyScalar(free),
+          air: beside?.air ?? null,
+        });
+        ship.object.visible = drive.object.visible = false;
+      } else ship.update(flight, pose, camera, time, dt, [starLight, groundLight]);
       isNew = false;
     },
 
@@ -440,6 +479,7 @@ export function createVoyageView(host: ViewHost): VoyageView {
     dispose() {
       for (const body of [...stars, ...planets]) body.dispose();
       for (const part of [sky, ship, drive, shield, ahead, kit]) part.dispose();
+      hull?.dispose();
     },
   };
 
@@ -459,8 +499,9 @@ export async function openVoyage(
   canvas: HTMLCanvasElement,
   quality: QualitySettings,
   renderer?: WebGLRenderer,
+  hull?: HullMaker,
 ) {
-  registerCruiseView((host) => createVoyageView(host) as unknown as CruiseSceneView);
+  registerCruiseView((host) => createVoyageView(host, hull) as unknown as CruiseSceneView);
   const game = createRenderer(renderer ? { renderer, dynamicResolution: false } : {});
   await game.init(canvas, quality);
   game.setMode('cruise');
