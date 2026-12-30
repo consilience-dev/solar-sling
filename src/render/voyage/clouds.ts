@@ -391,7 +391,7 @@ export class Clouds {
     const { uPixel } = this.near.material.uniforms;
     uPixel!.value = this.object.material.uniforms.uPixel!.value * this.kit.fit();
     draw(this.kit.ctx.renderer, this.scene, this.kit.rough);
-    this.kit.blur.value = this.look.isFine ? 2 : 4;
+    this.kit.blur.value = this.look.isFine ? 3 : 4;
     this.kit.smoothen();
   }
 

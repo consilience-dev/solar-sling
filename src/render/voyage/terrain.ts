@@ -33,6 +33,12 @@ const { TILE } = ground;
 const TUNING = {
   /** A piece is cut in four when the eye is nearer to it than so many of its widths. */
   split: 1.4,
+  /** The same for the wide pieces of a look that is fine, whose steps are longer than `coarse` m: from high up the
+   * colours and coasts are only as sharp as the points. */
+  wide: 2.1,
+  /** Between these heights, m: low down the far land lies too flat to the eye to show it. */
+  above: [9000, 32_000] as const,
+  coarse: 90,
   /** Between these shares of that distance, counted for its parent, a piece lies down on its parent. */
   glide: [0.68, 0.96] as const,
   /** A piece that comes in late does so over this long, s. */
@@ -114,6 +120,7 @@ export class Terrain {
   private readonly spot = new Vector3();
   private readonly off = new Vector3();
   private readonly isFine: boolean;
+  private wide = TUNING.split;
   private readonly wishes = new Map<string, { wish: Wish; score: number }>();
   private readonly show: Piece[] = [];
   /** Pieces drawn, and wanted in sight but not there, in the last frame. */
@@ -163,6 +170,7 @@ export class Terrain {
         uPixel: { value: 0.001 },
         uShip: { value: new Vector4() },
         uShipDown: { value: new Vector3(0, 1, 0) },
+        uShipNose: { value: new Vector3(0, 0, 1) },
         uStarK: { value: starK },
         ...(map && { uMap: { value: map }, uMapMean: { value: new Color(...look.map!.mean) } }),
       },
@@ -264,6 +272,9 @@ export class Terrain {
       .multiplyScalar(METRES)
       .add(this.spot.set(...(ship as voyage.Vec)));
     this.away = eye.length();
+    const [low, high] = TUNING.above;
+    const above = Math.min(1, Math.max(0, (this.away - this.body.radius - low) / (high - low)));
+    this.wide = TUNING.split + (TUNING.wide - TUNING.split) * above;
     this.setSides(camera);
     for (let f = 0; f < 6; f++) this.visit(f, 0, 0, 0);
     this.drawn = show.length;
@@ -283,11 +294,12 @@ export class Terrain {
   }
 
   /** The ship's shadow. `radius` 0 for none. */
-  setShip(ship: Readonly<voyage.Vec>, up: Vector3, radius: number): void {
+  setShip(ship: Readonly<voyage.Vec>, up: Vector3, nose: Vector3, radius: number): void {
     const { period } = TUNING;
     const [x, y, z] = ship.map((v) => v % period) as voyage.Vec;
     this.material.uniforms.uShip!.value.set(x, y, z, radius);
     this.material.uniforms.uShipDown!.value.copy(up);
+    this.material.uniforms.uShipNose!.value.copy(nose);
   }
 
   dispose(): void {
@@ -362,6 +374,11 @@ export class Terrain {
     const height = parent ? (parent.low + parent.high) / 2 : 0;
     this.spot.set(...nextDirection).multiplyScalar(this.body.radius + height);
     return ground.tileCell(this.body.radius, l) * TILE.steps * 0.75;
+  }
+
+  private splitOf(level: number): number {
+    const isWide = this.isFine && ground.tileCell(this.body.radius, level) > TUNING.coarse;
+    return isWide ? this.wide : TUNING.split;
   }
 
   /** A ball round a flat piece reaches far beyond it. With its box, a third fewer pieces are made and drawn. */
@@ -444,7 +461,7 @@ export class Terrain {
         this.wish(f, l, x, y, l + Math.log2(weight) + near / wide / 4);
         return;
       }
-      if (l >= this.finest || near > wide * TUNING.split) return;
+      if (l >= this.finest || near > wide * this.splitOf(l)) return;
       for (let c = 0; c < 4; c++) go(f, l + 1, 2 * x + (c & 1), 2 * y + (c >> 1));
     };
     for (let f = 0; f < 6; f++) go(f, 0, 0, 0);
@@ -465,7 +482,7 @@ export class Terrain {
       if (sees) this.missing++;
       return;
     }
-    if (l < this.finest && near < wide * TUNING.split) {
+    if (l < this.finest && near < wide * this.splitOf(l)) {
       let isWhole = true;
       for (let c = 0; c < 4; c++) {
         const [cx, cy] = [2 * x + (c & 1), 2 * y + (c >> 1)];
@@ -498,7 +515,8 @@ export class Terrain {
 
   private place(piece: Piece, ship: Readonly<voyage.Vec>, order: number): void {
     const { mesh, middle, id } = piece;
-    const { split, glide, fresh, period } = TUNING;
+    const { glide, fresh, period } = TUNING;
+    const split = this.splitOf(id.level - 1);
     if (piece.drawn < this.frame - 1) piece.born = this.time;
     piece.drawn = this.frame;
     const own = mesh.userData as Own;

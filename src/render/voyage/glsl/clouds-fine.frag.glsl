@@ -31,7 +31,7 @@ out vec4 outColor;
 // The noise, `wide` km from one repeat to the next, no finer than `foot` km. Finer would only flicker, and it is much
 // slower to read, because every look comes from another end of the memory.
 vec4 puffs(vec3 at, float wide, float foot) {
-  return textureLod(uCloudNoise, at / wide, log2(max(1.0, foot * NOISE / wide)));
+  return textureLod(uCloudNoise, at / wide, log2(max(1.0, 0.45 * foot * NOISE / wide)));
 }
 // Where a line from a height `h` meets the ball at the height `a`: near and far. `c` and `s` are its cosine to straight
 // up and the square of its sine.

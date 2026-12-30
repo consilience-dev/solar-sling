@@ -10,6 +10,7 @@ uniform vec2 uGrain;      // how rough the finest ground is, and how much its co
 uniform float uPixel;     // angle of a pixel
 uniform vec4 uShip;       // the ship over this ground: where, in the pattern's metres, and the size of its shadow
 uniform vec3 uShipDown;   // straight up at the ship
+uniform vec3 uShipNose;
 uniform float uStarK;
 uniform float uTime;
 uniform sampler3D uSoft;     // rough ground of three sizes: slope and height
@@ -36,11 +37,11 @@ centroid in float vHeight;
 uniform vec3 uWall;       // slopes where bare rock begins and is all there is, and how clearly its beds stand out
 out vec4 outColor;
 
-// Repeats of a block over the pattern's period, widest first. A block holds three sizes, so four looks give twelve.
-const int LOOKS = 4;
+// Repeats of a block over the pattern's period, widest first. A block holds three sizes, so five looks give fifteen.
+const int LOOKS = 5;
 // The copy that is read is a little sharper than the size of a pixel asks for.
 const float CRISP = -0.8;
-const float OFTEN[LOOKS] = float[4](1.0, 11.0, 113.0, 1201.0);
+const float OFTEN[LOOKS] = float[5](1.0, 11.0, 113.0, 1201.0, 12007.0);
 
 // Roughness of three sizes: its slope, and then its height. The axes change places from one look to the next, so that
 // nothing lies over itself. What is smaller than a pixel is not in it, for the block has smaller copies of itself.
@@ -75,8 +76,18 @@ void main() {
   float below = dot(off, uShipDown);
   // The ship's shadow falls along the light, and the sky's light is missing right below it.
   float along = -below / max(0.12, dot(uAirSun, uShipDown));
-  float beside = length(off + uAirSun * along);
-  float hidden = uShip.w > 0.0 ? 1.0 - smoothstep(uShip.w * 0.82, uShip.w * 1.12 + 0.012 * along, beside) : 0.0;
+  // Its shape is the ship's from above: a short body between two wings that sweep back.
+  vec3 spot = off + uAirSun * along;
+  float hidden = 0.0;
+  if (uShip.w > 0.0 && dot(spot, spot) < 400.0) {
+    float ahead = dot(spot, uShipNose);
+    float aside = abs(dot(spot, cross(uShipNose, uShipDown)));
+    float wing = max(ahead + 0.95 * aside - 3.2, -ahead - 0.35 * aside - 1.4);
+    float body = length(vec2(aside / 1.5, (ahead - 0.3) / 3.6)) * 1.5 - 1.5;
+    float edge = min(max(wing, aside - 4.6), body);
+    float soft = 0.12 + 0.006 * along;
+    hidden = 1.0 - smoothstep(-soft, soft, edge);
+  }
   hidden *= step(0.0, along) * smoothstep(-0.1, 0.05, dot(uAirSun, uShipDown));
   sun *= 1.0 - hidden;
 
@@ -106,7 +117,7 @@ void main() {
       }
       slope += r.xyz * weight;
       shade += r.w * weight;
-      if (i == 1 || i == 2) tint += r.w;
+      tint += r.w * (i == 1 || i == 2 ? 1.0 : 0.7);
     }
     slope *= uGrain.x * mix(0.62, 1.15, craggy);
 
@@ -135,7 +146,7 @@ void main() {
     // Below a few metres there are stones, more of them where rock is near.
     float dark = 1.0;
     float bare = 0.0;
-    float often = clamp(0.25 + 1.4 * craggy + 1.2 * shade, 0.0, 1.0) * (1.0 - under * 0.6);
+    float often = clamp(1.4 * craggy + 0.9 * shade - 0.1, 0.0, 1.0) * (1.0 - under * 0.6);
     for (int i = 0; i < 4; i++) {
       float repeats = i == 0 ? 293.0 : i == 1 ? 659.0 : i == 2 ? 1429.0 : 3121.0;
       float show = often * smoothstep(1.0, 3.5, 614.0 / (repeats * foot));
@@ -159,6 +170,8 @@ void main() {
     // Meadows are not one green: drier where they stand higher, fresher in the hollows.
     float grass = clamp((tone.g - tone.b) * 14.0, 0.0, 1.0) * (1.0 - craggy) * (1.0 - roof);
     tone *= mix(vec3(1.0), mix(vec3(0.74, 0.92, 0.7), vec3(1.34, 1.1, 1.12), smoothstep(-0.55, 0.55, tint)), grass);
+    // Nor is a wood: old trees stand dark, and young ones are light.
+    tone *= 1.0 + 0.55 * roof * clamp(tint, -0.6, 0.6);
     // Steep ground sheds its earth. The beds of rock in it lie level, and are one all along a valley.
     float rise = dot(normalize(n - slope * 0.35), up);
     float steep = sqrt(max(0.0, 1.0 - rise * rise)) / max(rise, 0.2);
@@ -188,7 +201,7 @@ void main() {
     float eye = max(dot(bent, vToEye), 0.0);
     lit *= mix(1.0, 1.55 / (0.55 + lit + eye), 0.45);
     lit *= 1.0 + 0.22 * pow(max(dot(vToEye, uAirSun), 0.0), 24.0);
-    float near = uShip.w > 0.0 ? exp(-dot(off, off) / (uShip.w * uShip.w * 1.4)) : 0.0;
+    float near = uShip.w > 0.0 ? exp(-dot(off, off) / 24.0) : 0.0;
     color = tone * (sun * lit * dark + vSky * (0.55 + 0.45 * dot(bent, up)) * (1.0 - 0.7 * near));
   }
   if (wet > 0.0) {

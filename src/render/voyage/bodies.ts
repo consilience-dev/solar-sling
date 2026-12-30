@@ -377,8 +377,8 @@ export class Planet {
     return this.sun;
   }
 
-  shadow(height: number, up: Vector3): void {
-    this.terrain?.setShip(this.ship, up, height < 4000 ? TUNING.shipShadow : 0);
+  shadow(height: number, up: Vector3, nose: Vector3): void {
+    this.terrain?.setShip(this.ship, up, nose, height < 4000 ? TUNING.shipShadow : 0);
   }
 
   dispose(): void {

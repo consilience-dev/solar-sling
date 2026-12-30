@@ -9,7 +9,7 @@ in vec2 vAt;
 out vec4 outColor;
 void main() {
   // The mean of four by four lies half a point up and to the right of its middle.
-  vec2 at = vAt + 0.5 * step(1.5, uBlur) / vec2(textureSize(uClouds, 0));
+  vec2 at = vAt + 0.5 * step(3.5, uBlur) / vec2(textureSize(uClouds, 0));
   outColor = texture(uClouds, at);
   // Between the points by hand: many graphics cards cannot do it for numbers with so many digits.
   vec2 size = vec2(textureSize(uCloudsAway, 0));

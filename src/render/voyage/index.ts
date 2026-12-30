@@ -400,7 +400,7 @@ export function createVoyageView(host: ViewHost, makeHull?: HullMaker): VoyageVi
       groundLight.color.set(1, 0.72, 0.5);
       groundLight.intensity = onHull.ground * wide * wide * Math.max(0, noon) * (beside ? 1 : 0);
 
-      if (beside) beside.shadow(state.height, up);
+      if (beside) beside.shadow(state.height, up, pose.nose);
       const byHand = state.ship.thrusting ? TUNING.hand : 0;
       const isBack = !state.order && state.ship.reverse > 0;
       const power = state.order ? state.drive : isBack ? TUNING.hand * 0.6 : byHand;
