@@ -30,6 +30,6 @@ come from `bridge-moves.bin`, which stands there too, with their bodies from the
 
 `PROPOSED` in `script.ts` names changes that are not in the film yet. They are built only on request:
 `VITE_PROPOSED=still npm run film:build -- <folder> <film>`.
-`hulls` (in `study/look.ts`) is the new look of both ships and the planet: smooth armour (`study/shell.ts`, `claw-shell.ts`),
+`hulls` (in `study/look.ts`) is the new look of both ships and the planet: smooth armour (`study/shell.ts`), the enemy as a ring of steel (`study/ring.ts`, its ball `glass.frag.glsl`),
 its paint (`study/skin.glsl`), engines and small fittings (`study/fittings.ts`), one hard sun with the planet's own light, and a
 planet with clouds that have height (`world.glsl`), which is worked out once while the page loads.

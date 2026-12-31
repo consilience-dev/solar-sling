@@ -9,6 +9,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Quaternion,
+  Vector2,
   Vector3,
   Vector4,
 } from 'three';
@@ -58,6 +59,8 @@ export interface Paint {
     marks?: readonly Mark[];
     sheen?: Sheen;
     finer?: number;
+    /** Small plates in straight rows, in place of others: how long and how wide. */
+    rows?: readonly [number, number];
   };
   /** A band of dark glass with lights behind it: its height, half its thickness, and how far back it reaches. */
   visor?: [number, number, number];
@@ -119,6 +122,7 @@ export function plating(p: Paint): MeshStandardMaterial {
         uBolder: { value: own.bolder ?? 1 },
         uSheen: { value: new Vector4(...(own.sheen ?? DULL)) },
         uFiner: { value: own.finer ?? 1 },
+        uRows: { value: new Vector2(...(own.rows ?? [0, 0])) },
         tMarks: { value: words() },
         uMarkAt: {
           value: list.map(

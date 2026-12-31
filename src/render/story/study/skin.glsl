@@ -2,7 +2,7 @@
 // A plate says by itself what it is made of and how one measures along and across it (vSkin:
 // along, across, its lot, its kind), so that no seam ever runs against its shape. Large plates stay whole. Small things
 // are few, stand in groups, and have the size of people: hatches of a metre or two, louvres, labels.
-varying vec4 vSkin; uniform float uScale; uniform highp sampler2D tMarks; uniform vec4 uMarkAt[4]; uniform vec4 uMarkUp[4]; uniform float uBolder; uniform vec4 uSheen; uniform float uFiner;
+varying vec4 vSkin; uniform float uScale; uniform highp sampler2D tMarks; uniform vec4 uMarkAt[4]; uniform vec4 uMarkUp[4]; uniform float uBolder; uniform vec4 uSheen; uniform float uFiner; uniform vec2 uRows;
 float gRough, gMetal; vec2 gBent;
 // How dark a thin line is: `far` from its middle, `wide` to each side, never thinner than the picture can hold.
 float thin(float far, float wide, float pix) { return (1.0 - smoothstep(wide, wide + pix, far)) * min(1.0, 2.0 * wide / pix); }
@@ -19,12 +19,25 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
   if (isPlate) {
     // Half of the plates are one piece. The others are made of a few, and one in eight of many.
     float how = ph(vec2(id, 1.7));
-    if (how > 0.30) {
+    if (uRows.x > 0.0 && kind != 2) {
+      // Rows of small plates along the shape. Here and there two are one, or one is two.
+      vec2 g = vSkin.xy / uRows, n = floor(g), f = fract(g), size = uRows; float pair = ph(vec2(floor(n.x * 0.5) + id, n.y));
+      if (pair < 0.22) { float h = mod(n.x, 2.0); f.x = (f.x + h) * 0.5; n.x -= h; size.x *= 2.0; } else if (pair > 0.86) { float h = step(0.5, f.y); f.y = fract(f.y * 2.0); size.y *= 0.5; n.y += 0.5 * h; }
+      vec2 e = (0.5 - abs(f - 0.5)) * size; float near1 = min(e.x, e.y), name = ph(n + id * 0.13), name2 = ph(n * 1.7 + 9.0);
+      float seam = thin(near1, 0.17, pix1); c *= 1.0 - 0.8 * seam; c *= 0.86 + 0.28 * name; gRough += 0.20 * (name2 - 0.5) + 0.2 * seam;
+      vec2 way = e.x < e.y ? vec2(sign(f.x - 0.5), 0.0) : vec2(0.0, sign(f.y - 0.5));
+      gBent += way * smoothstep(0.55, 0.12, near1) * 0.5 * smoothstep(0.9, 0.3, pix1) + (vec2(name, name2) - 0.5) * 0.05;
+      // From close by each plate is made of sheets, a few steps across.
+      vec4 leaf = plates(g * vec2(1.0, 0.7) + id, vec2(0.36, 0.13)); float e3 = length(leaf.xy) * uRows.x, name3 = ph(vec2(leaf.z, 5.0)), close1 = smoothstep(0.5, 0.12, pix1);
+      c *= 1.0 - close1 * (0.5 * thin(e3, 0.035, pix1) + 0.16 * (name3 - 0.5)); gRough += 0.16 * close1 * (name3 - 0.5); gBent += close1 * (vec2(name3, ph(vec2(name3 * 57.0, 8.0))) - 0.5) * 0.03;
+      // Edges where the paint is thin: a hair of bare metal.
+      c = mix(c, vec3(0.30, 0.26, 0.21), 0.35 * thin(abs(near1 - 0.22), 0.05, pix1) * smoothstep(0.45, 0.75, pf(ship * 0.09)));
+    } else if (how > 0.30) {
       vec4 sub = plates(at + how * 31.0, how > 0.88 ? vec2(0.62, 0.30) : vec2(2.6, 0.72)); float e = length(sub.xy), name = ph(vec2(sub.z, id));
       float seam = thin(e, 0.006 / uFiner, pix); c *= 1.0 - min(0.9, 0.74 * uBolder) * seam; c *= 0.995 + 0.13 * uBolder * (name - 0.5); gRough += 0.10 * uBolder * (name - 0.5);
       gBent += normalize(sub.xy + 1e-6) * smoothstep(0.022, 0.004, e) * 0.35 * uBolder * smoothstep(0.03 * uBolder, 0.012, pix) + (vec2(name, ph(vec2(name * 91.0, 3.0))) - 0.5) * 0.018 * uBolder;
     }
-    if (uFiner > 1.0) {
+    if (uFiner > 1.0 && uRows.x <= 0.0) {
       // Between those lie many finer sheets, each with a sheen of its own. Their joints are a finger wide.
       vec4 leaf = plates(at + how * 17.0 + 4.0, vec2(0.86, 0.21)); float e2 = length(leaf.xy), name2 = ph(vec2(leaf.z, id + 5.0)), some = ph(vec2(id, 6.1)) < 0.78 ? 1.0 : 0.35;
       c *= 1.0 - 0.55 * some * thin(e2, 0.0017, pix); c *= 1.0 + 0.055 * some * (name2 - 0.5); gRough += 0.10 * some * (name2 - 0.5);

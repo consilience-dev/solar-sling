@@ -1046,12 +1046,28 @@ export function warship(
   // Behind each one sees a room: its lamp under the ceiling, a lit wall, dark below. A frame holds the glass.
   const rows = NICER ? ROOMS : [{ y: 0, high: 0.075, wide: 0.055, light: 1 }];
   // In the new look each window is two that are half as large: small windows make a large ship.
-  if (isNew)
+  if (isNew) {
+    // None under a docking ring or a word.
+    const taken = [
+      ...FITTED.docks.map(([k, s, strip, z, v, r]) => {
+        const { at } = onStrip(plan.bodies[k]!.ribs, strip, z, v);
+        const [x, y] = plan.bodies[k]!.at ?? [0, 0];
+        return { at: new Vector3(s * at.x + x, at.y + y, z), high: r * 1.5, long: r * 1.5 };
+      }),
+      ...written.map(({ at, high }) => ({ at, high: high * 0.75, long: high * 2.4 })),
+    ];
+    const isFree = (p: Vector3) =>
+      taken.every(
+        ({ at, high, long }) =>
+          Math.abs(p.z - at.z) > long || Math.hypot(p.x - at.x, p.y - at.y) > high,
+      );
     for (const { at, way } of spots.splice(0)) {
+      if (!isFree(at)) continue;
       const run = new Vector3(0, 1, 0).cross(way).normalize();
       for (const k of [-1, 1])
         spots.push({ at: at.clone().addScaledVector(run, k * FITTED.window.apart), way });
     }
+  }
   const layers = rows.map(({ y, wide, high }) => {
     const panes = new InstancedMesh(
       new BoxGeometry(wide, high, 0.03),

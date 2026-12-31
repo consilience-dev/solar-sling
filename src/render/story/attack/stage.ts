@@ -63,6 +63,7 @@ import common from '../../shaders/common.glsl?raw';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
+import { RING } from '../study/ring';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
@@ -75,6 +76,8 @@ import { type Debris, debris } from './debris';
 import { Fight } from './fight';
 import { FIGHT, LEAVE } from './fight-script';
 import finish from './finish.glsl?raw';
+import glassFrag from './glass.frag.glsl?raw';
+import glassVert from './glass.vert.glsl?raw';
 import hazeFrag from './haze.frag.glsl?raw';
 import haze from './haze.glsl?raw';
 import heartFrag from './heart.frag.glsl?raw';
@@ -100,7 +103,9 @@ import {
   inHisWindow,
   type Look,
   NIGHTS,
+  PIECES,
   PROPOSED,
+  piecePose,
   runOfLight,
   SHIELD_HIT,
   SHOT,
@@ -168,6 +173,8 @@ const TUNING = {
   run: { lamps: 11, plates: 8, rest: 0.6, head: 14, tail: 4, left: 0.45, flicker: 90 },
   breath: { rest: 2.2, more: 7, by: 0.35, each: 2.6 },
   gapLight: 0.9,
+  /** How strongly the lamps of the new ring light the slot they lie in. */
+  lamplight: 1.5,
   /** The planet's light on its edges. */
   rim: new Color(0.075, 0.125, 0.23),
   /** The flash of its arrival is where the claw stands this long after. */
@@ -195,15 +202,37 @@ const TUNING = {
   onPlanet: { bright: 1.5, fade: 1.1 },
 };
 
+/** How the fire in the gaps of the old claw falls on the plates beside them. */
+const GAPLIGHT = `{ // The fire in the gaps falls on the plates beside them, more here, less there.
+            float round1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - CLAW.open).toFixed(4)}), full = (1.0 - pow(round1, 1.7)) * 0.94 + 0.06;
+            float gap = abs(length(vShip.xy) - ${CLAW.r.toFixed(1)} + ${(CLAW.thick * 0.76).toFixed(1)} * full) / (9.0 * full + 1.0);
+            float some = smoothstep(0.35, 0.75, pf(vShip * 0.055)) * (0.5 + pf(vShip * 0.4));
+            totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.1);
+          }`;
+/** In the new look: from amber at rest to the red of the beam as it charges. */
+const HEAT = 'mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.12, 0.035), smoothstep(0.35, 0.9, uCharge))';
+const WARM = { rest: new Color(1, 0.42, 0.12), hot: new Color(1, 0.16, 0.05) };
+const HEART_WARM = `0.2 * ${HEAT}`;
+/** The lamps along the inner edge of its arms light the slot they lie in, and the edge of the plates beside it. */
+const LAMPLIGHT = `{
+            float far1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - RING.open).toFixed(4)}), t1 = pow(far1, 1.9);
+            float slot1 = ${RING.r.toFixed(1)} - 0.86 * mix(${RING.out[0].toFixed(1)}, ${RING.out[1].toFixed(1)}, t1), wide1 = mix(${RING.deep[0].toFixed(1)}, ${RING.deep[1].toFixed(1)}, t1);
+            float off = (length(vShip.xy) - slot1) / 2.2, aside = vShip.z / (wide1 * 0.36);
+            totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * exp(-off * off - aside * aside) * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.02);
+          }`;
+
 /**
  * Light of the new look: one hard sun, and the planet, which is a lamp as wide as the sky below. Nothing else, so what
  * neither of them sees is dark.
  */
 const NEW_LIGHT = {
-  sun: { ship: new Color(5.9, 5.45, 4.85), claw: new Color(9, 8.3, 7.3) },
+  sun: { ship: new Color(5.9, 5.45, 4.85), claw: new Color(6.6, 6.0, 5.2) },
   planet: new Color(0.26, 0.45, 0.8),
-  /** How much more of it the enemy gets, for its black skin gives so little back. */
-  dark: 2.4,
+  /** How much more of it the enemy gets. */
+  dark: 1.1,
+  /** What the planet gives its edges, and its broad light on it: almost gray, so that dark steel stays steel. */
+  rim: new Color(0.1, 0.115, 0.14),
+  broad: new Color(0.52, 0.56, 0.66),
   stars: new Color(0.012, 0.014, 0.022),
   /** The planet's middle, as in sky.glsl, and how strongly things mirror the sky. */
   from: new Vector3(300, -900, 500).normalize(),
@@ -482,6 +511,25 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
   o.lookAt(o.position.clone().multiplyScalar(2).sub(boatWay));
   o.rotateZ(Math.sin(s * 1.3 + i) * 0.5 * Math.min(1, s * 2));
   return true;
+}
+
+const [deck, onDeck, deckAt, deckTurn] = [
+  new Matrix4(),
+  new Matrix4(),
+  new Vector3(),
+  new Quaternion(),
+];
+/** What stands in the hangar goes with its floor when the ship leans over, and lets go of it as it takes off. */
+export function standOn(o: Object3D, i: number, t: number): void {
+  const isHis = i === TUNING.boats - 1;
+  const goes = isHis ? WHEN.last : WHEN.launch + i * TUNING.apart;
+  const holds = 1 - smooth(goes - (isHis ? 1 : PARK.runs), goes, t);
+  if (holds <= 0) return;
+  piecePose(PIECES.indexOf('left'), t, deck);
+  o.updateMatrix();
+  onDeck.multiplyMatrices(deck, o.matrix).decompose(deckAt, deckTurn, boatWay);
+  o.position.lerp(deckAt, holds);
+  o.quaternion.slerp(deckTurn, holds);
 }
 
 /** How bright the lights are at a place on the claw. As it wakes they come on one after another, from the root round. */
@@ -806,28 +854,24 @@ export class AttackStage {
       Object.assign(s.uniforms, {
         uAwake: this.clawAwake,
         uBreath: this.clawBreath,
+        uCharge: this.clawCharge,
         uRun: this.clawRun,
       });
       s.uniforms.uWindows!.value *= TUNING.clawWindows;
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\n${LIT}\nuniform float uBreath;`)
+        .replace('#include <common>', `#include <common>\n${LIT}\nuniform float uBreath, uCharge;`)
         .replace(
           '#include <lights_physical_fragment>',
-          `{ // The fire in the gaps falls on the plates beside them, more here, less there.
-            float round1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - CLAW.open).toFixed(4)}), full = (1.0 - pow(round1, 1.7)) * 0.94 + 0.06;
-            float gap = abs(length(vShip.xy) - ${CLAW.r.toFixed(1)} + ${(CLAW.thick * 0.76).toFixed(1)} * full) / (9.0 * full + 1.0);
-            float some = smoothstep(0.35, 0.75, pf(vShip * 0.055)) * (0.5 + pf(vShip * 0.4));
-            totalEmissiveRadiance = totalEmissiveRadiance * vec3(0.5, 0.35, 0.3) + ${TUNING.gapLight.toFixed(2)} * vec3(1.0, 0.10, 0.03) * exp(-gap * gap) * some * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.1);
-          }
+          `${HULLS ? LAMPLIGHT : GAPLIGHT}
           totalEmissiveRadiance *= lit(vShip);
           { // The heart's own red falls on what is turned to it, and breathes.
             float far = max(length(vShip), 16.0), turned = max(0.0, 0.25 + 0.75 * dot(normalize(vFace), -vShip / far));
-            totalEmissiveRadiance += uBreath * vec3(1.0, 0.13, 0.04) * turned * 256.0 / (far * far) * (diffuseColor.rgb * 5.0 + 0.03);
+            totalEmissiveRadiance += uBreath * ${HULLS ? HEART_WARM : 'vec3(1.0, 0.13, 0.04)'} * turned * 256.0 / (far * far) * (diffuseColor.rgb * 5.0 + 0.03);
           }
           { // The planet's light along its edges, so that it never sinks into the black.
             vec3 away = normalize(vViewPosition); float side = pow(1.0 - clamp(dot(normal, away), 0.0, 1.0), 2.5);
             float below = smoothstep(-0.5, 0.8, dot(normal, mat3(viewMatrix) * vec3(0.28, -0.84, 0.47)));
-            totalEmissiveRadiance += vec3(${TUNING.rim.toArray().join(', ')}) * side * (0.25 + 0.75 * below) * min(diffuseColor.rgb * 7.0, vec3(1.0));
+            totalEmissiveRadiance += vec3(${(HULLS ? NEW_LIGHT.rim : TUNING.rim).toArray().join(', ')}) * side * (0.25 + 0.75 * below) * min(diffuseColor.rgb * 7.0, vec3(1.0));
           }\n#include <lights_physical_fragment>`,
         );
     };
@@ -851,7 +895,10 @@ export class AttackStage {
           vLight = color * (0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse)) * lit(position) * glows(position, ${TUNING.run.lamps}.0); vPlace = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
+      fragmentShader: HULLS
+        ? `uniform float uCharge; in vec3 vLight; in vec3 vPlace; out vec4 outColor;
+        void main() { outColor = vec4(vLight * mix(vec3(1.0), vec3(1.4, 0.35, 0.4), smoothstep(0.35, 0.9, uCharge)), 1.0); }`
+        : `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
         void main() {
           float ragged = smoothstep(-0.25, 0.5, n1(vPlace * 0.16) + 0.6 * n1(vPlace * 0.55));
           outColor = vec4(vLight * vec3(1.0, 0.55, 0.5) * (0.04 + 0.7 * ragged * ragged), 1.0);
@@ -860,8 +907,8 @@ export class AttackStage {
   }
   private clawHeart(): ShaderMaterial {
     return new ShaderMaterial({
-      ...{ glslVersion: GLSL3, vertexShader: `${noise}\n${heartVert}` },
-      fragmentShader: `${noise}\n${heartFrag}`,
+      ...{ glslVersion: GLSL3, vertexShader: `${noise}\n${HULLS ? glassVert : heartVert}` },
+      fragmentShader: `${noise}\n${HULLS ? glassFrag : heartFrag}`,
       uniforms: { uT: this.clawTime, uCharge: this.clawCharge, uSun: { value: SUN } },
     });
   }
@@ -1146,11 +1193,15 @@ export class AttackStage {
     const breath = 1 + by * Math.sin((this.clawTime.value * 2 * Math.PI) / each);
     this.clawBreath.value = Math.max(0, rest + more * heat) * breath;
     heart.position.copy(this.claw.position);
-    heart.intensity = 5200 * Math.max(0, 0.4 + 1.6 * heat);
+    if (HULLS) heart.color.lerpColors(WARM.rest, WARM.hot, Math.min(1, Math.max(0, heat)));
+    heart.intensity = (HULLS ? 1500 : 5200) * Math.max(0, 0.4 + 1.6 * heat);
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
     tint[0]!
-      .set(3, 0.5, 0.15)
-      .multiplyScalar(Math.max(0, 0.01 + 0.3 * Math.max(0, heat + 0.29) ** 0.5 + 0.6 * heat));
+      .set(3, HULLS ? 1.35 - 0.85 * Math.min(1, Math.max(0, heat)) : 0.5, HULLS ? 0.32 : 0.15)
+      .multiplyScalar(
+        (HULLS ? 0.1 + 0.9 * Math.max(0, heat) ** 2 : 1) *
+          Math.max(0, 0.01 + 0.3 * Math.max(0, heat + 0.29) ** 0.5 + 0.6 * heat),
+      );
     suns.claw.target.position.copy(this.claw.position);
     suns.claw.position.copy(this.claw.position).addScaledVector(SUN, TUNING.reach.claw * 2);
     suns.ship.position.copy(SUN).multiplyScalar(TUNING.reach.ship * 2);
@@ -1292,7 +1343,9 @@ export class AttackStage {
     const { from, to } = TUNING.starsBack;
     this.starsSeen.value = age > 0 ? smooth(from, to, age) : 1;
     const k = age > 0 ? smooth(0, lights.there, age) * Math.exp(-after * lights.fade) : 0;
-    cool.color.copy(TUNING.cool.color).multiplyScalar(1 - Math.min(1, k * 2));
+    cool.color
+      .copy(HULLS ? NEW_LIGHT.broad : TUNING.cool.color)
+      .multiplyScalar(1 - Math.min(1, k * 2));
     cool.color.add(this.warm.copy(lights.color).multiplyScalar(k));
     cool.position.copy(TUNING.cool.from);
     if (k > 0.02) cool.position.copy(TANK).sub(claw.position).normalize();
@@ -1404,6 +1457,7 @@ export class AttackStage {
     this.fx.uT.value = t;
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
+      if (b.visible && PROPOSED.ships) standOn(b, i, t);
       if (mode.view === 'boat' && i === (mode.boat?.which ?? TUNING.boats - 1)) {
         b.visible = true;
         b.position.copy(TUNING.portrait);

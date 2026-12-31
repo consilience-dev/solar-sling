@@ -9,9 +9,9 @@ import {
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { sectionOf, soft, turned } from './claw-shell';
-import { clutter, loft, type Paint, plating, type Section } from './hull';
-import { HULLS, KIND } from './look';
+import { clutter, loft, type Paint, plating } from './hull';
+import { HULLS } from './look';
+import { ring } from './ring';
 
 /**
  * The enemy: a claw six kilometres across, black, with a fire held between its arms. One unit is 10 m. It lies in the
@@ -33,23 +33,8 @@ const onArc = (g: BufferGeometry, a: number, r: number, twist = 0) => {
   );
 };
 
-/** What its surfaces look like in the new look: see KIND in look.ts. Black and violet, as it was. */
-const BASE = ['#222027', '#2a2831', '#595460', '#1b1a20', '#121116', '#6a5a5c'] as const;
-/** How it is fitted out in the new look. */
-const FITTED = {
-  /** The size of its details against those of the Titan, and by what its windows are measured. */
-  ...{ scale: 7, pane: 4.5, windows: 0.3 },
-  /** A second plate lies on each shell: where it begins and ends along it, how wide it is, and how far it stands up. */
-  over: { from: -0.3, to: 0.4, wide: 0.86, high: 0.05 },
-  /** The metal lip at a shell's hind end: how long, and how much larger. */
-  lip: { long: 0.05, more: 1.025 },
-  /** Where the crown's shells begin, how much smaller the body under them is, and how far each stands up: front, hind end. */
-  crown: { cuts: [-208, -150, -112, -30, 28, 62, 128, 218], under: 0.93, ends: [0.96, 1.05] },
-  /** Boxes and pipes, against as many as before: most between the shells, none on them. */
-  ...{ works: 0.7, blade: 0.12, small: 0.55 },
-} as const;
-
 export function enemyShip(): Group {
+  if (HULLS) return ring();
   const ship = new Group();
   const rng = makeRng(derive(0, 'enemy-ship'));
   const red = new Color(9, 0.9, 0.35);
@@ -57,22 +42,9 @@ export function enemyShip(): Group {
     ...{ color: '#54525f', cell: 11, rough: 0.42, metal: 0.55, wear: 0.6 },
     ...{ windows: 0.16, windowColor: red, detail: 1 },
   };
-  const own = HULLS ? { skin: { base: BASE, scale: FITTED.scale, bolder: 2.1 } } : {};
-  const seen = HULLS ? { pane: FITTED.pane, windows: FITTED.windows } : {};
-  const skin = plating({ ...base, ...own, ...seen });
-  const inner = plating({
-    ...base,
-    color: '#2a2830',
-    cell: 5,
-    windows: 0.5,
-    ...own,
-    ...(HULLS ? { pane: FITTED.pane } : {}),
-  });
-  const bits = plating({ ...base, color: '#403e49', cell: 3, windows: 0, ...own });
-  const lots = makeRng(derive(1, 'enemy-ship'));
-  /** A body through cross-sections: with hard edges, or in the new look smooth and of a kind. */
-  const body = (sections: readonly Section[], kind: number = KIND.coat) =>
-    HULLS ? soft(sections, kind, lots.float(), lots.range(0.88, 1.08)) : loft(sections);
+  const skin = plating(base);
+  const inner = plating({ ...base, color: '#2a2830', cell: 5, windows: 0.5 });
+  const bits = plating({ ...base, color: '#403e49', cell: 3, windows: 0 });
   const fire = new MeshBasicMaterial({ color: new Color(10, 1.3, 0.35) });
   const add = (g: BufferGeometry, m: Mesh['material'] = skin) => {
     ship.add(new Mesh(g, m));
@@ -90,43 +62,14 @@ export function enemyShip(): Group {
       const w = thick * full * (0.8 + 0.12 * Math.cos(i * 2.1));
       const h = thick * full * 1.15;
       // Shells that lie over one another like the plates of a crayfish, each standing up at its hind end.
-      const form: Section[] = [
+      const shell = loft([
         { z: -0.5 * long, w: w * 0.8, t: h * 0.72, b: h * 0.62, cut: 0.5, slope: 0.42 },
         { z: 0.28 * long, w: w * 1.0, t: h * 1.02, b: h * 0.7, cut: 0.5, slope: 0.42 },
         { z: 0.5 * long, w: w * 0.92, t: h * 1.1, b: h * 0.6, cut: 0.5, slope: 0.3 },
-      ];
-      const shell = body(form, i % 3 === 0 ? KIND.coat : KIND.ceramic);
+      ]);
       if (side > 0) shell.applyMatrix4(new Matrix4());
       const g = add(onArc(side > 0 ? shell : flip(shell), a, r, 0));
-      if (HULLS) {
-        const put = (q: BufferGeometry, m = skin) => add(onArc(side > 0 ? q : flip(q), a, r, 0), m);
-        const { over, lip, works: many, small } = FITTED;
-        const up = over.high * h;
-        const raised = [over.from, 0, 0.2, over.to].map((k) => {
-          const q = sectionOf(form, k * long);
-          return { ...q, w: q.w * over.wide, t: q.t + up, b: -h * 0.3 };
-        });
-        put(body(raised, i % 3 === 0 ? KIND.ceramic : KIND.coat));
-        const edge = (z: number, k: number) => ({
-          z: z * long,
-          w: w * 0.92 * k,
-          t: h * 1.1 * k,
-          b: h * 0.6 * k,
-          cut: 0.5,
-          slope: 0.3,
-        });
-        put(body([edge(0.5 - lip.long, lip.more), edge(0.502, lip.more)], KIND.titanium));
-        const core = onArc(
-          loft([z(-0.52 * long, w * 0.7, h * 0.56), z(0.52 * long, w * 0.7, h * 0.56)]),
-          a,
-          r - h * 0.2,
-        );
-        if (full > 0.12)
-          ship.add(
-            clutter(core, bits, rng, Math.round(170 * full * many), (3.2 * full + 0.8) * small),
-          );
-      } else if (full > 0.12)
-        ship.add(clutter(g, bits, rng, Math.round(170 * full), 3.2 * full + 0.8));
+      if (full > 0.12) ship.add(clutter(g, bits, rng, Math.round(170 * full), 3.2 * full + 0.8));
       // Its core shows between the shells and along the inner side.
       add(
         onArc(
@@ -156,100 +99,62 @@ export function enemyShip(): Group {
       // Spines on the outside, swept back, and teeth on the inside.
       if (i % 3 === 1 && i < n - 2) {
         const l = (46 + 60 * rng.float()) * (0.35 + full);
-        const spine = body(
-          [
-            { z: 0, w: 5 * full + 1.5, t: 15 * full + 2, b: 15 * full + 2, cut: 0.6, slope: 0.4 },
-            {
-              z: l * 0.5,
-              w: 3.4 * full + 0.8,
-              t: 7 * full + 1,
-              b: 9 * full + 1,
-              cut: 0.6,
-              slope: 0.4,
-              y: l * 0.05,
-            },
-            { z: l, w: 0.3, t: 0.4, b: 0.4, y: l * 0.2 },
-          ],
-          KIND.ceramic,
-        ).applyMatrix4(new Matrix4().makeRotationX(-0.95));
+        const spine = loft([
+          { z: 0, w: 5 * full + 1.5, t: 15 * full + 2, b: 15 * full + 2, cut: 0.6, slope: 0.4 },
+          {
+            z: l * 0.5,
+            w: 3.4 * full + 0.8,
+            t: 7 * full + 1,
+            b: 9 * full + 1,
+            cut: 0.6,
+            slope: 0.4,
+            y: l * 0.05,
+          },
+          { z: l, w: 0.3, t: 0.4, b: 0.4, y: l * 0.2 },
+        ]).applyMatrix4(new Matrix4().makeRotationX(-0.95));
         add(onArc(side > 0 ? spine : flip(spine), a, r + h * 0.75));
       }
       if (i % 4 === 2 && i > 4 && i < n - 3) {
         const l = 58 * (0.4 + full);
-        const tooth = body(
-          [
-            { z: 0, w: 4 * full + 1, t: 9 * full + 1, b: 9 * full + 1, cut: 0.6, slope: 0.5 },
-            { z: l, w: 0.3, t: 0.4, b: 0.4 },
-          ],
-          KIND.titanium,
-        ).applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2 - 0.35));
+        const tooth = loft([
+          { z: 0, w: 4 * full + 1, t: 9 * full + 1, b: 9 * full + 1, cut: 0.6, slope: 0.5 },
+          { z: l, w: 0.3, t: 0.4, b: 0.4 },
+        ]).applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2 - 0.35));
         add(onArc(side > 0 ? tooth : flip(tooth), a, r - h * 0.5), inner);
       }
     }
   // The body at the crown of the claw: a long blade that points at you, with a crest.
-  const crown: Section[] = [
-    { z: -210, w: 8, t: 10, b: 8, cut: 0.6, slope: 0.3 },
-    { z: -120, w: 40, t: 46, b: 34, cut: 0.6, slope: 0.34 },
-    { z: 20, w: 56, t: 62, b: 44, cut: 0.6, slope: 0.34 },
-    { z: 90, w: 44, t: 44, b: 38, cut: 0.6, slope: 0.34 },
-    { z: 220, w: 5, t: 5, b: 9, cut: 0.6, slope: 0.4, y: -26 },
-  ];
-  if (HULLS) {
-    // It is armoured as the arms are: shells of different length over a body of works.
-    const { cuts, under, ends } = FITTED.crown;
-    const slim = (q: Section, k: number): Section => ({ ...q, w: q.w * k, t: q.t * k, b: q.b * k });
-    const inside = body(
-      crown.map((q) => slim(q, under)),
-      KIND.works,
-    ).translate(0, r + 6, 0);
-    add(inside, inner);
-    ship.add(clutter(inside, bits, rng, 1500 * FITTED.blade, 5 * FITTED.small));
-    for (let k = 0; k + 1 < cuts.length; k++) {
-      const [from, to] = [cuts[k]!, cuts[k + 1]!];
-      const at = (z: number, more: number) => slim(sectionOf(crown, z), more);
-      const steps = [0, 0.33, 0.66, 1].map((t) =>
-        at(from + (to - from) * t - (t === 1 ? 1.5 : 0), ends[0] + (ends[1] - ends[0]) * (1 - t)),
-      );
-      add(body(steps, k % 3 === 1 ? KIND.coat : KIND.ceramic).translate(0, r + 6, 0));
-      const lip = [from - 0.6, from + 3].map((z) => slim(at(Math.max(z, -210), ends[1]), 1.012));
-      add(
-        body(
-          lip.map((q, i) => ({ ...q, z: from - 0.6 + i * 3.6 })),
-          KIND.titanium,
-        ).translate(0, r + 6, 0),
-      );
-    }
-  } else {
-    const blade = add(loft(crown).translate(0, r + 6, 0));
-    ship.add(clutter(blade, bits, rng, 1500, 5));
-  }
+  const blade = add(
+    loft([
+      { z: -210, w: 8, t: 10, b: 8, cut: 0.6, slope: 0.3 },
+      { z: -120, w: 40, t: 46, b: 34, cut: 0.6, slope: 0.34 },
+      { z: 20, w: 56, t: 62, b: 44, cut: 0.6, slope: 0.34 },
+      { z: 90, w: 44, t: 44, b: 38, cut: 0.6, slope: 0.34 },
+      { z: 220, w: 5, t: 5, b: 9, cut: 0.6, slope: 0.4, y: -26 },
+    ]).translate(0, r + 6, 0),
+  );
+  ship.add(clutter(blade, bits, rng, 1500, 5));
   for (const [x, tall, back] of [
     [0, 150, -60],
     [-26, 96, -80],
     [26, 96, -80],
   ] as const) {
-    const crest = body(
-      [
-        { z: 0, w: 3.5, t: 34, b: 34, cut: 0.6, slope: 0.4 },
-        { z: tall, w: 0.5, t: 3, b: 3, y: back * 0.6 },
-      ],
-      KIND.coat,
-    ).applyMatrix4(new Matrix4().makeRotationX(-Math.PI / 2));
+    const crest = loft([
+      { z: 0, w: 3.5, t: 34, b: 34, cut: 0.6, slope: 0.4 },
+      { z: tall, w: 0.5, t: 3, b: 3, y: back * 0.6 },
+    ]).applyMatrix4(new Matrix4().makeRotationX(-Math.PI / 2));
     add(crest.translate(x, r + 45, back * 0.4));
   }
   // What it holds: a stem down from the crown, and the fire at its end.
   add(
-    body(
-      [
-        { z: 0, w: 20, t: 20, b: 20, cut: 0.6, slope: 0.5 },
-        { z: 120, w: 9, t: 9, b: 9, cut: 0.6, slope: 0.5 },
-        { z: 190, w: 15, t: 15, b: 15, cut: 0.6, slope: 0.5 },
-      ],
-      KIND.coat,
-    )
+    loft([
+      { z: 0, w: 20, t: 20, b: 20, cut: 0.6, slope: 0.5 },
+      { z: 120, w: 9, t: 9, b: 9, cut: 0.6, slope: 0.5 },
+      { z: 190, w: 15, t: 15, b: 15, cut: 0.6, slope: 0.5 },
+    ])
       .applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2))
       .translate(0, r - 20, 0),
-    HULLS ? skin : inner,
+    inner,
   );
   const heart = new Mesh(
     new SphereGeometry(16, 40, 24),
@@ -264,15 +169,7 @@ export function enemyShip(): Group {
         .applyMatrix4(new Matrix4().makeRotationZ(a))
         .applyMatrix4(new Matrix4().makeRotationX(Math.PI / 2))
         .translate(0, 28, 0);
-    add(
-      place(
-        body(
-          PRONG.map((q) => ({ ...q, cut: 0.6, slope: 0.5 })),
-          KIND.titanium,
-        ),
-      ),
-      inner,
-    );
+    add(place(loft(PRONG.map((q) => ({ ...q, cut: 0.6, slope: 0.5 })))), inner);
     for (const g of works(makeRng(derive(i, 'enemy-prong')))) add(place(g), bits);
   }
   return ship;
@@ -344,7 +241,6 @@ const z = (at: number, w: number, h: number) => ({ z: at, w, t: h, b: h, cut: 0.
 /** The same part, seen in a mirror across its length, with its faces still looking out. */
 function flip(g: BufferGeometry): BufferGeometry {
   g.scale(1, 1, -1);
-  if (g.getAttribute('aPlate')) return turned(g);
   const at = g.getAttribute('position');
   for (let i = 0; i < at.count; i += 3) {
     const [a, b] = [

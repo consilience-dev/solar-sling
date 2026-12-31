@@ -395,7 +395,70 @@ const FLOOD = {
   /** Half the size of a lamp's housing. */
   size: [0.03, 0.022, 0.085],
 } as const;
-const FLOODED = `if (uT < ${n(WHEN.pierce)}) {
+/** In the new look the rows run on to the stern: how wide the hulls are there, row by row, from place `from` on. */
+const STERN = {
+  from: 10,
+  wide: [
+    [1.56, 1.57, 1.84, 1.41],
+    [2.11, 2.1, 1.76, 1.37],
+    [2.11, 2.1, 1.76, 1.37],
+    [1.07, 1.73, 1.59, 1.4],
+  ],
+} as const;
+const FLOOD_WIDE = FLOOD.wide.map((r, i) =>
+  r.map((w, k): number => (HULLS && k >= STERN.from ? STERN.wide[i]![k - STERN.from]! : w)),
+);
+/** In the new look her engines light what stands round them: where their fire is, its colour, how strong, and how soft it is close by. */
+const DRIVE = {
+  at: [
+    [0.85, 0, 19.4],
+    [-0.85, 0, 19.4],
+    [-3.7, -0.55, 18.6],
+    [-5.05, -0.6, 17.8],
+    [3.9, -0.2, 18],
+  ] as [number, number, number][],
+  color: new Vector3(0.3, 0.62, 1),
+  ...{ much: 3.4, near: 0.5, from: 8 },
+} as const;
+/**
+ * In the new look a lamp at the foot of each large fin washes it, as on the tail of an airliner: the fin's foot (x, y), its lean and
+ * its side, as in the plan of the ship, and where along the ship the lamps stand.
+ */
+const TAIL = {
+  fins: [
+    { x: 5.9, y: -0.6, lean: -0.42, side: -1, z: [8.4, 10.2] },
+    { x: 5.6, y: -0.6, lean: -0.42, side: -1, z: [12.4, 14.2] },
+    { x: 4.2, y: 0.4, lean: 1.15, side: 1, z: [11, 13.4, 15] },
+  ],
+  ...{ out: 0.55, above: 0.42, much: 0.42, near: 0.05 },
+} as const;
+const TAIL_LAMPS = (HULLS ? TAIL.fins : []).flatMap((f) => {
+  const [c, s] = [Math.cos(f.lean), Math.sin(f.lean)];
+  const [out, up] = [new Vector3(f.side * c, s, 0), new Vector3(-f.side * s, c, 0)];
+  return f.z.map((z, i) => {
+    // The later ones stand further out, along the slant of the fin.
+    const foot = new Vector3(f.side * f.x, f.y, z).addScaledVector(out, TAIL.out * (1 + 0.8 * i));
+    return { foot, up, at: foot.clone().addScaledVector(up, TAIL.above) };
+  });
+});
+const TAILED = HULLS
+  ? `if (uT < ${n(WHEN.pierce)} && vShip.z > ${n(DRIVE.from - 1)}) {
+  vec3 at9[${TAIL_LAMPS.length}] = vec3[${TAIL_LAMPS.length}](${TAIL_LAMPS.map((l) => vec(l.at)).join(', ')}); vec3 up9[${TAIL_LAMPS.length}] = vec3[${TAIL_LAMPS.length}](${TAIL_LAMPS.map((l) => vec(l.up)).join(', ')});
+  vec3 face9 = normalize(vFace); float sum9 = 0.0;
+  for (int i = 0; i < ${TAIL_LAMPS.length}; i++) { vec3 l9 = at9[i] - vShip; float far9 = dot(l9, l9); sum9 += smoothstep(0.5, 0.95, dot(face9, up9[i])) * max(0.0, dot(face9, l9)) / sqrt(far9) / (far9 + ${n(TAIL.near)}); }
+  totalEmissiveRadiance += diffuseColor.rgb * ${vec(new Vector3(...FLOOD.color))} * (sum9 * ${n(FLOOD.muchNew * TAIL.much)});
+}
+`
+  : '';
+const DRIVEN = HULLS
+  ? `if (uT < ${n(WHEN.pierce)} && vShip.z > ${n(DRIVE.from)}) {
+  vec3 fires8[${DRIVE.at.length}] = vec3[${DRIVE.at.length}](${DRIVE.at.map((p) => vec(new Vector3(...p))).join(', ')}); vec3 face8 = normalize(vFace); float sum8 = 0.0;
+  for (int i = 0; i < ${DRIVE.at.length}; i++) { vec3 l8 = fires8[i] - vShip; float far8 = dot(l8, l8); sum8 += max(0.0, dot(face8, l8) / sqrt(far8) + 0.12) / (far8 + ${n(DRIVE.near)}); }
+  totalEmissiveRadiance += (diffuseColor.rgb + 0.04) * ${vec(DRIVE.color)} * (sum8 * ${n(DRIVE.much)});
+}
+`
+  : '';
+const FLOODED = `${DRIVEN}${TAILED}if (uT < ${n(WHEN.pierce)}) {
   int row7 = vShip.x < -2.6 ? 0 : vShip.x > 2.55 ? 3 : vShip.x < 0.0 ? 1 : 2;
   vec4 hull7 = uFloodRow[row7]; float up7 = vShip.y > hull7.y ? 1.0 : -1.0; vec3 face7 = normalize(vFace), aim7 = normalize(vec3(hull7.z * 0.55, up7, 0.0));
   float at7 = vShip.z / ${n(FLOOD.every)} - 0.5, sum7 = 0.0;
@@ -412,7 +475,7 @@ const FLOODED = `if (uT < ${n(WHEN.pierce)}) {
 `;
 const floodUniforms = {
   uFloodRow: { value: FLOOD.rows.map((r) => new Vector4(r.x, r.y, r.side, r.high)) },
-  uFloodWide: { value: FLOOD.wide.flat() },
+  uFloodWide: { value: FLOOD_WIDE.flat() },
 };
 
 /** The lamps themselves: a housing on an arm, and the glass under it. */
@@ -429,7 +492,7 @@ function floodLamps(): Group {
       .translate(at.x, at.y, at.z);
   const housings: BufferGeometry[] = [];
   FLOOD.rows.forEach((r, i) => {
-    FLOOD.wide[i]!.forEach((w, k) => {
+    FLOOD_WIDE[i]!.forEach((w, k) => {
       if (w === 0) return;
       for (const up of [1, -1]) {
         const z = (k + FLOOD.first + 0.5) * FLOOD.every;
@@ -445,6 +508,21 @@ function floodLamps(): Group {
       }
     });
   });
+  for (const { foot, up, at } of TAIL_LAMPS) {
+    for (const k of [-1, 1])
+      strut(
+        foot.clone().setZ(foot.z + k * 0.05),
+        at.clone().setZ(at.z + k * 0.05),
+        0.01,
+        steel,
+        0.6,
+      );
+    const turn = Math.atan2(-up.x, up.y);
+    housings.push(box(at, turn, b * 1.2, b));
+    const pane = new Mesh(box(at, turn, -0.004, 0.006), bright);
+    pane.userData.isLight = true;
+    glass.add(pane);
+  }
   const dark = plating({ color: '#6b7078', cell: 0.5, rough: 0.5, metal: 0.6, wear: 0.6 });
   glass.add(new Mesh(steel.done(), dark));
   for (const g of housings) glass.add(new Mesh(g, dark));
