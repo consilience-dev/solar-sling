@@ -11,9 +11,22 @@ vec2 snap(vec2 uv) {
   return uv;
 #endif
 }
+#ifdef NEAREST_SIDE
+// How the surface runs, from a little way off on both sides, as the depth has steps far away. Where it ends on one side, the other
+// side alone tells, so that no edge gives a false slope and dark dashes.
+vec3 along(vec2 uv, vec2 by, vec3 p) {
+  float w = -p.z, a = away(uv - by), b = away(uv + by); vec3 l = p - at(uv - by, a), r = at(uv + by, b) - p;
+  return abs(a + b - 2.0 * w) < 0.5 * (length(l.xy) + length(r.xy)) ? l + r : abs(a - w) < abs(b - w) ? l : r;
+}
+#endif
 void main() {
   vec2 here = snap(vUv); float w = away(here); if (w > 2500.0) { outColor = vec4(1.0); return; }
-  vec3 p = at(here, w), n = normalize(cross(dFdx(p), dFdy(p)));
+  vec3 p = at(here, w);
+#ifdef NEAREST_SIDE
+  vec2 dot2 = 6.0 / vec2(textureSize(tDepth, 0)); vec3 n = normalize(cross(along(here, vec2(dot2.x, 0.0), p), along(here, vec2(0.0, dot2.y), p)));
+#else
+  vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+#endif
   // The reach grows with distance, so that ships of 400 m and of 6 km both get some.
   float reach = clamp(w * 0.03, 0.35, 16.0), size = min(reach / (w * uTan.y) * 0.5, 0.12);
   float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), sum = 0.0;

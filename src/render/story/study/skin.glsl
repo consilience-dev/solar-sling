@@ -7,8 +7,39 @@ float gRough, gMetal; vec2 gBent;
 // How dark a thin line is: `far` from its middle, `wide` to each side, never thinner than the picture can hold.
 float thin(float far, float wide, float pix) { return (1.0 - smoothstep(wide, wide + pix, far)) * min(1.0, 2.0 * wide / pix); }
 float boxAt(vec2 p, vec2 r, float cut) { vec2 q = abs(p) - r + cut; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - cut; }
+// One layer of small things on an alloy: a few lids, each with a sunken joint, a rounded edge, and screws in its corners. `share` of
+// the places have one. Nothing is drawn before it is large enough in the picture, so that it never shimmers.
+void lids(inout vec3 c, vec2 p, vec2 cell, float share, float id, float pix1) {
+  float seen = smoothstep(cell.y * 0.16, cell.y * 0.05, pix1); if (seen <= 0.0) return;
+  vec2 g = p / cell, n = floor(g); float dice = ph(n + id * 0.37); if (dice > share) return;
+  float k = dice / share; vec2 size = cell * vec2(0.16 + 0.20 * ph(n + 3.1), 0.16 + 0.16 * ph(n + 7.7)), q = (fract(g) - 0.5) * cell; float d = boxAt(q, size, cell.y * 0.07), w = cell.y * 0.009;
+  c *= 1.0 - seen * 0.6 * thin(abs(d), w, pix1); vec2 way = abs(q.x) / size.x > abs(q.y) / size.y ? vec2(sign(q.x), 0.0) : vec2(0.0, sign(q.y));
+  gBent += seen * way * (smoothstep(w * 5.0, w, abs(d + w * 3.0)) - smoothstep(w * 5.0, w, abs(d - w * 3.0))) * 0.16;
+  float in1 = seen * step(d, 0.0); gRough += in1 * 0.16 * (k - 0.5); c *= 1.0 + in1 * 0.16 * (ph(n + 11.0) - 0.6);
+  if (k < 0.3) { float slat = fract(q.x / (cell.y * 0.055)); c *= 1.0 - in1 * step(d, -cell.y * 0.05) * 0.6 * smoothstep(0.3, 0.5, slat) * smoothstep(1.0, 0.8, slat) * smoothstep(cell.y * 0.02, cell.y * 0.006, pix1); }
+  else { vec2 v = abs(q) - size + cell.y * 0.05; c *= 1.0 - in1 * 0.6 * smoothstep(cell.y * 0.02, cell.y * 0.006, pix1) * smoothstep(cell.y * 0.02, cell.y * 0.012, length(v)); }
+}
+// The enemy's alloys. Its plates are real, so this only gives them metal: each its own tint and sheen, clouds in the finish, a grain that
+// runs along it, and lids in three sizes, the smaller the nearer one comes.
+vec3 alloyed(vec3 c, vec3 ship, int kind, float pix1) {
+  vec2 q = vSkin.xy; float id = floor(vSkin.z * 4096.0), a1 = ph(vec2(id, 1.3)), a2 = ph(vec2(id, 5.9)), cloud = pn3(ship * 0.05) * 0.6 + pn3(ship * 0.16 + 5.0) * 0.4;
+  gBent = vec2(0.0); gMetal = kind == 0 ? 0.72 : kind == 1 ? uSheen.z : kind == 2 ? 0.95 : uSheen.w;
+  gRough = (kind == 0 ? 0.46 : kind == 1 ? uSheen.x : kind == 2 ? 0.36 : uSheen.y) + 0.12 * (a2 - 0.5) + 0.11 * (cloud - 0.5);
+  c *= mix(vec3(0.95, 0.99, 1.05), vec3(1.05, 1.0, 0.94), smoothstep(0.2, 0.8, a1)) * (0.88 + 0.24 * a2) * (0.96 + 0.08 * cloud);
+  // No large plate is quite flat: it only shows in what it mirrors.
+  gBent += (vec2(pn3(vec3(q * 0.11, id)), pn3(vec3(q * 0.11 + 9.0, id))) - 0.5) * 0.03;
+  float near1 = smoothstep(0.30, 0.06, pix1), near2 = smoothstep(0.05, 0.012, pix1);
+  near1 = smoothstep(0.10, 0.03, pix1);
+  if (near1 > 0.0) { float grain = pn3(vec3(q.x * 1.1, q.y * 9.0, id)) - 0.5; gRough += 0.12 * near1 * grain; c *= 1.0 + 0.025 * near1 * grain; gBent.y += 0.005 * near1 * grain; }
+  if (near2 > 0.0) { float speck = pn3(ship * 14.0) - 0.5; gRough += 0.14 * near2 * speck; gBent += 0.05 * near2 * vec2(speck, pn3(ship * 14.0 + 7.0) - 0.5); }
+  if (kind == 1 || kind == 3) {
+    lids(c, q, uRows, 0.09, id, pix1); lids(c, q + 3.7, uRows * 0.27, 0.13, id + 5.0, pix1); lids(c, q + 1.9, uRows * 0.07, 0.10, id + 9.0, pix1);
+  }
+  gRough = clamp(gRough, 0.25, 1.0); return c;
+}
 // Gives the colour; leaves the shine in gRough and gMetal and the lean of the face in gBent.
 vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
+  if (uRows.x > 0.0) return alloyed(tint, ship, int(vSkin.w + 0.5), pix1);
   float pix = pix1 / uScale, lot = vSkin.z; int kind = int(vSkin.w + 0.5); vec2 at = vSkin.xy / uScale; float id = floor(lot * 4096.0);
   bool isPlate = kind == 1 || kind == 2 || kind == 3; vec3 c = tint;
   float soft = pn3(ship * 0.9 / uScale) * 0.6 + pn3(ship * 2.7 / uScale + 5.0) * 0.4;
@@ -19,28 +50,12 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
   if (isPlate) {
     // Half of the plates are one piece. The others are made of a few, and one in eight of many.
     float how = ph(vec2(id, 1.7));
-    if (uRows.x > 0.0 && kind != 2) {
-      // Long smooth sheets, each row shifted against the next. Their joints are hairlines, and the sheets hardly differ.
-      vec2 g = vSkin.xy / uRows; g.x += 0.37 * floor(g.y) + id * 0.13; vec2 n = floor(g), f = fract(g), e = (0.5 - abs(f - 0.5)) * uRows; float near1 = min(e.x, e.y), name = ph(n + id * 0.13), name2 = ph(n * 1.7 + 9.0);
-      float seam = thin(near1, 0.15, pix1); c *= 1.0 - 0.6 * seam; c *= 0.94 + 0.12 * name; gRough += 0.12 * (name2 - 0.5) + 0.1 * seam;
-      vec2 way = e.x < e.y ? vec2(sign(f.x - 0.5), 0.0) : vec2(0.0, sign(f.y - 0.5));
-      gBent += way * smoothstep(0.35, 0.08, near1) * 0.2 * smoothstep(0.6, 0.2, pix1) + (vec2(name, name2) - 0.5) * 0.016;
-      // Detail stands in few places: a strip in one sheet of four, with service covers in it. All else stays plain.
-      if (name2 > 0.72) {
-        vec2 p = vec2((f.x - 0.5) * uRows.x, (f.y - 0.36) * uRows.y), r = vec2(17.0 + 9.0 * name, 3.6); float d = max(abs(p.x) - r.x, abs(p.y) - r.y);
-        if (d < 0.3) {
-          vec4 cover = plates(p / 7.0 + id, vec2(2.4, 0.9)); float e2 = length(cover.xy) * 7.0, own1 = ph(vec2(cover.z, 5.0)), in1 = step(d, 0.0);
-          c *= 1.0 - 0.55 * thin(abs(d), 0.1, pix1); c *= 1.0 - in1 * (0.3 * thin(e2, 0.07, pix1) + 0.10 * (own1 - 0.3)); gRough += in1 * 0.14 * (own1 - 0.4);
-        }
-      }
-      // From close by the sheets show faint welds, so that one sees how large they are.
-      float weld1 = abs(fract(vSkin.x / 11.0) - 0.5) * 11.0, close1 = smoothstep(0.35, 0.1, pix1); c *= 1.0 - 0.22 * close1 * thin(weld1, 0.03, pix1);
-    } else if (how > 0.30) {
+    if (how > 0.30) {
       vec4 sub = plates(at + how * 31.0, how > 0.88 ? vec2(0.62, 0.30) : vec2(2.6, 0.72)); float e = length(sub.xy), name = ph(vec2(sub.z, id));
       float seam = thin(e, 0.006 / uFiner, pix); c *= 1.0 - min(0.9, 0.74 * uBolder) * seam; c *= 0.995 + 0.13 * uBolder * (name - 0.5); gRough += 0.10 * uBolder * (name - 0.5);
       gBent += normalize(sub.xy + 1e-6) * smoothstep(0.022, 0.004, e) * 0.35 * uBolder * smoothstep(0.03 * uBolder, 0.012, pix) + (vec2(name, ph(vec2(name * 91.0, 3.0))) - 0.5) * 0.018 * uBolder;
     }
-    if (uFiner > 1.0 && uRows.x <= 0.0) {
+    if (uFiner > 1.0) {
       // Between those lie many finer sheets, each with a sheen of its own. Their joints are a finger wide.
       vec4 leaf = plates(at + how * 17.0 + 4.0, vec2(0.86, 0.21)); float e2 = length(leaf.xy), name2 = ph(vec2(leaf.z, id + 5.0)), some = ph(vec2(id, 6.1)) < 0.78 ? 1.0 : 0.35;
       c *= 1.0 - 0.55 * some * thin(e2, 0.0017, pix); c *= 1.0 + 0.055 * some * (name2 - 0.5); gRough += 0.10 * some * (name2 - 0.5);
@@ -77,7 +92,7 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
     }
   } else if (kind == 0) {
     // Works: each piece its own, with panels, pipes and gaps that have no order.
-    vec4 sub = plates(at * (uRows.x > 0.0 ? 0.35 : 1.0) + lot * 17.0, vec2(0.34, 0.16)); float e = length(sub.xy), name = ph(vec2(sub.z, 3.0));
+    vec4 sub = plates(at * 1.0 + lot * 17.0, vec2(0.34, 0.16)); float e = length(sub.xy), name = ph(vec2(sub.z, 3.0));
     float seen = smoothstep(0.05, 0.015, pix); c *= mix(1.0, 0.55 + 0.9 * name, 0.8 * seen); c *= 1.0 - 0.7 * thin(e, 0.006, pix); gRough = 0.32 + 0.42 * mix(0.5, name, seen); gMetal = name > 0.7 ? 0.15 : 0.8;
     gBent += normalize(sub.xy + 1e-6) * smoothstep(0.03, 0.006, e) * 0.6 * seen;
   } else if (kind == 5) {

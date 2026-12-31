@@ -18,6 +18,7 @@ import {
   HemisphereLight,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedMesh,
   LinearFilter,
   LinearMipmapLinearFilter,
   type Material,
@@ -63,7 +64,7 @@ import common from '../../shaders/common.glsl?raw';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
-import { RING } from '../study/ring';
+import { alloy, guns, RING, RING_LIGHT } from '../study/ring';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
@@ -73,6 +74,7 @@ import { type Bridge, bridge } from './bridge';
 import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
+import energyFrag from './energy.frag.glsl?raw';
 import { Fight } from './fight';
 import { FIGHT, LEAVE } from './fight-script';
 import finish from './finish.glsl?raw';
@@ -140,7 +142,7 @@ const TUNING = {
    * is when they begin to show and when they are all there. A shorter lens would show them as a ball of dots.
    */
   faint: { many: 420, wide: 0.07, lens: [6, 14] },
-  shadow: { ship: 2048, claw: 2048 },
+  shadow: { ship: 2048, claw: 2048, ring: 4096 },
   /** How far round the home ship things cast shadows, and round the claw. */
   reach: { ship: 27, claw: 430 },
   bloom: { threshold: 1, knee: 0.5, maximum: 64, scatter: 0.82, mips: 6 },
@@ -174,7 +176,7 @@ const TUNING = {
   breath: { rest: 2.2, more: 7, by: 0.35, each: 2.6 },
   gapLight: 0.9,
   /** How strongly the lamps of the new ring light the slot they lie in. */
-  lamplight: 1.5,
+  lamplight: 0.9,
   /** The planet's light on its edges. */
   rim: new Color(0.075, 0.125, 0.23),
   /** The flash of its arrival is where the claw stands this long after. */
@@ -211,14 +213,14 @@ const GAPLIGHT = `{ // The fire in the gaps falls on the plates beside them, mor
           }`;
 /** In the new look: from amber at rest to the red of the beam as it charges. */
 const HEAT = 'mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.12, 0.035), smoothstep(0.35, 0.9, uCharge))';
-const WARM = { rest: new Color(1, 0.42, 0.12), hot: new Color(1, 0.16, 0.05) };
+const WARM = { rest: new Color(1, 0.24, 0.05), hot: new Color(1, 0.16, 0.05) };
 const HEART_WARM = `0.2 * ${HEAT}`;
 /** The lamps along the inner edge of its arms light the slot they lie in, and the edge of the plates beside it. */
 const LAMPLIGHT = `{
             float far1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - RING.open).toFixed(4)}), t1 = pow(far1, 1.9);
-            float slot1 = ${RING.r.toFixed(1)} - 0.86 * mix(${RING.out[0].toFixed(1)}, ${RING.out[1].toFixed(1)}, t1), wide1 = mix(${RING.deep[0].toFixed(1)}, ${RING.deep[1].toFixed(1)}, t1);
-            float off = (length(vShip.xy) - slot1) / 2.2, aside = vShip.z / (wide1 * 0.36);
-            totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * exp(-off * off - aside * aside) * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.02);
+            float slot1 = ${(RING.r + 3).toFixed(1)} - 0.86 * mix(${RING.out[0].toFixed(1)}, ${RING.out[1].toFixed(1)}, t1), wide1 = mix(${RING.deep[0].toFixed(1)}, ${RING.deep[1].toFixed(1)}, t1);
+            float off = (length(vShip.xy) - slot1) / 2.2, aside = vShip.z / (wide1 * 0.22);
+            totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * exp(-off * off - aside * aside) * (0.35 + 1.1 * pow(0.5 + 0.5 * cos(6.28318 * (abs(atan(vShip.x, vShip.y)) / ${RING_LIGHT.lens[0]} - 0.5)), 2.0)) * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.02);
           }`;
 
 /**
@@ -593,6 +595,8 @@ export class AttackStage {
   private readonly cool = new DirectionalLight(TUNING.cool.color, 1);
   private readonly heart = new PointLight(new Color(1, 0.16, 0.05), 0, 0, 1.4);
   private readonly fire = new PointLight(new Color(1, 0.5, 0.2), 0, 0, 1.6);
+  /** Turns the enemy's guns to where they look at a time. */
+  private guns: ((t: number) => void) | null = null;
   private readonly clawTime = { value: 0 };
   private readonly clawCharge = { value: 0 };
   private readonly clawAwake = { value: 1 };
@@ -659,6 +663,20 @@ export class AttackStage {
       mesh.frustumCulled = false;
       this.claw.add(mesh);
     }
+    if (HULLS) {
+      // Its guns turn, each by itself, so they are not welded to it.
+      const { geometry, many, turn } = guns();
+      const one = new Group();
+      one.add(new Mesh(geometry, alloy()));
+      for (const { geometry: g, material } of weld(one, false)) {
+        const mesh = new InstancedMesh(g, this.clawSkin(material), many);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        this.claw.add(mesh);
+        this.guns = (t) => turn(mesh, t);
+        triangles += (g.getAttribute('position').count / 3) * many;
+      }
+    }
     this.triangles = triangles;
     this.claw.matrixAutoUpdate = false;
     far.add(this.claw);
@@ -676,8 +694,14 @@ export class AttackStage {
     };
     this.suns = {
       ship: sun(new Color(4.6, 4.2, 3.7), TUNING.reach.ship, TUNING.shadow.ship),
-      claw: sun(new Color(6.6, 6.0, 5.4), TUNING.reach.claw, TUNING.shadow.claw),
+      claw: sun(
+        new Color(6.6, 6.0, 5.4),
+        TUNING.reach.claw,
+        HULLS ? TUNING.shadow.ring : TUNING.shadow.claw,
+      ),
     };
+    // Its armour is round and large: a little more room, or the edge of its own shadow has steps.
+    if (HULLS) this.suns.claw.shadow.normalBias = TUNING.reach.claw * 0.0034;
     this.fill.position.set(-1, 0.2, 0.55);
     const { cool } = this;
     near.add(this.suns.ship, this.suns.ship.target, this.fill, this.fire);
@@ -771,10 +795,13 @@ export class AttackStage {
       ...curve,
       mips,
     });
-    this.corner = new FullscreenPass(`${PROPOSED.ships ? '#define SMOOTH\n' : ''}${corner}`, {
-      ...{ tDepth: depth, uRange: range, uTan: { value: new Vector2() } },
-      ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
-    });
+    this.corner = new FullscreenPass(
+      `${PROPOSED.ships ? '#define SMOOTH\n' : ''}${HULLS ? '#define NEAREST_SIDE\n' : ''}${corner}`,
+      {
+        ...{ tDepth: depth, uRange: range, uTan: { value: new Vector2() } },
+        ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
+      },
+    );
     const lights = () => Array.from({ length: 6 }, () => new Vector4());
     this.lay = new FullscreenPass(
       `${PROPOSED.space ? '#define STRAIGHT\n' : ''}${PROPOSED.fight ? '#define FIGHT\n' : ''}${noise}\n${kit}\n${haze}\n${layGlsl}`,
@@ -880,6 +907,21 @@ export class AttackStage {
 
   /** Its fire shows through the gills, uneven and deep. As it charges, light runs down both arms to the heart. */
   private clawFire(): ShaderMaterial {
+    if (HULLS)
+      return new ShaderMaterial({
+        glslVersion: GLSL3,
+        uniforms: {
+          uT: this.clawTime,
+          uCharge: this.clawCharge,
+          uAwake: this.clawAwake,
+          uRun: this.clawRun,
+          uLens: { value: new Vector4(...RING_LIGHT.lens) },
+          uLamp: { value: new Vector3(...RING_LIGHT.color) },
+        },
+        vertexShader:
+          'out vec3 vPlace; void main() { vPlace = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `#define RUN_LAMPS ${TUNING.run.lamps}.0\n${LIT}\n${energyFrag}`,
+      });
     return new ShaderMaterial({
       glslVersion: GLSL3,
       uniforms: {
@@ -895,10 +937,7 @@ export class AttackStage {
           vLight = color * (0.55 + 0.35 * pulse + uCharge * (0.4 + 1.8 * pulse)) * lit(position) * glows(position, ${TUNING.run.lamps}.0); vPlace = position;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: HULLS
-        ? `uniform float uCharge; in vec3 vLight; in vec3 vPlace; out vec4 outColor;
-        void main() { outColor = vec4(vLight * mix(vec3(1.0), vec3(1.4, 0.35, 0.4), smoothstep(0.35, 0.9, uCharge)), 1.0); }`
-        : `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
+      fragmentShader: `in vec3 vLight; in vec3 vPlace; out vec4 outColor;\n${noise}
         void main() {
           float ragged = smoothstep(-0.25, 0.5, n1(vPlace * 0.16) + 0.6 * n1(vPlace * 0.55));
           outColor = vec4(vLight * vec3(1.0, 0.55, 0.5) * (0.04 + 0.7 * ragged * ragged), 1.0);
@@ -1187,6 +1226,7 @@ export class AttackStage {
     const heat = this.mode.view === 'film' ? charge(t) : 0.35;
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
+    this.guns?.(this.clawTime.value);
     this.clawAwake.value = this.mode.view === 'film' ? awake(t) : 1;
     this.clawRun.value = (this.mode.view === 'film' ? runOfLight(t) : null) ?? NO_RUN;
     const { rest, more, by, each } = TUNING.breath;
@@ -1197,7 +1237,7 @@ export class AttackStage {
     heart.intensity = (HULLS ? 1500 : 5200) * Math.max(0, 0.4 + 1.6 * heat);
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
     tint[0]!
-      .set(3, HULLS ? 1.35 - 0.85 * Math.min(1, Math.max(0, heat)) : 0.5, HULLS ? 0.32 : 0.15)
+      .set(3, HULLS ? 0.75 - 0.25 * Math.min(1, Math.max(0, heat)) : 0.5, HULLS ? 0.12 : 0.15)
       .multiplyScalar(
         (HULLS ? 0.1 + 0.9 * Math.max(0, heat) ** 2 : 1) *
           Math.max(0, 0.01 + 0.3 * Math.max(0, heat + 0.29) ** 0.5 + 0.6 * heat),
