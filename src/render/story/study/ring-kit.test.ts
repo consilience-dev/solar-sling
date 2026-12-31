@@ -28,7 +28,8 @@ describe('parts of the ring', () => {
           [2, 0, 4],
           [10, 0, 4],
         ],
-        ...{ folds: [2], lift: [2, 1], deep: 1, bevel: 0.2, look },
+        // Without a groove under its edge: all of it looks up or aside.
+        ...{ folds: [2], lift: [0.6, 0.4], deep: 0.2, bevel: 0.1, look },
       });
       box(to, wall, [20, 24], [0, 3], [0, 2], look);
       const all = faces(to.done());
@@ -39,9 +40,34 @@ describe('parts of the ring', () => {
       }
     }
   });
-  it('make a weapon whose shell looks outward', () => {
-    const shell = faces(gun()).slice(0, 40);
-    const mid = new Vector3(0, 0.4, 0);
-    for (const f of shell) expect(f.turn.dot(f.mid.clone().sub(mid))).toBeGreaterThan(0);
+  it('have a groove under the edge of a thick plate, and still enclose it from outside', () => {
+    const wall: Place = (u, v, h) => new Vector3(u, v, h);
+    const to = new Skin();
+    slab(to, wall, {
+      rows: [
+        [0, 0, 6],
+        [9, 0, 6],
+      ],
+      ...{ lift: [3, 3], deep: 0, bevel: 0.1, look },
+    });
+    const all = faces(to.done());
+    expect(all.some((f) => f.turn.z < -0.9)).toBe(true);
+    // What it encloses over the ground is a little less than a plain block: only faces that look outward add up to that.
+    let holds = 0;
+    const g = to.done().getAttribute('position');
+    for (let i = 0; i < g.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(g, i + k));
+      holds += a!.dot(b!.cross(c!)) / 6;
+    }
+    expect(holds).toBeGreaterThan(9 * 6 * 3 * 0.7);
+    expect(holds).toBeLessThan(9 * 6 * 3);
+  });
+  it('make a weapon that is small, and rests on its table', () => {
+    const g = gun();
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    expect(max.y).toBeLessThan(1.8);
+    expect(Math.max(max.x - min.x, max.z - min.z)).toBeLessThan(4);
+    expect(g.getAttribute('position').count / 3).toBeLessThan(4000);
   });
 });

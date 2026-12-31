@@ -10,6 +10,8 @@ import { Skin } from './shell';
 const TUNING = {
   /** How dark the foot of a plate is, where little light reaches. */
   foot: 0.16,
+  /** The edge of a plate: a wide shallow slope, a sharp one, and under it a groove that parts it from what carries it. */
+  edge: { wide: 7, falls: 1.6, thick: 0.9, groove: 0.45 },
   /** Blocks: the space between two, and how dark they are at the bottom. */
   block: { gap: 0.12, foot: 0.2 },
 } as const;
@@ -52,64 +54,90 @@ export function slab(to: Skin, place: Place, s: Slab): void {
     far(place, [um, vm], [um, vm + dv]) / dv,
   ];
   const [bu, bv] = [bevel / eu, bevel / ev];
-  type Row = { u: number; from: number; to: number; down: number };
-  const all: Row[] = rows.map(([u, from, to]) => ({ u, from, to, down: 0 }));
-  /** The outline a little way in from an end. */
-  const inner = (p: Row, q: Row): Row => {
-    const k = Math.min(0.4, bu / Math.abs(q.u - p.u));
-    return {
-      ...{ u: mix(p.u, q.u, k), from: mix(p.from, q.from, k), to: mix(p.to, q.to, k) },
-      down: 0,
-    };
+  const { wide, falls, thick, groove } = TUNING.edge;
+  /** From its foot over its edge to its top: how far in, how high against its top (null: at its foot), how dark. */
+  const total = Math.min(...lift) + deep;
+  const isFine = total > thick * 1.6 && bevel > 0;
+  const edge: readonly (readonly [number, number | null, number])[] = isFine
+    ? [
+        [groove, null, TUNING.foot],
+        [groove, -thick, TUNING.foot * 1.4],
+        [0, -thick, 0.4],
+        [0, -bevel * (1 + falls), 1],
+        [bevel, -bevel * falls, 1],
+        [bevel * wide, 0, 1],
+      ]
+    : [
+        [0, null, TUNING.foot],
+        [0, -bevel, 1],
+        [bevel, 0, 1],
+      ];
+  const many = edge.length;
+  type Row = { u: number; from: number; to: number; e: number };
+  const at = (u: number): [number, number] => {
+    // Its outline at any place along.
+    let i = 0;
+    while (i < rows.length - 2 && u > rows[i + 1]![0]) i++;
+    const [p, q] = [rows[i]!, rows[i + 1]!];
+    const k = (u - p[0]) / (q[0] - p[0]);
+    return [mix(p[1], q[1], k), mix(p[2], q[2], k)];
   };
-  const [p, q] = [all[0]!, all.at(-1)!];
-  const [i0, i1] = [inner(p, all[1]!), inner(q, all.at(-2)!)];
+  const span = last[0] - first[0];
+  const row = (u: number, e: number): Row => {
+    const [from, to1] = at(u);
+    return { u, from, to: to1, e };
+  };
+  const inward = (d: number) => Math.min((d * bu) / Math.max(bevel, 1e-6), span * 0.24);
+  const [head, tail] = [
+    edge.map(([d], e) => row(first[0] + inward(d), e)),
+    edge.map(([d], e) => row(last[0] - inward(d), e)),
+  ];
+  const [k0, k1] = [head.at(-1)!.u, tail.at(-1)!.u];
   const list: Row[] = [
-    { ...p, down: 2 },
-    { ...p, down: 1 },
-    i0,
-    ...all.slice(1, -1),
-    i1,
-    { ...q, down: 1 },
-    { ...q, down: 2 },
+    ...head,
+    ...rows
+      .slice(1, -1)
+      .filter(([u]) => u > k0 + 1e-6 && u < k1 - 1e-6)
+      .map(([u]) => row(u, many)),
+    ...tail.reverse(),
   ];
   const across = (r: Row): [number, number][] => {
-    const b = Math.min(bv, (r.to - r.from) * 0.4);
-    const [lo, hi] = [r.from + b, r.to - b];
+    const size = r.to - r.from;
+    const d1 = (d: number) => Math.min((d * bv) / Math.max(bevel, 1e-6), size * 0.24);
+    const [lo, hi] = [r.from + d1(edge[many - 1]![0]), r.to - d1(edge[many - 1]![0])];
     return [
-      [r.from, 2],
-      [r.from, 1],
-      [lo, 0],
-      ...folds.map((f): [number, number] => [Math.min(hi, Math.max(lo, f)), 0]),
-      [hi, 0],
-      [r.to, 1],
-      [r.to, 2],
+      ...edge.map(([d], e): [number, number] => [r.from + d1(d), e]),
+      ...folds.map((f): [number, number] => [Math.min(hi, Math.max(lo, f)), many]),
+      ...edge.map(([d], e): [number, number] => [r.to - d1(d), e]).reverse(),
     ];
   };
   const down: number[][] = [];
   const skin: [number, number][][] = [];
-  const points = list.map((r) => {
-    const top = mix(lift[0], lift[1], (r.u - p.u) / (q.u - p.u));
+  const under = (e: number, top: number) => {
+    const h = edge[e]?.[1];
+    return h === undefined ? 0 : h === null ? top + deep : -h;
+  };
+  const points = list.map((r, i) => {
+    const top = mix(lift[0], lift[1], (r.u - first[0]) / span);
     const line = across(r);
-    down.push(line.map(([, k]) => Math.max(k, r.down)));
+    down.push(line.map(([, e]) => edge[Math.min(e, r.e)]?.[2] ?? 1));
     // The picture on it runs on down its sides.
-    const under = top + deep;
-    const x = (r.u - um) * eu + (r.down === 2 ? (r.u < um === du > 0 ? -under : under) : 0);
+    const x =
+      (r.u - um) * eu +
+      (i < many ? -1 : i >= list.length - many ? 1 : 0) * under(r.e, top) * Math.sign(du);
     skin.push(
-      line.map(([v, k], j) => [
+      line.map(([v, e], j) => [
         x,
-        (v - vm) * ev + (k === 2 ? (j ? under : -under) * Math.sign(dv) : 0),
+        (v - vm) * ev +
+          (j < many ? -1 : j >= line.length - many ? 1 : 0) * under(e, top) * Math.sign(dv),
       ]),
     );
-    return line.map(([v, k]) => {
-      const low = Math.max(k, r.down);
-      return place(r.u, v, low === 2 ? -deep : low === 1 ? top - bevel : top);
-    });
+    return line.map(([v, e]) => place(r.u, v, top - under(Math.min(e, r.e), top)));
   });
   to.facets(
     points,
     (i, j) => skin[i]![j]!,
-    { ...look, tone: (i, j) => look.tone * (down[i]![j] === 2 ? TUNING.foot : 1) },
+    { ...look, tone: (i, j) => look.tone * down[i]![j]! },
     isTurned(place, um, vm, du, dv),
   );
 }
@@ -236,59 +264,391 @@ export function vane(
   );
 }
 
-/** A weapon: a low splinter of armour, not alike on any two sides, with a slit it looks out of. It turns about y and looks along x. */
+/** A surface that follows a line of corners round a body: `v` counts its faces. Where two meet, both say which way is out. */
+export function folded(
+  corners: (u: number) => readonly Range[],
+  put: (u: number, x: number, y: number) => Vector3,
+  lifts: (u: number) => number = () => 1,
+  isClosed = true,
+): Place {
+  return (u, v, h) => {
+    const all = corners(u);
+    const n = all.length;
+    const at = (k: number) =>
+      isClosed ? all[((k % n) + n) % n]! : all[Math.min(n - 1, Math.max(0, k))]!;
+    const out = (k: number): Range => {
+      const [[x0, y0], [x1, y1]] = [at(k), at(k + 1)];
+      const l = Math.max(1e-6, Math.hypot(x1 - x0, y1 - y0));
+      return [(y1 - y0) / l, -(x1 - x0) / l];
+    };
+    const k = isClosed ? Math.floor(v + 1e-6) : Math.min(n - 2, Math.max(0, Math.floor(v + 1e-6)));
+    const t = v - k;
+    const [p, q] = [at(k), at(k + 1)];
+    let [ox, oy] = out(k);
+    if (t < 1e-5 && (isClosed || k > 0)) {
+      const [mx, my] = out(k - 1);
+      const s = Math.max(0.4, 1 + ox * mx + oy * my);
+      [ox, oy] = [(ox + mx) / s, (oy + my) / s];
+    }
+    const lift = h * lifts(u);
+    return put(u, mix(p[0], q[0], t) + ox * lift, mix(p[1], q[1], t) + oy * lift);
+  };
+}
+
+/** How a stretch is clad: lower plates that close it, or upper ones that leave gaps and reach out over what lies beside them. */
+export interface Clad {
+  isHigh: boolean;
+  /** How long a plate is, in units, how high it stands at its head and its tail, and how far its foot reaches down. */
+  long: Range;
+  head: Range;
+  tail: Range;
+  deep: number;
+  bevel: number;
+  /** How many of the upper plates there are, and how far they reach out, in faces. */
+  share: number;
+  over: number;
+  /** How many units one step of `u` is. */
+  scale: number;
+  /** Where no upper plate may lie. */
+  isTaken?: (u0: number, u1: number, v0: number, v1: number) => boolean;
+}
+export function clad(
+  to: Skin,
+  place: Place,
+  [a0, a1]: Range,
+  [v0, v1]: Range,
+  c: Clad,
+  rng: Rng,
+): void {
+  const folds = Array.from({ length: 14 }, (_, i) => i + 1).filter((f) => f > v0 && f < v1);
+  const [least, most] = [c.long[0] / c.scale, c.long[1] / c.scale];
+  const joint = 0.35 / c.scale;
+  let a = a0;
+  while (a < a1 - 1e-6) {
+    let b = a + rng.range(least, most);
+    if (b > a1 - least * 0.6) b = a1;
+    const [from, until] = [a, b];
+    a = b;
+    if (c.isHigh && (rng.float() > c.share || c.isTaken?.(from, until, v0, v1))) continue;
+    const long = until - from;
+    const kind = rng.float() < 0.35 ? KIND.coat : KIND.ceramic;
+    const tone = c.isHigh ? rng.range(0.85, 1.15) : rng.range(0.55, 0.85);
+    const look: Look = { lot: rng.float(), kind, tone };
+    if (!c.isHigh) {
+      slab(to, place, {
+        rows: [
+          [from + joint, v0, v1],
+          [until - joint, v0, v1],
+        ],
+        ...{ folds, lift: [c.head[0], c.tail[0]], deep: c.deep, bevel: c.bevel, look },
+      });
+      continue;
+    }
+    const wide = v1 - v0;
+    const over = () => (rng.float() < 0.55 ? c.over * rng.range(0.3, 1) : -0.05 * rng.float());
+    const [lo, hi, lo2, hi2] = [v0 - over(), v1 + over(), v0 - over(), v1 + over()];
+    const cut = () => rng.range(0.04, 0.2) * wide;
+    const [c0, c1, c2] = [cut(), cut(), cut()];
+    // Its outline: a cut corner here, a step there, never the same on two plates.
+    const step = rng.range(0.35, 0.65);
+    slab(to, place, {
+      rows: [
+        [from + joint, lo + c0, hi - c1],
+        [mix(from, until, 0.14), lo, hi],
+        [mix(from, until, step), lo, hi],
+        [mix(from, until, step + 0.07), lo2, hi2],
+        [mix(from, until, 0.9), lo2, hi2],
+        [until - joint + long * 0.05, lo2 + c2, hi2 - c0],
+      ],
+      ...{ folds, lift: [rng.range(...c.head), rng.range(...c.tail)] },
+      ...{ deep: c.deep, bevel: c.bevel, look },
+    });
+    if (rng.float() > 0.5) continue;
+    // A narrower shield on it.
+    const k = rng.range(0.2, 0.45);
+    const [p, q] = [mix(lo, hi, k), mix(lo, hi, k + rng.range(0.25, 0.4))];
+    const [s, e] = [mix(from, until, rng.range(0.12, 0.3)), mix(from, until, rng.range(0.6, 0.85))];
+    slab(to, place, {
+      rows: [
+        [s, mix(p, q, 0.3), q],
+        [mix(s, e, 0.2), p, q],
+        [mix(s, e, 0.75), p, q],
+        [e, p, mix(p, q, 0.6)],
+      ],
+      folds: folds.filter((f) => f > p && f < q),
+      ...{ lift: [c.head[1] + 0.5, c.tail[1] + 0.9], deep: 0, bevel: c.bevel * 0.8 },
+      look: { ...look, lot: rng.float(), kind: KIND.ceramic },
+    });
+  }
+}
+
+/** Beams from one wall of a trench to the other, at uneven distances. */
+export function beams(
+  to: Skin,
+  place: Place,
+  [a0, a1]: Range,
+  [v0, v1]: Range,
+  o: { every: Range; thick: Range; high: Range; rng: Rng },
+): void {
+  const { every, thick, high, rng } = o;
+  for (let a = a0 + every[0] * 0.3; a < a1 - thick[1]; a += rng.range(...every)) {
+    const [w, h] = [rng.range(...thick), rng.range(...high)];
+    const look: Look = { lot: rng.float(), kind: KIND.coat, tone: rng.range(0.5, 0.8) };
+    box(to, place, [a, a + w], [v0, v1], [h - rng.range(1, 3), h], look);
+    if (rng.float() < 0.6)
+      box(
+        to,
+        place,
+        [a - w * 0.4, a + w * 1.4],
+        [mix(v0, v1, 0.3), mix(v0, v1, 0.62)],
+        [h - 3, h + 0.5],
+        {
+          ...{ lot: rng.float(), kind: KIND.works, tone: 1 },
+        },
+      );
+  }
+}
+
+/** A body with flat sides, turned about a line: how far along and how far out each ring of corners is. */
+export function prism(
+  to: Skin,
+  line: readonly Range[],
+  at: Vector3,
+  way: Vector3,
+  look: Look,
+  { sides = 8, turn = 0, uneven = 0 } = {},
+): void {
+  const z = way.clone().normalize();
+  const x = new Vector3(0, 1, 0).cross(z);
+  if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
+  x.normalize();
+  const y = z.clone().cross(x);
+  const points = Array.from({ length: sides + 1 }, (_, i) => {
+    const a = turn + ((i % sides) / sides) * Math.PI * 2;
+    const k = 1 + uneven * Math.sin((i % sides) * 2.3 + turn * 7);
+    return line.map(([l, r]) =>
+      at
+        .clone()
+        .addScaledVector(z, l)
+        .addScaledVector(x, Math.cos(a) * r * k)
+        .addScaledVector(y, Math.sin(a) * r * k),
+    );
+  });
+  const wide = (Math.max(...line.map(([, r]) => r)) * Math.PI * 2) / sides;
+  let far1 = 0;
+  const along = line.map(([l, r], i) => {
+    if (i) far1 += Math.hypot(l - line[i - 1]![0], r - line[i - 1]![1]);
+    return far1;
+  });
+  to.facets(points, (i, j) => [i * wide, along[j]!], { ...look, tone: () => look.tone }, false);
+}
+
+/**
+ * A weapon. On a toothed table that turns stand two cheeks, not alike, and between them a cradle in layered plates. It holds a slit in
+ * nested frames, with a short blade above and a shorter one below it. Lines run from the table into its back. It turns about y and
+ * looks along x.
+ */
 export function gun(): BufferGeometry {
   const to = new Skin();
-  const way = (x: number, z: number, y: number) => new Vector3(x, y, z);
-  // The outline at its foot, at its shoulder, and on its back: x, z.
-  const foot = [
-    [1.5, -0.42],
-    [1.5, 0.36],
-    [0.5, 1.02],
-    [-0.75, 0.9],
-    [-1.35, 0.2],
-    [-1.05, -0.78],
-    [0.35, -1.05],
-  ] as const;
-  const lay = (k: number, dx: number, y: number) =>
-    [...foot, foot[0]].map(([x, z]) => way(x * k + dx, z * k, y));
-  const rings = [
-    lay(1, 0, -0.1),
-    lay(1.02, 0, 0.3),
-    lay(0.74, -0.16, 0.98),
-    lay(0.3, -0.42, 1.3),
-    lay(0.02, -0.5, 1.32),
-  ];
-  const place = (i: number, j: number) => rings[i]![j]!;
-  const face = (kind: number, tone: number, i0: number, j0: number, j1: number) =>
-    to.facets(
-      [i0, i0 + 1].map((i) =>
-        Array.from({ length: j1 - j0 + 1 }, (_, n) => place(i, j0 + n).clone()),
-      ),
-      (i, j) => [j * 0.9, i * 0.7],
-      { lot: 0.31 + 0.07 * i0, kind, tone: () => tone },
-      false,
+  const look = (kind: number, tone: number, lot = 0.3): Look => ({ lot, kind, tone });
+  const floor: Place = (x, z, h) => new Vector3(x, h, z);
+  const up = new Vector3(0, 1, 0);
+  const o = new Vector3();
+  prism(
+    to,
+    [
+      [-0.5, 1.62],
+      [-0.06, 1.62],
+      [0.02, 1.52],
+      [0.02, 1.2],
+      [0.16, 1.14],
+      [0.22, 1.0],
+      [0.22, 0.02],
+    ],
+    o,
+    up,
+    look(KIND.coat, 0.75),
+    { sides: 16 },
+  );
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const tooth: Place = (u, v, h) =>
+      new Vector3(Math.cos(a) * h - Math.sin(a) * v, u, Math.sin(a) * h + Math.cos(a) * v);
+    box(
+      to,
+      tooth,
+      [-0.3, -0.12],
+      [-0.09, 0.09],
+      [1.6, 1.72],
+      look(KIND.titanium, i % 5 ? 0.6 : 0.95, 0.7),
     );
-  for (let i = 0; i < 4; i++) face(i % 2 ? KIND.ceramic : KIND.coat, i % 2 ? 1.25 : 0.8, i, 0, 7);
-  // The slit: dark lips, and what glows between them.
-  const lip: Place = (u, v, h) => new Vector3(1.0 + h - u * 0.45, 0.55 + u * 0.5, v);
-  box(to, lip, [-0.5, 0.35], [-0.34, 0.28], [-0.4, 0.34], {
-    lot: 0.8,
-    kind: KIND.graphite,
-    tone: 1,
+  }
+  // The cheeks. Each is a thick plate with a thinner one on it, a bearing, and small parts along its foot.
+  for (const s of [-1, 1]) {
+    const cheek: Place = (x, y, h) => new Vector3(x, y, s * (0.62 + h));
+    const k = s > 0 ? 1 : 0.86;
+    slab(to, cheek, {
+      rows: [
+        [-1.15 * k, 0.12, 0.62],
+        [-0.72, 0.08, 1.12 * k],
+        [0.12, 0.08, 1.3 * k],
+        [0.74, 0.1, 0.82],
+        [0.98 * k, 0.14, 0.42],
+      ],
+      ...{
+        lift: [0.3, 0.3],
+        deep: 0,
+        bevel: 0.035,
+        look: look(KIND.ceramic, 0.95, 0.21 + s * 0.1),
+      },
+    });
+    slab(to, cheek, {
+      rows: [
+        [-0.84, 0.26, 0.6],
+        [-0.5, 0.24, 0.9 * k],
+        [-0.12, 0.5, 0.94 * k],
+      ],
+      ...{ lift: [0.38, 0.38], deep: 0, bevel: 0.025, look: look(KIND.coat, 1.1, 0.5 + s * 0.2) },
+    });
+    const side = new Vector3(0, 0, s);
+    prism(
+      to,
+      [
+        [0, 0.3],
+        [0.1, 0.3],
+        [0.14, 0.26],
+        [0.14, 0.19],
+        [0.09, 0.17],
+        [0.09, 0.09],
+        [0.17, 0.08],
+        [0.17, 0.01],
+      ],
+      new Vector3(0.22, 0.66, s * 0.9),
+      side,
+      look(KIND.titanium, 0.8),
+      { sides: 12 },
+    );
+    for (let i = 0; i < 7; i++)
+      box(
+        to,
+        cheek,
+        [-0.9 + i * 0.25, -0.76 + i * 0.25 + 0.04 * (i % 3)],
+        [0.13, 0.2 + 0.05 * ((i * 5) % 3)],
+        [0.28, 0.36 + 0.05 * ((i * 7) % 4)],
+        look(i % 3 ? KIND.works : KIND.titanium, 0.9, i * 0.13),
+      );
+  }
+  // The cradle: a dark body, plates over it with gaps between, and what shows in the gaps.
+  box(to, floor, [-0.95, 0.78], [-0.55, 0.55], [0.3, 0.98], look(KIND.works, 0.8, 0.44), 0.16);
+  for (const [x0, x1, h0, h1, z] of [
+    [0.1, 0.92, 1.2, 0.94, 0.5],
+    [-0.46, 0.04, 1.36, 1.24, 0.56],
+    [-1.02, -0.52, 1.08, 1.3, 0.48],
+  ] as const) {
+    slab(to, floor, {
+      rows: [
+        [x0, -z * 0.72, z * 0.86],
+        [mix(x0, x1, 0.3), -z, z],
+        [mix(x0, x1, 0.8), -z, z * 0.9],
+        [x1, -z * 0.6, z * 0.7],
+      ],
+      ...{
+        folds: [0.08],
+        lift: [h0, h1],
+        deep: -0.8,
+        bevel: 0.03,
+        look: look(KIND.ceramic, 1.05, x1 * 0.4 + 0.5),
+      },
+    });
+  }
+  for (const [x, z, w, h] of [
+    [-0.3, -0.12, 0.22, 1.43],
+    [-0.02, 0.2, 0.12, 1.36],
+    [-0.78, 0.1, 0.16, 1.32],
+    [0.34, -0.22, 0.14, 1.26],
+  ] as const)
+    box(
+      to,
+      floor,
+      [x - w, x + w * 0.6],
+      [z - w * 0.4, z + w * 0.4],
+      [0.9, h],
+      look(KIND.titanium, 0.7, w),
+      0.2,
+    );
+  // What it looks out of: three frames, each deeper than the last.
+  const lip: Place = (u, v, h) => new Vector3(0.7 + h, 0.66 + u, v);
+  for (const [r, w, h, t] of [
+    [0.3, 0.46, 0.34, 0.9],
+    [0.21, 0.38, 0.24, 0.6],
+    [0.13, 0.31, 0.12, 0.35],
+  ] as const) {
+    const thick = 0.07;
+    const l = look(KIND.coat, t, r);
+    box(to, lip, [r - thick, r], [-w, w], [-0.2, h], l, 0.02);
+    box(to, lip, [-r, -r + thick], [-w, w], [-0.2, h], l, 0.02);
+    for (const s of [-1, 1])
+      box(to, lip, [-r, r], s < 0 ? [-w, -w + thick] : [w - thick, w], [-0.2, h], l, 0.02);
+  }
+  box(to, lip, [-0.07, 0.07], [-0.25, 0.25], [-0.2, 0.04], look(KIND.fire, 1));
+  slab(to, lip, {
+    rows: [
+      [0.3, -0.34, 0.26],
+      [0.4, -0.38, 0.3],
+      [0.5, -0.2, 0.2],
+    ],
+    ...{ lift: [0.86, 0.5], deep: 0.2, bevel: 0.03, look: look(KIND.titanium, 0.8, 0.9) },
   });
-  box(to, lip, [-0.1, 0.0], [-0.26, 0.2], [0, 0.37], { lot: 0.1, kind: KIND.fire, tone: 1 });
-  // Two ribs along its back, one longer than the other.
-  const back: Place = (u, v, h) => new Vector3(u - 0.25, 1.06 + h, v);
-  box(to, back, [-0.95, 0.35], [0.12, 0.22], [-0.3, 0.2], {
-    lot: 0.6,
-    kind: KIND.titanium,
-    tone: 0.8,
+  slab(to, lip, {
+    rows: [
+      [-0.44, -0.16, 0.3],
+      [-0.36, -0.2, 0.34],
+      [-0.29, -0.14, 0.26],
+    ],
+    ...{ lift: [0.4, 0.56], deep: 0.2, bevel: 0.03, look: look(KIND.titanium, 0.6, 0.15) },
   });
-  box(to, back, [-0.6, 0.1], [-0.3, -0.2], [-0.3, 0.17], {
-    lot: 0.4,
-    kind: KIND.titanium,
-    tone: 0.8,
-  });
+  // Behind: plates that carry heat away, all of different height, and three lines down to the table.
+  const back: Place = (u, v, h) => new Vector3(-0.9 - h, 0.66 + u, v);
+  for (let i = 0; i < 9; i++) {
+    const z = -0.42 + i * 0.105;
+    box(
+      to,
+      back,
+      [-0.24 + 0.05 * ((i * 3) % 4), 0.2 - 0.06 * ((i * 5) % 3)],
+      [z, z + 0.04],
+      [-0.1, 0.2 + 0.07 * ((i * 7) % 5)],
+      look(KIND.graphite, 1.3, i * 0.1),
+    );
+  }
+  for (const [z, x] of [
+    [-0.3, -1.14],
+    [-0.12, -1.26],
+    [0.26, -1.2],
+  ] as const) {
+    box(
+      to,
+      floor,
+      [x - 0.05, x + 0.05],
+      [z - 0.05, z + 0.05],
+      [0.1, 0.62],
+      look(KIND.titanium, 0.7, 0.2),
+    );
+    box(
+      to,
+      floor,
+      [x - 0.05, -0.8],
+      [z - 0.05, z + 0.05],
+      [0.56, 0.66],
+      look(KIND.titanium, 0.7, 0.2),
+    );
+    box(
+      to,
+      floor,
+      [x - 0.09, x + 0.09],
+      [z - 0.09, z + 0.09],
+      [0.1, 0.26],
+      look(KIND.coat, 1, 0.6),
+    );
+  }
   return to.done();
 }

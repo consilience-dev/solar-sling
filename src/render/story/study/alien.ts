@@ -6,7 +6,7 @@ import { engraved } from './engraved';
 /** The enemy's metal: dark, uneven alloys whose small structure comes from two pictures. See alien.glsl. */
 const TUNING = {
   /** What each KIND of look.ts looks like: works, armour, bare metal, the second alloy, black vanes, heated metal, light. */
-  base: ['#454240', '#66635f', '#8a857d', '#45464b', '#17171a', '#8d8479', '#000000'],
+  base: ['#53514f', '#6f6f70', '#8f8f8f', '#4c4c50', '#1a1a1c', '#8b8580', '#000000'],
   /** How many units one picture of machinery and one of armour cover, and how deep the machinery is. */
   tile: [44, 34],
   deep: 2.2,
@@ -16,10 +16,11 @@ export function alienMetal(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true });
   m.userData.base = TUNING.base.map((c) => new Color(c));
   const made = patch(m, (s) => {
-    const { works, armour } = engraved();
+    const { works, armour, metal } = engraved();
     Object.assign(s.uniforms, {
       ...{ tWorksA: { value: works[0] }, tWorksB: { value: works[1] } },
       ...{ tArmourA: { value: armour[0] }, tArmourB: { value: armour[1] } },
+      tMetal: { value: metal },
       ...{ uTile: { value: new Vector4(...TUNING.tile, 0, 0) }, uDepth: { value: TUNING.deep } },
     });
     s.vertexShader = s.vertexShader

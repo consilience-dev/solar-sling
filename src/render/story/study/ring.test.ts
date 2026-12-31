@@ -59,16 +59,19 @@ describe('the new ring', () => {
       }
     }
   });
-  it('has its lamps on the arms, the stem and in the rear, and nowhere else', () => {
+  it('has its lamps on the arms, the stem, the front, the rear, and in the trenches of the body, and nowhere else', () => {
     const lights = parts.filter((m) => m.material instanceof MeshBasicMaterial);
     expect(lights.length).toBeGreaterThan(6);
     for (const { geometry } of lights) {
       const p = geometry.getAttribute('position');
       const at = Array.from({ length: p.count }, (_, i) => new Vector3().fromBufferAttribute(p, i));
       const isRear = at.every((v) => v.z < -300);
-      const isStem = at.every((v) => Math.abs(v.x) < 12 && v.y > RING.ball);
+      const isStem = at.every((v) => Math.abs(v.x) < 30 && Math.abs(v.z) < 20 && v.y > RING.ball);
       const isArm = at.every((v) => Math.abs(Math.hypot(v.x, v.y) - RING.r) < 32);
-      expect(isRear || isStem || isArm).toBe(true);
+      const isFront = at.every((v) => v.z > 40 && Math.abs(v.x) < 48);
+      // In the trenches of the body, in its chasm, and under the steps of what commands it: never below its belly or over its top.
+      const isTrench = at.every((v) => v.z < 45 && v.y > 215 && v.y < 302);
+      expect(isRear || isStem || isArm || isFront || isTrench).toBe(true);
     }
   });
   it('turns each gun by itself, and the same way at the same time', () => {

@@ -135,8 +135,8 @@ export class Skin {
           if (b.lengthSq() < 1e-10) continue;
           b.normalize();
           if (isTurned) b.negate();
-          // A face that is not flat is two.
-          const n = b.dot(a) > 0.99 ? a : b;
+          // A face that is bent is two; one that is only a little twisted stays one.
+          const n = b.dot(a) > 0.965 ? a : b;
           for (const k of isTurned ? [x, z, y].reverse() : [x, z, y]) {
             const [p, q] = corners[k]!;
             const tone = look.tone(p, q);

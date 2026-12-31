@@ -65,7 +65,7 @@ import common from '../../shaders/common.glsl?raw';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
-import { alloy, guns, RING, RING_LIGHT } from '../study/ring';
+import { alloy, guns, RING_LIGHT } from '../study/ring';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
@@ -178,6 +178,8 @@ const TUNING = {
   gapLight: 0.9,
   /** How strongly the lamps of the new ring light the slot they lie in. */
   lamplight: 0.9,
+  /** Light that reaches the ring's trenches from the armour round them, and from their lamps. */
+  bounce: { sun: [0.05, 0.054, 0.062], lamps: [0.09, 0.09, 0.09] },
   /** The planet's light on its edges. */
   rim: new Color(0.075, 0.125, 0.23),
   /** The flash of its arrival is where the claw stands this long after. */
@@ -216,8 +218,13 @@ const GAPLIGHT = `{ // The fire in the gaps falls on the plates beside them, mor
 const HEAT = 'mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.12, 0.035), smoothstep(0.35, 0.9, uCharge))';
 const WARM = { rest: new Color(1, 0.24, 0.05), hot: new Color(1, 0.16, 0.05) };
 const HEART_WARM = `0.2 * ${HEAT}`;
+const rgb = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(4)).join(', ')})`;
 /** The small lamps in its machinery, and the light they throw on what is round them: alien.glsl says where. */
-const LAMPLIGHT = `totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * gGlow * glows(vShip, ${TUNING.run.plates}.0);`;
+const LAMPLIGHT = `totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * gGlow * glows(vShip, ${TUNING.run.plates}.0);
+  { // What the sunlit armour and the lamps throw back into its trenches.
+    float up = 0.5 + 0.5 * dot(normal, normalize(vViewPosition));
+    totalEmissiveRadiance += gDeep * gOpen * diffuseColor.rgb * (${rgb(TUNING.bounce.sun)} + ${rgb(TUNING.bounce.lamps)} * ${HEAT}) * (0.3 + 0.7 * up);
+  }`;
 
 /**
  * Light of the new look: one hard sun, and the planet, which is a lamp as wide as the sky below. Nothing else, so what

@@ -1,7 +1,18 @@
 import { type BufferGeometry, Vector3 } from 'three';
 import type { Rng } from '@/contracts/core-api';
 import { KIND } from './look';
-import { blocks, box, type Look, type Place, type Range, slab, vane } from './ring-kit';
+import {
+  beams,
+  blocks,
+  box,
+  clad,
+  folded,
+  type Look,
+  type Place,
+  type Range,
+  slab,
+  vane,
+} from './ring-kit';
 import { Skin } from './shell';
 
 /** The two arms of the enemy's ring: a dark core full of machinery, and angular armour in layers that leaves deep trenches open. */
@@ -31,19 +42,30 @@ const TUNING = {
   /** The stretch of each arm where armour gives way to its great organ: from and to, in radians from the top. */
   organ: { left: [0.84, 1.3], right: [1.2, 1.66] },
   /** Lower armour: how long a plate is, in radians, how high it stands, the joint. Upper armour: the same, and how much of it there is. */
-  low: { long: [0.09, 0.19], lift: [0.5, -0.3] as Range, joint: 0.0016, bevel: 0.16 },
+  low: {
+    long: [21, 44] as Range,
+    head: [0.5, 0.5] as Range,
+    tail: [-0.3, -0.3] as Range,
+    bevel: 0.1,
+    share: 1,
+    over: 0,
+  },
   high: {
-    long: [0.1, 0.24],
-    head: [3.0, 5.4],
-    tail: [1.2, 2.2],
-    bevel: 0.2,
+    long: [23, 55] as Range,
+    head: [2.0, 3.7] as Range,
+    tail: [0.9, 1.6] as Range,
+    bevel: 0.13,
     share: 0.8,
     over: 0.17,
   },
   /** Machinery: the least size of a block, and how high it may stand over the core. */
   works: { least: 1.7, high: [-7.6, -2.4] as Range },
   /** Beams across the trenches: how far apart, in radians. */
-  beams: [0.07, 0.2],
+  beam: {
+    every: [0.07, 0.2] as Range,
+    thick: [0.003, 0.011] as Range,
+    high: [-3.4, -0.9] as Range,
+  },
   /** The lamps: how far apart in radians, half as long, half as wide, and their ring's radius. */
   lens: [0.0048, 0.3, 0.2, RING.r - 8],
   /** Vanes of the organ: how many, how thick in radians, how far each leans along the ring. */
@@ -68,41 +90,39 @@ const CORNERS = [
 ];
 export const FACES = CORNERS.length;
 /** An arm's surface: `a` from its top, `v` once round it, one for each face, and `h` above it. */
-export const armOf =
-  (side: number): Place =>
-  (a, v, h) => {
-    const n = FACES;
-    const [ru, rv] = [thickAt(a / END, RING.out), thickAt(a / END, RING.deep)];
-    const at = (k: number): Range => {
-      const [x, y] = CORNERS[((k % n) + n) % n]!;
-      return [x * ru, y * rv];
-    };
-    const out = (k: number): Range => {
-      const [[x0, y0], [x1, y1]] = [at(k), at(k + 1)];
-      const l = Math.hypot(x1 - x0, y1 - y0);
-      return [(y1 - y0) / l, -(x1 - x0) / l];
-    };
-    const k = Math.floor(v + 1e-6);
-    const t = v - k;
-    const [p, q] = [at(k), at(k + 1)];
-    let [ox, oy] = out(k);
-    if (t < 1e-5) {
-      // At a corner both faces share it.
-      const [mx, my] = out(k - 1);
-      const s = 1 + ox * mx + oy * my;
-      [ox, oy] = [(ox + mx) / s, (oy + my) / s];
-    }
-    const lift = h * mix(0.55, 1, sizeAt(a) * 1.9 - 0.9);
-    return onArm(side * a, mix(p[0], q[0], t) + ox * lift, mix(p[1], q[1], t) + oy * lift);
-  };
+export const armOf = (side: number): Place =>
+  folded(
+    (a) => {
+      const [ru, rv] = [thickAt(a / END, RING.out), thickAt(a / END, RING.deep)];
+      return CORNERS.map(([x, y]): Range => [x * ru, y * rv]);
+    },
+    (a, x, y) => onArm(side * a, x, y),
+    (a) => mix(0.55, 1, sizeAt(a) * 1.9 - 0.9),
+  );
 const mirrored = (v: number) => FACES - 1 - v;
 
-/** Plates along some faces of an arm. Each has corners of its own, and the upper ones reach out over the trench beside them. */
+/** Where nests of weapons lie: side, radians from the top, face and place on it (over 7: at the back), and how many there are. */
+export const NESTS = [
+  [-1, 0.3, 2.45, 4],
+  [-1, 0.64, 1.5, 3],
+  [-1, 1.52, 2.45, 5],
+  [-1, 1.9, 1.5, 3],
+  [-1, 0.5, 11.5, 4],
+  [-1, 1.8, 11.5, 4],
+  [1, 0.42, 2.45, 5],
+  [1, 0.86, 1.5, 3],
+  [1, 1.07, 2.45, 4],
+  [1, 1.86, 2.45, 4],
+  [1, 0.7, 11.5, 5],
+  [1, 1.95, 11.5, 3],
+] as [number, number, number, number][];
+
+/** Plates along some faces of an arm. */
 function armour(
   to: Skin,
   side: number,
-  [a0, a1]: Range,
-  [v0, v1]: Range,
+  along: Range,
+  wide: Range,
   isHigh: boolean,
   isBack: boolean,
   rng: Rng,
@@ -110,100 +130,29 @@ function armour(
   const surface = armOf(side);
   const arm: Place = isBack ? (a, v, h) => surface(a, mirrored(v), h) : surface;
   const { low, high, core } = TUNING;
-  const folds = [1, 2, 3, 4, 5].filter((f) => f > v0 && f < v1);
-  const [least, most] = isHigh ? high.long : low.long;
-  let a = a0;
-  while (a < a1 - 1e-6) {
-    let b = a + rng.range(least, most);
-    if (b > a1 - least * 0.6) b = a1;
-    const [from, until] = [a, b];
-    a = b;
-    if (isHigh && rng.float() > high.share) continue;
-    const long = until - from;
-    const kind = rng.float() < 0.35 ? KIND.coat : KIND.ceramic;
-    const look: Look = {
-      lot: rng.float(),
-      kind,
-      tone: isHigh ? rng.range(0.9, 1.1) : rng.range(0.55, 0.8),
-    };
-    if (!isHigh) {
-      slab(to, arm, {
-        ...{
-          rows: [
-            [from + low.joint, v0, v1],
-            [until - low.joint, v0, v1],
-          ],
-          folds,
-        },
-        ...{ lift: low.lift, deep: core, bevel: low.bevel, look },
-      });
-      continue;
-    }
-    const wide = v1 - v0;
-    const over = () => (rng.float() < 0.55 ? high.over * rng.range(0.3, 1) : -0.05 * rng.float());
-    const [lo, hi, lo2, hi2] = [v0 - over(), v1 + over(), v0 - over(), v1 + over()];
-    const [c0, c1, c2] = [0, 0, 0].map(() => rng.range(0.04, 0.2) * wide) as [
-      number,
-      number,
-      number,
-    ];
-    // Its outline: a cut corner here, a step there, never the same on two plates.
-    const step = rng.range(0.35, 0.65);
-    slab(to, arm, {
-      rows: [
-        [from + low.joint, lo + c0, hi - c1],
-        [mix(from, until, 0.14), lo, hi],
-        [mix(from, until, step), lo, hi],
-        [mix(from, until, step + 0.07), lo2, hi2],
-        [mix(from, until, 0.9), lo2, hi2],
-        [until - low.joint + long * 0.05, lo2 + c2, hi2 - c0],
-      ],
-      ...{ folds, lift: [rng.range(...high.head), rng.range(...high.tail)] },
-      ...{ deep: 0.6, bevel: high.bevel, look },
+  const isTaken = (a0: number, a1: number, v0: number, v1: number) =>
+    NESTS.some(([s, a, v]) => {
+      const own = isBack ? mirrored(v) : v;
+      return s === side && a > a0 - 0.03 && a < a1 + 0.03 && own > v0 && own < v1;
     });
-    if (rng.float() < 0.5) {
-      // A narrower shield on it.
-      const k = rng.range(0.2, 0.45);
-      const [p, q] = [mix(lo, hi, k), mix(lo, hi, k + rng.range(0.25, 0.4))];
-      const [s, e] = [
-        mix(from, until, rng.range(0.12, 0.3)),
-        mix(from, until, rng.range(0.6, 0.85)),
-      ];
-      slab(to, arm, {
-        rows: [
-          [s, mix(p, q, 0.3), q],
-          [mix(s, e, 0.2), p, q],
-          [mix(s, e, 0.75), p, q],
-          [e, p, mix(p, q, 0.6)],
-        ],
-        ...{ folds: folds.filter((f) => f > p && f < q), lift: [5.6, 3.4], deep: 0, bevel: 0.14 },
-        look: { ...look, lot: rng.float(), kind: KIND.ceramic },
-      });
-    }
-  }
+  clad(
+    to,
+    arm,
+    along,
+    wide,
+    { ...(isHigh ? high : low), isHigh, deep: isHigh ? 0.6 : core, scale: RING.r, isTaken },
+    rng,
+  );
 }
 
 /** Machinery in a trench, and beams from one of its walls to the other. */
-function trench(to: Skin, arm: Place, [a0, a1]: Range, [v0, v1]: Range, rng: Rng) {
-  const { works, beams, core } = TUNING;
+function trench(to: Skin, arm: Place, [a0, a1]: Range, wide: Range, rng: Rng) {
+  const { works, core, beam } = TUNING;
   for (let a = a0; a < a1; a += 0.1)
-    blocks(to, arm, [a, Math.min(a1, a + 0.1)], [v0, v1], {
+    blocks(to, arm, [a, Math.min(a1, a + 0.1)], wide, {
       ...{ least: works.least, high: works.high, foot: -core - 0.2, rng },
     });
-  for (let a = a0 + 0.02; a < a1 - 0.02; a += rng.range(beams[0]!, beams[1]!)) {
-    const [w, h] = [rng.range(0.003, 0.011), rng.range(-3.4, -0.9)];
-    const look: Look = { lot: rng.float(), kind: KIND.coat, tone: rng.range(0.45, 0.7) };
-    box(to, arm, [a, a + w], [v0, v1], [h - rng.range(1, 3), h], look);
-    if (rng.float() < 0.6)
-      box(
-        to,
-        arm,
-        [a - w * 0.4, a + w * 1.4],
-        [mix(v0, v1, 0.3), mix(v0, v1, 0.62)],
-        [h - 3, h + 0.5],
-        { ...look, lot: rng.float(), kind: KIND.works, tone: 1 },
-      );
-  }
+  beams(to, arm, [a0, a1], wide, { ...beam, rng });
 }
 
 /** A ribbon on which lamps shine: energy.frag.glsl reads from its colour how far across a place lies, and what it is. */
@@ -373,7 +322,7 @@ export function arm(to: Skin, side: number, lights: BufferGeometry[], rng: Rng) 
             [a + 0.012, 0.9, 4],
           ],
           folds: [1, 2, 3],
-          lift: [3.4, 2.8],
+          lift: [2.8, 2.3],
         },
         ...{ deep: core, bevel: 0.2, look: { lot: rng.float(), kind: KIND.ceramic, tone: 0.95 } },
       });

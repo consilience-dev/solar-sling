@@ -11,8 +11,10 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { alienMetal } from './alien';
 import { KIND } from './look';
-import { arm, armOf, LENS, RING } from './ring-arm';
-import { gun, type Place, type Range, slab } from './ring-kit';
+import { arm, armOf, LENS, NESTS } from './ring-arm';
+import { BODY_NESTS, body, bodyOf, stem } from './ring-body';
+import { eye } from './ring-eye';
+import { box, gun, type Place, type Range, slab } from './ring-kit';
 import { Skin } from './shell';
 
 export { RING } from './ring-arm';
@@ -24,21 +26,8 @@ export { RING } from './ring-arm';
  */
 const TUNING = {
   lamp: [7.5, 3.0, 0.62] as [number, number, number],
-  /** Where nests of weapons lie on the arms: side, radians from the top, face and place on it, and how many there are. */
-  nests: [
-    [-1, 0.3, 1.55, 4],
-    [-1, 0.62, 2.4, 3],
-    [-1, 1.5, 1.6, 5],
-    [-1, 1.92, 2.3, 3],
-    [-1, 2.25, 1.5, 4],
-    [1, 0.42, 2.35, 5],
-    [1, 0.8, 1.5, 3],
-    [1, 1.08, 2.4, 4],
-    [1, 1.86, 1.6, 3],
-    [1, 2.2, 2.3, 5],
-  ] as [number, number, number, number][],
-  /** How high the armour is that they are sunk in, and how far apart two stand. */
-  nest: { high: 4.4, apart: 4.1 },
+  /** How high the armour is that they are sunk in, on the arms and on the body, and how far apart two stand. */
+  nest: { high: [1.7, 1.9], apart: 4.7 },
   /** How far a weapon turns, how long it looks one way, and how much of that it takes to turn. */
   turn: { far: 1.3, each: 5.5, moves: 0.22 },
 } as const;
@@ -55,11 +44,14 @@ interface Stand {
 }
 /** Where each nest is, and in it each weapon. */
 function nests(): { plate: Place; stands: Stand[]; spots: Range[] }[] {
-  return TUNING.nests.map(([side, a, v, many], n) => {
-    const place = armOf(side);
-    const { high, apart } = TUNING.nest;
+  const { apart } = TUNING.nest;
+  const all = [
+    ...NESTS.map((k) => ({ k, place: armOf(k[0]), step: 1e-3, high: TUNING.nest.high[0] })),
+    ...BODY_NESTS.map((k) => ({ k, place: bodyOf(k[0]), step: 0.1, high: TUNING.nest.high[1] })),
+  ];
+  return all.map(({ k: [, a, v, many], place, step, high }, n) => {
     const at = place(a, v, high);
-    const ahead = place(a + 1e-3, v, high)
+    const ahead = place(a + step, v, high)
       .sub(at)
       .normalize();
     const across = place(a, v + 1e-3, high)
@@ -124,6 +116,34 @@ function seat(to: Skin, plate: Place, spots: readonly Range[], lot: number) {
       { lot: lot + 0.13, kind: KIND.coat, tone: (_, j) => (j > 1 ? 0.03 : 0.8) },
       false,
     );
+    // Shutters lean over the rim, each of another width, and small parts sit between them.
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + x + 0.4 * Math.sin(i * 7 + y);
+      const w = 0.3 + 0.16 * Math.sin(i * 3.1 + x);
+      const petal: Place = (r, t, h) => ring(a + t / Math.max(r, 1), r, h);
+      slab(to, petal, {
+        rows: [
+          [1.88, -w * 1.2, w * 1.4],
+          [2.3, -w * 2, w * 2.1],
+          [3.0, -w * 1.3, w * 2],
+        ],
+        ...{ lift: [0.34, -0.12], deep: 0.36, bevel: 0.035 },
+        look: { lot: (lot + i * 0.17) % 1, kind: KIND.ceramic, tone: 0.95 },
+      });
+      for (let k = 0; k < 4; k++) {
+        const b = a + 0.5 + k * 0.1;
+        box(
+          to,
+          ring,
+          [b, b + 0.055],
+          [1.92, 2.2 + 0.1 * ((k * 3 + i) % 4)],
+          [-0.4, -0.05 + 0.07 * ((k + i) % 3)],
+          {
+            ...{ lot: k * 0.2, kind: k % 2 ? KIND.works : KIND.titanium, tone: 0.8 },
+          },
+        );
+      }
+    }
   }
 }
 
@@ -176,6 +196,9 @@ export function ring(): Group {
   const to = new Skin();
   const lights: BufferGeometry[] = [];
   for (const side of [-1, 1]) arm(to, side, lights, rng);
+  body(to, lights, rng);
+  stem(to, lights, rng);
+  eye(to, rng);
   for (const { plate, spots } of nests()) seat(to, plate, spots, rng.float());
   ship.add(new Mesh(to.done(), alloy()));
   const lamp = new MeshBasicMaterial();
