@@ -6,7 +6,7 @@ import { engraved } from './engraved';
 /** The enemy's metal: dark, uneven alloys whose small structure comes from two pictures. See alien.glsl. */
 const TUNING = {
   /** What each KIND of look.ts looks like: works, armour, bare metal, the second alloy, black vanes, heated metal, light. */
-  base: ['#53514f', '#6f6f70', '#8f8f8f', '#4c4c50', '#1a1a1c', '#8b8580', '#000000'],
+  base: ['#53514f', '#5b5957', '#75726e', '#4c4c50', '#1a1a1c', '#8b8580', '#000000'],
   /** How many units one picture of machinery and one of armour cover, and how deep the machinery is. */
   tile: [44, 34],
   deep: 2.2,

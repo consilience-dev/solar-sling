@@ -2,100 +2,92 @@ import { type BufferGeometry, Vector3 } from 'three';
 import type { Rng } from '@/contracts/core-api';
 import { KIND } from './look';
 import { RING, ribbon } from './ring-arm';
-import {
-  beams,
-  blocks,
-  box,
-  type Clad,
-  clad,
-  folded,
-  type Look,
-  type Place,
-  prism,
-  type Range,
-  slab,
-  vane,
-} from './ring-kit';
+import { beams, blocks, box, folded, type Look, type Place, type Range, vane } from './ring-kit';
+import { sheet, sweep } from './ring-sheet';
 import type { Skin } from './shell';
 
-/** The enemy's long body over the arms, with a chasm in its back and two deep bays in its rear, and the stem that hangs from it. */
+/** The enemy's long body over the arms: long sheets of armour, a slit of machinery round it, two deep bays in its rear, and its stem. */
 const TUNING = {
-  /** From the front to the back: place, half width, how high and how deep. */
+  /** From the front to the back: place, half width, how high and how deep. It flows from one to the next. */
   body: [
-    [50, 48, 27, 20],
-    [22, 68, 35, 30],
-    [-30, 69, 39, 48],
-    [-90, 64, 40, 54],
-    [-170, 54, 39, 42],
-    [-260, 43, 36, 28],
-    [-345, 32, 32, 15],
+    [64, 36, 15, 11],
+    [52, 52, 24, 19],
+    [22, 67, 34, 31],
+    [-30, 70, 39, 46],
+    [-90, 65, 40, 50],
+    [-170, 55, 38, 42],
+    [-260, 44, 35, 29],
+    [-345, 32, 32, 16],
   ] as [number, number, number, number][],
   at: 28,
-  /** The chasm in its back: from where to where, how wide it is against the body, and how deep. */
-  hold: { from: -96, to: -332, ends: 34, wide: 0.5, deep: 26 },
-  /** The trench along each side. */
-  band: { from: 34, to: -312, ends: 14, above: 1, below: 0.42, deep: 9 },
-  low: {
-    long: [26, 58],
-    head: [0.7, 0.7],
-    tail: [-0.2, -0.2],
-    deep: 5,
-    bevel: 0.11,
-    share: 1,
-    over: 0,
-  },
-  high: {
-    long: [30, 84],
-    head: [2.2, 4.4],
-    tail: [1.0, 1.8],
-    deep: 0.8,
-    bevel: 0.14,
-    share: 0.82,
-    over: 0.12,
-  },
+  /** The chasm in its back, a long slit with pointed ends: from where to where, how wide it is against the body, and how deep. */
+  hold: { from: -104, to: -292, wide: 0.34, deep: 24 },
+  /** The slit along each side, which runs on round the front: where it ends, how high it is there and at most, and how deep. */
+  band: { to: -326, ends: 26, above: 1, thin: 0.13, wide: 0.36, deep: 9 },
+  /** Armour over the slit, and under it: how far apart its lips are, and how long each takes to cross it. */
+  upper: { every: [66, 104] as Range, slant: 210, base: 1.2 },
+  lower: { every: [70, 110] as Range, slant: 190, base: 1.1 },
   core: 4,
   works: 2.0,
-  /** The stem: half its width along x and along z, at its root, on its way, and at its foot. */
-  stem: { x: [27, 5.4], z: [17, 4.8], flare: 2.6, cut: 0.3 },
-  /** The bays in the rear: from where to where, across and up, and how deep. */
-  bays: [
-    [-26, -3.5, -7, 21],
-    [4.5, 26, -5, 22],
-  ] as [number, number, number, number][],
-  bayDeep: 30,
+  /** The stem: half its width along x and along z, at its root and at its foot. */
+  stem: { x: [29, 5.6], z: [18, 5], flare: 2.7, cut: 0.34 },
+  clad: { every: [44, 68] as Range, slant: 84, base: 1.0, lip: 0.8 },
+  /** The bays in the rear: half as wide as the post between them at its waist and at its ends, their outer side, and from where to where up. */
+  bays: { waist: 2.6, ends: 5.4, out: 25.5, up: [-8, 21] as Range },
+  /** The frame round them: how far it stands out, over what distance, and how deep the bays are. */
+  frame: { out: 7.5, over: 10, lip: 2.6, sinks: 2.2 },
+  bayDeep: 46,
 } as const;
-type Plates = Omit<Clad, 'isHigh' | 'scale'>;
-const LOW = TUNING.low as unknown as Plates;
-const HIGH = TUNING.high as unknown as Plates;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const MID = RING.r + TUNING.at;
 const FRONT = TUNING.body[0]![0];
 const BACK = TUNING.body.at(-1)![0];
 
-/** The corners of its right half, from the middle of its back round to its belly. */
-function cornersAt(z: number): Range[] {
-  const { body, hold, band } = TUNING;
+/** Its half width, height and depth at a place: a curve through all the sections. */
+function sizeAt(z: number): [number, number, number] {
+  const { body } = TUNING;
   let i = 0;
   while (i < body.length - 2 && z < body[i + 1]![0]) i++;
   const [p, q] = [body[i]!, body[i + 1]!];
-  const k = clamp((z - p[0]) / (q[0] - p[0]));
-  const [w, t, b] = [1, 2, 3].map((n) => mix(p[n]!, q[n]!, k)) as [number, number, number];
-  const into = clamp(Math.min(hold.from - z, z - hold.to) / hold.ends);
-  const inner = Math.max(0.5, w * hold.wide * into);
-  const floor = t - hold.deep * clamp(into * 4);
-  const sunk = 0.3 + band.deep * clamp(Math.min(band.from - z, z - band.to) / band.ends);
+  const [o, r] = [body[Math.max(0, i - 1)]!, body[Math.min(body.length - 1, i + 2)]!];
+  const long = q[0] - p[0];
+  const t = clamp((z - p[0]) / long);
+  return [1, 2, 3].map((n) => {
+    const m0 = ((q[n]! - o[n]!) / (q[0] - o[0])) * long;
+    const m1 = ((r[n]! - p[n]!) / (r[0] - p[0])) * long;
+    const [t2, t3] = [t * t, t * t * t];
+    return (
+      (2 * t3 - 3 * t2 + 1) * p[n]! +
+      (t3 - 2 * t2 + t) * m0 +
+      (3 * t2 - 2 * t3) * q[n]! +
+      (t3 - t2) * m1
+    );
+  }) as [number, number, number];
+}
+/** The corners of its right half, from the middle of its back round to its belly. */
+function cornersAt(z: number): Range[] {
+  const { hold, band } = TUNING;
+  const [w, t, b] = sizeAt(z);
+  const k = clamp((z - hold.to) / (hold.from - hold.to));
+  const into = Math.sin(Math.PI * k) ** 0.8;
+  const inner = Math.max(0.05, w * hold.wide * into);
+  const floor = t - 0.05 - hold.deep * clamp(into * 2.2);
+  const ends = clamp((z - band.to) / band.ends);
+  const sunk = 0.3 + band.deep * ends;
+  const far1 = clamp((z - band.to) / (FRONT - band.to));
+  const below = mix(band.thin, band.wide, Math.sin(Math.PI * far1 ** 1.2) ** 1.5);
   return [
     [0, floor],
     [inner * 0.9, floor],
     [inner, t],
-    [w * 0.62, t],
-    [w, t - w * 0.36],
+    [w * 0.6, t * 0.97],
+    [w, t * 0.5],
     [w, band.above],
-    [w - sunk, band.above - sunk * 0.15],
-    [w * 0.98 - sunk, -b * band.below],
-    [w * 0.98, -b * band.below - 0.5],
-    [w * 0.52, -b],
+    [w - sunk, band.above - sunk * 0.1],
+    [w - sunk, -b * below],
+    [w * 0.99, -b * below - 0.5],
+    [w * 0.6, -b * 0.94],
     [0, -b],
   ];
 }
@@ -110,52 +102,22 @@ export const bodyOf = (side: number): Place => {
   return (z, v, h) => on(z, 10 - v, h);
 };
 
-/** Heavy claws that lean in over a chasm from both sides. None of them meets another. */
-function claws(to: Skin, side: number, at: readonly (readonly [number, number])[], rng: Rng) {
-  for (const [z, long] of at) {
-    const x0 = cornersAt(z)[2]![0];
-    const top = MID + cornersAt(z)[2]![1];
-    const w = rng.range(3, 6);
-    const lean = rng.range(-6, 6);
-    const on: Place = (t, u, h) =>
-      new Vector3(side * (x0 + 5 - t * long), top - 7 * t * t + h, z + u + lean * t * t);
-    const look: Look = { lot: rng.float(), kind: KIND.ceramic, tone: rng.range(0.8, 1) };
-    slab(to, on, {
-      rows: [
-        [0, -w, w],
-        [0.34, -w * 0.9, w * 0.7],
-        [0.42, -w * 0.5, w * 0.7],
-        [0.8, -w * 0.35, w * 0.3],
-        [1, -w * 0.08, w * 0.2],
-      ],
-      ...{ lift: [2.6, 0.4], deep: 5, bevel: 0.13, look },
-    });
-    slab(to, on, {
-      rows: [
-        [0.02, -w * 0.5, w * 0.3],
-        [0.3, -w * 0.3, w * 0.3],
-        [0.62, -w * 0.12, w * 0.12],
-      ],
-      ...{
-        lift: [3.5, 1.7],
-        deep: 0,
-        bevel: 0.1,
-        look: { ...look, lot: rng.float(), kind: KIND.coat },
-      },
-    });
-  }
-}
+/** Its belly in one piece: from the right flank (8) over the keel (10) to the left one (12). */
+const under: Place = (z, v, h) => (v <= 10 ? bodyOf(1)(z, v, h) : bodyOf(-1)(z, 20 - v, h));
 
 export function body(to: Skin, lights: BufferGeometry[], rng: Rng) {
-  const { hold, band, core, works } = TUNING;
-  const steps = Array.from({ length: 41 }, (_, i) => mix(BACK, FRONT, i / 40));
-  const [z0, z1] = [hold.to + hold.ends * 0.5, hold.from - hold.ends * 0.5];
+  const { hold, band, core, works, upper, lower } = TUNING;
+  const steps = Array.from({ length: 61 }, (_, i) => mix(BACK, FRONT, i / 60));
+  const [z0, z1] = [hold.to + 14, hold.from - 14];
+  const all: Range = [BACK, FRONT];
+  sweep(
+    to,
+    under,
+    { along: all, wide: [8, 12], ...lower, deep: core, scale: 1, isBack: true },
+    rng,
+  );
   for (const side of [-1, 1]) {
     const on = bodyOf(side);
-    const plates = (along: Range, wide: Range, isHigh: boolean) =>
-      clad(to, on, along, wide, { ...(isHigh ? HIGH : LOW), isHigh, scale: 1, isTaken }, rng);
-    const isTaken = (a: number, b: number, v0: number, v1: number) =>
-      BODY_NESTS.some(([s, z, v]) => s === side && z > a - 8 && z < b + 8 && v > v0 && v < v1);
     // Under everything a closed body whose skin is machinery.
     const round = Array.from({ length: 11 }, (_, v) => v);
     to.facets(
@@ -164,115 +126,62 @@ export function body(to: Skin, lights: BufferGeometry[], rng: Rng) {
       { lot: 0.61, kind: KIND.works, tone: () => 0.75 },
       side > 0,
     );
-    const all: Range = [BACK + 0.5, FRONT - 0.5];
-    for (const isHigh of [false, true]) {
-      plates(all, [2.02, 2.98], isHigh);
-      plates(all, isHigh ? [3.04, 3.5] : [3, 3.55], isHigh);
-      plates(all, isHigh ? [3.84, 4.95] : [3.8, 5], isHigh);
-      plates(all, [8.02, 8.98], isHigh);
-      plates(all, [9.02, 9.97], isHigh);
-    }
-    // A long open seam on its slope, full of machinery, with bars across it.
-    for (let z = BACK + 6; z < FRONT - 8; z += 24)
-      blocks(to, on, [z, z + 23.6], [3.56, 3.79], {
-        least: works,
-        high: [-2.4, 1.6],
-        foot: -core - 0.2,
-        rng,
-      });
-    beams(to, on, [BACK + 6, FRONT - 6], [3.5, 3.84], {
-      every: [15, 44],
-      thick: [1, 3.4],
-      high: [0.9, 1.8],
+    // Over it: from the edge of the chasm down to the slit.
+    sweep(
+      to,
+      on,
+      { along: all, wide: [2, 5], ...upper, deep: core, scale: 1, isBack: side < 0 },
       rng,
-    });
-    // The trench along its side.
-    const [b0, b1] = [band.to + band.ends * 0.6, band.from - band.ends * 0.6];
+    );
+    // The slit along its side.
+    const [b0, b1] = [band.to + band.ends * 0.6, FRONT - 1];
     for (let z = b0; z < b1; z += 24)
-      blocks(to, on, [z, Math.min(b1, z + 24)], [6.04, 6.96], {
-        least: works,
-        high: [0.8, 7],
-        foot: -0.6,
-        rng,
+      blocks(to, on, [z, Math.min(b1, z + 24)], [6.03, 6.97], {
+        ...{ least: works, high: [0.8, 6.4], foot: -0.6, rng },
       });
     beams(to, on, [b0, b1], [6.0, 7.0], {
-      every: [13, 38],
-      thick: [0.8, 3],
-      high: [5.5, 8.4],
-      rng,
+      ...{ every: [22, 60], thick: [0.8, 2.6], high: [4.5, 7], rng },
     });
-    const us = Array.from({ length: 60 }, (_, i) => mix(b0, b1, i / 59));
-    lights.push(ribbon(on, us, () => [6.07, 6.11], 7.4, 0.12));
+    const us = Array.from({ length: 80 }, (_, i) => mix(b0, b1, i / 79));
+    lights.push(ribbon(on, us, () => [6.2, 6.27], 7, 0.12));
     // The chasm: steps down its wall.
     for (let i = 0; i < 4; i++) {
-      let z = z0 + rng.range(0, 14);
-      while (z < z1 - 6) {
-        const e = Math.min(z1, z + rng.range(6, 26));
+      let z = z0 + 8 + rng.range(0, 14);
+      while (z < z1 - 14) {
+        const e = Math.min(z1 - 8, z + rng.range(8, 30));
         const v = 1.08 + i * 0.21;
-        box(
-          to,
-          on,
-          [z, e - 0.4],
-          [v, v + 0.17 + rng.range(0, 0.08)],
-          [-1, 7 - i * 1.7 + rng.float() * 1.5],
-          {
-            ...{
-              lot: rng.float(),
-              kind: rng.float() < 0.6 ? KIND.works : KIND.coat,
-              tone: rng.range(0.6, 1),
-            },
-          },
-        );
+        const kind = rng.float() < 0.6 ? KIND.works : KIND.coat;
+        const look: Look = { lot: rng.float(), kind, tone: rng.range(0.6, 1) };
+        box(to, on, [z, e - 0.4], [v, v + 0.19], [-1, 5 - i * 1.3 + rng.float() * 1.2], look);
         z = e;
       }
     }
     lights.push(
       ribbon(
         on,
-        us.map((z) => mix(z0, z1, (z - b0) / (b1 - b0))),
+        us.map((_, i) => mix(z0 + 12, z1 - 12, i / 79)),
         () => [1.02, 1.06],
         1.2,
         0.12,
       ),
     );
-    claws(
-      to,
-      side,
-      side < 0
-        ? [
-            [-128, 19],
-            [-196, 25],
-            [-262, 14],
-            [-306, 12],
-          ]
-        : [
-            [-150, 26],
-            [-176, 13],
-            [-238, 20],
-            [-290, 16],
-          ],
-      rng,
-    );
   }
   // On the floor of the chasm: machinery, and fields of black vanes that lean this way and that.
   const floor: Place = (z, x, h) => new Vector3(x, MID + cornersAt(z)[0]![1] + h, z);
   for (let z = z0; z < z1; z += 22) {
-    const wide = cornersAt(z + 11)[1]![0];
+    const wide = Math.min(cornersAt(z)[1]![0], cornersAt(Math.min(z1, z + 21.6))[1]![0]);
     blocks(to, floor, [z, Math.min(z1, z + 21.6)], [-wide, wide], {
-      least: works * 1.1,
-      high: [0.5, 7],
-      foot: -0.4,
-      rng,
+      ...{ least: works * 1.1, high: [0.5, 6], foot: -0.4, rng },
     });
   }
   for (const [from, many, lean, x, wide] of [
-    [-322, 24, 13, -3, 9],
-    [-262, 34, -16, 4, 14],
-    [-186, 27, 12, -4, 16],
+    [-262, 26, 13, -1, 8],
+    [-196, 30, -14, 2, 12],
   ] as const)
     for (let i = 0; i < many; i++) {
       const z = from + i * 1.55 + 1.1 * Math.sin(i * 0.8);
       const w = wide * (0.7 + 0.3 * Math.sin(i * 0.37));
+      const look: Look = { lot: rng.float(), kind: KIND.graphite, tone: rng.range(0.9, 1.4) };
       vane(
         ...([
           to,
@@ -284,444 +193,310 @@ export function body(to: Skin, lights: BufferGeometry[], rng: Rng) {
           rng.range(0.3, 0.6),
         ] as const),
         [0, 7 + 3 * Math.sin(i * 0.21), 5.5 + 3 * Math.sin(i * 0.29 + 1)],
-        {
-          lot: rng.float(),
-          kind: i % 11 === 5 ? KIND.tempered : KIND.graphite,
-          tone: rng.range(0.9, 1.4),
-        },
+        look,
       );
     }
-  citadel(to, lights, rng);
+  blade(to, lights, rng);
   front(to, lights, rng);
   rear(to, lights, rng);
 }
 
-/** What commands it: low angular works in steps on its broadest place, with slits between the steps, and long blades beside them. */
-function citadel(to: Skin, lights: BufferGeometry[], rng: Rng) {
-  const top = MID + 37;
-  const on: Place = (z, x, h) => new Vector3(x, top + h, z);
-  const step = (rows: readonly (readonly [number, number, number])[], high: Range, kind: number) =>
-    slab(to, on, {
-      rows,
-      lift: high,
-      deep: 4,
-      bevel: 0.12,
-      look: { lot: rng.float(), kind, tone: rng.range(0.85, 1.05) },
-    });
-  const works = (z: Range, x: Range, h: Range) => {
-    box(to, on, z, x, [-4, h[0]], { lot: rng.float(), kind: KIND.works, tone: 0.8 });
-    blocks(to, on, z, x, { least: 1.5, high: h, foot: h[0] - 0.2, rng });
-  };
-  works([-78, 14], [-25, 24], [2, 5]);
-  step(
-    [
-      [-84, -19, 10],
-      [-70, -29, 26],
-      [-22, -31, 27],
-      [-8, -22, 27],
-      [6, -20, 18],
-    ],
-    [8.6, 6.4],
-    KIND.ceramic,
-  );
-  works([-70, -8], [-19, 17], [8, 11.4]);
-  step(
-    [
-      [-74, -8, 17],
-      [-60, -21, 19],
-      [-30, -22, 14],
-      [-14, -9, 9],
-    ],
-    [15.4, 12.4],
-    KIND.ceramic,
-  );
-  works([-62, -26], [-12, 9], [15, 17.6]);
-  step(
-    [
-      [-65, -4, 9],
-      [-54, -14, 10],
-      [-36, -13, 5],
-      [-28, -5, 1],
-    ],
-    [21.4, 18],
-    KIND.coat,
-  );
-  for (const [x, z, long, high] of [
-    [-16, -58, 30, 24],
-    [11, -44, 21, 20],
-    [21, -30, 34, 13],
-  ] as const) {
-    const fin: Place = (a, h, w) => new Vector3(x + w, top + h, z + a);
-    slab(to, fin, {
-      rows: [
-        [-long * 0.5, 2, high * 0.7],
-        [-long * 0.3, 2, high],
-        [long * 0.16, 2, high * 0.86],
-        [long * 0.5, 2, high * 0.3],
-      ],
-      ...{
-        lift: [1.1, 1.1],
-        deep: 1.1,
-        bevel: 0.1,
-        look: { lot: rng.float(), kind: KIND.coat, tone: 0.9 },
-      },
-    });
-    slab(to, (a, h, w) => fin(a, h, -w), {
-      rows: [
-        [-long * 0.5, 2, high * 0.7],
-        [-long * 0.3, 2, high],
-        [long * 0.16, 2, high * 0.86],
-        [long * 0.5, 2, high * 0.3],
-      ].map(([a, b, c]) => [a!, b!, c!] as const),
-      ...{
-        lift: [1.1, 1.1],
-        deep: 1.1,
-        bevel: 0.1,
-        look: { lot: rng.float(), kind: KIND.coat, tone: 0.9 },
-      },
-    });
+/** What commands it: one long low blade on its broadest place, with a sharp crest, over a dark slit with lamps in it. */
+function blade(to: Skin, lights: BufferGeometry[], rng: Rng) {
+  const roof = (z: number) => MID + sizeAt(z)[1];
+  for (const [z0, z1, wide, high, up] of [[-92, 24, 17, 6.5, 0.6]] as const) {
+    // It is widest a third of the way from its front, and pointed at both ends.
+    const lens = (z: number) => {
+      const t = clamp((z - z0) / (z1 - z0));
+      return Math.sin(Math.PI * t ** 1.35) ** 1.1;
+    };
+    const flat = roof(-40);
+    for (const side of [-1, 1]) {
+      const on: Place = (z, v, h) => {
+        const k = lens(z);
+        return new Vector3(side * v * wide, flat + up + high * k * (1 - v) + h, z);
+      };
+      sheet(to, on, {
+        ...{
+          along: [z0, z1],
+          low: () => 0,
+          top: (z) => Math.max(0.02, lens(z)),
+          scale: 1,
+          step: 3,
+        },
+        ...{ high: () => 0, deep: () => 1.6, swell: 0.02 },
+        look: { lot: rng.float(), kind: KIND.ceramic, tone: 1 },
+      });
+      const zs = Array.from({ length: 24 }, (_, i) => mix(z0 + 10, z1 - 10, i / 23));
+      const wall = (z: number, y: number) => new Vector3(side * wide * lens(z) * 0.86, flat + y, z);
+      to.grid(
+        zs.map((z) => [wall(z, up - 6), wall(z, up - 0.6)]),
+        (i, j) => [zs[i]!, j * 5],
+        { lot: 0.3, kind: KIND.works, tone: 0.8 },
+        new Vector3(side, 0, 0),
+      );
+      if (up < 4)
+        lights.push(
+          ribbon(
+            (z, y, h) => wall(z, y).add(new Vector3(side * h, 0, 0)),
+            zs,
+            () => [up - 1.5, up - 0.9],
+            0.3,
+            0.12,
+          ),
+        );
+    }
   }
-  const zs = Array.from({ length: 20 }, (_, i) => -72 + i * 4.2);
-  for (const x of [-25.4, 24.2])
-    lights.push(
-      ribbon(
-        (z, h, w) => new Vector3(x + Math.sign(x) * w, top + h, z),
-        zs,
-        () => [4.4, 5],
-        0.4,
-        0.12,
-      ),
-    );
 }
 
-/** The front: a low brow and a heavy jaw, and between them a slit full of machinery and small lamps. */
+/** The front: the slit runs on round it, under a long brow and over a heavy jaw. */
 function front(to: Skin, lights: BufferGeometry[], rng: Rng) {
+  const [w, t, b] = sizeAt(FRONT).map((n) => n + 1.4) as [number, number, number];
+  const { band } = TUNING;
+  const slit = -b * band.thin;
   const face: Place = (x, y, h) => new Vector3(x, MID + y, FRONT + h);
-  const back: Look = { lot: 0.4, kind: KIND.works, tone: 0.7 };
-  box(to, face, [-46, 46], [-19, 17], [-16, -9], back);
-  blocks(to, face, [-45, 45], [-5, 10], { least: 1.7, high: [-8.5, -2.5], foot: -9.2, rng });
-  beams(to, face, [-42, 42], [-6, 11], {
-    every: [7, 22],
-    thick: [0.7, 2.2],
-    high: [-3.5, -1],
+  box(to, face, [-w + 2, w - 2], [-b + 1, t - 1], [-16, -8], {
+    lot: 0.4,
+    kind: KIND.works,
+    tone: 0.7,
+  });
+  blocks(to, face, [-w + 1, w - 1], [slit - 2, 3], {
+    least: 1.5,
+    high: [-7.5, -2.5],
+    foot: -8.2,
     rng,
   });
-  lights.push(
-    ribbon(
-      face,
-      Array.from({ length: 40 }, (_, i) => -42 + i * 2.15),
-      () => [-3.9, -3.3],
-      -2.2,
-      0,
-    ),
-  );
-  const plate = (
-    rows: readonly (readonly [number, number, number])[],
-    lift: Range,
-    kind: number,
-    tone: number,
-    bevel = 0.14,
-  ) => slab(to, face, { rows, lift, deep: 9, bevel, look: { lot: rng.float(), kind, tone } });
-  // The brow, in three plates of different width that lean out over the slit.
-  plate(
-    [
-      [-46.5, 6, 11],
-      [-31, 8.5, 26],
-      [-18, 8.5, 26.4],
-    ],
-    [0.4, 3.6],
-    KIND.ceramic,
-    1,
-  );
-  plate(
-    [
-      [-17.4, 7, 26.4],
-      [-14, 5.4, 26.4],
-      [9, 5.4, 26.4],
-      [12, 7.6, 26.4],
-    ],
-    [4.6, 3.4],
-    KIND.ceramic,
-    0.92,
-  );
-  plate(
-    [
-      [12.6, 8.8, 26.4],
-      [31, 8.8, 26],
-      [46.5, 6, 11],
-    ],
-    [3.4, 0.2],
-    KIND.coat,
-    1.1,
-  );
-  plate(
-    [
-      [-12, 12, 21],
-      [-8, 10, 23],
-      [4, 10, 23],
-      [7, 13, 20],
-    ],
-    [6.2, 5],
-    KIND.ceramic,
-    1.1,
-    0.1,
-  );
-  // The jaw.
-  plate(
-    [
-      [-46.5, -13, -4],
-      [-26, -19.4, -4.4],
-      [-7, -19.4, -5.6],
-    ],
-    [0.2, 2.8],
-    KIND.coat,
-    1,
-  );
-  plate(
-    [
-      [-6.4, -19.4, -6.4],
-      [16, -19.4, -6.4],
-      [22, -19.4, -4.6],
-    ],
-    [4, 2.6],
-    KIND.ceramic,
-    1,
-  );
-  plate(
-    [
-      [22.6, -19.4, -4.4],
-      [28, -19.2, -4.4],
-      [46.5, -13, -4],
-    ],
-    [2.8, 0.2],
-    KIND.ceramic,
-    0.9,
-  );
+  const xs = Array.from({ length: 40 }, (_, i) => mix(-w + 3, w - 3, i / 39));
+  lights.push(ribbon(face, xs, () => [-0.9, -0.3], -2.2, 0));
+  // Each is one sheet from side to side, bent where the hull behind it is.
+  const across = (isTop: boolean) => {
+    const y = (x: number) => {
+      const a = Math.abs(x) / w;
+      return isTop
+        ? a < 0.6
+          ? mix(t, t * 0.97, a / 0.6)
+          : mix(t * 0.97, t * 0.5, (a - 0.6) / 0.4)
+        : a < 0.6
+          ? mix(-b, -b * 0.94, a / 0.6)
+          : mix(-b * 0.94, slit - 0.5, (a - 0.6) / 0.4);
+    };
+    const inner = isTop ? band.above : slit - 0.5;
+    const n = 48;
+    const x = Array.from({ length: n + 1 }, (_, i) => mix(-w, w, i / n));
+    const lay = (rows: (x: number) => [number, number][], tone: number, way: Vector3) =>
+      to.grid(
+        x.map((k) => rows(k).map(([v, h]) => face(k, v, h))),
+        (i, j) => [x[i]!, j * 3],
+        { lot: isTop ? 0.31 : 0.62, kind: KIND.ceramic, tone },
+        way,
+      );
+    // It bulges ahead, most in its middle, and folds in over the slit.
+    const far1 = (k: number) => (isTop ? 9 : 6) * Math.sqrt(Math.max(0, 1 - (k / w) ** 2));
+    const mid = (k: number) => mix(inner, y(k), 0.32);
+    lay(
+      (k) =>
+        [0, 0.3, 0.6, 0.85, 1].map((q) => [
+          mix(y(k), mid(k), q),
+          -0.8 + (far1(k) + 1.9) * Math.sin((q * Math.PI) / 2),
+        ]),
+      1,
+      new Vector3(0, isTop ? 0.5 : -0.5, 1),
+    );
+    lay(
+      (k) => [
+        [mid(k), 1.1 + far1(k)],
+        [inner, far1(k) * 0.75],
+      ],
+      0.8,
+      new Vector3(0, isTop ? -0.5 : 0.5, 1),
+    );
+    lay(
+      (k) => [
+        [inner, far1(k) * 0.75],
+        [inner, -9],
+      ],
+      0.25,
+      new Vector3(0, isTop ? -1 : 1, 0),
+    );
+  };
+  across(true);
+  across(false);
 }
 
-/** The rear: two deep bays, not alike, cut into it with stepped frames. Far inside something burns, behind slanted walls. */
+/** The rear: one frame of armour flows round two deep bays, and narrows to a waist between them. Inside, step after step leads down to a glow. */
 function rear(to: Skin, lights: BufferGeometry[], rng: Rng) {
-  const { bays, bayDeep } = TUNING;
+  const { bays, bayDeep, frame } = TUNING;
   const face: Place = (x, y, h) => new Vector3(x, MID + y, BACK - h);
-  const [p, q] = [bays[0]!, bays[1]!];
-  const solid = (x: Range, y: Range, tone = 0.7) =>
-    box(to, face, x, y, [-bayDeep, 0], { lot: rng.float(), kind: KIND.works, tone });
-  solid([-31.4, p[0]], [-9, 19]);
-  solid([q[1], 31.4], [-9, 19]);
-  solid([p[1], q[0]], [-14, 31]);
-  solid([p[0], p[1]], [p[3], 31]);
-  solid([q[0], q[1]], [q[3], 31]);
-  solid([p[0], p[1]], [-14, p[2]]);
-  solid([q[0], q[1]], [-14, q[2]]);
-  for (const [n, [x0, x1, y0, y1]] of bays.entries()) {
-    // The back wall, with what burns there, and machinery before it.
-    box(to, face, [x0 - 1, x1 + 1], [y0 - 1, y1 + 1], [-bayDeep - 1, -bayDeep + 1], {
+  const [w, t, b] = sizeAt(BACK).map((n) => n + 2.7) as [number, number, number];
+  // How far a place is from the outside of the hull: there the frame begins, and further in it stands out.
+  const rim: Range[] = [
+    [0, t],
+    [w * 0.6, t * 0.97],
+    [w, t * 0.5],
+    [w, -b * 0.13],
+    [w * 0.6, -b * 0.94],
+    [0, -b],
+  ];
+  const inFrom = (x: number, y: number) =>
+    Math.min(
+      ...rim.slice(1).map(([x1, y1], i) => {
+        const [x0, y0] = rim[i]!;
+        const l = (x1 - x0) ** 2 + (y1 - y0) ** 2;
+        const k = clamp(((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / l);
+        return Math.hypot(x - mix(x0, x1, k), y - mix(y0, y1, k));
+      }),
+    );
+  const out = (x: number, y: number) => {
+    const k = clamp(inFrom(x, y) / frame.over);
+    return -1.6 + frame.out * Math.sin((k * Math.PI) / 2);
+  };
+  const [y0, y1] = bays.up;
+  const waist = (y: number) =>
+    mix(bays.waist, bays.ends, Math.abs(((y - y0) / (y1 - y0)) * 2 - 1) ** 2);
+  const c = 3;
+  // The mouth of a bay, corner by corner, beside the corners of the hull it flows from.
+  const mouth: Range[] = [
+    [waist(y1), y1],
+    [bays.out - c, y1],
+    [bays.out, y1 - c],
+    [bays.out, y0 + c],
+    [bays.out - c, y0],
+    [waist(y0), y0],
+  ];
+  for (const side of [-1, 1]) {
+    const lot = rng.float();
+    const put = (x: number, y: number, h: number) => face(side * x, y, h);
+    for (let i = 0; i < 6; i++) {
+      const isPost = i === 5;
+      const n = 14;
+      const outer = (k: number): Range =>
+        isPost
+          ? [0, mix(-b, t, k)]
+          : [mix(rim[i]![0], rim[i + 1]![0], k), mix(rim[i]![1], rim[i + 1]![1], k)];
+      const inner = (k: number): Range => {
+        if (!isPost)
+          return [mix(mouth[i]![0], mouth[i + 1]![0], k), mix(mouth[i]![1], mouth[i + 1]![1], k)];
+        const y = mix(y0, y1, k);
+        return [waist(y), y];
+      };
+      const ks = Array.from({ length: n + 1 }, (_, j) => j / n);
+      const lay = (
+        rows: (k: number) => Vector3[],
+        tone: number,
+        way: Vector3,
+        kind: number = KIND.ceramic,
+      ) =>
+        to.grid(
+          ks.map(rows),
+          (a, j) => [ks[a]! * 30 + i * 31, j * 3],
+          { lot: (lot + i * 0.03) % 1, kind, tone },
+          way,
+        );
+      const at = (k: number, q: number): Range => {
+        const [[ax, ay], [bx, by]] = [outer(k), inner(k)];
+        return [mix(ax, bx, q), mix(ay, by, q)];
+      };
+      const edge = 0.8;
+      const back = new Vector3(0, 0, -1);
+      lay(
+        (k) =>
+          Array.from({ length: 9 }, (_, j) => {
+            const [x, y] = at(k, (j / 8) * edge);
+            return put(x, y, out(x, y));
+          }),
+        1,
+        back,
+      );
+      const lip = (k: number) => {
+        const [x, y] = at(k, edge);
+        return out(x, y);
+      };
+      lay(
+        (k) => {
+          const [[x, y], [u, v]] = [at(k, edge), at(k, 1)];
+          return [put(x, y, lip(k)), put(u, v, lip(k) - frame.sinks)];
+        },
+        0.8,
+        back,
+      );
+      const m = inner(0.5);
+      const way = new Vector3(side * (15 - m[0]), 6 - m[1], 0);
+      lay(
+        (k) => {
+          const [x, y] = inner(k);
+          return [put(x, y, lip(k) - frame.sinks), put(x, y, -6), put(x, y, -bayDeep)];
+        },
+        0.3,
+        way,
+        KIND.coat,
+      );
+    }
+    // Thin dark joints where its parts meet, and one across its brow.
+    const joint = (from: Range, until: Range) => {
+      const n = 12;
+      const [dx, dy] = [until[0] - from[0], until[1] - from[1]];
+      const l = Math.hypot(dx, dy) / 0.16;
+      to.grid(
+        Array.from({ length: n + 1 }, (_, j) => {
+          const [x, y] = [mix(from[0], until[0], j / n), mix(from[1], until[1], j / n)];
+          return [-1, 1].map((e) => put(x - (dy / l) * e, y + (dx / l) * e, out(x, y) + 0.06));
+        }),
+        (i, j) => [i, j],
+        { lot, kind: KIND.coat, tone: 0.06 },
+        new Vector3(0, 0, -1),
+      );
+    };
+    const near = (i: number, q: number): Range => [
+      mix(rim[i]![0], mouth[i]![0], q),
+      mix(rim[i]![1], mouth[i]![1], q),
+    ];
+    for (const i of [0, 2, 3, 5]) joint(rim[i]!, near(i, 0.8));
+    joint(near(1, 0.45), near(2, 0.45));
+    joint(near(0, 0.5), near(1, 0.2));
+    joint(near(5, 0.4), near(4, 0.55));
+    // Step after step, each narrower than the one before it. Their upper sides are plain, and machinery fills the walls between them.
+    const [x0, x1] = [bays.ends - 2.8, bays.out];
+    const many = 6;
+    for (let i = 0; i < many; i++) {
+      const d = -3 - i * 6.6;
+      const k = (i + 1) / many;
+      const [a, e, l, h] = [mix(x0, 9.5, k), mix(x1, 20.5, k), mix(y0, 0, k), mix(y1, 8, k)];
+      const plain: Look = { lot: lot + i * 0.1, kind: KIND.coat, tone: mix(0.8, 0.4, k) };
+      const box1 = (x: Range, y: Range, z: Range, look: Look) =>
+        box(to, face, side > 0 ? x : [-x[1], -x[0]], y, z, look, 0.01);
+      box1([a - 3, e + 3], [h - 1.1, h + 4], [d - 1.6, d], plain);
+      box1([a - 3, e + 3], [l - 4, l + 0.9], [d - 1.6, d], plain);
+      box1([a - 5, a + 0.7], [l, h], [d - 1.4, d - 0.3], { ...plain, tone: 0.6 });
+      box1([e - 0.7, e + 5], [l, h], [d - 1.4, d - 0.3], { ...plain, tone: 0.6 });
+      for (const [p, q] of [
+        [a - 1.5, a + 1.6],
+        [e - 1.6, e + 1.5],
+      ] as const)
+        for (let j = 0; j < 16; j++) {
+          const y = mix(l + 1, h - 2, rng.float());
+          box1(
+            [p + rng.float(), q - rng.float()],
+            [y, y + rng.range(0.4, 1.8)],
+            [d - 5.4, d - rng.range(0.2, 2.6)],
+            {
+              lot: rng.float(),
+              kind: j % 5 ? KIND.works : KIND.titanium,
+              tone: rng.range(0.22, 0.5),
+            },
+          );
+        }
+      const wall: Place = (y, x, z) => put(x, y, z);
+      const ys = [l + 1, h - 1];
+      if (i % 2 === 0) lights.push(ribbon(wall, ys, () => [e - 0.95, e - 0.75], d + 0.1, 0));
+    }
+    box(to, face, side > 0 ? [8, 22] : [-22, -8], [-2, 11], [-bayDeep, -bayDeep + 1], {
       lot: 0.2,
       kind: KIND.works,
-      tone: 0.5,
+      tone: 0.6,
     });
-    const ys = Array.from({ length: 12 }, (_, i) => mix(y0 + 2, y1 - 2, i / 11));
-    const turned: Place = (y, x, h) => face(x + 0.22 * (y - y0), y, h);
-    for (const k of n ? [0.06, 0.36, 0.68] : [0.08, 0.4, 0.74])
-      lights.push(
-        ribbon(turned, ys, () => [mix(x0, x1, k), mix(x0, x1, k) + 5], -bayDeep + 1.4, 1),
-      );
-    blocks(to, face, [x0, x1], [y0, y0 + 5], { least: 1.5, high: [-20, -8], foot: -bayDeep, rng });
-    blocks(to, face, [x0, x1], [y1 - 4, y1], { least: 1.5, high: [-22, -10], foot: -bayDeep, rng });
-    // Slanted walls, each cut to another length.
-    const many = 4;
-    for (let i = 0; i < many; i++) {
-      const x = mix(x0 + 1, x1 - 5, i / (many - 1));
-      const lean = 4.5 - 2 * n;
-      vane(
-        ...([
-          to,
-          face,
-          [
-            [x, y0],
-            [x + lean, y1],
-          ],
-          0.5 + 0.35 * ((i * 5) % 3),
-        ] as const),
-        [-bayDeep, -13 - 7 * Math.sin(i * 1.3 + n) ** 2, -11 - 8 * Math.sin(i * 0.9 + 2 * n) ** 2],
-        { lot: rng.float(), kind: i % 4 === 1 ? KIND.coat : KIND.graphite, tone: 0.6 },
-      );
-    }
-    // Collars at three depths, each narrower than the one before it, and beams that cross between them.
-    for (const [d, w] of [
-      [-4, 1.6],
-      [-11, 3],
-      [-19, 4.6],
-    ] as const) {
-      const look = (tone: number): Look => ({
-        lot: rng.float(),
-        kind: d === -11 ? KIND.coat : KIND.works,
-        tone,
-      });
-      const h: Range = [d - 2.6, d];
-      box(to, face, [x0, x0 + w * 0.8], [y0, y1], h, look(0.8), 0.06);
-      box(to, face, [x1 - w, x1], [y0, y1], h, look(0.8), 0.06);
-      box(to, face, [x0, x1], [y0, y0 + w * 0.7], h, look(0.7), 0.04);
-      box(to, face, [x0, x1], [y1 - w * 0.9, y1], h, look(0.7), 0.04);
-      for (let i = 0; i < 26; i++) {
-        const y = mix(y0 + 1, y1 - 1.4, rng.float());
-        const [a, b] =
-          i % 2 ? [x0, x0 + w * 0.8 + rng.range(0.2, 1)] : [x1 - w - rng.range(0.2, 1), x1];
-        box(
-          to,
-          face,
-          [a, b],
-          [y, y + rng.range(0.3, 1)],
-          [d - 1.8, d + rng.range(0.1, 0.9)],
-          look(rng.range(0.5, 1)),
-        );
-      }
-    }
-    const cross: Place = (x, y, h) => face(x, y + (n ? 0.2 : -0.14) * (x - x0), h);
-    for (const [k, d, t] of n
-      ? [
-          [0.3, -7, 1.8],
-          [0.62, -14, 1.2],
-        ]
-      : ([
-          [0.46, -6, 1.3],
-          [0.74, -13, 2.2],
-          [0.86, -13, 0.8],
-        ] as [number, number, number][]))
-      box(
-        to,
-        cross,
-        [x0, x1],
-        [mix(y0, y1, k!), mix(y0, y1, k!) + t!],
-        [d! - 2, d!],
-        { lot: rng.float(), kind: KIND.coat, tone: 0.8 },
-        0.02,
-      );
-    // Two frames, one in the other, of plates that differ on every side.
-    const plate = (x: readonly (readonly [number, number, number])[], lift: Range, kind: number) =>
-      slab(to, face, {
-        rows: x,
-        lift,
-        deep: 1,
-        bevel: 0.13,
-        look: { lot: rng.float(), kind, tone: rng.range(0.85, 1.1) },
-      });
-    const s = n ? 1 : -1;
-    plate(
-      [
-        [x0 - 1.4, y1 - 0.6, y1 + 7],
-        [x0 + 4, y1 - 1.8, y1 + 8.6],
-        [x1 - 6, y1 - 1.8, y1 + 8.6],
-        [x1 + 0.6, y1 - 0.4, y1 + 6],
-      ],
-      s < 0 ? [3, 7] : [7.5, 3],
-      KIND.ceramic,
-    );
-    plate(
-      [
-        [x0 - 0.4, y0 - 6, y0 + 0.8],
-        [mix(x0, x1, 0.6), y0 - 7, y0 + 1.6],
-        [x1 + 0.4, y0 - 6, y0 + 0.4],
-      ],
-      [3.4, 2.2],
-      KIND.coat,
-    );
-    const side: Place = (y, x, h) => face(x, y, h);
-    const [o0, o1] = s < 0 ? [-31.8, x0 + 1.2] : [x1 - 1.2, 31.8];
-    slab(to, side, {
-      rows: [
-        [-9.5, o0, o1],
-        [2, o0 - (s < 0 ? 0.8 : 0), o1 + (s > 0 ? 0.8 : 0)],
-        [14, o0, o1],
-        [20.5, s < 0 ? o0 + 1.5 : o0, s < 0 ? o1 : o1 - 1.5],
-      ],
-      ...{
-        lift: [2.4, 6],
-        deep: 1,
-        bevel: 0.13,
-        look: { lot: rng.float(), kind: KIND.ceramic, tone: 0.95 },
-      },
-    });
-  }
-  const keel: Place = (y, x, h) => face(x, y, h);
-  const post = (
-    rows: readonly (readonly [number, number, number])[],
-    lift: Range,
-    kind: number,
-    deep = 1,
-  ) => slab(to, keel, { rows, lift, deep, bevel: 0.13, look: { lot: rng.float(), kind, tone: 1 } });
-  const [l, r] = [p[1], q[0]];
-  post(
-    [
-      [-13.6, l + 1, r - 1],
-      [-8, l - 0.6, r + 0.4],
-      [3, l + 0.8, r - 1.6],
-      [7, l + 2, r - 2],
-    ],
-    [2.6, 7],
-    KIND.ceramic,
-  );
-  post(
-    [
-      [8.6, l + 2.4, r - 1.6],
-      [12, l + 0.4, r - 1],
-      [24, l - 0.6, r + 0.8],
-      [31, l + 1.4, r - 1],
-    ],
-    [8.6, 4],
-    KIND.ceramic,
-  );
-  post(
-    [
-      [13, l + 2.2, r - 2.4],
-      [16, l + 1.4, r - 1.8],
-      [23, l + 1.2, r - 3],
-    ],
-    [9.6, 7.6],
-    KIND.coat,
-    -5,
-  );
-  blocks(to, face, [l + 1, r - 1], [5, 11], { least: 1, high: [2, 6], foot: 0, rng });
-  // Darker plates over the frames, that break their straight lines.
-  for (const [x0, x1, y0, y1, h] of [
-    [-22, -11, 22, 29.4, 8.2],
-    [-29, -24, 16, 26, 7],
-    [13, 24, 23.4, 31.4, 7.6],
-    [-20, -13, -15.4, -7.6, 5],
-    [9, 21, -13.4, -4.6, 5.2],
-  ] as const) {
-    const c = (x1 - x0) * 0.2;
-    slab(to, face, {
-      rows: [
-        [x0, y0 + 2.4, y1 - 1],
-        [x0 + c, y0, y1],
-        [x1 - c * 1.6, y0, y1 - 0.6],
-        [x1, y0 + 1, y1 - 3],
-      ],
-      ...{
-        lift: [h, h - 1.2],
-        deep: -1,
-        bevel: 0.12,
-        look: { lot: rng.float(), kind: KIND.coat, tone: 1 },
-      },
-    });
-  }
-  // What clamps the frames: heavy locks, each of another size, and thin lines between them.
-  for (let i = 0; i < 46; i++) {
-    const isUp = i % 2 === 0;
-    const x = rng.range(-29, 28);
-    if (x > l - 1 && x < r) continue;
-    const y = isUp ? 28.6 + rng.float() * 1.6 : -13.6 + rng.float() * 1.6;
-    box(
-      to,
-      face,
-      [x, x + rng.range(0.6, 2.6)],
-      [y, y + rng.range(0.8, 2)],
-      [0, rng.range(3, 7.4)],
-      {
-        ...{ lot: rng.float(), kind: i % 5 ? KIND.works : KIND.titanium, tone: rng.range(0.6, 1) },
-      },
-    );
+    const row: Place = (x, y, z) => put(x, y, z);
+    for (const y of [1.4, 3.6, 5.8])
+      lights.push(ribbon(row, [11, 13, 15, 17, 19], () => [y, y + 0.7], -bayDeep + 1.6, 1));
   }
 }
 
@@ -759,158 +534,83 @@ export function stem(to: Skin, lights: BufferGeometry[], rng: Rng) {
     { lot: 0.23, kind: KIND.works, tone: () => 0.8 },
     false,
   );
-  for (const f of [0, 2, 4, 6]) {
-    const plates = (wide: Range, isHigh: boolean, along: Range) =>
-      clad(
-        to,
-        out,
-        along,
-        wide,
-        {
-          ...(isHigh ? HIGH : LOW),
-          ...(isHigh
-            ? { long: [20, 46], head: [1.6, 3.2], share: 0.86, over: 0.05, deep: 0.6 }
-            : { long: [18, 36], deep: 1.8 }),
-          isHigh,
-          scale: 1,
-        },
-        rng,
-      );
-    // One side is split by an open seam, the next is whole.
-    if (f % 4 === 0) {
-      plates([f + 0.02, f + 0.4], false, [foot, top]);
-      plates([f + 0.56, f + 0.98], false, [foot, top]);
-      plates([f + 0.02, f + 0.4], true, [foot + 4, top]);
-      plates([f + 0.58, f + 0.98], true, [foot + 10, top]);
-      for (let y = foot + 2; y < top - 8; y += 14)
-        blocks(to, out, [y, y + 13.6], [f + 0.41, f + 0.55], {
-          least: 0.9,
-          high: [-1.2, 1],
-          foot: -1.8,
-          rng,
-        });
-    } else {
-      plates([f + 0.03, f + 0.97], false, [foot, top]);
-      plates([f + 0.06, f + 0.94], true, [foot + 2, top]);
-    }
-    for (let y = foot + 1; y < top - 8; y += 18)
-      blocks(to, out, [y, y + 17.5], [f + 1.08, f + 1.92], {
-        least: 1.1,
-        high: [-1.4, 0.2],
-        foot: -1.8,
-        rng,
-      });
-    beams(to, out, [foot + 2, top], [f + 0.96, f + 2.04], {
-      every: [7, 19],
-      thick: [0.5, 1.6],
-      high: [0.2, 1.1],
+  // Two of its corners are open from top to bottom, and energy runs in them. Between them it is one long flowing surface.
+  const { clad } = TUNING;
+  for (const f of [1, 5]) {
+    sweep(
+      to,
+      out,
+      { along: [foot, top], wide: [f + 1, f + 4], ...clad, deep: 1.8, scale: 1, isBack: f > 1 },
       rng,
+    );
+    for (let y = foot + 1; y < top - 8; y += 18)
+      blocks(to, out, [y, y + 17.5], [f + 0.04, f + 0.96], {
+        ...{ least: 1.1, high: [-1.4, 0.1], foot: -1.8, rng },
+      });
+    beams(to, out, [foot + 2, top], [f, f + 1], {
+      ...{ every: [16, 34], thick: [0.6, 1.6], high: [0.3, 0.8], rng },
     });
-    lights.push(ribbon(out, ys.slice(1), () => [f + 1.4, f + 1.6], 0.35, 0.5));
+    lights.push(ribbon(out, ys.slice(1), () => [f + 0.42, f + 0.58], 0.35, 0.5));
   }
   joint(to, rng);
 }
 
-/** Where the ball hangs: two collars that turn in one another, with teeth between them, and lines that bridge the gap. */
+/** Where the ball hangs: two smooth collars that turn in one another, with teeth in the gap between them, and a neck. */
 function joint(to: Skin, rng: Rng) {
   const at = new Vector3(0, RING.ball + 16.5, 0);
   const down = new Vector3(0, -1, 0);
-  const metal: Look = { lot: 0.61, kind: KIND.titanium, tone: 0.6 };
-  prism(
-    to,
+  const turn = (line: Range[], lot: number, kind: number, tone: number) => {
+    // Every bend in its line is an edge.
+    for (let i = 0; i + 1 < line.length; i++)
+      to.turned([line[i]!, line[i + 1]!], at, down, { lot, kind, tone }, { sides: 48 });
+  };
+  turn(
     [
-      [-2, 6.6],
-      [0, 7.6],
+      [-3, 6],
+      [-0.4, 7.6],
       [1.6, 7.6],
       [1.9, 7.2],
-      [1.9, 0.02],
     ],
-    at,
-    down,
-    { lot: 0.3, kind: KIND.ceramic, tone: 0.95 },
-    { sides: 10, uneven: 0.04 },
+    0.3,
+    KIND.ceramic,
+    1,
   );
-  prism(
-    to,
+  turn(
     [
-      [1.9, 6.1],
-      [3.4, 6.1],
+      [1.9, 5.9],
+      [3.4, 5.9],
     ],
-    at,
-    down,
-    { ...metal, kind: KIND.works },
-    { sides: 20 },
+    0.6,
+    KIND.works,
+    0.7,
   );
-  prism(
-    to,
+  turn(
     [
-      [3.4, 6],
-      [3.4, 7.9],
-      [3.8, 8.3],
-      [5.4, 8.3],
-      [6.2, 7.4],
-      [6.2, 5],
-      [5.2, 4.6],
-      [5.2, 2.4],
-      [6.6, 2],
-      [6.6, 0.02],
+      [3.4, 7.2],
+      [3.7, 7.7],
+      [5, 7.7],
+      [6.6, 5],
+      [8.6, 4.2],
+      [11, 4.4],
+      [13.6, 6],
     ],
-    at,
-    down,
-    { lot: 0.8, kind: KIND.coat, tone: 1 },
-    { sides: 9, turn: 0.4, uneven: 0.05 },
+    0.5,
+    KIND.titanium,
+    0.95,
   );
-  // The neck that carries it: it goes down between the splinters to the frame under them, and three heavy arms brace it.
-  const neck = [
-    [6, 3.4],
-    [7.6, 3.4],
-    [8, 2.7],
-    [10, 2.7],
-    [10.3, 3.5],
-    [12.2, 4.2],
-    [13.6, 4.2],
-  ] as Range[];
-  prism(to, neck, at, down, { ...metal, kind: KIND.coat, tone: 0.9 }, { sides: 8, turn: 0.3 });
-  for (const [a, w] of [
-    [0.5, 1.5],
-    [2.4, 1.1],
-    [4.3, 1.8],
-  ] as Range[]) {
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2;
     const on: Place = (u, v, h) =>
       new Vector3(Math.cos(a) * h - Math.sin(a) * v, at.y - u, Math.sin(a) * h + Math.cos(a) * v);
-    const bent: Place = (u, v, h) => on(u, v, h + 4.2 + 2.2 * Math.sin((u - 4) * 0.36));
-    slab(to, bent, {
-      rows: [
-        [4, -w, w * 0.8],
-        [6.6, -w * 0.8, w * 0.8],
-        [9.4, -w * 0.5, w * 0.6],
-        [12.8, -w * 0.9, w],
-      ],
-      ...{
-        lift: [1.6, 1.4],
-        deep: 0.6,
-        bevel: 0.1,
-        look: { lot: a * 0.2, kind: KIND.ceramic, tone: 0.95 },
-      },
-    });
-    box(to, bent, [6, 11.4], [-w * 0.2, w * 0.2], [1, 1.9], { ...metal, lot: a * 0.1 });
-  }
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * Math.PI * 2;
-    const on: Place = (u, v, h) =>
-      new Vector3(Math.cos(a) * h - Math.sin(a) * v, at.y - u, Math.sin(a) * h + Math.cos(a) * v);
-    box(to, on, [2, 3.3], [-0.36, 0.36], [6, i % 4 ? 6.7 : 7.2], { ...metal, lot: i * 0.07 });
-    if (i % 5 === 1)
-      box(to, on, [-1, 5], [-0.3, 0.3], [6, 8.5 + rng.float()], { ...metal, tone: 0.8 });
+    const look: Look = { lot: rng.float(), kind: KIND.titanium, tone: 0.6 };
+    box(to, on, [2, 3.3], [-0.3, 0.3], [5.6, i % 4 ? 6.4 : 6.9], look);
   }
 }
 
 /** Nests of weapons on the body: side, place along it, face and place on it, and how many. */
 export const BODY_NESTS = [
-  [-1, 2, 3.5, 4],
-  [1, -14, 3.5, 5],
-  [-1, -152, 4.5, 4],
-  [1, -206, 3.5, 3],
-  [1, -120, 8.5, 4],
-  [-1, -90, 8.5, 5],
+  [-1, -40, 6.62, 4],
+  [1, -62, 6.62, 4],
+  [-1, -150, 6.62, 3],
+  [1, -186, 6.62, 3],
 ] as [number, number, number, number][];

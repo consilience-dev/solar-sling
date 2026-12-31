@@ -70,7 +70,7 @@ describe('the new ring', () => {
       const isArm = at.every((v) => Math.abs(Math.hypot(v.x, v.y) - RING.r) < 32);
       const isFront = at.every((v) => v.z > 40 && Math.abs(v.x) < 48);
       // In the trenches of the body, in its chasm, and under the steps of what commands it: never below its belly or over its top.
-      const isTrench = at.every((v) => v.z < 45 && v.y > 215 && v.y < 302);
+      const isTrench = at.every((v) => v.z < 66 && v.y > 215 && v.y < 302);
       expect(isRear || isStem || isArm || isFront || isTrench).toBe(true);
     }
   });

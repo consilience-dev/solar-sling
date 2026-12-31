@@ -5,7 +5,6 @@ import {
   beams,
   blocks,
   box,
-  clad,
   folded,
   type Look,
   type Place,
@@ -13,6 +12,7 @@ import {
   slab,
   vane,
 } from './ring-kit';
+import { sweep } from './ring-sheet';
 import { Skin } from './shell';
 
 /** The two arms of the enemy's ring: a dark core full of machinery, and angular armour in layers that leaves deep trenches open. */
@@ -41,23 +41,11 @@ const TUNING = {
   core: 8.5,
   /** The stretch of each arm where armour gives way to its great organ: from and to, in radians from the top. */
   organ: { left: [0.84, 1.3], right: [1.2, 1.66] },
-  /** Lower armour: how long a plate is, in radians, how high it stands, the joint. Upper armour: the same, and how much of it there is. */
-  low: {
-    long: [21, 44] as Range,
-    head: [0.5, 0.5] as Range,
-    tail: [-0.3, -0.3] as Range,
-    bevel: 0.1,
-    share: 1,
-    over: 0,
-  },
-  high: {
-    long: [23, 55] as Range,
-    head: [2.0, 3.7] as Range,
-    tail: [0.9, 1.6] as Range,
-    bevel: 0.13,
-    share: 0.8,
-    over: 0.17,
-  },
+  /** The armour: how far apart its lips are, how long each takes to cross it, how high it stands. First the outer strip, then the rail. */
+  outer: { every: [84, 135] as Range, slant: 200, base: 1.1 },
+  rail: { every: [130, 200] as Range, slant: 130, base: 0.8, lip: 0.8 },
+  /** How far, in faces, the outer strip draws back over the organ. */
+  slit: 1.45,
   /** Machinery: the least size of a block, and how high it may stand over the core. */
   works: { least: 1.7, high: [-7.6, -2.4] as Range },
   /** Beams across the trenches: how far apart, in radians. */
@@ -101,49 +89,23 @@ export const armOf = (side: number): Place =>
   );
 const mirrored = (v: number) => FACES - 1 - v;
 
-/** Where nests of weapons lie: side, radians from the top, face and place on it (over 7: at the back), and how many there are. */
+/** Where weapons stand, sunk between the machinery of the trenches: side, radians from the top, place on the arm, and how many there are. */
 export const NESTS = [
-  [-1, 0.3, 2.45, 4],
-  [-1, 0.64, 1.5, 3],
-  [-1, 1.52, 2.45, 5],
-  [-1, 1.9, 1.5, 3],
-  [-1, 0.5, 11.5, 4],
-  [-1, 1.8, 11.5, 4],
-  [1, 0.42, 2.45, 5],
-  [1, 0.86, 1.5, 3],
-  [1, 1.07, 2.45, 4],
-  [1, 1.86, 2.45, 4],
-  [1, 0.7, 11.5, 5],
-  [1, 1.95, 11.5, 3],
+  [-1, 0.34, 3.5, 4],
+  [-1, 0.62, 9.5, 3],
+  [-1, 1.5, 3.5, 3],
+  [-1, 1.24, 9.5, 4],
+  [1, 0.52, 3.5, 3],
+  [1, 0.95, 3.5, 4],
+  [1, 0.4, 9.5, 4],
+  [1, 1.4, 9.5, 3],
 ] as [number, number, number, number][];
 
-/** Plates along some faces of an arm. */
-function armour(
-  to: Skin,
-  side: number,
-  along: Range,
-  wide: Range,
-  isHigh: boolean,
-  isBack: boolean,
-  rng: Rng,
-) {
-  const surface = armOf(side);
-  const arm: Place = isBack ? (a, v, h) => surface(a, mirrored(v), h) : surface;
-  const { low, high, core } = TUNING;
-  const isTaken = (a0: number, a1: number, v0: number, v1: number) =>
-    NESTS.some(([s, a, v]) => {
-      const own = isBack ? mirrored(v) : v;
-      return s === side && a > a0 - 0.03 && a < a1 + 0.03 && own > v0 && own < v1;
-    });
-  clad(
-    to,
-    arm,
-    along,
-    wide,
-    { ...(isHigh ? high : low), isHigh, deep: isHigh ? 0.6 : core, scale: RING.r, isTaken },
-    rng,
-  );
-}
+/** How far the outer armour draws back round the organ: a long slit with pointed ends. */
+const opens = (a: number, [a0, a1]: Range) => {
+  const t = (a - a0) / (a1 - a0);
+  return t <= 0 || t >= 1 ? 0 : Math.sin(Math.PI * t ** 0.8) ** 1.4;
+};
 
 /** Machinery in a trench, and beams from one of its walls to the other. */
 function trench(to: Skin, arm: Place, [a0, a1]: Range, wide: Range, rng: Rng) {
@@ -243,14 +205,14 @@ function organ(to: Skin, side: number, [a0, a1]: Range, isBack: boolean, rng: Rn
     );
   }
   // Heavy claws hold it open: they reach in from one edge or the other, and none of them meets another.
-  for (const [k, from, until] of [
-    [0.16, 1.2, 2.9],
-    [0.38, 4.02, 2.75],
-    [0.47, 1.2, 2.35],
-    [0.71, 1.2, 3.2],
-    [0.9, 4.02, 2.4],
+  for (const [k, until] of [
+    [0.3, 2.9],
+    [0.42, 2.5],
+    [0.68, 3.1],
   ] as const) {
     const a = mix(a0, a1, k);
+    // It grows out from under the armour.
+    const from = 3.02 - TUNING.slit * opens(a, [a0, a1]);
     const w = rng.range(0.016, 0.03);
     const lean = rng.range(-0.05, 0.06);
     const on: Place = (t, x, h) => arm(a + lean * t * t + x, mix(from, until, t), h - 4.5 * t * t);
@@ -263,7 +225,7 @@ function organ(to: Skin, side: number, [a0, a1]: Range, isBack: boolean, rng: Rn
         [0.8, -w * 0.35, w * 0.3],
         [1, -w * 0.05, w * 0.2],
       ],
-      ...{ lift: [2.6, 0.4], deep: 6, bevel: 0.18, look },
+      ...{ lift: [0.2, 0.2], deep: 6, bevel: 0.18, look },
     });
     slab(to, on, {
       rows: [
@@ -272,7 +234,7 @@ function organ(to: Skin, side: number, [a0, a1]: Range, isBack: boolean, rng: Rn
         [0.6, -w * 0.12, w * 0.12],
       ],
       ...{
-        lift: [3.5, 1.8],
+        lift: [1.0, 1.4],
         deep: 0,
         bevel: 0.14,
         look: { ...look, lot: rng.float(), kind: KIND.coat },
@@ -296,36 +258,32 @@ export function arm(to: Skin, side: number, lights: BufferGeometry[], rng: Rng) 
     { lot: 0.37, kind: KIND.works, tone: () => 0.75 },
     side > 0,
   );
-  const stretches: Range[] = [
-    [0, o0],
-    [o1, END],
-  ];
+  const bare0: Range = [o0, o1];
+  // One strip of armour goes over the whole back of the arm, from trench to trench. Its lips wind round it.
+  const { outer, rail } = TUNING;
+  sweep(
+    to,
+    place,
+    {
+      ...{ along: [0, END], wide: [-4, 3], top: (a) => 3 - TUNING.slit * opens(a, bare0) },
+      ...{ ...outer, isBack: side > 0, deep: core, scale: RING.r },
+    },
+    rng,
+  );
   for (const isBack of [false, true]) {
     const on: Place = isBack ? (a, v, h) => place(a, mirrored(v), h) : place;
-    for (const s of stretches) {
-      for (const isHigh of [false, true]) {
-        armour(to, side, s, [0.0, 1], isHigh, isBack, rng);
-        armour(to, side, s, [1.02, 3], isHigh, isBack, rng);
-      }
-      trench(to, on, s, [3.02, 3.98], rng);
+    sweep(
+      to,
+      on,
+      { along: [0, END], wide: [4, 6], ...rail, isBack, deep: core, scale: RING.r },
+      rng,
+    );
+    if (isBack) trench(to, on, [0, END], [3.02, 3.98], rng);
+    else {
+      trench(to, on, [0, o0 + 0.02], [3.02, 3.98], rng);
+      trench(to, on, [o1 - 0.02, END], [3.02, 3.98], rng);
+      organ(to, side, bare0, false, rng);
     }
-    armour(to, side, [o0, o1], [0, 1.2], false, isBack, rng);
-    armour(to, side, [o0, o1], [0, 1.25], true, isBack, rng);
-    organ(to, side, [o0, o1], isBack, rng);
-    for (const isHigh of [false, true]) armour(to, side, [0, END], [4, 5.9], isHigh, isBack, rng);
-    // Heavy frames where the armour ends.
-    for (const a of [o0, o1])
-      slab(to, on, {
-        ...{
-          rows: [
-            [a - 0.014, 0.9, 4],
-            [a + 0.012, 0.9, 4],
-          ],
-          folds: [1, 2, 3],
-          lift: [2.8, 2.3],
-        },
-        ...{ deep: core, bevel: 0.2, look: { lot: rng.float(), kind: KIND.ceramic, tone: 0.95 } },
-      });
     // Lamps low in the trench, and along the channel.
     const us = Array.from({ length: 220 }, (_, i) => mix(0.1, END - 0.03, i / 219));
     lights.push(ribbon(on, us, () => [3.8, 3.88], -1.6, 0));

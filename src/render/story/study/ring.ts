@@ -27,7 +27,7 @@ export { RING } from './ring-arm';
 const TUNING = {
   lamp: [7.5, 3.0, 0.62] as [number, number, number],
   /** How high the armour is that they are sunk in, on the arms and on the body, and how far apart two stand. */
-  nest: { high: [1.7, 1.9], apart: 4.7 },
+  nest: { high: [-2.6, 5.6], apart: 5 },
   /** How far a weapon turns, how long it looks one way, and how much of that it takes to turn. */
   turn: { far: 1.3, each: 5.5, moves: 0.22 },
 } as const;
@@ -62,21 +62,11 @@ function nests(): { plate: Place; stands: Stand[]; spots: Range[] }[] {
     across.copy(out).cross(ahead);
     const plate: Place = (x, y, h) =>
       at.clone().addScaledVector(ahead, x).addScaledVector(across, y).addScaledVector(out, h);
-    // A loose group, no row.
-    const spots = [
-      [0, 0],
-      [1, 0.45],
-      [-0.85, 0.6],
-      [0.35, -0.95],
-      [-0.75, -0.7],
-    ]
-      .slice(0, many)
-      .map(
-        ([x, y]): Range => [
-          apart * (x! + 0.12 * Math.sin(n * 5 + y! * 9)),
-          apart * (y! + 0.12 * Math.sin(n * 3 + x! * 7)),
-        ],
-      );
+    // One behind another in the trench, not quite in line.
+    const spots = Array.from(
+      { length: many },
+      (_, i): Range => [apart * (i - (many - 1) / 2), 0.7 * Math.sin(n * 5 + i * 2.6)],
+    );
     return {
       plate,
       spots,
@@ -85,17 +75,17 @@ function nests(): { plate: Place; stands: Stand[]; spots: Range[] }[] {
   });
 }
 
-/** The armour round a nest: a thick shield with a six-sided pit for each weapon. */
+/** What a row of weapons stands on: a bridge in the trench, with a pit for each. */
 function seat(to: Skin, plate: Place, spots: readonly Range[], lot: number) {
-  const reach = TUNING.nest.apart * 1.95;
+  const reach = (TUNING.nest.apart * spots.length) / 2 + 1.4;
   slab(to, plate, {
     rows: [
-      [-reach, -reach * 0.5, reach * 0.42],
-      [-reach * 0.7, -reach * 0.82, reach * 0.7],
-      [reach * 0.45, -reach * 0.82, reach * 0.8],
-      [reach, -reach * 0.3, reach * 0.8],
+      [-reach, -1.6, 2],
+      [-reach + 1.6, -3.6, 3.6],
+      [reach - 2, -3.6, 3.6],
+      [reach, -2, 1.4],
     ],
-    ...{ lift: [-0.4, -0.4], deep: 7, bevel: 0.25, look: { lot, kind: KIND.coat, tone: 0.9 } },
+    ...{ lift: [-0.4, -0.4], deep: 5, bevel: 0.2, look: { lot, kind: KIND.coat, tone: 0.7 } },
   });
   for (const [x, y] of spots) {
     // A low, uneven rim round a dark well.

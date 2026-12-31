@@ -20,7 +20,7 @@ void main() {
     vec3 s = q * 1.7 - up * clock * 0.24;
     vec3 bend = vec3(n1(s + vec3(0.0, clock * 0.33, 0.0)), n1(s + 5.3 - clock * 0.19), n1(s * 1.2 + 11.0));
     float big = n1(s * 1.25 + 1.7 * bend), fine = n1(s * 3.1 + 2.4 * bend - up * clock * 0.5), dust = n1(s * 7.0 + 3.0 * bend);
-    float thread = pow(clamp(1.0 - abs(big) * 1.25, 0.0, 1.0), 7.0) + 0.85 * pow(clamp(1.0 - abs(fine) * 1.35, 0.0, 1.0), 9.0) * smoothstep(-0.5, 0.4, big);
+    float thread = pow(clamp(1.0 - abs(big) * 1.25, 0.0, 1.0), 10.0) + 2.0 * pow(clamp(1.0 - abs(fine) * 1.35, 0.0, 1.0), 18.0) * smoothstep(-0.5, 0.4, big);
     // Smoke: thick toward the wall, and torn where the fire breaks through.
     float smoke = smoothstep(-0.12, 0.38, bend.x + 0.55 * fine + 0.25 * dust) * smoothstep(0.22, 0.75, far);
     float r = far * (1.0 + 0.45 * bend.y + 0.22 * fine), heart = exp(-r * r / (size * size));
