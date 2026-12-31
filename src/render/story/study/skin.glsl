@@ -20,18 +20,21 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
     // Half of the plates are one piece. The others are made of a few, and one in eight of many.
     float how = ph(vec2(id, 1.7));
     if (uRows.x > 0.0 && kind != 2) {
-      // Rows of small plates along the shape. Here and there two are one, or one is two.
-      vec2 g = vSkin.xy / uRows, n = floor(g), f = fract(g), size = uRows; float pair = ph(vec2(floor(n.x * 0.5) + id, n.y));
-      if (pair < 0.22) { float h = mod(n.x, 2.0); f.x = (f.x + h) * 0.5; n.x -= h; size.x *= 2.0; } else if (pair > 0.86) { float h = step(0.5, f.y); f.y = fract(f.y * 2.0); size.y *= 0.5; n.y += 0.5 * h; }
-      vec2 e = (0.5 - abs(f - 0.5)) * size; float near1 = min(e.x, e.y), name = ph(n + id * 0.13), name2 = ph(n * 1.7 + 9.0);
-      float seam = thin(near1, 0.17, pix1); c *= 1.0 - 0.8 * seam; c *= 0.86 + 0.28 * name; gRough += 0.20 * (name2 - 0.5) + 0.2 * seam;
+      // Long smooth sheets, each row shifted against the next. Their joints are hairlines, and the sheets hardly differ.
+      vec2 g = vSkin.xy / uRows; g.x += 0.37 * floor(g.y) + id * 0.13; vec2 n = floor(g), f = fract(g), e = (0.5 - abs(f - 0.5)) * uRows; float near1 = min(e.x, e.y), name = ph(n + id * 0.13), name2 = ph(n * 1.7 + 9.0);
+      float seam = thin(near1, 0.15, pix1); c *= 1.0 - 0.6 * seam; c *= 0.94 + 0.12 * name; gRough += 0.12 * (name2 - 0.5) + 0.1 * seam;
       vec2 way = e.x < e.y ? vec2(sign(f.x - 0.5), 0.0) : vec2(0.0, sign(f.y - 0.5));
-      gBent += way * smoothstep(0.55, 0.12, near1) * 0.5 * smoothstep(0.9, 0.3, pix1) + (vec2(name, name2) - 0.5) * 0.05;
-      // From close by each plate is made of sheets, a few steps across.
-      vec4 leaf = plates(g * vec2(1.0, 0.7) + id, vec2(0.36, 0.13)); float e3 = length(leaf.xy) * uRows.x, name3 = ph(vec2(leaf.z, 5.0)), close1 = smoothstep(0.5, 0.12, pix1);
-      c *= 1.0 - close1 * (0.5 * thin(e3, 0.035, pix1) + 0.16 * (name3 - 0.5)); gRough += 0.16 * close1 * (name3 - 0.5); gBent += close1 * (vec2(name3, ph(vec2(name3 * 57.0, 8.0))) - 0.5) * 0.03;
-      // Edges where the paint is thin: a hair of bare metal.
-      c = mix(c, vec3(0.30, 0.26, 0.21), 0.35 * thin(abs(near1 - 0.22), 0.05, pix1) * smoothstep(0.45, 0.75, pf(ship * 0.09)));
+      gBent += way * smoothstep(0.35, 0.08, near1) * 0.2 * smoothstep(0.6, 0.2, pix1) + (vec2(name, name2) - 0.5) * 0.016;
+      // Detail stands in few places: a strip in one sheet of four, with service covers in it. All else stays plain.
+      if (name2 > 0.72) {
+        vec2 p = vec2((f.x - 0.5) * uRows.x, (f.y - 0.36) * uRows.y), r = vec2(17.0 + 9.0 * name, 3.6); float d = max(abs(p.x) - r.x, abs(p.y) - r.y);
+        if (d < 0.3) {
+          vec4 cover = plates(p / 7.0 + id, vec2(2.4, 0.9)); float e2 = length(cover.xy) * 7.0, own1 = ph(vec2(cover.z, 5.0)), in1 = step(d, 0.0);
+          c *= 1.0 - 0.55 * thin(abs(d), 0.1, pix1); c *= 1.0 - in1 * (0.3 * thin(e2, 0.07, pix1) + 0.10 * (own1 - 0.3)); gRough += in1 * 0.14 * (own1 - 0.4);
+        }
+      }
+      // From close by the sheets show faint welds, so that one sees how large they are.
+      float weld1 = abs(fract(vSkin.x / 11.0) - 0.5) * 11.0, close1 = smoothstep(0.35, 0.1, pix1); c *= 1.0 - 0.22 * close1 * thin(weld1, 0.03, pix1);
     } else if (how > 0.30) {
       vec4 sub = plates(at + how * 31.0, how > 0.88 ? vec2(0.62, 0.30) : vec2(2.6, 0.72)); float e = length(sub.xy), name = ph(vec2(sub.z, id));
       float seam = thin(e, 0.006 / uFiner, pix); c *= 1.0 - min(0.9, 0.74 * uBolder) * seam; c *= 0.995 + 0.13 * uBolder * (name - 0.5); gRough += 0.10 * uBolder * (name - 0.5);
@@ -74,7 +77,7 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
     }
   } else if (kind == 0) {
     // Works: each piece its own, with panels, pipes and gaps that have no order.
-    vec4 sub = plates(at * 1.0 + lot * 17.0, vec2(0.34, 0.16)); float e = length(sub.xy), name = ph(vec2(sub.z, 3.0));
+    vec4 sub = plates(at * (uRows.x > 0.0 ? 0.35 : 1.0) + lot * 17.0, vec2(0.34, 0.16)); float e = length(sub.xy), name = ph(vec2(sub.z, 3.0));
     float seen = smoothstep(0.05, 0.015, pix); c *= mix(1.0, 0.55 + 0.9 * name, 0.8 * seen); c *= 1.0 - 0.7 * thin(e, 0.006, pix); gRough = 0.32 + 0.42 * mix(0.5, name, seen); gMetal = name > 0.7 ? 0.15 : 0.8;
     gBent += normalize(sub.xy + 1e-6) * smoothstep(0.03, 0.006, e) * 0.6 * seen;
   } else if (kind == 5) {

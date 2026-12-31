@@ -34,15 +34,15 @@ export const RING = {
 } as const;
 const TUNING = {
   /** Dark steel; see KIND in look.ts. */
-  base: ['#383736', '#4a4947', '#8f8c87', '#3e3d3c', '#1b1b1b', '#6a5a4a'],
-  sheen: [0.36, 0.44, 0.55, 0.4] as Sheen,
+  base: ['#2f3032', '#444548', '#8c8c8c', '#353638', '#1b1b1b', '#6a5a4a'],
+  sheen: [0.32, 0.36, 0.55, 0.5] as Sheen,
   scale: 7,
-  /** Small plates in rows that follow each part: how long and how wide. */
-  rows: [9.5, 6.6] as [number, number],
+  /** Long smooth sheets in rows that follow each part: how long and how wide. */
+  rows: [88, 27] as [number, number],
   /** Corners round an arm, and how far apart its rings of corners stand, in radians. */
   arm: { around: 60, step: 0.018, square: 2.5 },
   /** The joints between its sections: how long those are at least and at most, how wide and how deep the joint is. */
-  joint: { long: [0.16, 0.36], wide: 0.0055, deep: 1.1 },
+  joint: { long: [0.5, 0.85], wide: 0.003, deep: 0.6 },
   /** The slot along the inner edge in which the lamps lie: half as wide as this share of the arm, and how deep. */
   slot: { wide: 0.3, deep: 2.6 },
   /** The stretch of each arm where the armour is left off: from and to, in radians from the top. */
@@ -61,6 +61,8 @@ const TUNING = {
   bodyAt: 28,
   /** The open hold in its back: from where to where, how wide it is against the body, and how deep. */
   hold: { from: -128, to: -330, ends: 40, wide: 0.62, deep: 27 },
+  /** The open band along each side of the body, where machinery lies bare: from where to where, how its ends close, how high above and below the edge of the roof, and how deep. */
+  band: { from: -34, to: -300, ends: 16, above: -2, below: 0.52, deep: 9 },
   /** Each hard edge is rounded by so much. */
   bevel: 1.5,
 } as const;
@@ -239,9 +241,19 @@ function bones(side: number, [a0, a1]: readonly [number, number], bars: Faces, t
   }
 }
 
+/** Half as wide as the body is at a place, and how deep. */
+function sizeAt(z: number): [number, number] {
+  const { body } = TUNING;
+  let i = 0;
+  while (i < body.length - 2 && z < body[i + 1]![0]) i++;
+  const [p, q] = [body[i]!, body[i + 1]!];
+  const k = clamp((z - p[0]) / (q[0] - p[0]));
+  return [mix(p[1], q[1], k), mix(p[3], q[3], k)];
+}
+
 /** The section of the body at a place, with the hold cut into its back. Each corner is rounded. */
 function hullAt(z: number): Vector2[] {
-  const { body, hold, bevel } = TUNING;
+  const { body, hold, band, bevel } = TUNING;
   let i = 0;
   while (i < body.length - 2 && z < body[i + 1]![0]) i++;
   const [p, q] = [body[i]!, body[i + 1]!];
@@ -250,14 +262,17 @@ function hullAt(z: number): Vector2[] {
   const into = clamp(Math.min(hold.from - z, z - hold.to) / hold.ends);
   const inner = Math.max(0.02, w * hold.wide * into);
   const floor = t - hold.deep * clamp(into * 6);
+  const sunk = 0.3 + band.deep * clamp(Math.min(band.from - z, z - band.to) / band.ends);
   const half: [number, number][] = [
     [0, floor],
     [inner * 0.86, floor],
     [inner, t],
     [w * 0.62, t],
     [w, t - w * 0.36],
-    [w, -b * 0.18],
-    [w * 0.93, -b * 0.24],
+    [w, band.above],
+    [w - sunk, band.above - sunk * 0.15],
+    [w * 0.98 - sunk, -b * band.below],
+    [w * 0.98, -b * band.below - 0.5],
     [w * 0.52, -b],
     [0, -b],
   ];
@@ -284,7 +299,7 @@ function hull(plates: Skin, works: Skin, bars: Faces, rng: Rng) {
   const { body, bodyAt, hold } = TUNING;
   const [front, back] = [body[0]![0], body.at(-1)![0]];
   const y = RING.r + bodyAt;
-  const stops = [front, 20, -14, -56, -98, -128, -160, -204, -248, -290, -330, back];
+  const stops = [front, 20, -110, -330, back];
   const ring = (z: number, small: number, side: number) =>
     hullAt(z).map((p) => {
       const mid = 6;
@@ -356,7 +371,7 @@ function hull(plates: Skin, works: Skin, bars: Faces, rng: Rng) {
     works.grid(
       [edge, mid],
       (k, j) => (k ? [0, y] : across(k, j)),
-      { lot: 0.3, kind: KIND.works, tone: 0.8 },
+      { lot: 0.3, kind: KIND.ceramic, tone: 0.8 },
       new Vector3(0, 0, way),
     );
   }
@@ -425,7 +440,7 @@ function mount(to: Skin, rng: Rng) {
     ...([
       new Vector3(0, top, 0),
       down,
-      look(KIND.ceramic, 1),
+      look(KIND.coat, 0.6),
       { sides: 40, corner: 5, wide: [1, 0.86] },
     ] as const),
   );
@@ -518,6 +533,9 @@ export function ring(): Group {
   const end = Math.PI - RING.open;
   const [plates, works, bars] = [new Skin(), new Skin(), new Faces(false)];
   const lamps: BufferGeometry[] = [];
+  // Long stretches of two steels.
+  const tones = [1, 0.76, 0.92];
+  let count = 0;
   for (const side of [-1, 1]) {
     const [b0, b1] = side < 0 ? bare.left : bare.right;
     let a = 0;
@@ -530,7 +548,7 @@ export function ring(): Group {
       const stop = a < b0 ? b0 : end;
       let next = a + rng.range(joint.long[0], joint.long[1]);
       if (stop - next < joint.long[0]) next = stop;
-      sleeve(plates, side, [a, next], rng.float(), rng.range(0.9, 1.06));
+      sleeve(plates, side, [a, next], rng.float(), tones[count++ % tones.length]!);
       a = next;
     }
     slot(works, side, lamps, rng);
@@ -550,7 +568,7 @@ export function ring(): Group {
       way,
     );
     // Small housings on the armour, few and in no order.
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 9; i++) {
       const at = rng.range(0.3, end - 0.1);
       if (at > b0 - 0.05 && at < b1 + 0.05) continue;
       const p = rng.range(-2, 2);
@@ -608,16 +626,42 @@ export function ring(): Group {
   ];
   face.setAttribute('position', new Float32BufferAttribute(flat, 3));
   ship.add(clutter(face, steel, rng, 460, 5));
-  for (let i = 0; i < 40; i++) {
-    const [z, s] = [rng.range(-320, 14), rng.float() < 0.5 ? -1 : 1];
-    const line = hullAt(z);
-    const side = line.reduce((a, b) => (b.x > a.x ? b : a));
-    const g = new BoxGeometry(
-      rng.range(0.8, 2),
-      rng.range(1.5, 6),
-      rng.range(3, 16),
-    ).toNonIndexed();
-    add(g.translate(s * side.x, y + mix(-6, side.y - 2, rng.float()), z), steel, KIND.coat);
+  // What lies bare in the band along each side: machinery, and long pipes over it.
+  const { band } = TUNING;
+  const open: number[] = [];
+  const inBand = (z: number, side: number, k: number, out: number) => {
+    const [w, b] = sizeAt(z);
+    return new Vector3(
+      side * (w - band.deep + out),
+      y + mix(band.above - 2, -b * band.below + 2, k),
+      z,
+    );
+  };
+  const pipes = new Faces(false);
+  const [z0, z1] = [band.from - band.ends, band.to + band.ends];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 12; i++) {
+      const [za, zb] = [mix(z0, z1, i / 12), mix(z0, z1, (i + 1) / 12)];
+      const q = [
+        inBand(za, side, 0, 0),
+        inBand(za, side, 1, 0),
+        inBand(zb, side, 0, 0),
+        inBand(zb, side, 1, 0),
+      ];
+      for (const n of side > 0 ? [0, 1, 2, 1, 3, 2] : [0, 2, 1, 1, 2, 3])
+        open.push(...q[n]!.toArray());
+      strut(inBand(za, side, -0.05, 6), inBand(za, side, 1.05, 6), 1.1, pipes, 1.1);
+    }
+    for (let i = 0; i < 9; i++) {
+      const [k, out, r] = [rng.range(0.05, 0.95), rng.range(2, 6), rng.range(0.4, 1.2)];
+      const [from, to] = [rng.range(0, 0.3), rng.range(0.6, 1)];
+      const at = (t: number) => inBand(mix(z0, z1, mix(from, to, t)), side, k, out);
+      for (let n = 0; n < 8; n++) strut(at(n / 8), at((n + 1) / 8), r, pipes, rng.range(0.8, 1.2));
+    }
   }
+  const wall = new BufferGeometry();
+  wall.setAttribute('position', new Float32BufferAttribute(open, 3));
+  ship.add(clutter(wall, steel, rng, 1500, 4.2));
+  add(pipes.done(), steel, KIND.works);
   return ship;
 }
