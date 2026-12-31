@@ -6,6 +6,7 @@ import { type PaneShot, paneView } from '@/render/story/attack/pane-view';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
 import { lineAt } from './lines';
+import { IS_REEL, Reel } from './reel';
 import { render as renderSound, Sound } from './sound';
 
 /** The attack on the home ship, live: a film that can be stopped, wound back and looked at from anywhere. */
@@ -20,6 +21,8 @@ const TUNING = {
   settle: 4,
   turn: 0.0055,
 };
+const reel = IS_REEL ? new Reel(TAKES) : null;
+const END = reel?.end ?? WHEN.end;
 /** The recorded fire is not part of the repository: it stands beside the built page. */
 const FIRE = { heat: './fire-heat.webp', cover: './fire-cover.webp' };
 
@@ -31,7 +34,7 @@ $('panel').innerHTML = `
     <p id="said" aria-live="off"><b id="who"></b><span id="says"></span></p>
     <div class="time">
       <button id="play" type="button" aria-label="Pause">Pause</button>
-      <input id="seek" type="range" min="0" max="${WHEN.end}" step="0.05" value="0" aria-label="Time" />
+      <input id="seek" type="range" min="0" max="${END}" step="0.05" value="0" aria-label="Time" />
       <output id="now">0:00.0</output>
       <button id="sound" type="button" aria-pressed="false">Turn sound on</button>
     </div>
@@ -102,7 +105,7 @@ async function start(): Promise<void> {
     renderer.toneMapping = NoToneMapping;
   };
   Object.assign(window, {
-    attack: { stage, renderer, size, WHEN, renderSound, pane },
+    attack: { stage, renderer, size, WHEN, reel, renderSound, pane },
   });
   $('wait').hidden = true;
   $('bar').hidden = false;
@@ -124,7 +127,12 @@ async function start(): Promise<void> {
     $('sound').textContent = on ? 'Getting the sound ready…' : 'Turn sound on';
     void sound.turn(on).then(say);
   });
-  let isWorded = true;
+  // The words, the sound and the choice of blasts belong to the whole scene.
+  if (IS_REEL)
+    $('reset').parentElement!.querySelector<HTMLElement>('[aria-label="Explosions"]')!.hidden =
+      true;
+  $('sound').hidden = $('words').hidden = IS_REEL;
+  let isWorded = !IS_REEL;
   $('words').addEventListener('click', () => {
     isWorded = !isWorded;
     $('words').setAttribute('aria-pressed', String(isWorded));
@@ -159,7 +167,7 @@ async function start(): Promise<void> {
     if (e.target instanceof HTMLButtonElement || e.target === seek) return;
     if (e.key === ' ') play(!playing);
     else if (e.key === 'ArrowLeft') time = Math.max(0, time - 1);
-    else if (e.key === 'ArrowRight') time = Math.min(WHEN.end, time + 1);
+    else if (e.key === 'ArrowRight') time = Math.min(END, time + 1);
     else return;
     e.preventDefault();
   });
@@ -196,7 +204,7 @@ async function start(): Promise<void> {
     mean += (ms - mean) * 0.06;
     clock += ms / 1000;
     if (playing && stage.mode.view === 'film') time += ms / 1000;
-    if (time >= WHEN.end) time = 0;
+    if (time >= END) time = 0;
     if (++wait > 45) {
       if (mean > TUNING.slow && share > TUNING.least) {
         share = Math.max(TUNING.least, share * step);
@@ -213,14 +221,18 @@ async function start(): Promise<void> {
         }
       }
     }
-    stage.draw(time, clock);
+    const part = reel?.at(time);
+    if (part) stage.mode.shot = part.shot;
+    stage.draw(part?.moment ?? time, clock);
     void sound.follow(time, playing && stage.mode.view === 'film' && !document.hidden);
     seek.value = String(time);
     if (now - shown > 100) {
       shown = now;
       $('now').textContent = clockText(time);
       $('take').textContent =
-        stage.mode.view === 'film' ? `Shot ${TAKES[Math.max(0, takeAt(time))]!.shot}` : '';
+        stage.mode.view === 'film'
+          ? `Shot ${part?.shot ?? TAKES[Math.max(0, takeAt(time))]!.shot}`
+          : '';
       const line = isWorded && stage.mode.view === 'film' ? lineAt(time) : undefined;
       $('who').textContent = line?.who ?? '';
       $('says').textContent = line?.says ?? '';
