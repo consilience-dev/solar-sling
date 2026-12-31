@@ -51,10 +51,21 @@ export interface Paint {
   /** An opening with cut corners through both sides, with a lit edge: its middle (z, y), half its length and height. */
   door?: [number, number, number, number];
   /** The new look, with what each kind of surface looks like, how large its details are, and how strong its seams. */
-  skin?: { base: readonly string[]; scale: number; bolder?: number; marks?: readonly Mark[] };
+  skin?: {
+    base: readonly string[];
+    scale: number;
+    bolder?: number;
+    marks?: readonly Mark[];
+    sheen?: Sheen;
+    finer?: number;
+  };
   /** A band of dark glass with lights behind it: its height, half its thickness, and how far back it reaches. */
   visor?: [number, number, number];
 }
+
+/** How dull its shielding and its paint are, 0 to 1, and how much of a metal each is. */
+export type Sheen = readonly [number, number, number, number];
+const DULL: Sheen = [0.46, 0.8, 0, 0];
 
 /** A word on a hull: its middle, which way is up on the plate, how high it is, its row in marks.ts, and which way it reads along z. */
 export interface Mark {
@@ -106,6 +117,8 @@ export function plating(p: Paint): MeshStandardMaterial {
       Object.assign(s.uniforms, {
         uScale: { value: own.scale },
         uBolder: { value: own.bolder ?? 1 },
+        uSheen: { value: new Vector4(...(own.sheen ?? DULL)) },
+        uFiner: { value: own.finer ?? 1 },
         tMarks: { value: words() },
         uMarkAt: {
           value: list.map(

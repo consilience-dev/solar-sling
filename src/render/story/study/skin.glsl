@@ -2,7 +2,7 @@
 // A plate says by itself what it is made of and how one measures along and across it (vSkin:
 // along, across, its lot, its kind), so that no seam ever runs against its shape. Large plates stay whole. Small things
 // are few, stand in groups, and have the size of people: hatches of a metre or two, louvres, labels.
-varying vec4 vSkin; uniform float uScale; uniform highp sampler2D tMarks; uniform vec4 uMarkAt[4]; uniform vec4 uMarkUp[4]; uniform float uBolder;
+varying vec4 vSkin; uniform float uScale; uniform highp sampler2D tMarks; uniform vec4 uMarkAt[4]; uniform vec4 uMarkUp[4]; uniform float uBolder; uniform vec4 uSheen; uniform float uFiner;
 float gRough, gMetal; vec2 gBent;
 // How dark a thin line is: `far` from its middle, `wide` to each side, never thinner than the picture can hold.
 float thin(float far, float wide, float pix) { return (1.0 - smoothstep(wide, wide + pix, far)) * min(1.0, 2.0 * wide / pix); }
@@ -13,25 +13,33 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
   bool isPlate = kind == 1 || kind == 2 || kind == 3; vec3 c = tint;
   float soft = pn3(ship * 0.9 / uScale) * 0.6 + pn3(ship * 2.7 / uScale + 5.0) * 0.4;
   gBent = vec2(0.0);
-  gRough = kind == 1 ? 0.46 : kind == 2 ? 0.44 : kind == 3 ? 0.80 : kind == 4 ? 0.92 : kind == 5 ? 0.26 : 0.50;
-  gMetal = kind == 1 ? 0.0 : kind == 2 ? 0.80 : kind == 3 ? 0.0 : kind == 4 ? 0.1 : kind == 5 ? 0.85 : 0.65;
+  gRough = kind == 1 ? uSheen.x : kind == 2 ? 0.34 : kind == 3 ? uSheen.y : kind == 4 ? 0.92 : kind == 5 ? 0.26 : 0.50;
+  gMetal = kind == 1 ? uSheen.z : kind == 2 ? 0.85 : kind == 3 ? uSheen.w : kind == 4 ? 0.1 : kind == 5 ? 0.85 : 0.65;
   gRough += 0.12 * (soft - 0.5);
   if (isPlate) {
     // Half of the plates are one piece. The others are made of a few, and one in eight of many.
     float how = ph(vec2(id, 1.7));
     if (how > 0.30) {
       vec4 sub = plates(at + how * 31.0, how > 0.88 ? vec2(0.62, 0.30) : vec2(2.6, 0.72)); float e = length(sub.xy), name = ph(vec2(sub.z, id));
-      float seam = thin(e, 0.006, pix); c *= 1.0 - min(0.9, 0.74 * uBolder) * seam; c *= 0.995 + 0.13 * uBolder * (name - 0.5); gRough += 0.10 * uBolder * (name - 0.5);
+      float seam = thin(e, 0.006 / uFiner, pix); c *= 1.0 - min(0.9, 0.74 * uBolder) * seam; c *= 0.995 + 0.13 * uBolder * (name - 0.5); gRough += 0.10 * uBolder * (name - 0.5);
       gBent += normalize(sub.xy + 1e-6) * smoothstep(0.022, 0.004, e) * 0.35 * uBolder * smoothstep(0.03 * uBolder, 0.012, pix) + (vec2(name, ph(vec2(name * 91.0, 3.0))) - 0.5) * 0.018 * uBolder;
+    }
+    if (uFiner > 1.0) {
+      // Between those lie many finer sheets, each with a sheen of its own. Their joints are a finger wide.
+      vec4 leaf = plates(at + how * 17.0 + 4.0, vec2(0.86, 0.21)); float e2 = length(leaf.xy), name2 = ph(vec2(leaf.z, id + 5.0)), some = ph(vec2(id, 6.1)) < 0.78 ? 1.0 : 0.35;
+      c *= 1.0 - 0.55 * some * thin(e2, 0.0017, pix); c *= 1.0 + 0.055 * some * (name2 - 0.5); gRough += 0.10 * some * (name2 - 0.5);
+      gBent += (vec2(name2, ph(vec2(name2 * 57.0, 8.0))) - 0.5) * 0.026 * some;
+      // Rows of fasteners and small covers along some of them, only from close by.
+      float bolt = length(vec2(fract(at.x / 0.021) - 0.5, (e2 - 0.007) / 0.021)); c *= 1.0 - 0.45 * some * smoothstep(0.004, 0.0015, pix) * step(0.5, name2) * smoothstep(0.17, 0.10, bolt);
     }
     // No large sheet is quite flat: it only shows in what it mirrors.
     gBent += (vec2(pn3(vec3(at * 1.6, lot * 40.0)), pn3(vec3(at * 1.6 + 9.0, lot * 40.0))) - 0.5) * (kind == 2 ? 0.05 : 0.022);
     if (pix < 0.03) {
       float near1 = smoothstep(0.03, 0.012, pix);
       // Hatches: a door for people, a line round it, a grip, and a label beside it.
-      vec2 cell = vec2(1.15, 0.52), g = at / cell; vec2 n = floor(g); float dice = ph(n + id * 0.37);
+      vec2 cell = vec2(1.15, 0.52) / uFiner, g = at / cell; vec2 n = floor(g); float dice = ph(n + id * 0.37);
       if (dice < 0.20) {
-        vec2 size = dice < 0.12 ? vec2(0.045, 0.085) : vec2(0.11, 0.055), p = (fract(g) - 0.5) * cell - (vec2(ph(n + 3.1), ph(n + 7.7)) - 0.5) * vec2(0.6, 0.14); float d = boxAt(p, size, 0.014);
+        vec2 size = (dice < 0.12 ? vec2(0.045, 0.085) : vec2(0.11, 0.055)) / uFiner, p = (fract(g) - 0.5) * cell - (vec2(ph(n + 3.1), ph(n + 7.7)) - 0.5) * vec2(0.6, 0.14) / uFiner; float d = boxAt(p, size, 0.014);
         c *= 1.0 - near1 * (0.75 * thin(abs(d), 0.0035, pix) + 0.35 * thin(abs(d + 0.012), 0.0018, pix)); c *= 1.0 - 0.10 * near1 * step(d, 0.0) * step(0.5, fract(dice * 77.0));
         gRough = mix(gRough, gRough + 0.14, near1 * step(d, 0.0));
         vec2 grip = p - vec2(size.x * 0.55, 0.0); c *= 1.0 - 0.7 * near1 * thin(boxAt(grip, vec2(0.004, 0.014), 0.002), 0.001, pix);
@@ -39,7 +47,7 @@ vec3 skinned(vec3 tint, vec3 ship, vec3 face, float pix1) {
         c = mix(c, kind == 3 ? vec3(0.5) : vec3(0.06), 0.65 * near1 * isWord * smoothstep(0.02, 0.008, pix));
       } else if (dice > 0.955) {
         // Louvres that let heat out.
-        vec2 p = (fract(g) - 0.5) * cell; float d = boxAt(p, vec2(0.21, 0.075), 0.01), slat = fract(p.x / 0.03);
+        vec2 p = (fract(g) - 0.5) * cell; float d = boxAt(p, vec2(0.21, 0.075) / uFiner, 0.01), slat = fract(p.x * uFiner / 0.03);
         float in1 = smoothstep(0.004, -0.004, d) * near1; c *= 1.0 - in1 * mix(0.45, 0.85 * smoothstep(0.35, 0.5, slat) * smoothstep(1.0, 0.85, slat), smoothstep(0.012, 0.005, pix)); c *= 1.0 - 0.6 * near1 * thin(abs(d), 0.003, pix); gBent.x += in1 * 0.25 * (slat - 0.5) * smoothstep(0.012, 0.005, pix);
       }
     }

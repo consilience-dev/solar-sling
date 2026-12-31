@@ -60,13 +60,12 @@ import { BloomChain } from '../../post/bloom';
 import { FullscreenPass } from '../../post/fullscreen';
 import safeSample from '../../post/safe-sample.glsl?raw';
 import common from '../../shaders/common.glsl?raw';
-import { NOZZLES } from '../study/boat';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { BOAT_SCALE, boats, scorched } from './boats';
+import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
 import boltFrag from './bolt.frag.glsl?raw';
 import boltVert from './bolt.vert.glsl?raw';
 import { type Bridge, bridge } from './bridge';
@@ -150,6 +149,10 @@ const TUNING = {
   rays: { share: 0.8, narrow: 0.025, wide: 0.3 },
   /** The last of them is his. The others leave this long after one another. */
   boats: 7,
+  /** The sky that their hulls mirror: points along the edge of its box. */
+  polished: 512,
+  /** Where one of them stands to have its picture taken. */
+  portrait: new Vector3(-24, 5, -4),
   apart: 0.42,
   /** How far to the side of the hangar they keep. */
   berth: 17,
@@ -197,7 +200,7 @@ const TUNING = {
  * neither of them sees is dark.
  */
 const NEW_LIGHT = {
-  sun: { ship: new Color(6.6, 6.1, 5.4), claw: new Color(9, 8.3, 7.3) },
+  sun: { ship: new Color(5.9, 5.45, 4.85), claw: new Color(9, 8.3, 7.3) },
   planet: new Color(0.26, 0.45, 0.8),
   /** How much more of it the enemy gets, for its black skin gives so little back. */
   dark: 2.4,
@@ -405,6 +408,17 @@ const boatEnd = new Vector3();
 /** Where the boats stand in the hall, how long the run out of it takes, and how the next ones roll up from the back. */
 const PARK = {
   at: (k: number) => new Vector3(-4.7, -0.82, 2.9 + (k - 1) * 1.25),
+  /** The new ones: his stands in the middle from the start, two others at each side of it. The last two roll up. */
+  fleet: [
+    [-5.4, 1.7],
+    [-5.4, 4.1],
+    [-4.12, 4.1],
+    [-4.12, 1.7],
+    [-5.4, 4.1],
+    [-4.12, 4.1],
+  ].map(([x, z]) => new Vector3(x, -0.859, z)),
+  /** How much lower than its way his stands on its legs. */
+  his: 0.059,
   runs: 1.1,
   back: 1.6,
   takes: 0.6,
@@ -412,8 +426,9 @@ const PARK = {
 /** Where a boat is: out of the hangar in the left flank, then away past the camera's side. False before it leaves. */
 function flyBoat(o: Object3D, i: number, t: number): boolean {
   if (i === TUNING.boats - 1) {
-    if (t < WHEN.launch || t > SHOT.s62) return false;
+    if ((t < WHEN.launch && !PROPOSED.ships) || t > SHOT.s62) return false;
     hisPlace(t, o.position);
+    if (PROPOSED.ships) o.position.y -= PARK.his * (1 - smooth(WHEN.last - 1, WHEN.last - 0.5, t));
     hisPlace(t + 0.05, boatWay);
     if (boatWay.distanceTo(o.position) < 1e-4 || t < WHEN.last) boatWay.x = o.position.x - 1;
     hisNose(t, boatWay.sub(o.position));
@@ -428,8 +443,9 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
   if (PROPOSED.fight && t < LEAVE.from) return false;
   const s = t - (starts + i * TUNING.apart);
   // Three stand in the hall from the start. The next three roll up from behind as soon as there is room.
-  const place = PARK.at(i % 3);
-  const ready = i < 3 ? PARK.takes : s + 3 * TUNING.apart - PARK.runs * 0.4;
+  const place = PROPOSED.ships ? PARK.fleet[i]! : PARK.at(i % 3);
+  const stand = PROPOSED.ships ? 4 : 3;
+  const ready = i < stand ? PARK.takes : s + 3 * TUNING.apart - PARK.runs * 0.4;
   if (ready < 0) return false;
   const path = (q: number, out: Vector3) => {
     const run = 1.1 * q + 1.15 * q * q;
@@ -490,7 +506,9 @@ export interface Fire {
 }
 export interface Mode {
   /** `film` follows the script, the others circle one ship at rest. */
-  view: 'film' | 'claw' | 'home';
+  view: 'film' | 'claw' | 'home' | 'boat';
+  /** Which of the small ships `boat` shows, from how far (in metres), and whether it stands on its legs. */
+  boat?: { which: number; far: number; fov: number; legs?: boolean };
   style: Style;
   /** Turns the viewer has made round what the camera looks at, and how much closer they have come. */
   turn: { x: number; y: number; zoom: number };
@@ -705,7 +723,7 @@ export class AttackStage {
       ...curve,
       mips,
     });
-    this.corner = new FullscreenPass(corner, {
+    this.corner = new FullscreenPass(`${PROPOSED.ships ? '#define SMOOTH\n' : ''}${corner}`, {
       ...{ tDepth: depth, uRange: range, uTan: { value: new Vector2() } },
       ...{ uTexel: { value: new Vector2() }, uPixels: { value: 0 } },
     });
@@ -878,6 +896,18 @@ export class AttackStage {
     const mirrored = bake(HULLS ? 'min(withWorld(d), 30.0)' : lamps, 128);
     const mirror = new PMREMGenerator(renderer).fromCubemap(mirrored.texture).texture;
     this.near.environment = this.far.environment = this.mirror = mirror;
+    if (PROPOSED.ships) {
+      // Smooth, polished hulls show the sky as it is, so theirs is finer. Above them it is almost black, and black is all that
+      // silver would show. So they mirror a long soft band of light round the sky, a fainter one below, and one overhead, as the plates
+      // of the Titan do with their lamps.
+      const band = `min(${HULLS ? 'withWorld(d)' : 'behind(d)'}, 30.0) + vec3(0.03, 0.036, 0.05) * smoothstep(-0.1, 0.9, d.y)
+        + vec3(2.7, 2.85, 3.1) * smoothstep(0.26, 0.31, d.y) * smoothstep(0.66, 0.36, d.y) * (0.35 + 0.65 * smoothstep(-0.7, 0.8, dot(normalize(d.xz + 1e-4), vec2(-0.75, 0.66))))
+        + vec3(0.9, 1.05, 1.3) * smoothstep(-0.16, -0.22, d.y) * smoothstep(-0.62, -0.3, d.y) * (0.4 + 0.6 * smoothstep(-0.6, 0.8, dot(normalize(d.xz + 1e-4), vec2(0.8, -0.6))))
+        + vec3(1.0, 1.1, 1.3) * smoothstep(0.17, 0.12, abs(d.x + 0.1)) * smoothstep(0.75, 0.85, d.y)`;
+      const sharp = bake(band, TUNING.polished);
+      const theirs = new PMREMGenerator(renderer).fromCubemap(sharp.texture).texture;
+      for (const b of this.boats) craftOf(b)?.mirror(theirs);
+    }
     this.far.environmentIntensity = HULLS ? NEW_LIGHT.mirrors : 0.6;
     const dome = new Mesh(
       new BoxGeometry(2, 2, 2),
@@ -1068,6 +1098,10 @@ export class AttackStage {
       look.at.set(Math.sin(a) * 760, -40, Math.cos(a) * 760).add(look.to);
       look.to.y += 45;
       look.fov = 44;
+    } else if (mode.view === 'boat') {
+      look.to.copy(TUNING.portrait);
+      look.fov = mode.boat?.fov ?? 26;
+      look.at.set(0, 0, -(mode.boat?.far ?? 26) / 10).add(look.to);
     } else {
       const a = -2.35 + clock * 0.1;
       look.to.set(0, 0.4, -1);
@@ -1169,6 +1203,7 @@ export class AttackStage {
         // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
         u.uDriveWay.value.copy(boatWay);
         for (const [i, g] of u.uNozzles.value.entries()) {
+          if (!NOZZLES[i]) continue;
           o.localToWorld(this.place.set(...NOZZLES[i]!).multiplyScalar(BOAT_SCALE));
           g.set(...this.place.toArray(), hard);
         }
@@ -1369,9 +1404,25 @@ export class AttackStage {
     this.fx.uT.value = t;
     this.boats.forEach((b, i) => {
       b.visible = mode.view === 'film' && flyBoat(b, i, t);
+      if (mode.view === 'boat' && i === (mode.boat?.which ?? TUNING.boats - 1)) {
+        b.visible = true;
+        b.position.copy(TUNING.portrait);
+        b.rotation.set(0, 0, 0);
+        b.scale.setScalar(1);
+      }
       const speck = b.getObjectByName('speck')!;
       const far = b.position.distanceTo(this.camera.position);
       speck.visible = i < TUNING.boats - 1 && far > TUNING.speck.from;
+      const craft = craftOf(b);
+      if (craft && b.visible) {
+        const lens = 2 * Math.tan((this.camera.fov * Math.PI) / 360);
+        craft.detail((this.size.h * BOAT_SCALE * b.scale.x) / (lens * far));
+        const leaves =
+          i === TUNING.boats - 1 ? WHEN.last - 1 : WHEN.launch + i * TUNING.apart - PARK.runs;
+        const stands = mode.view === 'film' && t < leaves;
+        craft.legs(mode.view === 'boat' ? (mode.boat?.legs ?? false) : stands);
+        b.getObjectByName('under')!.visible = stands;
+      }
       speck.scale.setScalar(
         far * TUNING.speck.size * Math.tan((this.camera.fov * Math.PI) / 360) * 2,
       );

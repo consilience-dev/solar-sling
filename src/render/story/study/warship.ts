@@ -38,7 +38,7 @@ import {
 } from './armour';
 import { patch } from './develop';
 import { dock, edges, engine, type Lamp, pods } from './fittings';
-import { clutter, type Mark, NICER, type Paint, plating } from './hull';
+import { clutter, type Mark, NICER, type Paint, plating, type Sheen } from './hull';
 import { HULLS, KIND } from './look';
 import { onStrip, Skin, sectionAt, shell as smooth } from './shell';
 
@@ -114,9 +114,14 @@ const RUST: Tone = [1.25, 0.36, 0.12];
 const COAL: Tone = 0.24;
 
 /** What the new hulls are made of, by the numbers in look.ts. */
-const BASE = ['#3f4247', '#9f9b94', '#85837f', '#858d98', '#222427', '#8f8b85'] as const;
+const BASE = ['#3f4247', '#a2a4a7', '#a3a19d', '#98a1ad', '#222427', '#8f8b85'] as const;
 /** What is on the new hulls to measure them by. Bodies by their place in the plan, `side` as it is on the ship. */
 const FITTED = {
+  /** Satin: glazed shielding with metal in it, and polished paint. Its small things are this much smaller. */
+  sheen: [0.28, 0.32, 0.55, 0.25] as Sheen,
+  finer: 2,
+  /** Its windows, against those before, and how far to each side of the old middle they stand. */
+  window: { size: 0.5, apart: 0.032 },
   /** Body, side, strip, how far along and across, and how large. */
   docks: [
     [0, -1, SHOULDER, -9.0, 0.5, 0.2],
@@ -928,7 +933,7 @@ export function warship(
       ...{ high, row, way: side < 0 ? 1 : -1 },
     };
   });
-  const skin = { base: BASE, scale: 1, marks: written };
+  const skin = { base: BASE, scale: 1, marks: written, sheen: FITTED.sheen, finer: FITTED.finer };
   const shell = plating(isNew ? { ...base, neat: 0, skin } : base);
   shell.vertexColors = true;
   const dim: Paint = { ...base, color: '#1d2026', rough: 0.45, seam: 1, cell: 0.5 };
@@ -1040,6 +1045,13 @@ export function warship(
   // Every window is a small pane that shines, some dim, a few cool.
   // Behind each one sees a room: its lamp under the ceiling, a lit wall, dark below. A frame holds the glass.
   const rows = NICER ? ROOMS : [{ y: 0, high: 0.075, wide: 0.055, light: 1 }];
+  // In the new look each window is two that are half as large: small windows make a large ship.
+  if (isNew)
+    for (const { at, way } of spots.splice(0)) {
+      const run = new Vector3(0, 1, 0).cross(way).normalize();
+      for (const k of [-1, 1])
+        spots.push({ at: at.clone().addScaledVector(run, k * FITTED.window.apart), way });
+    }
   const layers = rows.map(({ y, wide, high }) => {
     const panes = new InstancedMesh(
       new BoxGeometry(wide, high, 0.03),
@@ -1060,9 +1072,11 @@ export function warship(
   }
   const [place, look, up] = [new Matrix4(), new Matrix4(), new Vector3(0, 1, 0)];
   const moved = new Matrix4();
+  const half1 = new Vector3().setScalar(FITTED.window.size);
   spots.forEach(({ at, way }, i) => {
     look.lookAt(way, new Vector3(), Math.abs(way.y) > 0.98 ? new Vector3(0, 0, 1) : up);
     place.copy(look).setPosition(at);
+    if (isNew) place.scale(half1);
     const k = rng.range(0.5, 1.5);
     const c = rng.float() < 0.12 ? new Color(1.6, 2.6, 3.8) : new Color(4.6, 3.0, 1.5);
     c.multiplyScalar(k);

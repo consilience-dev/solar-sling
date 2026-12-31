@@ -327,6 +327,7 @@ describe('what waits for a word', () => {
       space: false,
       fight: false,
       still: false,
+      ships: false,
     });
   });
 });
