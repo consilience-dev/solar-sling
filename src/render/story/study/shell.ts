@@ -105,6 +105,49 @@ export class Skin {
         }
       }
   }
+  /** Adds a grid whose every face is flat and has hard edges: angular plates and boxes. `isTurned`: its faces look the other way. */
+  facets(
+    points: readonly (readonly Vector3[])[],
+    skin: (i: number, j: number) => readonly [number, number],
+    look: { lot: number; kind: number; tone: (i: number, j: number) => number },
+    isTurned: boolean,
+  ): void {
+    const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+    for (let i = 0; i + 1 < points.length; i++)
+      for (let j = 0; j + 1 < points[0]!.length; j++) {
+        const corners: [number, number][] = [
+          [i, j],
+          [i, j + 1],
+          [i + 1, j + 1],
+          [i + 1, j],
+        ];
+        const at = corners.map(([x, y]) => points[x]![y]!);
+        a.subVectors(at[2]!, at[0]!).cross(b.subVectors(at[1]!, at[3]!));
+        if (a.lengthSq() < 1e-10) continue;
+        a.normalize();
+        if (isTurned) a.negate();
+        for (const t of [
+          [0, 1, 2],
+          [0, 2, 3],
+        ]) {
+          const [x, y, z] = t as [number, number, number];
+          b.subVectors(at[z]!, at[x]!).cross(c.subVectors(at[y]!, at[x]!));
+          if (b.lengthSq() < 1e-10) continue;
+          b.normalize();
+          if (isTurned) b.negate();
+          // A face that is not flat is two.
+          const n = b.dot(a) > 0.99 ? a : b;
+          for (const k of isTurned ? [x, z, y].reverse() : [x, z, y]) {
+            const [p, q] = corners[k]!;
+            const tone = look.tone(p, q);
+            this.p.push(at[k]!.x, at[k]!.y, at[k]!.z);
+            this.n.push(n.x, n.y, n.z);
+            this.c.push(tone, tone, tone);
+            this.s.push(...skin(p, q), look.lot, look.kind);
+          }
+        }
+      }
+  }
   /** A body turned about a line from `at` along `way`: how far along and how far out, `sides` wide. Smooth all round. */
   turned(
     line: readonly (readonly [number, number])[],

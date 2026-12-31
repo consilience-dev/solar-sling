@@ -11,6 +11,7 @@ import {
   Data3DTexture,
   DepthTexture,
   DirectionalLight,
+  DoubleSide,
   Float32BufferAttribute,
   GLSL3,
   Group,
@@ -215,13 +216,8 @@ const GAPLIGHT = `{ // The fire in the gaps falls on the plates beside them, mor
 const HEAT = 'mix(vec3(1.0, 0.42, 0.10), vec3(1.0, 0.12, 0.035), smoothstep(0.35, 0.9, uCharge))';
 const WARM = { rest: new Color(1, 0.24, 0.05), hot: new Color(1, 0.16, 0.05) };
 const HEART_WARM = `0.2 * ${HEAT}`;
-/** The lamps along the inner edge of its arms light the slot they lie in, and the edge of the plates beside it. */
-const LAMPLIGHT = `{
-            float far1 = min(1.0, abs(atan(vShip.x, vShip.y)) / ${(Math.PI - RING.open).toFixed(4)}), t1 = pow(far1, 1.9);
-            float slot1 = ${(RING.r + 3).toFixed(1)} - 0.86 * mix(${RING.out[0].toFixed(1)}, ${RING.out[1].toFixed(1)}, t1), wide1 = mix(${RING.deep[0].toFixed(1)}, ${RING.deep[1].toFixed(1)}, t1);
-            float off = (length(vShip.xy) - slot1) / 2.2, aside = vShip.z / (wide1 * 0.22);
-            totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * exp(-off * off - aside * aside) * (0.35 + 1.1 * pow(0.5 + 0.5 * cos(6.28318 * (abs(atan(vShip.x, vShip.y)) / ${RING_LIGHT.lens[0]} - 0.5)), 2.0)) * glows(vShip, ${TUNING.run.plates}.0) * (diffuseColor.rgb * 3.0 + 0.02);
-          }`;
+/** The small lamps in its machinery, and the light they throw on what is round them: alien.glsl says where. */
+const LAMPLIGHT = `totalEmissiveRadiance = ${TUNING.lamplight.toFixed(2)} * ${HEAT} * gGlow * glows(vShip, ${TUNING.run.plates}.0);`;
 
 /**
  * Light of the new look: one hard sun, and the planet, which is a lamp as wide as the sky below. Nothing else, so what
@@ -884,7 +880,7 @@ export class AttackStage {
         uCharge: this.clawCharge,
         uRun: this.clawRun,
       });
-      s.uniforms.uWindows!.value *= TUNING.clawWindows;
+      if (s.uniforms.uWindows) s.uniforms.uWindows.value *= TUNING.clawWindows;
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${LIT}\nuniform float uBreath, uCharge;`)
         .replace(
@@ -919,7 +915,8 @@ export class AttackStage {
           uLamp: { value: new Vector3(...RING_LIGHT.color) },
         },
         vertexShader:
-          'out vec3 vPlace; void main() { vPlace = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          'in vec3 color; out vec3 vPlace; out vec3 vMark; void main() { vPlace = position; vMark = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        side: DoubleSide,
         fragmentShader: `#define RUN_LAMPS ${TUNING.run.lamps}.0\n${LIT}\n${energyFrag}`,
       });
     return new ShaderMaterial({
