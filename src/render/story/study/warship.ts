@@ -37,7 +37,10 @@ import {
   windows,
 } from './armour';
 import { patch } from './develop';
-import { clutter, NICER, type Paint, plating } from './hull';
+import { dock, edges, engine, type Lamp, pods } from './fittings';
+import { clutter, type Mark, NICER, type Paint, plating } from './hull';
+import { HULLS, KIND } from './look';
+import { onStrip, Skin, sectionAt, shell as smooth } from './shell';
 
 /**
  * The ship the crew lives on, hard-edged: layers of flat armour over dark machinery, open decks full of light, guns and
@@ -109,6 +112,48 @@ const plates = (
 const TEAL: Tone = [0.1, 0.3, 0.5];
 const RUST: Tone = [1.25, 0.36, 0.12];
 const COAL: Tone = 0.24;
+
+/** What the new hulls are made of, by the numbers in look.ts. */
+const BASE = ['#3f4247', '#9f9b94', '#85837f', '#858d98', '#222427', '#8f8b85'] as const;
+/** What is on the new hulls to measure them by. Bodies by their place in the plan, `side` as it is on the ship. */
+const FITTED = {
+  /** Body, side, strip, how far along and across, and how large. */
+  docks: [
+    [0, -1, SHOULDER, -9.0, 0.5, 0.2],
+    [0, 1, SHOULDER, 5.6, 0.55, 0.24],
+    [4, -1, SHOULDER, 9.4, 0.5, 0.22],
+    [6, 1, SHOULDER, -3.6, 0.5, 0.17],
+    [0, 1, KEEL, 2, 0.1, 0.3],
+  ],
+  pods: [
+    [0, -1, SHOULDER, -3.6, -2.4, 0.72],
+    [4, -1, SHOULDER, 10.6, 12.4, 0.74],
+    [6, 1, SHOULDER, 9.4, 11.8, 0.74],
+    [0, 1, SHOULDER, 6.6, 8.6, 0.8],
+  ],
+  rails: [
+    [0, [-16, -13.6]],
+    [0, [-6.4, -3.6]],
+    [0, [2, 4]],
+    [4, [-5.6, -2.4]],
+    [4, [7, 9]],
+    [6, [-12, -9.6]],
+    [6, [0, 3.6]],
+  ],
+  /** Words: body, side, how far along and across, how high, and their row. */
+  words: [
+    [0, -1, -6.9, 0.5, 0.74, 0],
+    [0, 1, -11.9, 0.5, 0.7, 0],
+    [4, -1, -4.4, 0.5, 0.62, 0],
+    [4, -1, 6.2, 0.45, 0.42, 1],
+  ],
+  /** Red on the left, green on the right, white at the stern. */
+  beacons: [
+    [-8.55, -1.75, 11.8, 4.5, 0.25, 0.15],
+    [10.0, -1.2, 15, 0.3, 4.2, 0.9],
+    [5.5, 3.4, 17.6, 4, 4, 4.4],
+  ],
+} as const;
 
 const PLANS: Record<Form, Plan> = {
   // Three hulls that were never alike: a long one with the masts, the main one, and a short thick one with the hangar.
@@ -872,7 +917,19 @@ export function warship(
     ...{ color: plan.color, cell: 1.5, fine: 0.8, seam: 0.45, windows: 0, torn },
     ...{ wear: 0.3, neat: 1, rough: 0.33, metal: 0.7, detail: 1 },
   };
-  const shell = plating(base);
+  // The other forms keep their hard edges.
+  const isNew = HULLS && form === 'home';
+  const written: Mark[] = FITTED.words.map(([body, side, z, v, high, row]) => {
+    const { at: on, down } = onStrip(plan.bodies[isNew ? body : 0]!.ribs, SHOULDER, z, v);
+    const [x, y] = plan.bodies[isNew ? body : 0]!.at ?? [0, 0];
+    return {
+      at: new Vector3(side * on.x + x, on.y + y, z),
+      up: new Vector3(-side * down.x, -down.y, 0),
+      ...{ high, row, way: side < 0 ? 1 : -1 },
+    };
+  });
+  const skin = { base: BASE, scale: 1, marks: written };
+  const shell = plating(isNew ? { ...base, neat: 0, skin } : base);
   shell.vertexColors = true;
   const dim: Paint = { ...base, color: '#1d2026', rough: 0.45, seam: 1, cell: 0.5 };
   const under = plating(dim);
@@ -891,7 +948,9 @@ export function warship(
 
   const spots: { at: Vector3; way: Vector3 }[] = [];
   const { lopsided } = plan;
-  for (const b of plan.bodies) {
+  const [metal, fires, thinBars] = [new Skin(), new Skin(), new Faces(false)];
+  const beads: Lamp[] = [];
+  for (const [index, b] of plan.bodies.entries()) {
     const [x, y] = b.at ?? [0, 0];
     const h = b.hangar;
     const below = h
@@ -906,9 +965,41 @@ export function warship(
     const bare = hull(b.ribs);
     for (const half of lopsided ? ([false, 'left'] as const) : [true]) {
       const [slabs, decks] = [new Faces(half), new Faces(half)];
-      for (const c of b.covers ?? []) armour(b.ribs, c, rng, slabs);
+      const large = b.ribs.at(-1)!.z - b.ribs[0]!.z > 12;
+      if (isNew) {
+        const [side, plates] = [half === 'left' ? -1 : 1, new Skin()] as const;
+        const { from, to, strips, paint } = b.covers![0]!;
+        smooth(b.ribs, { from, to, strips, paint, small: large ? 1 : 0.42 }, rng, side, plates);
+        const own: Lamp[] = [];
+        for (const [k, s, strip, z, v, r] of FITTED.docks) {
+          if (k !== index || s !== side) continue;
+          const { at: on, out } = onStrip(b.ribs, strip, z, v);
+          dock(on.addScaledVector(out, 0.1), out, r, plates, own);
+        }
+        for (const [k, s, strip, z0, z1, v] of FITTED.pods)
+          if (k === index && s === side) pods(b.ribs, strip, [z0, z1], v, plates);
+        const rails = new Faces(half);
+        const spans = FITTED.rails.filter(([k]) => k === index).map(([, q]) => q);
+        if (large) edges(b.ribs, spans, rails, own);
+        add(plates.done(side < 0).translate(x, y, 0), shell);
+        if (spans.length > 0)
+          add(rails.done().translate(x, y, 0), shell).userData.kind = KIND.titanium;
+        for (const { at: on, ...rest } of own)
+          beads.push({ ...rest, at: new Vector3(side * on.x + x, on.y + y, on.z) });
+      } else for (const c of b.covers ?? []) armour(b.ribs, c, rng, slabs);
+      // Nothing stands on the large smooth plates: machinery keeps to the back and the belly.
       for (const [i, j, strip, many, size] of b.crust ?? [])
-        crust(b.ribs, [i, j], strip, { many, size, lift: 0.12 }, rng, slabs);
+        if (isNew) {
+          if (strip !== SHOULDER)
+            crust(
+              b.ribs,
+              [i, j],
+              strip,
+              { many: many * (large ? 0.75 : 0.5), size: size * 0.72, lift: 0.04 },
+              rng,
+              slabs,
+            );
+        } else crust(b.ribs, [i, j], strip, { many, size, lift: 0.12 }, rng, slabs);
       for (const [i, j, strip, many, deep] of b.decks ?? [])
         gallery(b.ribs, [i, j], strip, many, deep, decks);
       const own = (b.lights ?? []).flatMap(([i, j, strip, rows, share]) => {
@@ -917,7 +1008,7 @@ export function warship(
       });
       for (const side of sides(x)) {
         const put = (f: Faces, m: Material) => add(f.done().translate(side * x, y, 0), m);
-        put(slabs, shell);
+        if (slabs.size > 0) put(slabs, shell);
         put(decks, frame);
         for (const { at, way } of own)
           for (const s of half === true ? [-1, 1] : [half ? -1 : 1])
@@ -931,10 +1022,17 @@ export function warship(
       const skin = bare.done().translate(side * x, y, 0);
       skin.deleteAttribute('color');
       add(skin, below);
+      // Boxes that stood on the plates would break their sweep: they stay in the open decks.
+      const inFlank = (p: Vector3, mid: number) => {
+        const { w, hi, lo } = sectionAt(b.ribs, p.z);
+        return Math.abs(p.x - mid) > w - 0.02 && p.y - y < hi - 0.03 && p.y - y > lo + 0.03 ? 1 : 0;
+      };
       const free = (p: Vector3) =>
         h && Math.abs(p.z - h[0]) < h[2] / 2 + 0.2 && Math.abs(p.y - y - h[1]) < h[3] / 2 + 0.2
           ? 0
-          : 1;
+          : isNew
+            ? inFlank(p, x)
+            : 1;
       ship.add(clutter(skin, small, rng, b.clutter ?? 500, 0.11, free));
     }
     if (h) hangar(add, h, [x, y]);
@@ -981,8 +1079,8 @@ export function warship(
     for (const side of b.side ? [b.side] : [-1, 1]) {
       const g = one.done().rotateZ(b.lean).translate(b.x, b.y, 0);
       if (side < 0) flip(g.scale(-1, 1, 1));
-      add(g, shell);
-      ship.add(clutter(g, shell, rng, 60, 0.12));
+      add(g, shell).userData.kind = KIND.ceramic;
+      if (!isNew) ship.add(clutter(g, shell, rng, 60, 0.12));
     }
   }
 
@@ -1041,7 +1139,8 @@ export function warship(
     }
 
   // Nozzles with cut corners, glowing deep inside.
-  for (const [x, y, w, h, end] of plan.engines)
+  if (isNew) for (const e of plan.engines) engine(e, rng, metal, fires, thinBars);
+  for (const [x, y, w, h, end] of isNew ? [] : plan.engines)
     for (const side of sides(x)) {
       const c = Math.min(w, h) * 0.5;
       const ring = (k: number, z: number) =>
@@ -1082,6 +1181,19 @@ export function warship(
       core.fan(ring(0.7, end - 0.55 * l), new Vector3(0, 0, 1));
       add(core.done(), lit(2.6, 6, 11, engines)).userData.isLight = true;
     }
+  if (isNew) {
+    add(metal.done(), shell);
+    add(thinBars.done(), shell).userData.kind = KIND.works;
+    const inner = lit(1, 1, 1, engines);
+    add(fires.done(), inner).userData.isLight = true;
+    for (const [x, y, z, r, g, b] of FITTED.beacons)
+      beads.push({ at: new Vector3(x, y, z), size: 0.03, color: [r, g, b] });
+    for (const { at, size, color } of beads)
+      add(
+        new BoxGeometry(size * 2, size * 2, size * 2).translate(...at.toArray()),
+        lit(...color),
+      ).userData.isLight = true;
+  }
   for (const [x, y, at, a, b, c] of plan.lines)
     add(new BoxGeometry(a * 2, b * 2, c * 2).translate(x, y, at), lit(4, 3, 1.7)).userData.isLight =
       true;

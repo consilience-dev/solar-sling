@@ -14,7 +14,10 @@ import {
 } from 'three';
 import type { Rng } from '@/contracts/core-api';
 import { patch } from './develop';
+import { HULLS } from './look';
+import { marks } from './marks';
 import plated from './plated.glsl?raw';
+import skin from './skin.glsl?raw';
 
 /** The parts that the ships of the story are built of: hulls drawn through cross-sections, their plates, and their clutter. */
 
@@ -47,8 +50,19 @@ export interface Paint {
   pane?: number;
   /** An opening with cut corners through both sides, with a lit edge: its middle (z, y), half its length and height. */
   door?: [number, number, number, number];
+  /** The new look, with what each kind of surface looks like, how large its details are, and how strong its seams. */
+  skin?: { base: readonly string[]; scale: number; bolder?: number; marks?: readonly Mark[] };
   /** A band of dark glass with lights behind it: its height, half its thickness, and how far back it reaches. */
   visor?: [number, number, number];
+}
+
+/** A word on a hull: its middle, which way is up on the plate, how high it is, its row in marks.ts, and which way it reads along z. */
+export interface Mark {
+  at: Vector3;
+  up: Vector3;
+  high: number;
+  row: number;
+  way: 1 | -1;
 }
 
 /** The switch: `?hull=0` in the address draws the ships as they were, without fine detail and rooms behind the windows. */
@@ -59,11 +73,18 @@ export function plating(p: Paint): MeshStandardMaterial {
   const m = p.neat
     ? new MeshPhysicalMaterial({ ...look, clearcoat: p.neat, clearcoatRoughness: 0.06 })
     : new MeshStandardMaterial(look);
+  const own = HULLS ? p.skin : undefined;
+  if (own) {
+    m.color.set('#ffffff');
+    m.vertexColors = true;
+    m.userData.base = own.base.map((c) => new Color(c));
+    m.defines = { ...m.defines, SKIN: '' };
+  }
   if (p.wrapped) m.defines = { ...m.defines, WRAPPED: '' };
-  const detail = NICER ? (p.detail ?? 0) : 0;
+  const detail = NICER && !own ? (p.detail ?? 0) : 0;
   if (detail > 0) m.defines = { ...m.defines, DETAIL: detail.toFixed(2) };
   const torn = Array.from({ length: 8 }, (_, i) => new Vector4(...(p.torn?.[i] ?? [0, 0, 0, 0])));
-  return patch(m, (s) => {
+  const paint = patch(m, (s) => {
     Object.assign(s.uniforms, {
       ...{
         uFine: { value: p.fine ?? 0.48 },
@@ -80,6 +101,28 @@ export function plating(p: Paint): MeshStandardMaterial {
       uDoor: { value: new Vector4(...(p.door ?? [0, 0, 0, 0])) },
       uVisor: { value: new Vector3(...(p.visor ?? [0, 0, 0])) },
     });
+    if (own) {
+      const list = Array.from({ length: 4 }, (_, i) => own.marks?.[i]);
+      Object.assign(s.uniforms, {
+        uScale: { value: own.scale },
+        uBolder: { value: own.bolder ?? 1 },
+        tMarks: { value: words() },
+        uMarkAt: {
+          value: list.map(
+            (k) => new Vector4(...(k?.at.toArray() ?? [0, 0, 0]), k ? k.way * (k.row + 1) : 1),
+          ),
+        },
+        uMarkUp: {
+          value: list.map((k) => new Vector4(...(k?.up.toArray() ?? [0, 1, 0]), k?.high ?? 0)),
+        },
+      });
+      s.vertexShader = s.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute vec4 aPlate; varying vec4 vSkin;',
+        )
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkin = aPlate;');
+    }
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -96,7 +139,10 @@ export function plating(p: Paint): MeshStandardMaterial {
         #endif`,
       );
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform mat3 normalMatrix;\n${plated}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nuniform mat3 normalMatrix;\n${plated}\n${own ? skin : ''}`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -117,7 +163,53 @@ export function plating(p: Paint): MeshStandardMaterial {
         if (uDoor.z > 0.0 && fa.x > 0.5) { vec2 q = abs(vShip.zy - uDoor.xy) - uDoor.zw; gDoor = max(max(q.x, q.y), 0.7071 * (q.x + q.y + 0.4)); }
         if (gDoor < 0.0) discard;
         float gVisor = uVisor.y > 0.0 && vShip.z < uVisor.z ? smoothstep(gPix, -gPix, abs(vShip.y - uVisor.x) - uVisor.y) : 0.0;
-        vec4 big = plates(at, vec2(uCell * 2.6, uCell));
+        ${own ? SKIN_COLOR : PLATE_COLOR}
+        float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
+        diffuseColor.rgb *= 1.0 - 0.93 * soot;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        ${own ? 'roughnessFactor = clamp(gRough + 0.4 * soot, 0.14, 1.0);' : PLATE_ROUGH}
+        roughnessFactor = mix(roughnessFactor, 0.08, gVisor);`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `{ // The edges of each plate are rounded off.
+          ${own ? 'vec2 tilt = gBent;' : PLATE_TILT}
+          normal = normalize(normal + uSeam * (normalMatrix * (gU * tilt.x + gV * tilt.y))); }`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `if (uWindows > 0.0 && fa.x + 0.5 * fa.y > 0.5) {
+          // Rows of windows, deck over deck, in bands that some plates have.
+          vec2 cell = uPane * vec2(0.085, 0.17); vec2 g = at / cell; vec2 id = floor(g), f = fract(g);
+          float deck = step(0.62, ph(vec2(id.y, 4.0))); float band = step(1.0 - uWindows, ph(vec2(floor(at.x / (uPane * 1.9))${own ? ' + floor(vSkin.z * 977.0)' : ''}, id.y * 3.0)));
+          float on = step(0.35, ph(id + 0.5)); vec2 e = 0.5 - abs(f - 0.5);
+          ${own ? '// On smooth plates they stand in small groups, never in a line right round.\n          if (vSkin.w > 0.5) band *= step(0.66, ph(vec2(floor(id.y / 3.0) + 17.0, floor(at.x / (uPane * 1.9)) + floor(vSkin.z * 331.0))));' : ''}
+          float soft = gPix / cell.x; float pane = smoothstep(0.24 - soft, 0.24 + soft, e.x) * smoothstep(0.34 - soft * 0.5, 0.34 + soft * 0.5, e.y);
+          totalEmissiveRadiance += uGlow * deck * band * on * pane * (0.35 + 1.1 * ph(id + 7.0)) * (1.0 - soot);
+        }
+        totalEmissiveRadiance += uGlow * 1.6 * smoothstep(0.05 + gPix, 0.05, gDoor);
+        totalEmissiveRadiance += uGlow * gVisor * smoothstep(0.55, 0.25, abs(vShip.y - uVisor.x) / max(uVisor.y, 1e-4)) * smoothstep(0.06, 0.12, abs(fract(at.y * 2.2) - 0.5)) * 1.1;
+        // Torn metal still glows at its edge.
+        float ember = (1.0 - smoothstep(0.62, 0.80, gTorn)) * (0.3 + 0.9 * grime);
+        totalEmissiveRadiance += vec3(5.0, 0.95, 0.10) * ember * ember * 1.6;`,
+      );
+    if (own)
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor = gMetal;',
+      );
+  });
+  if (own) {
+    const key = paint.customProgramCacheKey();
+    paint.customProgramCacheKey = () => `${key} skin`;
+  }
+  return paint;
+}
+
+const PLATE_COLOR = `vec4 big = plates(at, vec2(uCell * 2.6, uCell));
         vec4 fine = plates(at + 3.3, vec2(uCell * 0.62, uCell * 0.27));
         bool hasFine = ph(vec2(big.z, 1.3)) < uFine;
         float eBig = length(big.xy), eFine = hasFine ? length(fine.xy) : 1e3;
@@ -140,50 +232,35 @@ export function plating(p: Paint): MeshStandardMaterial {
         #ifdef DETAIL
           vec4 tiny; bool hasTiny; float gStreak, gScratch, gBolt;
           diffuseColor.rgb *= detailed(at, vShip, big, fine, hasFine, eBig, gPix, grime, dirt, tiny, hasTiny, gStreak, gScratch, gBolt);
-        #endif
-        float soot = 1.0 - smoothstep(0.62, 1.9, gTorn);
-        diffuseColor.rgb *= 1.0 - 0.93 * soot;`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) * (1.0 - 0.8 * uNeat) + 0.4 * soot, 0.12, 1.0);
+        #endif`;
+const PLATE_ROUGH = `roughnessFactor = clamp(roughnessFactor * (0.72 + 0.55 * ph(vec2(big.z, 21.0))) + 0.35 * (grime - 0.5) * (1.0 - 0.8 * uNeat) + 0.4 * soot, 0.12, 1.0);
         #ifdef DETAIL
           roughnessFactor = clamp(roughnessFactor + DETAIL * (0.30 * gStreak - 0.10 - 0.16 * gScratch + (hasTiny ? 0.22 * (ph(vec2(tiny.z, 6.0)) - 0.4) : 0.0)), 0.12, 1.0);
-        #endif
-        roughnessFactor = mix(roughnessFactor, 0.08, gVisor);`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `{ // The edges of each plate are rounded off.
-          float r1 = uCell * 0.05, r2 = uCell * 0.022;
+        #endif`;
+const PLATE_TILT = `float r1 = uCell * 0.05, r2 = uCell * 0.022;
           vec2 tilt = normalize(big.xy + 1e-6) * smoothstep(r1, 0.0, eBig) * 0.7 * smoothstep(r1 * 3.0, r1, gPix);
           if (hasFine) tilt += normalize(fine.xy + 1e-6) * smoothstep(r2, 0.0, eFine) * 0.5 * smoothstep(r2 * 3.0, r2, gPix);
           #ifdef DETAIL
             float r3 = uCell * 0.012;
             if (hasTiny) tilt += normalize(tiny.xy + 1e-6) * smoothstep(r3, 0.0, length(tiny.xy)) * 0.6 * smoothstep(r3 * 2.0, r3 * 0.5, gPix) * (ph(vec2(tiny.z, 12.0)) < 0.5 ? 1.0 : -1.0) / max(uSeam, 0.3);
             tilt += gLean * DETAIL;
-          #endif
-          normal = normalize(normal + uSeam * (normalMatrix * (gU * tilt.x + gV * tilt.y))); }`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `if (uWindows > 0.0 && fa.x + 0.5 * fa.y > 0.5) {
-          // Rows of windows, deck over deck, in bands that some plates have.
-          vec2 cell = uPane * vec2(0.085, 0.17); vec2 g = at / cell; vec2 id = floor(g), f = fract(g);
-          float deck = step(0.62, ph(vec2(id.y, 4.0))); float band = step(1.0 - uWindows, ph(vec2(floor(at.x / (uPane * 1.9)), id.y * 3.0)));
-          float on = step(0.35, ph(id + 0.5)); vec2 e = 0.5 - abs(f - 0.5);
-          float soft = gPix / cell.x; float pane = smoothstep(0.24 - soft, 0.24 + soft, e.x) * smoothstep(0.34 - soft * 0.5, 0.34 + soft * 0.5, e.y);
-          totalEmissiveRadiance += uGlow * deck * band * on * pane * (0.35 + 1.1 * ph(id + 7.0)) * (1.0 - soot);
-        }
-        totalEmissiveRadiance += uGlow * 1.6 * smoothstep(0.05 + gPix, 0.05, gDoor);
-        totalEmissiveRadiance += uGlow * gVisor * smoothstep(0.55, 0.25, abs(vShip.y - uVisor.x) / max(uVisor.y, 1e-4)) * smoothstep(0.06, 0.12, abs(fract(at.y * 2.2) - 0.5)) * 1.1;
-        // Torn metal still glows at its edge.
-        float ember = (1.0 - smoothstep(0.62, 0.80, gTorn)) * (0.3 + 0.9 * grime);
-        totalEmissiveRadiance += vec3(5.0, 0.95, 0.10) * ember * ember * 1.6;`,
-      );
-  });
-}
+          #endif`;
+const SKIN_COLOR = `
+        { // Along and across a plate, as it says itself.
+          vec3 px = dFdx(vShip), py = dFdy(vShip); vec2 ax = dFdx(vSkin.xy), ay = dFdy(vSkin.xy); float turn = ax.x * ay.y - ax.y * ay.x;
+          gU = normalize((px * ay.y - py * ax.y) * sign(turn) + 1e-9); gV = normalize((py * ax.x - px * ay.x) * sign(turn) + 1e-9); }
+        if (vSkin.w > 0.5 && vSkin.w < 3.5) at = vSkin.xy;
+        vec4 big = vec4(uCell, uCell, floor(vSkin.z * 4096.0), 0.0);
+        float line = 0.0, dirt = 0.5, grime = pf(vShip * 5.0 / uCell);
+        diffuseColor.rgb = skinned(diffuseColor.rgb, vShip, vFace, gPix);
+        diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTrim, smoothstep(0.17 + gPix, 0.17, gDoor));`;
+let written: ReturnType<typeof marks> | undefined;
+/** All hulls share one picture of the words. */
+const words = () => {
+  written ??= marks();
+  return written;
+};
 
 /** One cross-section: half width, top, bottom, how far the corners are cut, and how much narrower the top is. */
 export interface Section {
@@ -196,7 +273,15 @@ export interface Section {
   x?: number;
   y?: number;
 }
-const outline = ({ w, t, b, cut = 0.35, slope = 0.7, x = 0, y = 0 }: Section): [number, number][] =>
+export const outline = ({
+  w,
+  t,
+  b,
+  cut = 0.35,
+  slope = 0.7,
+  x = 0,
+  y = 0,
+}: Section): [number, number][] =>
   (
     [
       [w * slope, t],

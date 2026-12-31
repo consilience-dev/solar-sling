@@ -23,6 +23,7 @@ import {
 import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
+import { HULLS } from '../study/look';
 import { warship } from '../study/warship';
 import { brims, DEEPEST, HEAT7, PARTED } from './brims';
 import { lipEdge, meltedLips } from './lips';
@@ -388,7 +389,7 @@ const FLOOD = {
     [1.09, 1.29, 1.47, 1.5, 1.5, 1.54, 1.48, 0, 0, 0, 0, 0, 0, 0],
     [0, 0, 0.9, 0.94, 1.08, 1.14, 0.83, 0.97, 1.5, 1.61, 1.07, 0, 0, 0],
   ],
-  ...{ arm: 0.1, much: 4.2, near: 0.14, color: [1.0, 0.6, 0.3] },
+  ...{ arm: 0.1, much: 4.2, muchNew: 3, near: 0.14, color: [1.0, 0.6, 0.3] },
   /** The blue in the light of their glass, by which the shader of all lamps knows them. */
   glass: 1.277,
   /** Half the size of a lamp's housing. */
@@ -406,7 +407,7 @@ const FLOODED = `if (uT < ${n(WHEN.pierce)}) {
     if (uT > ${n(WHEN.warn)}) on7 = 0.55 + 0.45 * step(0.4, fract(sin(floor(uT * 11.0) * 91.7 + float(k7 * 7 + row7)) * 4375.5));
     sum7 += on7 * smoothstep(0.3, 0.85, dot(l7, aim7) / d7) * max(0.0, dot(face7, l7) / d7) / (far7 + ${n(FLOOD.near)});
   }
-  totalEmissiveRadiance += diffuseColor.rgb * ${vec(new Vector3(...FLOOD.color))} * (sum7 * ${n(FLOOD.much)});
+  totalEmissiveRadiance += diffuseColor.rgb * ${vec(new Vector3(...FLOOD.color))} * (sum7 * ${n(HULLS ? FLOOD.muchNew : FLOOD.much)});
 }
 `;
 const floodUniforms = {
@@ -507,7 +508,8 @@ ${swap(s.fragmentShader, /if \(uWindows > 0\.0/, `${FLOODED}      if (uWindows >
         'diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam;',
         `diffuseColor.rgb *= 1.0 - 0.78 * line * uSeam * (1.0 - gMelt); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.05, 0.048) + 0.05 * gFlow.x, gMelt * 0.9);
         // Close by, a finer layer: small panels, hatches, and stains that run aft from the joints.
-        float near2 = smoothstep(${n(TUNING.finer.from)}, ${n(TUNING.finer.to)}, gPix / uCell);
+        ${m.defines?.SKIN === undefined ? '' : '#define near2 0.0'}
+        ${m.defines?.SKIN === undefined ? '' : '//'}float near2 = smoothstep(${n(TUNING.finer.from)}, ${n(TUNING.finer.to)}, gPix / uCell);
         if (near2 > 0.0) {
           vec4 tiny = plates(at + 9.1, vec2(uCell * 0.19, uCell * 0.10)); float lot2 = ph(vec2(tiny.z, 6.0)), wTiny = uCell * 0.0032, eTiny = length(tiny.xy);
           float some2 = step(ph(vec2(floor(at.x / uCell * 0.8), floor(at.y / uCell * 1.7) + 4.0)), 0.62) * near2;
@@ -597,10 +599,10 @@ ${swap(s.fragmentShader, /if \(uWindows > 0\.0/, `${FLOODED}      if (uWindows >
 function lamps(uniforms: Wound, rim: boolean): ShaderMaterial {
   return new ShaderMaterial({
     ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, side: DoubleSide },
-    vertexShader: `${VERTEX(rim).replaceAll('attribute', 'in')} in vec3 color; out vec3 vLight; out vec3 vShip; out float vLoose;
+    vertexShader: `${VERTEX(rim).replaceAll('attribute', 'in')} in vec3 color; ${HULLS ? 'in vec4 aPlate; out vec3 vFire;' : ''} out vec3 vLight; out vec3 vShip; out float vLoose;
       void main() {
         bReady(); vShip = position; vLoose = bLoose; vec3 c = aBit.xyz; float lot = fract(aBit.w * 7.31);
-        float engine = step(8.0, color.b);
+        float engine = ${HULLS ? 'step(5.5, aPlate.w); vFire = vec3(aPlate.xy, engine)' : 'step(8.0, color.b)'};
         float u = clamp((6.4 - c.z) / 15.9, 0.0, 1.0); float at = ${n(WHEN.sweep)} + u * ${n(WHEN.sweepEnd - WHEN.sweep)};
         float age = uT - at;
         // A line of windows goes white as the beam runs past inside.
@@ -640,11 +642,18 @@ function lamps(uniforms: Wound, rim: boolean): ShaderMaterial {
         if (abs(c.x + 0.45) < 1.1 && c.y > 1.75 && abs(c.z - 6.9) < 2.0) vLight = vec3(0.0);
         gl_Position = dot(vLight, vec3(1.0)) == 0.0 && c.y > 1.75 && uT < ${n(WHEN.blast)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0);
       }`,
-    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; out vec4 outColor;
-      void main() { if (openAt(vShip, 0.5) < 1.0) discard; outColor = vec4(vLight + 0.004, 1.0); }`,
+    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vLight; in vec3 vShip; ${HULLS ? 'in vec3 vFire;' : ''} out vec4 outColor;
+      void main() { if (openAt(vShip, 0.5) < 1.0) discard; outColor = vec4(vLight + 0.004, 1.0); ${HULLS ? INSIDE_ENGINE : ''} }`,
   });
 }
 
+/** The wall of an engine's chamber has cooling ribs along it, and its floor is a plate of small flames. */
+const INSIDE_ENGINE = `if (vFire.z > 0.5) {
+  float turn1 = abs(fract(vFire.x * 48.0) - 0.5), wide1 = fwidth(vFire.x * 48.0), isFloor = step(vFire.y, -1.29);
+  float rib1 = mix(0.55 + 0.9 * smoothstep(0.12, 0.30, turn1), 1.0, smoothstep(0.35, 0.9, wide1));
+  float jets1 = mix(0.55 + 0.9 * smoothstep(0.40, 0.12, turn1), 1.0, smoothstep(0.35, 0.9, wide1));
+  outColor.rgb *= mix(rib1, jets1, isFloor);
+}`;
 function shadow(uniforms: Wound, rim: boolean): MeshDepthMaterial {
   const m = new MeshDepthMaterial({ side: DoubleSide });
   m.customProgramCacheKey = () => `wound shadow ${rim}`;

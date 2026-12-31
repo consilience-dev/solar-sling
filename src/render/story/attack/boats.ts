@@ -10,6 +10,7 @@ import {
   type Texture,
 } from 'three';
 import { boat } from '../study/boat';
+import { HULLS } from '../study/look';
 import { weld } from './weld';
 
 /** The boats that get away: the one of the story, 14 m long, made light enough to fly seven of them. */
@@ -28,12 +29,23 @@ const TUNING = {
   cabin: new Color(0.75, 0.52, 0.3),
   /** How strongly the lamps on its panel shine. */
   panel: 2.4,
+  /** The lamps under the hangar's roof fall on what stands in it: the hall's middle and half its size, and their light. */
+  hall: { at: [-5.0, -0.55, 2.9], half: [1.2, 0.5, 2.2], light: [1.75, 1.32, 0.9], fades: 0.5 },
   /** What is left to see of one far off. */
   speck: new Color(2.4, 4, 6),
 };
 
 /** How black the boats are all over, once the last blast has gone over them: 0 to 1. */
 export const scorched = { value: 0 };
+
+const list = (v: readonly number[]) => `vec3(${v.map((k) => k.toFixed(3)).join(', ')})`;
+/** From above the lamps, from below what the floor gives back. It ends at the opening. */
+const HALL_LIGHT = `{
+    vec3 place = cameraPosition - transpose(mat3(viewMatrix)) * vViewPosition;
+    vec3 out1 = max(abs(place - ${list(TUNING.hall.at)}) - ${list(TUNING.hall.half)}, 0.0);
+    float in1 = smoothstep(${TUNING.hall.fades.toFixed(2)}, 0.0, length(out1)), up1 = inverseTransformDirection(normal, viewMatrix).y;
+    totalEmissiveRadiance += diffuseColor.rgb * ${list(TUNING.hall.light)} * in1 * (0.22 + 0.78 * smoothstep(-0.35, 1.0, up1));
+  }`;
 
 /** Dirt behind the arms and round the engines. */
 function sooty(m: MeshStandardMaterial): Material {
@@ -67,6 +79,11 @@ function sooty(m: MeshStandardMaterial): Material {
       diffuseColor.rgb *= 1.0 - uScorched * (0.6 + 0.4 * pf(vShip * 2.2));
       #include <roughnessmap_fragment>`,
     );
+    if (HULLS)
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <lights_physical_fragment>',
+        `${HALL_LIGHT}\n#include <lights_physical_fragment>`,
+      );
   };
   return m;
 }

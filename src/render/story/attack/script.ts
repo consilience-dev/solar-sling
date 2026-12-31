@@ -1,4 +1,5 @@
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { HULLS } from '../study/look';
 import { FIGHTING, turnAway } from './fight-script';
 import { OPENING } from './opening';
 
@@ -93,7 +94,8 @@ export const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-export const SUN = v(-0.95, 0.75, 0.12).normalize();
+/** In the new look it stands behind and above the ship, so that its flanks lie in shadow and its shoulders shine. */
+export const SUN = (HULLS ? v(-0.5, 0.55, 0.62) : v(-0.95, 0.75, 0.12)).normalize();
 /** The middle of the tank that goes up. */
 export const TANK = v(0, 0, 10.4);
 

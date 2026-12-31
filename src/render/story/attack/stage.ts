@@ -63,6 +63,7 @@ import common from '../../shaders/common.glsl?raw';
 import { NOZZLES } from '../study/boat';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
+import { HULLS } from '../study/look';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, scorched } from './boats';
@@ -118,6 +119,7 @@ import sky from './sky.glsl?raw';
 import sparkFrag from './spark.frag.glsl?raw';
 import sparkVert from './spark.vert.glsl?raw';
 import { weld } from './weld';
+import worldGlsl from './world.glsl?raw';
 import { breakableShip, type HomeShip } from './wound';
 import { type Wreck, wreck } from './wreck';
 
@@ -189,6 +191,29 @@ const TUNING = {
   /** How bright the blast's light is on the planet, and how fast it fades. */
   onPlanet: { bright: 1.5, fade: 1.1 },
 };
+
+/**
+ * Light of the new look: one hard sun, and the planet, which is a lamp as wide as the sky below. Nothing else, so what
+ * neither of them sees is dark.
+ */
+const NEW_LIGHT = {
+  sun: { ship: new Color(6.6, 6.1, 5.4), claw: new Color(9, 8.3, 7.3) },
+  planet: new Color(0.26, 0.45, 0.8),
+  /** How much more of it the enemy gets, for its black skin gives so little back. */
+  dark: 2.4,
+  stars: new Color(0.012, 0.014, 0.022),
+  /** The planet's middle, as in sky.glsl, and how strongly things mirror the sky. */
+  from: new Vector3(300, -900, 500).normalize(),
+  mirrors: 1,
+} as const;
+
+/** The planet's own picture: how wide it sees, in degrees, the brightest it holds, and in how many pieces it is drawn. */
+const WORLD = { wide: 90, most: 4, pieces: 8, edge: [0.735, 0.72] } as const;
+const IN_WORLD = `uniform sampler2D tWorld; uniform mat4 uInto;
+  // How much of the sky at a place comes from the planet's own picture.
+  float worldHere(vec3 d) { return smoothstep(${WORLD.edge[1]}, ${WORLD.edge[0]}, dot(d, normalize(vec3(300.0, -900.0, 500.0)))); }
+  vec3 inWorld(vec3 d) { vec4 q = uInto * vec4(d, 1.0); vec3 c = texture(tWorld, clamp(q.xy / max(q.w, 1e-3) * 0.5 + 0.5, 0.0, 1.0)).rgb; return c * c * ${WORLD.most.toFixed(1)}; }`;
+const WITH_WORLD = `${IN_WORLD}\nvec3 withWorld(vec3 d) { return mix(veil(d), inWorld(d), worldHere(d)); }`;
 
 /** How fast the shell of light runs out, so that it is at the camera when the script says. */
 const SHELL_SPEED = (() => {
@@ -590,9 +615,22 @@ export class AttackStage {
     this.fill.position.set(-1, 0.2, 0.55);
     const { cool } = this;
     near.add(this.suns.ship, this.suns.ship.target, this.fill, this.fire);
-    near.add(new HemisphereLight(new Color(0.05, 0.07, 0.15), new Color(0.14, 0.2, 0.34), 1));
+    if (HULLS) {
+      this.fill.visible = false;
+      this.suns.ship.color.copy(NEW_LIGHT.sun.ship);
+      this.suns.claw.color.copy(NEW_LIGHT.sun.claw);
+      for (const scene of [near, far]) {
+        const below = new HemisphereLight(
+          ...([NEW_LIGHT.planet, NEW_LIGHT.stars] as const),
+          scene === far ? NEW_LIGHT.dark : 1,
+        );
+        below.position.copy(NEW_LIGHT.from);
+        scene.add(below);
+      }
+    } else
+      near.add(new HemisphereLight(new Color(0.05, 0.07, 0.15), new Color(0.14, 0.2, 0.34), 1));
     far.add(this.suns.claw, this.suns.claw.target, cool, this.heart);
-    far.add(new AmbientLight(new Color(0.07, 0.08, 0.15), 1));
+    if (!HULLS) far.add(new AmbientLight(new Color(0.07, 0.08, 0.15), 1));
 
     this.makeSky(skySize, back);
 
@@ -819,7 +857,7 @@ export class AttackStage {
         ...{ glslVersion: GLSL3, uniforms, side: BackSide, depthTest: false, blending: NoBlending },
         vertexShader:
           'out vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `precision highp int; in vec3 vWay; out vec4 outColor;\n${noise}\n${kit}\n${sky}\nvoid main() { vec3 d = normalize(vWay); outColor = vec4(${body}, 1.0); }`,
+        fragmentShader: `precision highp int; in vec3 vWay; out vec4 outColor;\n${noise}\n${kit}\n${sky}\n${HULLS ? WITH_WORLD : ''}\nvoid main() { vec3 d = normalize(vWay); outColor = vec4(${body}, 1.0); }`,
       });
     const bake = (body: string, n: number) => {
       const room = new Scene();
@@ -828,26 +866,32 @@ export class AttackStage {
       new CubeCamera(0.1, 100, box).update(renderer, room);
       return box;
     };
-    const seen = bake('behind(d)', size);
+    const planet1 = HULLS ? this.bakeWorld(size * 2) : null;
+    if (planet1) {
+      Object.assign(uniforms, { tWorld: tex(planet1.texture), uInto: { value: planet1.into } });
+    }
+    const seen = bake(planet1 ? 'withWorld(d)' : 'behind(d)', HULLS ? size / 2 : size);
     // Large soft lamps that only show in polished plates, as in a photographer's studio.
     const lamps = `min(behind(d) + vec3(1.5, 1.75, 2.2) * smoothstep(0.30, 0.62, d.y) * smoothstep(1.0, 0.80, d.y) * smoothstep(0.35, -0.35, d.x)
       + vec3(2.6, 1.0, 0.35) * smoothstep(0.22, 0.05, abs(d.y - 0.05)) * smoothstep(0.55, 0.95, d.z) + vec3(0.05, 0.06, 0.10), 30.0)`;
-    const mirrored = bake(lamps, 128);
+    // In the new look they mirror the real sky and the planet, and nothing that is not there.
+    const mirrored = bake(HULLS ? 'min(withWorld(d), 30.0)' : lamps, 128);
     const mirror = new PMREMGenerator(renderer).fromCubemap(mirrored.texture).texture;
     this.near.environment = this.far.environment = this.mirror = mirror;
-    this.far.environmentIntensity = 0.6;
+    this.far.environmentIntensity = HULLS ? NEW_LIGHT.mirrors : 0.6;
     const dome = new Mesh(
       new BoxGeometry(2, 2, 2),
       new ShaderMaterial({
         ...{ glslVersion: GLSL3, side: BackSide, depthTest: false, depthWrite: false },
         uniforms: {
-          ...{ tSky: { value: seen.texture }, uNight: this.night },
+          ...{ tSky: { value: seen.texture }, uNight: this.night, uSun: uniforms.uSun },
+          ...(planet1 ? { tWorld: tex(planet1.texture), uInto: { value: planet1.into } } : {}),
           ...{ uFrom: { value: TANK }, uNow: this.blastNow },
         },
         vertexShader:
           'out vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); }',
-        fragmentShader: `uniform samplerCube tSky; uniform vec4 uNight; uniform vec3 uFrom; uniform vec2 uNow; in vec3 vWay; out vec4 outColor;\n${noise}\n${night}
-          void main() { vec3 d = normalize(vWay), c = texture(tSky, d).rgb; outColor = vec4(uNight.w > 0.0 ? nightSide(d, c) : uNow.y > 0.002 ? blastOnPlanet(d, c, uFrom, uNow) : c, 1.0); }`,
+        fragmentShader: `precision highp int; uniform samplerCube tSky; uniform vec4 uNight; uniform vec3 uFrom; uniform vec2 uNow; in vec3 vWay; out vec4 outColor;\n${noise}\n${night}\n${HULLS ? IN_WORLD : ''}
+          void main() { vec3 d = normalize(vWay), c = texture(tSky, d).rgb; ${HULLS ? 'c = mix(c, inWorld(d), worldHere(d));' : ''} outColor = vec4(uNight.w > 0.0 ? nightSide(d, c) : uNow.y > 0.002 ? blastOnPlanet(d, c, uFrom, uNow) : c, 1.0); }`,
       }),
     );
     dome.frustumCulled = false;
@@ -900,6 +944,40 @@ export class AttackStage {
     stars.frustumCulled = false;
     stars.renderOrder = -1;
     scene.add(stars);
+  }
+  /** The planet, once and finely, as a picture of its own: it takes less memory than so fine a sky all round would. */
+  private bakeWorld(size: number): { texture: Texture; into: Matrix4 } {
+    const { renderer } = this;
+    const eye = new PerspectiveCamera(WORLD.wide, 1, 0.1, 10);
+    eye.up.set(0, 0, 1);
+    eye.lookAt(NEW_LIGHT.from);
+    eye.updateMatrixWorld();
+    const target = new WebGLRenderTarget(size, size, { depthBuffer: false });
+    Object.assign(target.texture, { generateMipmaps: true, anisotropy: 8 });
+    target.texture.minFilter = LinearMipmapLinearFilter;
+    const from = eye.projectionMatrixInverse.clone().premultiply(eye.matrixWorld);
+    const pass = new FullscreenPass(
+      `precision highp int; ${noise}\n${kit}\n${sky}\n${worldGlsl}
+      in vec2 vUv; out vec4 outColor; uniform mat4 uFrom;
+      void main() { vec4 q = uFrom * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 d = normalize(q.xyz / q.w); vec4 p = world(vec3(0.0), d, vec3(300.0, -900.0, 500.0), 690.0, uSun);
+        vec3 c = veil(d) * (1.0 - p.a) + p.rgb; float grain = 0.5 * hash3(vec3(gl_FragCoord.xy, 9.0)).x;
+        outColor = vec4(sqrt(clamp(c / ${WORLD.most.toFixed(1)}, 0.0, 1.0)) + grain / 255.0, 1.0); }`,
+      { uSun: { value: SUN }, uFrom: { value: from } },
+    );
+    // Piece by piece, so that no single one takes the graphics chip too long.
+    const many = WORLD.pieces;
+    target.scissorTest = true;
+    for (let i = 0; i < many * many; i++) {
+      const step = size / many;
+      target.scissor.set((i % many) * step, Math.floor(i / many) * step, step, step);
+      pass.render(renderer, target);
+      renderer.getContext().flush();
+    }
+    target.scissorTest = false;
+    return {
+      texture: target.texture,
+      into: eye.projectionMatrix.clone().multiply(eye.matrixWorldInverse),
+    };
   }
   private readonly starsSeen = { value: 1 };
   private readonly tall = { value: 1080 };

@@ -101,6 +101,9 @@ export class Faces {
     }
     this.fan(lid, n, tone);
   }
+  get size(): number {
+    return this.p.length / 9;
+  }
   done(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.p, 3));
