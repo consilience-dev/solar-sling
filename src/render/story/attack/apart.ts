@@ -1,38 +1,52 @@
 import { Vector3 } from 'three';
 import { derive, makeRng } from '@/core/prng';
 import type { Ball, Jet, Spray } from './bursts';
-import { APART, WHEN } from './script';
+import { cutPoint, TANK, WHEN } from './script';
 
 /**
- * The end of the Titan in the newer film, as it would be in empty space. There is no air, so there is no rolling fire
- * and no wave: a hard flash, gas that thins out and is gone in a second or two, sparks that fly straight on, and air
- * from the open decks that freezes as it leaves. Where the older film has its own last blast, this has nothing of it.
+ * The end of the Titan in the newer film. The enemy's great beam comes a last time, burns along the open wound toward
+ * the stern, and rooms go up one after another. Then all of its fuel and air goes at once, in the great fire of the older
+ * film, and the ship is in pieces: see shatter.ts. Its gas reaches his ship first, then a piece of the wreck.
  */
 const TUNING = {
-  /** Gas that burns while it flies apart: how many puffs, how fast, how large at the end, how long, how bright. */
-  gas: { many: 11, speed: [9, 30], size: [9, 17], life: [0.45, 1], bright: 3.2, along: 3.2 },
-  /** White-hot drops, and larger bits that are slower. */
-  sparks: { many: 1500, speed: [20, 170], life: [0.3, 1.5], size: 0.03, rays: 22 },
-  bits: { many: 420, speed: [8, 60], life: [0.8, 4], size: 0.06, rays: 18 },
-  /** Frozen air. */
-  ice: { many: 2400, speed: [3, 26], life: [5, 12], size: 0.022, during: 1.4 },
-  /** Air and a little fire out of the torn ends: seconds after the break, how long it lasts, and how far it reaches. */
-  vents: [
-    { at: [0, 0.2, -6.6], way: [0.1, 0.25, 1], piece: 0, from: 0.15, life: 3.4, long: 8, hot: 0 },
-    { at: [0.5, 0.5, -6.4], way: [0.5, 0.5, 1], piece: 0, from: 0.3, life: 1.1, long: 4, hot: 1 },
-    {
-      at: [-0.3, 0.1, -4.6],
-      way: [-0.2, 0.1, -1],
-      piece: 1,
-      from: 0.2,
-      life: 4.6,
-      long: 9,
-      hot: 0,
-    },
-    { at: [0.6, 0.5, -4.4], way: [0.5, 0.6, -1], piece: 1, from: 0.4, life: 1.4, long: 4, hot: 1 },
-    { at: [3.4, 0, 1], way: [-1, 0.2, 0.1], piece: 4, from: 0.3, life: 2.8, long: 5, hot: 0 },
+  /** The beam: seconds before the break that it lands and that it ends, and from where to where along the cut it goes. */
+  beam: { from: -3.1, to: 0.15, cut: [0.86, 0.12], ease: 1.25 },
+  /** What it throws out of the wound: at how many places, and how much at each. */
+  spit: { places: 20, many: 300, speed: [6, 46], life: [0.3, 1.7], size: 0.013 },
+  drops: { many: 70, speed: [2, 14], life: [0.8, 3.5], size: 0.02 },
+  /** Rooms that go up before the end: where, seconds before the break, and how large. Each is nearer in time than the last. */
+  rooms: [
+    { at: [1.9, 1.3, -3.2], from: -2.3, size: 4 },
+    { at: [-4.9, 0.3, -2.5], from: -1.75, size: 4.5 },
+    { at: [4.6, 0.6, 1.5], from: -1.35, size: 5.5 },
+    { at: [0.2, 1.5, -11], from: -1.05, size: 5 },
+    { at: [-4.6, 0.5, 6.4], from: -0.8, size: 6 },
+    { at: [4.3, 0.7, 8.2], from: -0.55, size: 7 },
+    { at: [0.4, 1.3, 1.2], from: -0.4, size: 7.5 },
+    { at: [-1, 1.2, 12.6], from: -0.22, size: 8.5 },
+    { at: [1.2, 0.9, 9.8], from: -0.1, size: 10 },
   ],
-  vent: { mouth: [0.7, 0.5], spread: [0.55, 0.9], dense: [1.1, 2.2] },
+  room: {
+    balls: 4,
+    life: [0.7, 1.3],
+    bright: 1.7,
+    speed: 3.5,
+    sparks: 260,
+    fast: [5, 40],
+    size: 0.014,
+  },
+  /** Of the older blast's sparks, the share that is taken, and how large they are against those. */
+  sparks: { share: 0.6, size: 0.55, until: 2 },
+  /** Gas and hot dust that goes over his ship: how far before it it shows, seconds after the break, and for how long. */
+  gas: {
+    before: 16,
+    from: 0.9,
+    during: 0.9,
+    many: 900,
+    speed: [14, 34],
+    life: [0.7, 1.6],
+    size: 0.008,
+  },
   /** What the piece of wreckage strikes out of his ship. */
   struck: { sparks: 420, speed: [2, 26], life: [0.15, 1.1], size: 0.006, bits: 90, slow: [1, 7] },
 } as const;
@@ -43,54 +57,111 @@ export const BROKE = WHEN.blast - 10;
  * A piece of the Titan strikes his ship: how long after the break, and where. It came from the break and never slowed,
  * which gives its speed.
  */
-export const STRUCK = {
-  after: 2.6,
-  at: new Vector3(42, 7, -14),
-} as const;
-export const PIECE_GO = STRUCK.at.clone().sub(APART.at).divideScalar(STRUCK.after);
+export const STRUCK = { after: 2.7, at: new Vector3(42, 7, -14) } as const;
+export const PIECE_GO = STRUCK.at.clone().sub(TANK).divideScalar(STRUCK.after);
+/** When the gas reaches his ship. */
+export const GAS_COMES = TUNING.gas.from + 0.4;
+
+/** The beam so long after the break: where it ends, where it was just before, and how bright it is. None: it is not there. */
+export function lastBeam(since: number): { end: Vector3; was: Vector3; on: number } | undefined {
+  const { from, to, cut, ease } = TUNING.beam;
+  if (since < from || since > to) return undefined;
+  const along = (s: number) => {
+    const k = Math.min(1, Math.max(0, (s - from) / (to - from))) ** ease;
+    return cutPoint(cut[0] + (cut[1] - cut[0]) * k);
+  };
+  const on = Math.min(1, (since - from) * 14) * Math.min(1, (to - since) * 9);
+  return { end: along(since), was: along(since - 0.9), on };
+}
 
 type Three = readonly [x: number, y: number, z: number];
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-export function apart(): { jets: Jet[]; balls: Ball[]; sprays: Spray[] } {
+/** `older`: what the older film's blast is made of. Its great fire is taken from there. */
+export function apart(older: { balls: readonly Ball[]; sprays: readonly Spray[] }): {
+  jets: Jet[];
+  balls: Ball[];
+  sprays: Spray[];
+} {
   const rng = makeRng(derive(0, 'attack-apart'));
-  const { gas, sparks, bits, ice, vents, vent, struck } = TUNING;
+  const { beam, spit, drops, rooms, room, sparks, gas, struck } = TUNING;
   const any = () => v(rng.normal(), rng.normal(), rng.normal()).normalize();
-  const balls = Array.from({ length: gas.many }, (): Ball => {
-    const way = any();
-    return {
-      at: APART.at
+  const moved = BROKE - WHEN.blast;
+  const isBlast = (b: { from: number }) =>
+    b.from >= WHEN.blast && b.from < WHEN.blast + sparks.until;
+  const balls: Ball[] = older.balls
+    .filter((b) => isBlast(b) && b.style !== 'real')
+    .map((b) => ({ ...b, from: b.from + moved, style: 'both', piece: -1 }));
+  const sprays: Spray[] = older.sprays
+    .filter((s) => isBlast(s) && s.hot > 0)
+    .map((s) => ({
+      ...{ ...s, from: s.from + moved, piece: -1 },
+      ...{ many: Math.round(s.many * sparks.share), size: s.size * sparks.size },
+    }));
+  const jets: Jet[] = [];
+  const jet = (j: Omit<Jet, 'piece' | 'seed'>) =>
+    jets.push({ ...j, way: j.way.clone().normalize(), piece: -1, seed: rng.float() * 50 });
+
+  const long = beam.to - beam.from;
+  for (let i = 0; i < spit.places; i++) {
+    const since = beam.from + ((i + 0.5) / spit.places) * long;
+    const now = lastBeam(since);
+    if (!now) continue;
+    const way = v(rng.normal() * 0.35, 1, rng.normal() * 0.35 - 0.2);
+    const [from, during] = [BROKE + since - long / spit.places / 2, long / spit.places];
+    const one = { at: now.end, way, from, during, piece: -1, hot: 1 };
+    sprays.push({ ...one, ...spit, wide: 0.75 }, { ...one, ...drops, wide: 1 });
+    jet({
+      ...{ at: now.end, way, from, life: rng.range(0.5, 0.9), long: rng.range(5, 10), hot: 1 },
+      ...{ mouth: 0.35, spread: 0.5, dense: 2 },
+    });
+  }
+  for (const { at: place, from: early, size } of rooms) {
+    const [at, from] = [v(...(place as Three)), BROKE + early];
+    const out = at
+      .clone()
+      .setZ(0)
+      .add(v(0, 0.6, 0))
+      .normalize();
+    for (let i = 0; i < room.balls; i++) {
+      const go = out
         .clone()
-        .add(v(0, 0, rng.normal() * gas.along))
-        .addScaledVector(way, 1),
-      go: way.multiplyScalar(rng.range(...gas.speed)),
-      ...{ from: BROKE + rng.float() * 0.06, life: rng.range(...gas.life), piece: -1 },
-      ...{ size: rng.range(...gas.size), turn: rng.float() * 6.3, bright: gas.bright },
-      ...{ style: 'both', isTorn: true },
-    };
+        .multiplyScalar(room.speed)
+        .addScaledVector(any(), room.speed * 0.6);
+      balls.push({
+        ...{ at: at.clone().addScaledVector(any(), size * 0.08), go, from: from + i * 0.05 },
+        ...{ life: rng.range(...room.life), size: size * rng.range(0.6, 1.1), skip: 0.1 },
+        ...{ turn: rng.float() * 6.3, bright: room.bright, style: 'both', piece: -1 },
+      });
+    }
+    sprays.push({
+      ...{ at, way: out, from, during: 0.05, many: room.sparks, wide: 1.1, piece: -1 },
+      ...{ speed: room.fast, life: [0.3, 1.6], size: room.size, hot: 1 },
+    });
+  }
+  const way = PIECE_GO.clone().normalize();
+  sprays.push({
+    ...{ at: STRUCK.at.clone().addScaledVector(way, -gas.before), way, from: BROKE + gas.from },
+    ...{ during: gas.during, many: gas.many, wide: 0.32, piece: -1, hot: 1 },
+    ...{ speed: gas.speed, life: gas.life, size: gas.size },
   });
-  const jets = vents.map(
-    (o): Jet => ({
-      ...{
-        at: v(...(o.at as Three)),
-        way: v(...(o.way as Three)).normalize(),
-        from: BROKE + o.from,
-        life: o.life,
-      },
-      ...{ long: o.long, mouth: vent.mouth[o.hot], spread: vent.spread[o.hot], hot: o.hot },
-      ...{ dense: vent.dense[o.hot], piece: o.piece, seed: rng.float() * 50 },
-    }),
-  );
-  const round = { at: APART.at, way: v(0, 1, 0), from: BROKE, during: 0.04, wide: 2, piece: -1 };
   const blow = {
-    ...{ at: STRUCK.at, way: PIECE_GO.clone().normalize(), from: BROKE + STRUCK.after },
-    ...{ during: 0.02, wide: 1.1, piece: -1, hot: 1, size: struck.size },
+    at: STRUCK.at,
+    way,
+    from: BROKE + STRUCK.after,
+    during: 0.02,
+    wide: 1.1,
+    piece: -1,
   };
-  const sprays: Spray[] = [
-    { ...round, ...sparks, hot: 1 },
-    { ...round, ...bits, hot: 1 },
-    { ...round, ...ice, hot: 0 },
-    { ...blow, many: struck.sparks, speed: struck.speed, life: struck.life },
+  sprays.push(
+    {
+      ...blow,
+      many: struck.sparks,
+      speed: struck.speed,
+      life: struck.life,
+      size: struck.size,
+      hot: 1,
+    },
     { ...blow, many: struck.bits, speed: struck.slow, life: [1, 3], size: struck.size * 2, hot: 0 },
-  ];
+  );
   return { jets, balls, sprays };
 }

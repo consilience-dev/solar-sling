@@ -67,7 +67,7 @@ import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
 import { alloy, guns, RING_LIGHT } from '../study/ring';
-import { apart } from './apart';
+import { apart, BROKE } from './apart';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
 import { BOAT_SCALE, boats, broken, craftOf, NOZZLES, scorched } from './boats';
@@ -87,6 +87,7 @@ import {
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
 import energyFrag from './energy.frag.glsl?raw';
+import { hangarField, type Pass } from './field';
 import { Fight } from './fight';
 import { FIGHT, LEAVE } from './fight-script';
 import finish from './finish.glsl?raw';
@@ -145,11 +146,8 @@ import { type Wreck, wreck } from './wreck';
 /** The attack on the home ship as a scene that runs live. Every frame is drawn from the time alone. */
 
 const TUNING = {
-  /**
-   * The newer film's end of the Titan: how much faster its shell of gas flies, how much gas is in it, and its light: how
-   * bright the flash is, how fast that fades, and what the glowing ends give.
-   */
-  ends: { fast: 2.2, gas: 0.1, bright: 9000, fades: 6, embers: 60 },
+  /** How large the loose girders and plates of the older wreck are in the newer film, among the real parts of the ship. */
+  scraps: 0.34,
   near: 0.4,
   /** Without its flash it shows once it has come to rest, so long after it comes. */
   calm: 0.2,
@@ -620,6 +618,12 @@ export interface Shown {
   boats?: readonly (Flown | undefined)[];
   /** Seconds since the Titan broke, as the newer film has it: see apart.ts. */
   apart?: number;
+  /** The enemy's beam, when it comes at another time than in the older film: where it ends, and where it was just before. */
+  beam?: { end: Vector3; was: Vector3; on: number };
+  /** How hard his engines push: 1 is as in the older film. */
+  burn?: number;
+  /** The field in the hangar's mouth, and the ships that go through it. */
+  field?: readonly Pass[];
   /** His ship was struck: a corner of it is gone. */
   isStruck?: boolean;
   /** A piece of the wreck that flies by: where it is, and how far it has turned. */
@@ -668,6 +672,7 @@ export class AttackStage {
   private readonly bridge = bridge();
   private readonly people = people();
   private readonly debris: Debris = debris();
+  private readonly field = hangarField();
   /** The wreckage as it was, for his window. */
   /** The mix of large and middle pieces, for his window. */
   private readonly wreck: Wreck = wreck();
@@ -741,6 +746,7 @@ export class AttackStage {
       this.people.group,
       this.debris.group,
       this.debris.lone,
+      this.field.mesh,
       ...this.boats,
     );
     near.add(this.wreck.group);
@@ -829,7 +835,7 @@ export class AttackStage {
       ...{ tDepth: depth, uRange: range, uSize: { value: new Vector2() }, uT: { value: 0 } },
       ...{
         uSun: { value: SUN },
-        uFrom: { value: TANK.clone() },
+        uFrom: { value: TANK },
         uEye: { value: this.camera.position },
         uFlash: { value: new Color() },
       },
@@ -884,7 +890,7 @@ export class AttackStage {
     sparks.side = 2;
     put(this.bright, this.makeSparks(this.bursts.sprays), sparks, 0);
     this.addParts = () => {
-      const { jets, balls, sprays } = apart();
+      const { jets, balls, sprays } = apart(this.bursts);
       const mesh = put(this.bright, this.makeSparks(sprays), sparks, 0);
       return { jets, balls, mesh };
     };
@@ -933,7 +939,7 @@ export class AttackStage {
         },
         ...{
           uShieldHit: { value: SHIELD_HIT },
-          uBlastAt: { value: TANK.clone() },
+          uBlastAt: { value: TANK },
           uGas: { value: 1 },
         },
         ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
@@ -1342,7 +1348,8 @@ export class AttackStage {
     const { lay, heart, fire, suns } = this;
     const u = lay.uniforms;
     const foe = this.own?.enemy ?? t;
-    const on = beamOn(t);
+    const own = this.own?.beam;
+    const on = this.own?.apart !== undefined ? (own?.on ?? 0) : beamOn(t);
     const [glow, tint] = [u.uGlow.value, u.uGlowTint.value];
     for (const g of glow) g.w = 0;
     for (const g of u.uNozzles.value) g.w = 0;
@@ -1383,14 +1390,17 @@ export class AttackStage {
 
     u.uBeam.value = on;
     u.uSource.value.copy(this.claw.position);
-    beamEnd(t, u.uEnd.value);
+    if (own) u.uEnd.value.copy(own.end);
+    else beamEnd(t, u.uEnd.value);
     // Through the ship, it goes on for a way beyond.
     if (t > WHEN.pierce && on > 0) {
       glow[1]!.set(...u.uEnd.value.toArray(), 1.5 + 2.2 * Math.exp(-(t - WHEN.pierce) * 5));
       tint[1]!.set(2.6, 1.5, 0.9).multiplyScalar(0.9 + 0.2 * Math.sin(t * 53));
       if (PROPOSED.space && t > WHEN.sweep) {
         const { tail, flares } = TUNING.hit;
-        const back = cutPoint(Math.max(0, cutAt(t) - tail), this.place);
+        const back = own
+          ? this.place.copy(own.was)
+          : cutPoint(Math.max(0, cutAt(t) - tail), this.place);
         u.uTail.value.set(...back.applyMatrix4(shipPose(t, this.pull)).toArray(), 1);
         glow[1]!.w *= flares + 0.25 * Math.sin(t * 31) * Math.sin(t * 19);
       }
@@ -1415,7 +1425,9 @@ export class AttackStage {
       tint[5]!.set(2.2, 2.1, 2.4).multiplyScalar(0.3 + 1.4 * swell);
     }
 
-    const blast = t - WHEN.blast;
+    // The newer film has the same fire at another time.
+    const since = this.own?.apart;
+    const blast = since ?? t - WHEN.blast;
     const second = blast - (WHEN.second - WHEN.blast);
     // His ship's fire, to find it by against the hull.
     if (this.mode.view === 'film' && t > WHEN.last && t < WHEN.blast) {
@@ -1424,7 +1436,7 @@ export class AttackStage {
         o.getWorldDirection(boatWay),
         TUNING.nozzles,
       );
-      const hard = this.own?.isStruck ? 0 : hisEngines(t);
+      const hard = this.own?.isStruck ? 0 : (this.own?.burn ?? hisEngines(t));
       if (PROPOSED.space) {
         // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
         u.uDriveWay.value.copy(boatWay);
@@ -1447,20 +1459,13 @@ export class AttackStage {
     }
     u.uBlast.value = Math.max(0, blast);
     u.uGas.value = this.mode.style === 'real' ? 1 : 0.1;
-    const since = this.own?.apart;
-    u.uBlastAt.value.copy(since === undefined ? TANK : APART.at);
-    if (since !== undefined) {
-      // No fireball stands there: only a shell of gas and dust, much faster than in the older film.
-      u.uBlast.value = Math.max(0, since * TUNING.ends.fast);
-      u.uGas.value = TUNING.ends.gas;
-    }
     this.blastFar(blast);
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
     if (blast > 0) {
       // It is where the latest of the blasts went off, and what burns behind it still lights the rest.
-      const gone = CHAIN_BLASTS.filter((b) => b.from <= t);
+      const gone = CHAIN_BLASTS.filter((b) => b.from <= WHEN.blast + blast);
       const last = gone[gone.length - 1];
-      const age = last ? t - last.from : blast;
+      const age = last ? WHEN.blast + blast - last.from : blast;
       fire.position.copy(last ? last.at : TANK).add(this.place.set(-1, 1.8, 0));
       fire.color.setRGB(1, 0.62, 0.34);
       fire.intensity =
@@ -1479,11 +1484,6 @@ export class AttackStage {
         );
         tint[1]!.set(8, 5.6, 3.4).multiplyScalar(Math.exp(-age * 5));
       }
-    } else if (since !== undefined && since > 0) {
-      const { bright, fades, embers } = TUNING.ends;
-      fire.position.copy(APART.at).add(this.place.set(0, 1.5, 0));
-      fire.color.setRGB(1, 0.8, 0.6);
-      fire.intensity = bright * Math.exp(-since * fades) + embers * Math.exp(-since * 0.5);
     } else if (on > 0) {
       const isShield = t < WHEN.pierce;
       fire.position
@@ -1625,9 +1625,10 @@ export class AttackStage {
       set(balls, 'iAt', i, at.x, at.y, at.z, b.size);
       set(balls, 'iLook', i, k, b.turn, b.bright, b.size);
       const { from, to, until } = TUNING.straight;
-      const isGreat = b.piece < 0 && b.from >= WHEN.blast && b.from < WHEN.blast + until;
-      const straight = isGreat ? smooth(from, to, t - WHEN.blast) : 0;
-      set(balls, 'iTorn', i, b.isTorn ? 1 : straight * (isCurl ? TUNING.straight.curls : 1));
+      const from0 = this.own?.apart === undefined ? WHEN.blast : BROKE;
+      const isGreat = b.piece < 0 && b.from >= from0 && b.from < from0 + until;
+      const straight = isGreat ? smooth(from, to, t - from0) : 0;
+      set(balls, 'iTorn', i, straight * (isCurl ? TUNING.straight.curls : 1));
     });
     balls.instanceCount = Math.min(seen.length, TUNING.mostBalls);
     for (const k of ['iAt', 'iLook', 'iTorn']) balls.getAttribute(k).needsUpdate = true;
@@ -1645,9 +1646,9 @@ export class AttackStage {
     // In the newer film nothing blinks, and what flies is drawn out over the whole picture.
     this.fx.uBits.value.set(1, since === undefined ? 1 : 0);
     this.fx.uShutter.value = since === undefined ? TUNING.shutter : TUNING.whole;
-    this.fx.uFrom.value.copy(since === undefined ? TANK : APART.at);
     broken.value = this.own?.isStruck ? 1 : 0;
     this.debris.piece(this.own?.piece);
+    this.field.update(this.own?.field);
     this.ship.update(t);
     this.bridge.update(t);
     this.fx.uT.value = t;
@@ -1680,7 +1681,8 @@ export class AttackStage {
     });
     this.fight?.update(mode.view === 'film' ? t : 0);
     this.lightUp(t, clock);
-    this.debris.update(mode.view === 'film' && !inHisWindow(t) ? t : 0);
+    if (since === undefined) this.debris.update(mode.view === 'film' && !inHisWindow(t) ? t : 0);
+    else this.debris.update(WHEN.blast + since, TUNING.scraps);
     this.wreck.update(mode.view === 'film' ? t : 0);
     scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     // What burns on something that flies needs its place.

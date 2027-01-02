@@ -386,7 +386,8 @@ export interface Debris {
   thrown: Object3D[];
   /** One more piece, for another film: it is where it is told to be. */
   piece(now: { at: Vector3; turned: number } | undefined): void;
-  update(t: number): void;
+  /** `size`: how large they are against the older film. */
+  update(t: number, size?: number): void;
 }
 export function debris(): Debris {
   const rng = makeRng(derive(0, 'attack-debris'));
@@ -424,7 +425,7 @@ export function debris(): Debris {
     group.add(mesh);
     const axis = v(rng.normal(), rng.normal(), rng.normal()).normalize();
     const start = new Quaternion().setFromAxisAngle(axis.clone().cross(go).normalize(), i * 1.7);
-    return { mesh, go, axis, start, spin: pick(TUNING.spin) };
+    return { mesh, go, axis, start, spin: pick(TUNING.spin), whole: size };
   };
   const all = [
     ...Array.from({ length: TUNING.many }, (_, i) => {
@@ -499,12 +500,13 @@ export function debris(): Debris {
       one.position.copy(now.at);
       one.quaternion.setFromAxisAngle(over, now.turned);
     },
-    update(t) {
+    update(t, size = 1) {
       const age = t - WHEN.blast;
       group.visible = age > 0;
       if (age <= 0) return;
       heat.value = Math.exp(-age / TUNING.cools);
-      for (const { mesh, go, axis, start, spin } of all) {
+      for (const { mesh, go, axis, start, spin, whole } of all) {
+        mesh.scale.setScalar(whole * size);
         mesh.position.copy(TANK).addScaledVector(go, age);
         mesh.quaternion.copy(start).premultiply(turn.setFromAxisAngle(axis, spin * age));
       }

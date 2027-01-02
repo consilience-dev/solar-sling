@@ -58,8 +58,6 @@ export interface Ball {
   bright: number;
   piece: number;
   style: 'real' | 'film' | 'both';
-  /** It is drawn out into streaks from the start, away from where it burst. */
-  isTorn?: boolean;
 }
 /** Whether a ball of fire belongs to a look. */
 export const isShown = (b: Ball, style: Style): boolean =>

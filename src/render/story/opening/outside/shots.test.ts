@@ -21,12 +21,17 @@ describe('the shots outside the ships', () => {
   it('never jump: from one picture to the next a camera turns less than a degree', () => {
     for (const p of PARTS) {
       const [a, b, u, w] = [look(), look(), new Vector3(), new Vector3()];
+      let last = 0;
       for (let s = 0; s + 1 / 24 <= p.dur; s += 1 / 24) {
         p.camera(s, a);
         p.camera(s + 1 / 24, b);
         u.copy(a.to).sub(a.at).normalize();
         w.copy(b.to).sub(b.at).normalize();
-        expect((u.angleTo(w) * 180) / Math.PI, `${p.id} at ${s}`).toBeLessThan(1);
+        const turn = (u.angleTo(w) * 180) / Math.PI;
+        // One that follows a ship turns as the ship flies. It jumps if all at once it turns faster or slower.
+        expect(turn, `${p.id} at ${s}`).toBeLessThan(p.follows ? 6 : 1);
+        if (p.follows && s > 0) expect(Math.abs(turn - last), `${p.id} at ${s}`).toBeLessThan(1);
+        last = turn;
       }
     }
   });

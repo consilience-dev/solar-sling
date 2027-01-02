@@ -329,46 +329,16 @@ export function inWindow62(
     .addScaledVector(right.cross(ahead), up * far * high);
 }
 const goBy = new Quaternion();
-interface Part {
-  /** The place it turns about. */
-  about: Vector3;
-  go: Vector3;
-  spin: Vector3;
-}
 /**
- * How the ship parts in the newer film: one blow, and nothing that slows or hurries its parts afterwards. The nose
- * breaks off where the beam had cut, the right hull tears loose, and all the rest stays in one piece. Units and radians a
- * second: the light parts fly faster, so that all of it together goes nowhere.
+ * Seconds since the ship broke, in the newer film: see shatter.ts. Null in the older one. The stage sets it for each
+ * picture. `carries` says where the part has gone that the bridge's tower stands on.
  */
 export const APART: {
   since: number | null;
-  at: Vector3;
-  nose: Part;
-  right: Part;
-  rest: Part;
-} = {
-  /** Seconds since it broke. Null in the older film. The stage sets it for each picture. */
-  since: null,
-  /** Where the blow came from. */
-  at: v(1.4, 0.5, FORE),
-  nose: { about: v(0, 0, -12), go: v(-0.5, 0.35, -1.5), spin: v(0.1, 0.07, 0.03) },
-  right: { about: v(3.9, 0, -3), go: v(1.5, 0.55, 0.3), spin: v(-0.03, -0.06, 0.11) },
-  rest: { about: v(-0.6, 0, 4), go: v(-0.12, -0.16, 0.36), spin: v(-0.028, 0.02, -0.014) },
-};
-const partOf = (piece: number) =>
-  piece === 0 ? APART.nose : piece === 4 ? APART.right : APART.rest;
-function partPose(piece: number, since: number, t: number, out: Matrix4): Matrix4 {
-  const { about, go, spin } = partOf(piece);
-  const age = Math.max(0, since);
-  turn.copy(spin);
-  const fast = turn.length();
-  q.setFromAxisAngle(turn.divideScalar(fast), fast * age);
-  out.makeRotationFromQuaternion(q).setPosition(shift.copy(go).multiplyScalar(age).add(about));
-  out.multiply(back.makeTranslation(-about.x, -about.y, -about.z));
-  return out.premultiply(shipPose(t, whole));
-}
+  carries: (since: number, out: Matrix4) => Matrix4;
+} = { since: null, carries: (_, out) => out.identity() };
 export function piecePose(piece: number, t: number, out: Matrix4): Matrix4 {
-  if (APART.since !== null) return partPose(piece, APART.since, t, out);
+  if (APART.since !== null) return APART.carries(APART.since, out).premultiply(shipPose(t, whole));
   if (piece === GOES_BY.piece && inHisWindow(t)) {
     const { about, start, spin } = GOES_BY;
     const [from, to] = [inWindow62(0, GOES_BY.from), inWindow62(WINDOW_62[1], GOES_BY.to)];
