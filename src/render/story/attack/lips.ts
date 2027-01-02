@@ -9,7 +9,7 @@ import {
   BufferGeometry as Shape,
   Vector3,
 } from 'three';
-import { COOLS, MOLTEN } from './melt';
+import { COLD, COOLS, MOLTEN } from './melt';
 import {
   BEAM_WAY,
   CUT,
@@ -195,7 +195,7 @@ export function meltedLips(
   m.side = DoubleSide;
   m.customProgramCacheKey = () => 'melted lips';
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
+    Object.assign(s.uniforms, uniforms, { uCold: COLD });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX(edge)}`)
       .replace('#include <beginnormal_vertex>', 'makeLip(); vec3 objectNormal = lipOut;')
@@ -212,6 +212,7 @@ export function meltedLips(
         // Hottest at the very rim. From there it falls off evenly, over the hull and down inside, into dark metal.
         float place = exp(-pow(max(0.0, 0.5 - vAcross) / 0.16, 1.4)) * exp(-pow(max(0.0, vAcross - 0.62) / 0.2, 1.4)), thick = g3(vLip * 0.9);
         float heat = 1.02 * place * mix(0.55 + 0.3 * thick, 1.0, exp(-vAge * 0.25));
+        if (uCold.x > 0.5) heat = patchy(heat, 0.6 * g3(vLip * 5.0) + 0.4 * g3(vLip * 17.0));
         outgoingLight = min(outgoingLight, vec3(0.8)) * mix(0.55, 0.12, smoothstep(0.0, 0.3, heat)) + molten(heat, abs(dot(normal, normalize(vViewPosition))));
         #include <opaque_fragment>`,
       );

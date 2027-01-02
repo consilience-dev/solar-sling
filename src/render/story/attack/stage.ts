@@ -84,6 +84,7 @@ import {
   type Spray,
   type Style,
 } from './bursts';
+import { chill } from './chill';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
 import energyFrag from './energy.frag.glsl?raw';
@@ -100,6 +101,7 @@ import heartVert from './heart.vert.glsl?raw';
 import jetFrag from './jet.frag.glsl?raw';
 import jetVert from './jet.vert.glsl?raw';
 import layGlsl from './lay.glsl?raw';
+import { COLD } from './melt';
 import night from './night.glsl?raw';
 import { people } from './people';
 import {
@@ -148,6 +150,10 @@ import { type Wreck, wreck } from './wreck';
 const TUNING = {
   /** How large the loose girders and plates of the older wreck are in the newer film, among the real parts of the ship. */
   scraps: 0.34,
+  /** How fast the rim of a cold wound goes dull, in seconds, and the lamp that is left in the hall. */
+  rimHeat: 1.12,
+  chills: 4,
+  hallLamp: { at: [0.9, 0.35, -1.6], color: [0.8, 0.92, 1], bright: 34 },
   near: 0.4,
   /** Without its flash it shows once it has come to rest, so long after it comes. */
   calm: 0.2,
@@ -632,6 +638,8 @@ export interface Shown {
   isBare?: boolean;
   /** Without the small people of the older film. */
   isEmpty?: boolean;
+  /** The wound after its fire: dark and cold inside, with a thin hot rim. Seconds since it was cut. */
+  cold?: number;
   /** How much hotter its fire burns than in the older film. */
   hot?: number;
   /** How much light the picture takes in, and how bright the stars are, against the older film. */
@@ -673,6 +681,7 @@ export class AttackStage {
   private readonly people = people();
   private readonly debris: Debris = debris();
   private readonly field = hangarField();
+  private readonly chill = chill();
   /** The wreckage as it was, for his window. */
   /** The mix of large and middle pieces, for his window. */
   private readonly wreck: Wreck = wreck();
@@ -747,6 +756,7 @@ export class AttackStage {
       this.debris.group,
       this.debris.lone,
       this.field.mesh,
+      this.chill.lamps,
       ...this.boats,
     );
     near.add(this.wreck.group);
@@ -1344,6 +1354,16 @@ export class AttackStage {
     camera.updateMatrixWorld();
   }
 
+  /** A wound whose fire is out: one cold lamp of the hall is all that lights it. */
+  private dark(): void {
+    const u = this.lay.uniforms;
+    for (const g of u.uGlow.value.slice(1)) g.w = 0;
+    const { at, color } = TUNING.hallLamp;
+    this.fire.position.fromArray(at);
+    this.fire.color.fromArray(color);
+    this.fire.intensity = TUNING.hallLamp.bright;
+    this.fx.uFlash.value.setScalar(0);
+  }
   private lightUp(t: number, clock: number): void {
     const { lay, heart, fire, suns } = this;
     const u = lay.uniforms;
@@ -1575,7 +1595,11 @@ export class AttackStage {
     const set = (g: InstancedBufferGeometry, k: string, i: number, ...v: number[]) =>
       (g.getAttribute(k) as InstancedBufferAttribute).set(v, i * v.length);
     if (this.mode.view === 'film')
-      for (const j of this.parts?.mesh.visible ? this.parts.jets : this.bursts.jets) {
+      for (const j of this.own?.cold !== undefined
+        ? this.chill.air
+        : this.parts?.mesh.visible
+          ? this.parts.jets
+          : this.bursts.jets) {
         const age = t - j.from;
         if (age <= 0 || age >= j.life) continue;
         const k = age / j.life;
@@ -1614,7 +1638,8 @@ export class AttackStage {
     jets.instanceCount = n;
     for (const k of ['iAt', 'iWay', 'iShape', 'iLook']) jets.getAttribute(k).needsUpdate = true;
 
-    const isOn = this.mode.view === 'film' && this.fx.tHeat.value !== null;
+    const isOn =
+      this.mode.view === 'film' && this.fx.tHeat.value !== null && this.own?.cold === undefined;
     const seen = isOn
       ? ballsNow(this.parts?.mesh.visible ? this.parts.balls : this.bursts.balls, t, {
           ...{ style: this.mode.style, eye, isSteady: this.own !== undefined },
@@ -1649,6 +1674,12 @@ export class AttackStage {
     broken.value = this.own?.isStruck ? 1 : 0;
     this.debris.piece(this.own?.piece);
     this.field.update(this.own?.field);
+    const cold = this.own?.cold;
+    COLD.value.set(
+      cold === undefined ? 0 : 1,
+      TUNING.rimHeat * Math.exp(-(cold ?? 0) / TUNING.chills),
+    );
+    this.chill.lamps.visible = cold !== undefined;
     this.ship.update(t);
     this.bridge.update(t);
     this.fx.uT.value = t;
@@ -1681,6 +1712,8 @@ export class AttackStage {
     });
     this.fight?.update(mode.view === 'film' ? t : 0);
     this.lightUp(t, clock);
+    // No fire is left that could light the ship.
+    if (cold !== undefined) this.dark();
     if (since === undefined) this.debris.update(mode.view === 'film' && !inHisWindow(t) ? t : 0);
     else this.debris.update(WHEN.blast + since, TUNING.scraps);
     this.wreck.update(mode.view === 'film' ? t : 0);
@@ -1714,7 +1747,7 @@ export class AttackStage {
     if (this.jets.instanceCount + this.balls.instanceCount > 0) renderer.render(this.soft, camera);
     if (u.uBlast.value > 0) this.haze.render(renderer, this.rags);
     this.lay.render(renderer, this.light);
-    if (mode.view === 'film' && t > WHEN.warn) {
+    if (mode.view === 'film' && t > WHEN.warn && cold === undefined) {
       renderer.setRenderTarget(this.light);
       renderer.render(this.bright, camera);
     }

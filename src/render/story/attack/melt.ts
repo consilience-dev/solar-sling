@@ -7,6 +7,7 @@ import {
   type Matrix4,
   Mesh,
   MeshStandardMaterial,
+  Vector2,
   Vector3,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
@@ -34,9 +35,12 @@ const TUNING = {
  * In space metal cools only by shining, so its heat falls as one over the cube root of time: thin sheet is dark after
  * seconds, a thick beam glows dull red for minutes. `quick` is how thin it is.
  */
+/** Whether the wound is long cold (0 or 1), and how hot its very rim still is. Shared by all that glows on the ship. */
+export const COLD = { value: new Vector2() };
 export const COOLS = `float cooled(float age, float quick) { return clamp((pow(1.0 + age * quick, -0.3333) - 0.40) / 0.60, 0.0, 1.0); }`;
 /** Hot metal by its heat, 0 to 1: dark red over most of it, orange, and white-yellow only where it is deepest. */
 export const EMBERS = `vec3 embers(float h) {
+  if (uCold.x > 0.5) return vec3(0.0);
   return (mix(vec3(0.40, 0.013, 0.0), vec3(2.2, 0.40, 0.035), smoothstep(0.12, 0.6, h)) + vec3(4.0, 3.0, 1.4) * smoothstep(0.7, 1.15, h)) * smoothstep(0.02, 0.22, h);
 }`;
 
@@ -45,10 +49,14 @@ export const EMBERS = `vec3 embers(float h) {
  * one smooth heat, without any pattern.
  */
 export const MOLTEN = `
+uniform vec2 uCold;
+/** In a cold wound only a thin rim still glows, and dully. The lot is soft noise: thin places are dark already. */
+float patchy(float t, float lot) { return uCold.x > 0.5 ? t * mix(0.72, 1.16, smoothstep(0.3, 0.72, lot)) : t; }
+float chilled(float t) { return uCold.x > 0.5 ? uCold.y * smoothstep(0.86, 1.02, t) : t; }
 vec3 glows(float h) { h = max(h, 0.0); return vec3(1.0, 0.43 * pow(h, 3.4), 0.17 * pow(h, 11.0)) * (pow(h, 4.8) * 4.8); }
-vec3 molten(float t, float facing) { return glows(t) * mix(0.55, 1.0, clamp(facing, 0.0, 1.0)) * smoothstep(0.1, 0.3, t); }
+vec3 molten(float t, float facing) { t = chilled(t); return glows(t) * mix(0.55, 1.0, clamp(facing, 0.0, 1.0)) * smoothstep(0.1, 0.3, t); }
 /** Near the edge the metal is burnt dark. It gets lighter evenly, without rings. */
-vec3 tempered(vec3 light, float t) { return light * mix(1.0, 0.12, smoothstep(0.0, 0.3, t)); }
+vec3 tempered(vec3 light, float t) { t = chilled(t); return light * mix(1.0, 0.12, smoothstep(0.0, 0.3, t)); }
 `;
 
 interface Drop {
@@ -187,7 +195,7 @@ export function moltenMetal(uniforms: {
   m.side = DoubleSide;
   m.customProgramCacheKey = () => 'liquid metal';
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
+    Object.assign(s.uniforms, uniforms, { uCold: COLD });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX}`)
       .replace('#include <beginnormal_vertex>', 'drop(); vec3 objectNormal = mFace;')
@@ -195,7 +203,7 @@ export function moltenMetal(uniforms: {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform highp sampler3D tGrain; varying float vHeat; varying vec3 vMelt;\n${EMBERS}\n${MOLTEN}`,
+        `#include <common>\nuniform highp sampler3D tGrain; varying float vHeat; varying vec3 vMelt;\n${MOLTEN}\n${EMBERS}`,
       )
       .replace(
         '#include <opaque_fragment>',

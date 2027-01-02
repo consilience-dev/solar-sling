@@ -28,7 +28,7 @@ import { HULLS } from '../study/look';
 import { warship } from '../study/warship';
 import { brims, DEEPEST, HEAT7, PARTED } from './brims';
 import { lipEdge, meltedLips } from './lips';
-import { COOLS, EMBERS, MOLTEN, moltenMetal } from './melt';
+import { COLD, COOLS, EMBERS, MOLTEN, moltenMetal } from './melt';
 import {
   APART,
   BEAM_WAY,
@@ -92,8 +92,8 @@ const TUNING = {
     near: 0.95,
     drawn: 1.6,
     coarse: 0.6,
-    /** Further out the plates are only bent and torn: how far, how high they curl, how crooked, how much is torn away, and how far out the skin lies. */
-    plates: { reach: 2.9, curl: 1.1, crooked: 0.5, gone: 0.36, edge: 0.4, skin: 1.6 },
+    /** Further out the plates are only bent and torn: how far, how high they curl, how crooked, how much is torn away, and how far out the skin lies. A cold wound is torn only so far out. */
+    plates: { reach: 2.9, curl: 1.1, crooked: 0.5, gone: 0.36, edge: 0.4, skin: 1.6, cold: 1.3 },
   },
   /** The melted edge: how deep the heat goes at first and later, how much stays, how fast it cools. */
   pours: {
@@ -267,6 +267,7 @@ const POURS = `
           float from9 = max(0.0, ragged - 0.95), creeps = ${n(TUNING.pours.first)} + ${n(TUNING.pours.more)} * (1.0 - exp(-age2 / 1.5));
           // The ship is thick: the lips flow for seconds, and the crust glows for minutes.
           float t9 = 1.06 * exp(-from9 / creeps) * mix(${n(TUNING.pours.stays)}, 1.0, exp(-age2 * ${n(TUNING.pours.cools)})) * smoothstep(0.0, 0.2, age2);
+          if (uCold.x > 0.5) t9 = patchy(t9, pf(vShip * 6.0));
           outgoingLight = tempered(outgoingLight, t9) + molten(t9, abs(dot(normal, normalize(vViewPosition))));
           heat1 = 0.0;`;
 /** The far wall inside: soot, with a dull glow behind the frames. The rooms in front of it are real. */
@@ -278,7 +279,7 @@ const FAR_WALL = `
 /** Fires in the rooms light their floors and walls. The light flickers, and is stronger in some rooms. */
 const FIRELIGHT = `
         float deep8 = length(vec2((vShip.x - 0.1) / ${n(TUNING.inside.half[0])}, vShip.y / ${n(TUNING.inside.half[1])}));
-        if (gl_FrontFacing && deep8 < 1.0 && vLoose < 0.5 && uT > ${n(WHEN.pierce)} && uT < ${n(WHEN.blast)}) {
+        if (gl_FrontFacing && deep8 < 1.0 && vLoose < 0.5 && uCold.x < 0.5 && uT > ${n(WHEN.pierce)} && uT < ${n(WHEN.blast)}) {
           vec3 room8 = floor(vec3(vShip.x * 0.8, vShip.y * 2.5 + 0.02, (vShip.z + 8.6) / 0.62)); float lot8 = fract(sin(dot(room8, vec3(12.7, 78.2, 37.7))) * 4375.5);
           float beat8 = 0.75 + 0.25 * sin(uT * (6.0 + 9.0 * lot8) + lot8 * 40.0);
           if (lot8 >= 0.3) outgoingLight += diffuseColor.rgb * mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.42, 0.12), lot8) * ${n(TUNING.inside.fire)} * lot8 * beat8 * (0.4 + 0.9 * pf(vShip * 2.0 - vec3(0.0, uT * 0.5, 0.0))) * smoothstep(1.0, 0.8, deep8);
@@ -299,7 +300,7 @@ const LIP = `if ((uBreak.w > 0.5 ? age7 > 0.0 : uT > ${n(WHEN.breakAft)}) && vLo
           outgoingLight = tempered(outgoingLight, t7) + molten(t7, abs(dot(normal, normalize(vViewPosition))));
         }`;
 /** Bits of those plates are gone, with ragged edges. */
-const TEARS = `float off9 = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})), k9 = smoothstep(${n(TUNING.melt.plates.reach)}, 0.8, off9) * step(0.0, cutAge(vShip)) * step(gCut, 60.0);
+const TEARS = `float off9 = abs(dot(vShip - ${vec(CUT.from)}, ${vec(CUT_FACE)})), k9 = smoothstep(uCold.x > 0.5 ? ${n(TUNING.melt.plates.cold)} : ${n(TUNING.melt.plates.reach)}, 0.8, off9) * step(0.0, cutAge(vShip)) * step(gCut, 60.0);
         // It only matters whether a place is gone. The finer noise is read only where the coarse one leaves that open.
         if (k9 > 0.0 && vLoose < 0.5) {
           float gone9 = 0.22 + ${n(TUNING.melt.plates.gone * 0.55)} * k9, left9 = 0.6 * pf(vShip * vec3(2.1, 2.1, 1.3) + 4.0);
@@ -577,7 +578,7 @@ function breakable(m: MeshStandardMaterial, uniforms: Wound, rim: boolean): void
   m.customProgramCacheKey = () => `${key} wound ${rim}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
-    Object.assign(s.uniforms, uniforms, floodUniforms);
+    Object.assign(s.uniforms, uniforms, floodUniforms, { uCold: COLD });
     s.fragmentShader = doorway(lighter(s.fragmentShader));
     if (FLOODS)
       s.fragmentShader = `uniform vec4 uFloodRow[${FLOOD.rows.length}]; uniform float uFloodWide[${FLOOD.rows.length * FLOOD.many}];
@@ -598,7 +599,7 @@ ${swap(s.fragmentShader, /if \(uWindows > 0\.0/, `${FLOODED}      if (uWindows >
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying float vCurl;\n${OPEN(rim)}\n${COOLS}\n${EMBERS}\n${MOLTEN}`,
+        `#include <common>\nvarying float vCurl;\n${OPEN(rim)}\n${COOLS}\n${MOLTEN}\n${EMBERS}`,
       )
       .replace(
         'if (gTorn < 0.62) discard;',
@@ -641,7 +642,7 @@ ${swap(s.fragmentShader, /if \(uWindows > 0\.0/, `${FLOODED}      if (uWindows >
       )
       .replace(
         '* ember * ember * 1.6;',
-        '* ember * ember * 2.6 * gHot * (1.0 + 7.0 * gNew); totalEmissiveRadiance += vec3(9.0, 6.4, 3.4) * gNew * smoothstep(1.25, 0.62, gTorn);',
+        '* ember * ember * 2.6 * gHot * (1.0 + 7.0 * gNew); totalEmissiveRadiance += vec3(9.0, 6.4, 3.4) * gNew * smoothstep(1.25, 0.62, gTorn); totalEmissiveRadiance *= 1.0 - uCold.x * step(gTorn, 3.0);',
       )
       .replace(
         'roughnessFactor = mix(roughnessFactor, 0.08, gVisor);',
@@ -796,11 +797,11 @@ function shadow(uniforms: Wound, rim: boolean): MeshDepthMaterial {
  */
 function firstPass(uniforms: Wound, rim: boolean): ShaderMaterial {
   return new ShaderMaterial({
-    ...{ glslVersion: GLSL3, uniforms: { ...uniforms }, colorWrite: false },
+    ...{ glslVersion: GLSL3, uniforms: { ...uniforms, uCold: COLD }, colorWrite: false },
     ...{ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 },
     vertexShader: `${VERTEX(rim).replaceAll('attribute', 'in')} out vec3 vShip; out float vLoose; ${PROPOSED.space ? 'out float vPiece;' : ''}
       void main() { bReady(); vShip = position; vLoose = bLoose; ${PROPOSED.space ? PIECE : ''} gl_Position = projectionMatrix * modelViewMatrix * vec4(bTurn * melted(position) + bShift, 1.0); }`,
-    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vShip;
+    fragmentShader: `${OPEN(rim).replaceAll('varying', 'in')} in vec3 vShip; uniform vec2 uCold;
       ${SMOOTH}
       float pf(vec3 p) { return pn3(p) * 0.5 + pn3(p * 2.1 + 3.0) * 0.25 + pn3(p * 4.3 + 7.0) * 0.13 + pn3(p * 8.9 + 1.0) * 0.12; }
       void main() {
@@ -983,7 +984,7 @@ function partedRims(steel: BufferGeometry[], uniforms: Wound): Mesh {
   const m = new MeshStandardMaterial({ color: '#141312', metalness: 0.4, roughness: 0.8 });
   m.customProgramCacheKey = () => 'parted rims';
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
+    Object.assign(s.uniforms, uniforms, { uCold: COLD });
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
@@ -1073,7 +1074,8 @@ function oneShip(rim: boolean): HomeShip {
           cellPose(c, since, uniforms.uShardPose.value[i]!);
         });
       }
-      for (const m of melts) m.visible = (since ?? 0) <= 0;
+      for (const m of melts)
+        m.visible = (since ?? 0) <= 0 && (m !== melts[0] || COLD.value.x < 0.5);
       if (rims) rims.visible = t > WHEN.breakAft;
       const isLit =
         since !== null
@@ -1101,7 +1103,7 @@ export function breakableShip(): HomeShip {
   return {
     ...{ group, uniforms: plain.uniforms, triangles: Math.max(plain.triangles, rim.triangles) },
     update(t) {
-      const isRim = hasRim(t);
+      const isRim = hasRim(t) || COLD.value.x > 0.5;
       plain.update(t);
       if (isRim) rim.update(t);
       plain.group.visible = !isRim;

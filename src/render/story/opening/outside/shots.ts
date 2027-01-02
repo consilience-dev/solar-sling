@@ -781,6 +781,16 @@ export const BACKDROPS: readonly Part[] = [
       return { isCalm: true, isEmpty: true };
     },
   },
+  {
+    ...{ id: 'X-hole-down', says: 'the cold opening, from further out', dur: 1 },
+    when: () => WHEN.sweepEnd + 5,
+    camera(_, look) {
+      look.at.set(8.55, 13.575, 6.75);
+      look.to.set(0.9, 1.35, -1.5);
+      look.fov = 20;
+      return { isCalm: true, isEmpty: true, cold: 5 };
+    },
+  },
   ...[
     still('X-crowd-wide', [-6, 6.2, 0], [0, 3.4, -2.2], 34),
     still('X-crowd-wide-far', [-6, 6.2, 0], [0, 3.4, -2.2], 34, { isDepth: true }),
@@ -805,6 +815,26 @@ export const BACKDROPS: readonly Part[] = [
       look.to.set(0.6, 3.1, -2.8);
       look.fov = 42;
       return { isCalm: true, isEmpty: true };
+    },
+  },
+  {
+    ...{ id: 'X-cold-side', says: 'beside the opening, dark and cold inside', dur: 2.5 },
+    when: (s) => WHEN.sweepEnd + s,
+    camera(s, look) {
+      look.at.set(2.2, 2.9, -0.6);
+      look.to.set(0.7, 1.5, -3.6);
+      look.fov = 42;
+      return { isCalm: true, isEmpty: true, cold: s };
+    },
+  },
+  {
+    ...{ id: 'X-leave', says: 'the opening and the Titan stay behind', dur: 6.7 },
+    when: (s) => WHEN.sweepEnd + 3.5 + s,
+    camera(s, look) {
+      look.at.set(-4.5 - 0.4 * s, 5 + 1.4 * s, 1 + 0.3 * s);
+      look.to.set(-0.1 * s, 3 + 1.1 * s, -2.5);
+      look.fov = 36;
+      return { isCalm: true, isEmpty: true, cold: 3.5 + s };
     },
   },
 ];

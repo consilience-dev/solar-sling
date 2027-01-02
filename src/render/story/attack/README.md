@@ -5,22 +5,25 @@ A scene of about a minute for the story, drawn live. `npm run attack` opens it, 
 
 Everything is worked out from the time alone, so the scene can be stopped, wound back and looked at from anywhere.
 
-| To change                                           | Go to                                    |
-| --------------------------------------------------- | ---------------------------------------- |
-| When things happen, paths, cameras, the laser's cut | `script.ts`                              |
-| Flames, puffs, fireballs and sparks                 | `bursts.ts`                              |
-| How the ship parts in the opening film, without air | `apart.ts`                               |
-| How the home ship is cut, sheds plates and breaks   | `wound.ts`                               |
-| Metal that melts and drips                          | `melt.ts`, `wound.ts`                    |
-| The thick, molten rim of the cut                    | `lips.ts`                                |
-| The bridge with the captain and an officer          | `bridge.ts`, `bridge-crew.ts`            |
-| Cameras that hold still, with hard cuts             | `STILLS` in `script.ts`                  |
-| Large pieces cut out of the ship for his window     | `wreck.ts`                               |
-| Wreckage that flies off after the blast             | `debris.ts`                              |
-| Worn steel for the bridge and Mira's window frame   | `worn.ts`, `worn.glsl`                   |
-| Light, layers and the finished picture              | `stage.ts`, `lay.glsl`, `finish.glsl`    |
-| The ships themselves                                | `../study/` (welded here to a few draws) |
-| The opening film's shots from outside, and its lens | `../opening/outside/`                    |
+| To change                                           | Go to                                                                                 |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| When things happen, paths, cameras, the laser's cut | `script.ts`                                                                           |
+| Flames, puffs, fireballs and sparks                 | `bursts.ts`                                                                           |
+| How the ship parts in the opening film, without air | `apart.ts`                                                                            |
+| `shatter.ts`                                        | the pieces that the Titan breaks into in the newer film, and how each flies           |
+| `field.ts`                                          | the force field in the hangar's mouth, which lights up round a ship that goes through |
+| `chill.ts`                                          | the great wound when its fire is out: a few cold lamps, and the air that streams out  |
+| How the home ship is cut, sheds plates and breaks   | `wound.ts`                                                                            |
+| Metal that melts and drips                          | `melt.ts`, `wound.ts`                                                                 |
+| The thick, molten rim of the cut                    | `lips.ts`                                                                             |
+| The bridge with the captain and an officer          | `bridge.ts`, `bridge-crew.ts`                                                         |
+| Cameras that hold still, with hard cuts             | `STILLS` in `script.ts`                                                               |
+| Large pieces cut out of the ship for his window     | `wreck.ts`                                                                            |
+| Wreckage that flies off after the blast             | `debris.ts`                                                                           |
+| Worn steel for the bridge and Mira's window frame   | `worn.ts`, `worn.glsl`                                                                |
+| Light, layers and the finished picture              | `stage.ts`, `lay.glsl`, `finish.glsl`                                                 |
+| The ships themselves                                | `../study/` (welded here to a few draws)                                              |
+| The opening film's shots from outside, and its lens | `../opening/outside/`                                                                 |
 
 The enemy ship is used as its model comes, so a change to the model shows here by itself.
 

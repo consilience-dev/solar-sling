@@ -13,7 +13,7 @@ import { derive, makeRng } from '@/core/prng';
 import { Faces, strut } from '../study/armour';
 import { plating } from '../study/hull';
 import { warship } from '../study/warship';
-import { MOLTEN } from './melt';
+import { COLD, MOLTEN } from './melt';
 import { inWindow62, SHOT, WINDOW_62 } from './script';
 import { cutUp, type Finer, lot as lotOf, type Welded, weld } from './weld';
 import { guts } from './wound';
@@ -375,6 +375,7 @@ function burnt(heat: number): MeshStandardMaterial {
   m.customProgramCacheKey = () => `${key} part ${heat}`;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);
+    Object.assign(s.uniforms, { uCold: COLD });
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
