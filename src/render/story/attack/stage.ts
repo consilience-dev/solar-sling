@@ -70,7 +70,7 @@ import { alloy, guns, RING_LIGHT } from '../study/ring';
 import { apart, BROKE } from './apart';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { BOAT_SCALE, boats, broken, craftOf, NOZZLES, scorched } from './boats';
+import { BOAT_SCALE, boats, broken, craftOf, NOZZLES, OTHERS, scorched } from './boats';
 import boltFrag from './bolt.frag.glsl?raw';
 import boltVert from './bolt.vert.glsl?raw';
 import { type Bridge, bridge } from './bridge';
@@ -86,12 +86,13 @@ import {
 } from './bursts';
 import { chill } from './chill';
 import corner from './corner.glsl?raw';
-import { type Debris, debris } from './debris';
+import { type Debris, debris, type Float } from './debris';
 import energyFrag from './energy.frag.glsl?raw';
 import { hangarField, type Pass } from './field';
 import { Fight } from './fight';
 import { FIGHT, LEAVE } from './fight-script';
 import finish from './finish.glsl?raw';
+import { type Floating, floating } from './floating';
 import glassFrag from './glass.frag.glsl?raw';
 import glassVert from './glass.vert.glsl?raw';
 import hazeFrag from './haze.frag.glsl?raw';
@@ -148,8 +149,8 @@ import { type Wreck, wreck } from './wreck';
 /** The attack on the home ship as a scene that runs live. Every frame is drawn from the time alone. */
 
 const TUNING = {
-  /** How large the loose girders and plates of the older wreck are in the newer film, among the real parts of the ship. */
-  scraps: 0.34,
+  /** Of the loose girders, ribs and sheets of the older wreck every third is in the newer film, and how large it is there. */
+  scraps: { each: 3, size: 0.7 },
   /** How fast the rim of a cold wound goes dull, in seconds, and the lamp that is left in the hall. */
   rimHeat: 1.12,
   chills: 4,
@@ -600,6 +601,9 @@ export interface Flown {
   at: Vector3;
   ahead: Vector3;
   lean: number;
+  /** How hard its main engines burn, 1 as in the older film, and the gas of its thrusters, whose `from` counts from now. None: they just burn. */
+  drive?: number;
+  puffs?: readonly Jet[];
 }
 /** How a camera of another film shows a moment. */
 export interface Shown {
@@ -634,6 +638,9 @@ export interface Shown {
   isStruck?: boolean;
   /** A piece of the wreck that flies by: where it is, and how far it has turned. */
   piece?: { at: Vector3; turned: number };
+  /** Cold wreckage and people that float beside the torn ship. */
+  floats?: readonly Float[];
+  people?: readonly Floating[];
   /** Only the sky and the planet: without the ships. */
   isBare?: boolean;
   /** Without the small people of the older film. */
@@ -678,8 +685,9 @@ export class AttackStage {
   private readonly bright = new Scene();
   private readonly boats = boats(TUNING.boats);
   private readonly bridge = bridge();
-  private readonly people = people();
+  private readonly floating = floating();
   private readonly debris: Debris = debris();
+  private readonly people = people();
   private readonly field = hangarField();
   private readonly chill = chill();
   /** The wreckage as it was, for his window. */
@@ -752,9 +760,10 @@ export class AttackStage {
     this.ship = breakableShip();
     near.add(
       this.ship.group,
-      this.people.group,
+      this.floating.group,
       this.debris.group,
       this.debris.lone,
+      this.people.group,
       this.field.mesh,
       this.chill.lamps,
       ...this.boats,
@@ -954,9 +963,12 @@ export class AttackStage {
         },
         ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
         uShell: { value: SHELL_SPEED },
-        ...{ uTail: { value: new Vector4() }, uDriveWay: { value: new Vector3() } },
+        ...{
+          uTail: { value: new Vector4() },
+          uDriveWay: { value: [0, 1, 2].map(() => new Vector3()) },
+        },
         uRise: { value: BEAM_WAY.clone().multiplyScalar(-TUNING.hit.above) },
-        uNozzles: { value: Array.from({ length: 4 }, () => new Vector4()) },
+        uNozzles: { value: Array.from({ length: 12 }, () => new Vector4()) },
         ...{ uWarpAt: { value: new Vector3() }, uWarpWay: { value: WARP_WAY } },
         ...{
           uGlow: { value: lights() },
@@ -1456,10 +1468,16 @@ export class AttackStage {
         o.getWorldDirection(boatWay),
         TUNING.nozzles,
       );
-      const hard = this.own?.isStruck ? 0 : (this.own?.burn ?? hisEngines(t));
-      if (PROPOSED.space) {
+      const heavy = this.own?.boats?.some((b) => b?.drive !== undefined);
+      const hard = heavy
+        ? (this.own?.boats?.[TUNING.boats - 1]?.drive ?? 0)
+        : this.own?.isStruck
+          ? 0
+          : (this.own?.burn ?? hisEngines(t));
+      if (heavy) this.drive();
+      else if (PROPOSED.space) {
         // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
-        u.uDriveWay.value.copy(boatWay);
+        u.uDriveWay.value[0]!.copy(boatWay);
         for (const [i, g] of u.uNozzles.value.entries()) {
           if (!NOZZLES[i]) continue;
           o.localToWorld(this.place.set(...NOZZLES[i]!).multiplyScalar(BOAT_SCALE));
@@ -1585,6 +1603,27 @@ export class AttackStage {
     claw.matrixWorldNeedsUpdate = true;
   }
 
+  /** The fire behind every ship whose engines are told how hard to burn: four nozzles at most for each of three. */
+  private drive(): void {
+    const { uDriveWay, uNozzles } = this.lay.uniforms as unknown as {
+      uDriveWay: { value: Vector3[] };
+      uNozzles: { value: Vector4[] };
+    };
+    let k = 0;
+    for (const [i, flown] of (this.own?.boats ?? []).entries()) {
+      const way = uDriveWay.value[k];
+      if (!flown?.drive || !way) continue;
+      const o = this.boats[i]!;
+      o.getWorldDirection(way);
+      const all = i === TUNING.boats - 1 ? NOZZLES : OTHERS;
+      for (const [n, at] of all.slice(0, 4).entries()) {
+        o.localToWorld(this.place.set(...at).multiplyScalar(BOAT_SCALE));
+        uNozzles.value[k * 4 + n]!.set(...this.place.toArray(), flown.drive);
+      }
+      k++;
+    }
+  }
+
   /** Lists the jets and the fire that show now. */
   private burn(t: number): void {
     const { jets, balls } = this;
@@ -1594,12 +1633,17 @@ export class AttackStage {
     let n = 0;
     const set = (g: InstancedBufferGeometry, k: string, i: number, ...v: number[]) =>
       (g.getAttribute(k) as InstancedBufferAttribute).set(v, i * v.length);
-    if (this.mode.view === 'film')
-      for (const j of this.own?.cold !== undefined
+    const puffs =
+      this.own?.boats?.flatMap((b) => (b?.puffs ?? []).map((j) => ({ ...j, from: t + j.from }))) ??
+      [];
+    const others =
+      this.own?.cold !== undefined
         ? this.chill.air
         : this.parts?.mesh.visible
           ? this.parts.jets
-          : this.bursts.jets) {
+          : this.bursts.jets;
+    if (this.mode.view === 'film')
+      for (const j of puffs.length ? [...others, ...puffs] : others) {
         const age = t - j.from;
         if (age <= 0 || age >= j.life) continue;
         const k = age / j.life;
@@ -1673,6 +1717,8 @@ export class AttackStage {
     this.fx.uShutter.value = since === undefined ? TUNING.shutter : TUNING.whole;
     broken.value = this.own?.isStruck ? 1 : 0;
     this.debris.piece(this.own?.piece);
+    this.debris.floats(this.own?.floats);
+    this.floating.show(this.own?.people);
     this.field.update(this.own?.field);
     const cold = this.own?.cold;
     COLD.value.set(
@@ -1698,6 +1744,7 @@ export class AttackStage {
       speck.visible = i < TUNING.boats - 1 && far > TUNING.speck.from;
       const craft = craftOf(b);
       if (craft && b.visible) {
+        craft.drive(boats?.[i]?.drive ?? 1);
         const lens = 2 * Math.tan((this.camera.fov * Math.PI) / 360);
         craft.detail((this.size.h * BOAT_SCALE * b.scale.x) / (lens * far));
         const leaves =

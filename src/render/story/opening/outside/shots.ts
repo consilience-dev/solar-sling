@@ -2,7 +2,8 @@ import { Quaternion, Vector3 } from 'three';
 import { BROKE, GAS_COMES, lastBeam, PIECE_GO, STRUCK } from '../../attack/apart';
 import { clawPose, type Look, SUN, smooth, WHEN } from '../../attack/script';
 import type { Flown, Shown } from '../../attack/stage';
-import { leanOf, swoop, type Way } from './flight';
+import { ALONG, OUT, PASSES } from './flown';
+import { leanOf } from './heavy';
 import { drawn, volley } from './volley';
 
 /** The shots of the opening film that are seen from outside the ships. Units are ten metres. */
@@ -502,218 +503,136 @@ const fleet = (his: Flown | undefined, one?: Flown, two?: Flown) => {
   [all[0], all[1], all[LEAVE.his]] = [one, two, his];
   return all;
 };
-/** Straight out through the middle of the open mouth, hard over toward the bow, and low along the hull. */
-const OUT = {
-  one: swoop(
-    [
-      [-0.5, -4.1, -0.55, 2.9],
-      [-0.22, -4.9, -0.55, 2.9],
-      [0, -6.15, -0.55, 2.9],
-      [0.2, -8.6, -0.55, 2.9],
-      [0.4, -10.7, -0.64, 2],
-      [0.68, -11.5, -0.95, -1.5],
-      [1.05, -9.6, -1.45, -7.4],
-      [1.5, -6.6, -1.7, -14.6],
-      [2, -4.2, -2.3, -23.2],
-      [2.6, -3.2, -4, -34],
-      [3.4, -3, -8, -49],
-    ],
-    { free: 0.12 },
-  ),
-  two: swoop(
-    [
-      [-0.3, -4.1, -0.55, 4],
-      [-0.02, -4.9, -0.55, 4],
-      [0.2, -6.15, -0.55, 4],
-      [0.4, -8.6, -0.55, 4],
-      [0.6, -10.9, -0.5, 3.2],
-      [0.9, -12.3, -0.45, -0.2],
-      [1.28, -10.9, -0.75, -6.2],
-      [1.73, -8, -0.9, -13.4],
-      [2.23, -5.8, -1.3, -22],
-      [2.83, -4.9, -2.8, -33],
-      [3.6, -4.6, -7, -48],
-    ],
-    { free: 0.32 },
-  ),
-  // He goes with them as far as the bow. There he lets the ship slide, swings it round and goes back underneath.
-  his: swoop(
-    [
-      [-0.15, -4.1, -0.55, 3.3],
-      [0.15, -4.9, -0.55, 3.3],
-      [0.38, -6.15, -0.55, 3.3],
-      [0.58, -8.6, -0.56, 3.3],
-      [0.78, -10.5, -0.75, 2.2],
-      [1.05, -11, -1.5, -1.6],
-      [1.5, -8.9, -2.5, -9.2],
-      [2, -6.4, -3.2, -16.6],
-      [2.45, -4, -4.3, -21.6],
-      [2.85, -1.8, -5.6, -22.8],
-      [3.25, 0.1, -6, -20],
-      [3.7, 1.2, -5.4, -13.4],
-      [4.3, 1.9, -4.6, -2.6],
-      [5, 2.3, -4.4, 11],
-    ],
-    { free: 0.5 },
-  ),
-} as const;
-/** When each of them goes through the field in the mouth, and where. */
-const PASSES = [
-  [0, 2.9, -0.55],
-  [0.2, 4, -0.55],
-  [0.38, 3.3, -0.55],
-] as const;
-const field = (s: number) => PASSES.map(([at, z, y]) => ({ since: s - at, z, y }));
-/** Where the two others turn round: a place near the Titan, from which the planet's edge lies ahead. */
-const TURN = { at: new Vector3(-34, -12, 24), way: new Vector3(0.5, -0.2, 0.84).normalize() };
-const fromTurn = (way: Way): Way => {
-  const right = new Vector3(-TURN.way.z, 0, TURN.way.x).normalize();
-  const high = new Vector3().crossVectors(right, TURN.way);
-  return way.map(([s, x, y, z]) => {
-    const p = TURN.at.clone().addScaledVector(right, x).addScaledVector(high, y);
-    return [s, ...p.addScaledVector(TURN.way, z > 1 ? 1 + (z - 1) * 0.5 : z).toArray()] as const;
-  });
-};
-const HOME = TURN.way.clone().negate();
-/** They don't fly a curve. They swing round while they still fly on, and then their engines throw them back. */
-const BACK = {
-  one: swoop(
-    fromTurn([
-      [-0.3, 1.5, 1.1, -7],
-      [0.15, 1.1, 0.7, 1],
-      [0.7, 0.7, 0.1, 10],
-      [1.3, 0.4, -0.4, 17.4],
-      [1.9, 0.2, -0.7, 21.6],
-      [2.4, -0.1, -0.75, 22.4],
-      [2.9, -0.5, -0.6, 20],
-      [3.4, -0.9, -0.3, 13.6],
-      [3.9, -1.1, 0.1, 3.4],
-      [4.3, -1.2, 0.5, -7],
-    ]),
-    { swings: [{ from: 0.95, takes: 0.55, way: HOME.clone().add(new Vector3(0, 0.06, 0)) }] },
-  ),
-  two: swoop(
-    fromTurn([
-      [0, 2.7, 0.7, -7],
-      [0.45, 2.7, 0.4, 1],
-      [1, 2.9, -0.1, 10],
-      [1.6, 3.2, -0.4, 17],
-      [2.2, 3.3, -0.5, 20.8],
-      [2.65, 3.1, -0.5, 21.4],
-      [3.1, 2.7, -0.3, 19],
-      [3.6, 2.1, 0, 12.6],
-      [4.1, 1.5, 0.5, 2.6],
-      [4.5, 1.2, 0.9, -7],
-    ]),
-    { swings: [{ from: 1.2, takes: 0.5, way: HOME }] },
-  ),
-} as const;
-/** Low over the open wound, round what stands in the way, and up round the tower. */
-const ALONG = swoop([
-  [-0.3, 4.4, 4.6, -25],
-  [0.4, 2.9, 3.5, -18],
-  [1, 0.2, 2.9, -12],
-  [1.6, 0.3, 2.7, -6.6],
-  [2.2, 2.2, 2.9, -1.6],
-  [2.9, 3, 3.7, 3.6],
-  [3.6, 2.4, 5.2, 9],
-  [4.4, 0, 6.6, 14.6],
-  [5, -2.4, 7.4, 18.6],
-]);
-const ALONG_FROM = new Vector3(1.15, 0.75, 2.5);
+/** What goes through the field in the mouth so long after the second ship's nose touched it. */
+const field = (s: number) => PASSES.map(({ at, z, y }) => ({ since: s - at, z, y }));
 /** Every way that is flown, and the seconds in which it is seen. */
 export const FLOWN = {
-  one: [OUT.one, -0.45, 3.3],
-  two: [OUT.two, -0.25, 3.5],
-  his: [OUT.his, -0.1, 4.9],
-  along: [ALONG, 0, 4.9],
+  one: [OUT.one, -1.1, 14],
+  two: [OUT.two, 0, 14],
+  his: [OUT.his, 0.5, 16],
+  along: [ALONG, 0, 7],
 } as const;
+/** Minutes after the cut: the torn hall is dark, and a few embers are left along its rim. */
+const DARK = 7;
+/** What floats in his way along the hall: where at second 0, where it drifts in a second, and how it turns. */
+const IN_THE_WAY = [
+  {
+    kind: 'rib',
+    which: 1,
+    size: 0.34,
+    at: [-0.5, 2.95, -6.1],
+    go: [0.02, 0.015, 0.01],
+    turns: 0.09,
+  },
+  {
+    kind: 'girder',
+    which: 3,
+    size: 0.24,
+    at: [2.5, 2.35, -5.1],
+    go: [-0.02, 0.03, 0],
+    turns: -0.06,
+  },
+  { kind: 'rib', which: 0, size: 0.3, at: [2.3, 2.9, -8.2], go: [0.03, 0.02, 0.02], turns: 0.07 },
+  { kind: 'rib', which: 4, size: 0.2, at: [-0.9, 3.6, -3.4], go: [0, 0.03, -0.02], turns: 0.14 },
+  { kind: 'girder', which: 1, size: 0.16, at: [0.1, 2.5, -9.1], go: [0, 0.04, 0], turns: -0.2 },
+  {
+    kind: 'girder',
+    which: 5,
+    size: 0.12,
+    at: [-0.4, 4.1, -6.9],
+    go: [0.02, 0.02, 0.03],
+    turns: 0.25,
+  },
+] as const;
+const PEOPLE = [
+  { at: [-0.42, 3.4, -9.5], go: [-0.012, 0.03, 0.01], turns: 0.22, body: 0 },
+  { at: [1.58, 3.5, -7.0], go: [0.02, 0.025, 0.02], turns: -0.17, body: 1 },
+  { at: [-0.2, 3.3, -6.9], go: [-0.01, 0.03, -0.01], turns: 0.13, body: 2 },
+  { at: [2.3, 3.42, -4.3], go: [0.015, 0.02, 0], turns: 0.19, body: 3 },
+  { at: [0.45, 2.55, -5.7], go: [0.01, 0.03, 0], turns: -0.24, body: 4 },
+  { at: [2.7, 3.2, -5.9], go: [0.02, 0.02, 0], turns: 0.1, body: 0 },
+  { at: [-1.0, 4.1, -6.8], go: [0.01, 0.05, 0.02], turns: 0.12, body: 1 },
+  { at: [0.2, 3.6, -3.3], go: [0, 0.03, 0], turns: -0.14, body: 3 },
+] as const;
+const drifts = (
+  { at: [x, y, z], go, turns }: { at: Three; go: Three; turns: number },
+  i: number,
+  s: number,
+) => {
+  const axis = new Vector3(Math.sin(i * 2.1), Math.cos(i * 1.3), Math.sin(i * 3.7 + 1)).normalize();
+  return {
+    at: new Vector3(x + go[0] * s, y + go[1] * s, z + go[2] * s),
+    turned: new Quaternion().setFromAxisAngle(axis, i * 1.9 + turns * s),
+  };
+};
+export const wreckage = (s: number) =>
+  IN_THE_WAY.map((w, i) => ({ kind: w.kind, which: w.which, size: w.size, ...drifts(w, i, s) }));
+export const lost = (s: number) => PEOPLE.map((p, i) => ({ body: p.body, ...drifts(p, i + 7, s) }));
+const three = (q: number) => fleet(OUT.his(q), OUT.one(q), OUT.two(q));
 export const SMALL_SHIPS: readonly Part[] = [
   {
-    ...{ id: 'O5-1a', says: 'three burst through the field in the open mouth, past us', dur: 1.5 },
-    when: (s) => LEAVE.at + s,
+    ...{ id: 'O5-1a', says: 'three drift out through the field in the open mouth', dur: 6 },
+    when: (s) => LEAVE.at + 2.4 + s,
     camera(s, look) {
-      const q = s - 0.5;
-      look.at.set(-10.7, -1.1, -2.1);
-      look.to.set(-7.95, -0.5, 2.6);
-      look.fov = 37;
-      const his = OUT.his(q);
+      look.at.set(-11.2, -1.4, -0.9);
+      look.to.set(-8, -0.58, 2.7);
+      look.fov = 40;
+      sway(s, 20, look);
       return {
-        ...{ isCalm: true, enemy: SMALL.pose, boats: fleet(his, OUT.one(q), OUT.two(q)) },
-        ...{ burn: his?.push, field: field(q), focus: { at: 5.5, open: 0.01 } },
+        ...{ isCalm: true, enemy: SMALL.pose, boats: three(s) },
+        ...{ field: field(s), focus: { at: 5.5, open: 0.01 } },
       };
     },
   },
   {
-    // The camera is one of them: it flies behind, and is late in every turn.
-    ...{ id: 'O5-1b', says: 'behind them, low along the hull', dur: 1.3 },
-    follows: true,
-    when: (s) => LEAVE.at + 1.15 + s,
-    camera(s, look) {
-      const q = s + 1.1;
-      const [his, one, two] = [OUT.his(q)!, OUT.one(q)!, OUT.two(q)!];
-      look.at.copy(OUT.his(q - 0.13)!.at).add(new Vector3(-1.1, 0.4, 0.5));
-      look.to
-        .copy(OUT.one(q + 0.05)!.at)
-        .lerp(his.at, 0.5)
-        .add(new Vector3(1.2, 0.4, 0));
-      look.fov = 52;
-      return {
-        ...{ isCalm: true, enemy: SMALL.pose, boats: fleet(his, one, two), burn: his.push },
-        ...{ field: field(q), focus: { at: his.at.distanceTo(look.at), open: 0.02 } },
-      };
-    },
-  },
-  {
-    // The camera turns because he does.
+    // From behind, so that one sees the engines light.
     ...{
-      id: 'O5-1c',
-      says: 'he lets it slide, swings round, and goes back under the Titan',
-      dur: 1.45,
+      id: 'O5-1b',
+      says: 'they turn to the bow, and one after another light their engines',
+      dur: 5.5,
     },
-    follows: true,
-    when: (s) => LEAVE.at + 2.5 + s,
+    when: (s) => LEAVE.at + 5.4 + s,
     camera(s, look) {
-      const q = s + 2.05;
+      const q = 5.5 + s;
+      look.at.set(-10.1, -0.55, 7.9);
+      look.to.set(-11.3, -0.9, 1);
+      look.fov = 40;
+      sway(s, 21, look);
+      return {
+        ...{ isCalm: true, enemy: SMALL.pose, boats: three(q) },
+        ...{ field: field(q), focus: { at: 7, open: 0.03 } },
+      };
+    },
+  },
+  {
+    ...{ id: 'O5-1c', says: 'he lights his, and it slowly takes him up over the Titan', dur: 4.5 },
+    when: (s) => LEAVE.at + 3 + s,
+    camera(s, look) {
+      const q = 10.1 + s;
       const his = OUT.his(q)!;
-      look.at.set(-4, -7.2, -26.2);
-      look.to.copy(OUT.his(q + 0.06)!.at);
-      look.fov = 34;
+      look.at.set(-12.4, -2.6, -2.2);
+      look.to.copy(OUT.his(12)!.at);
+      look.fov = 31;
+      sway(s, 22, look);
       return {
-        ...{ isCalm: true, enemy: SMALL.pose, boats: fleet(his, OUT.one(q), OUT.two(q)) },
-        ...{ burn: his.push, field: field(q) },
-        focus: { at: Math.max(3, his.at.distanceTo(look.at)), open: 0.05 },
+        ...{ isCalm: true, enemy: SMALL.pose, boats: three(q) },
+        ...{ field: field(q), focus: { at: his.at.distanceTo(look.at), open: 0.05 } },
       };
     },
   },
   {
-    ...{ id: 'O5-2', says: 'the two others swing round in full flight, and burn back', dur: 4 },
-    when: (s) => LEAVE.at + 1 + s,
-    camera(s, look) {
-      look.at.copy(TURN.at);
-      look.to.copy(TURN.at).addScaledVector(TURN.way, 30);
-      look.fov = 24;
-      sway(s, 16, look);
-      const far = pull(pull(5, 11, smooth(0.3, 1, s)), 6, smooth(3, 3.6, s));
-      return {
-        ...{ isCalm: true, enemy: SMALL.pose, boats: fleet(undefined, BACK.one(s), BACK.two(s)) },
-        focus: { at: far, open: 0.1 },
-      };
-    },
-  },
-  {
-    // The camera goes along before him because his ship does.
-    ...{ id: 'O5-3', says: 'his ship low over the torn hull, and round the tower', dur: 3.9 },
+    // The camera drifts along before him, a little slower than he is.
+    ...{ id: 'O5-3', says: 'his ship slowly along the torn hull', dur: 6 },
     follows: true,
     when: (s) => LEAVE.at + 1.5 + s,
-    camera(q, look) {
-      const s = q + 0.5;
+    camera(s, look) {
       const his = ALONG(s)!;
-      look.at.copy(ALONG(s + 0.12)!.at).add(ALONG_FROM);
-      look.to.copy(ALONG(s - 0.05)!.at);
+      look.at.set(-1.15, 5.1, -8.4 + 0.98 * s);
+      look.to.copy(ALONG(Math.max(0, s - 0.25))!.at);
       look.fov = 40;
       return {
-        ...{ isCalm: true, stars: 0.7, enemy: SMALL.pose, boats: fleet(his), burn: his.push },
+        ...{ isCalm: true, isEmpty: true, stars: 0.7, enemy: SMALL.pose, boats: fleet(his) },
+        ...{ cold: DARK, floats: wreckage(s), people: lost(s) },
         focus: { at: his.at.distanceTo(look.at), open: 0.05 },
       };
     },

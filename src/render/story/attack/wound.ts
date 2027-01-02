@@ -69,6 +69,9 @@ const TUNING = {
     charred: [0.05, 0.6],
     /** How fast what flew off goes cold. */
     chills: 1,
+    /** Nearly all of it is dust. The few that are left are sheets: how rare they are, and how large and thin those are. */
+    sheets: { rare: 0.965, size: 1.5, thin: 0.07 },
+    dust: [0.03, 0.09],
   },
   /** What hangs in the cut is burnt this dark. */
   rag: 0.3,
@@ -210,7 +213,7 @@ const VERTEX = (rim: boolean) => `
     if (bLoose > 0.5) bTurn = bTurn * mat3(r.x < 0.4 ? 0.22 : 1.0, 0.7 * s.y, 0.4 * s.z, 0.6 * s.x, r.x >= 0.4 && r.x < 0.75 ? 0.22 : 1.0, 0.0, 0.0, 0.5 * s.y, r.x >= 0.75 ? 0.3 : 0.8);
     // Most of what the blast tears off is hardly more than dust. A few pieces are large.
     if (bLoose > 0.5 && when >= ${n(WHEN.blast)}) bTurn *= s.z < 0.35 ? 0.16 + 0.2 * r.y : s.z < 0.8 ? 0.6 : 1.0;
-    ${PROPOSED.space ? 'if (uBreak.w > 0.5 && bLoose > 0.5) bTurn *= 0.3 + 0.8 * r.z * r.z;' : ''}
+    ${PROPOSED.space ? `if (uBreak.w > 0.5 && bLoose > 0.5) { float one = fract(r.z * 37.0); bTurn = one > ${n(TUNING.sheds.sheets.rare)} ? bTurn * mat3(${n(TUNING.sheds.sheets.size)}, 0.0, 0.0, 0.0, ${n(TUNING.sheds.sheets.thin)}, 0.0, 0.0, 0.0, ${n(TUNING.sheds.sheets.size)}) : bTurn * mix(${n(TUNING.sheds.dust[0])}, ${n(TUNING.sheds.dust[1])}, r.y); }` : ''}
     // The bridge's own tower stands where these slabs would be, until the last blast.
     if (abs(c.x + 0.45) < 1.05 && c.y > 1.8 && c.y < 3.2 && abs(c.z - 7.0) < 2.0 && uT < ${n(WHEN.blast)}) bTurn = mat3(0.0);
     if (bLoose > 0.5 && uT >= ${n(SHOT.s62)} && uT < ${n(SHOT.s64)} && r.z > ${n(TUNING.mixed)}) bTurn = mat3(0.0);

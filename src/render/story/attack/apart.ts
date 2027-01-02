@@ -47,6 +47,19 @@ const TUNING = {
     life: [0.7, 1.6],
     size: 0.008,
   },
+  /**
+   * What most of the ship is then: dust, so fine that it is seen as a haze of light. It comes from places all along the
+   * ship, and nothing stops it. Most of it is slow.
+   */
+  dust: {
+    from: [-16, 16],
+    places: 9,
+    many: 3600,
+    rays: 16,
+    speed: [0.05, 3.6],
+    life: [30, 40],
+    size: 0.015,
+  },
   /** What the piece of wreckage strikes out of his ship. */
   struck: { sparks: 420, speed: [2, 26], life: [0.15, 1.1], size: 0.006, bits: 90, slow: [1, 7] },
 } as const;
@@ -83,7 +96,7 @@ export function apart(older: { balls: readonly Ball[]; sprays: readonly Spray[] 
   sprays: Spray[];
 } {
   const rng = makeRng(derive(0, 'attack-apart'));
-  const { beam, spit, drops, rooms, room, sparks, gas, struck } = TUNING;
+  const { beam, spit, drops, rooms, room, sparks, gas, dust, struck } = TUNING;
   const any = () => v(rng.normal(), rng.normal(), rng.normal()).normalize();
   const moved = BROKE - WHEN.blast;
   const isBlast = (b: { from: number }) =>
@@ -136,6 +149,14 @@ export function apart(older: { balls: readonly Ball[]; sprays: readonly Spray[] 
     sprays.push({
       ...{ at, way: out, from, during: 0.05, many: room.sparks, wide: 1.1, piece: -1 },
       ...{ speed: room.fast, life: [0.3, 1.6], size: room.size, hot: 1 },
+    });
+  }
+  for (let i = 0; i < dust.places; i++) {
+    const z = dust.from[0] + ((i + 0.5) / dust.places) * (dust.from[1] - dust.from[0]);
+    sprays.push({
+      ...{ at: v((i % 3) * 4 - 4, 0, z), way: v(0, 1, 0), from: BROKE, during: 0.05, wide: 2 },
+      ...{ many: dust.many, speed: dust.speed, life: dust.life, size: dust.size },
+      ...{ hot: 0, piece: -1, rays: dust.rays },
     });
   }
   const way = PIECE_GO.clone().normalize();

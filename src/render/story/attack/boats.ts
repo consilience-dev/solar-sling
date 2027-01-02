@@ -101,12 +101,14 @@ export const BOAT_SCALE = TUNING.scale;
 const RAY = PROPOSED.ships ? shipyard('ray') : null;
 /** Where the fire comes out of his. */
 export const NOZZLES = RAY ? RAY.nozzles : OLD;
+/** Of the others. */
+const DROP = RAY && shipyard('drop');
+export const OTHERS = DROP?.nozzles ?? OLD;
 /** The new ones: the last is his, a Ray. The others are Drops. */
 function fleet(many: number, ray: ReturnType<typeof shipyard>): Group[] {
-  const drop = shipyard('drop');
   return Array.from({ length: many }, (_, i) => {
     const whole = new Group();
-    const craft = (i === many - 1 ? ray : drop).build();
+    const craft = (i === many - 1 ? ray : DROP!).build();
     craft.scale.setScalar(TUNING.scale);
     whole.add(craft, light(), under(i === many - 1 ? TUNING.under.ray : TUNING.under.drop));
     whole.userData.craft = craft;

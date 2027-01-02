@@ -3,7 +3,7 @@
 // Air leaves a hole faster than one can follow: the whole fan flickers, and hardly bends.
 const float FAST = 32.0, SWAY = 0.12, DRAWN = 1.12, SIDES = 0.2, SHARP = 1.0;
 // One doesn't see where the air begins: it comes out of the dark of the hole.
-#define FIRST (hot > 0.5 ? 1.0 : smoothstep(0.1, 0.9, p.z))
+#define FIRST (hot > 0.5 ? 1.0 : smoothstep(0.1, 0.9, p.z / (far < 1.0 ? far * 0.4 : 1.0)))
 #else
 const float FAST = 3.2, SWAY = 1.0, DRAWN = 0.16, SIDES = 0.75, SHARP = 1.8;
 #define FIRST 1.0

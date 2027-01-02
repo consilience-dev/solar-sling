@@ -10,14 +10,14 @@ import { APART, TANK } from './script';
 const TUNING = {
   /** Middles along each hull: across, up, from where to where along the ship, and how many. */
   hulls: [
-    { at: [0, 0.2], from: -19, to: 17, many: 17 },
-    { at: [-4.4, -0.5], from: -8, to: 12, many: 9 },
-    { at: [3.9, 0], from: -14, to: 11, many: 10 },
+    { at: [0, 0.2], from: -19, to: 17, many: 7 },
+    { at: [-4.4, -0.5], from: -8, to: 12, many: 4 },
+    { at: [3.9, 0], from: -14, to: 11, many: 4 },
   ],
   /** How far a middle strays, across and along. */
   strays: [1.1, 1.3],
   /** How much further the largest reach, and how rare they are. */
-  weight: { most: 7, rare: 3.2 },
+  weight: { most: 16, rare: 1.5 },
   /** One damaged part that stays large: rooms, a length of hallway and the hatches behind the tower's foot. */
   kept: { at: [-0.6, 0.9, 5.2], weight: 15 },
   /** Units a second: away from the axis, along the ship away from where it began, and by chance. Light ones fly faster. */
@@ -25,7 +25,7 @@ const TUNING = {
   along: 0.1,
   chance: 0.7,
   /** Radians a second. */
-  spin: [0.05, 0.85],
+  spin: [0.035, 0.22],
 } as const;
 
 export const CELLS = TUNING.hulls.reduce((n, h) => n + h.many, 1);

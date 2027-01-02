@@ -3,7 +3,7 @@ uniform sampler2D tWorld, tDepth, tSoft, tShade, tHaze; uniform mat4 uUnproject;
 uniform float uT, uBeam, uShield, uLoad, uGone, uBlast, uGas, uFade, uPress, uSince, uWarp, uShell; uniform vec3 uWarpAt, uWarpWay; uniform vec4 uGlow[6]; uniform vec3 uGlowTint[6]; uniform vec3 uSun; uniform vec4 uSunAt;
 in vec2 vUv; out vec4 outColor;
 #ifdef STRAIGHT
-uniform vec4 uTail, uNozzles[4]; uniform vec3 uDriveWay, uRise;
+uniform vec4 uTail, uNozzles[12]; uniform vec3 uDriveWay[3], uRise;
 // The cut that the beam has just made: white behind the beam, and soon red. Its vapour lets it be seen over the edge.
 vec3 tail(vec3 o, vec3 d, float depth) {
   vec3 q = toLine(o, d, uEnd + uRise, uTail.xyz + uRise); if (q.y > depth) return vec3(0.0);
@@ -11,9 +11,9 @@ vec3 tail(vec3 o, vec3 d, float depth) {
   return mix(vec3(2.4, 0.25, 0.04), vec3(9.0, 5.2, 2.4), hot * hot) * (exp(-s * s * 2.0) + 0.16 * exp(-s * 0.5)) * hot * uneven * uTail.w;
 }
 // One engine: white-hot at the nozzle, a thin, wide cone behind it that is soon too thin to be seen.
-vec3 plume(vec3 o, vec3 d, float depth, vec4 at) {
+vec3 plume(vec3 o, vec3 d, float depth, vec4 at, vec3 way) {
   const float LONG = 1.35, MOUTH = 0.022;
-  vec3 q = toLine(o, d, at.xyz, at.xyz + uDriveWay * LONG); if (q.y > depth) return vec3(0.0);
+  vec3 q = toLine(o, d, at.xyz, at.xyz + way * LONG); if (q.y > depth) return vec3(0.0);
   float w = MOUTH + 0.2 * LONG * q.z, s = q.x / w, thin = MOUTH / w;
   return (vec3(0.35, 0.75, 1.6) * exp(-s * s * 2.2) * pow(thin, 1.5) * (1.0 - q.z) * (1.0 - q.z) * 1.3 + vec3(5.0, 6.5, 9.0) * exp(-pow(q.x / MOUTH, 2.0)) * exp(-q.z * 60.0)) * at.w;
 }
@@ -151,7 +151,7 @@ void main() {
   if (uBeam > 0.0) c += beam(o, d, depth, uSource, uEnd, 0.22 * (0.92 + 0.16 * sin(uT * 70.0)), vec3(2.2, 0.22, 0.08)) * uBeam;
 #ifdef STRAIGHT
   if (uTail.w > 0.0) c += tail(o, d, depth);
-  if (uNozzles[0].w > 0.0) for (int i = 0; i < 4; i++) c += plume(o, d, depth, uNozzles[i]);
+  for (int i = 0; i < 12; i++) if (uNozzles[i].w > 0.0) c += plume(o, d, depth, uNozzles[i], uDriveWay[i / 4]);
 #endif
   for (int i = 0; i < 6; i++) if (uGlow[i].w > 0.0) c += flare(o, d, depth, uGlow[i].xyz, uGlow[i].w, uGlowTint[i]);
   if (uBlast > 0.0) {

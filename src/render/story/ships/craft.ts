@@ -201,6 +201,8 @@ function partPaint(
 export interface Craft extends Group {
   /** Chooses its parts. `dots`: how many points of the picture one of its metres is. */
   detail(dots: number): void;
+  /** How brightly its engines burn: 1 as it flies on. */
+  drive(hard: number): void;
   legs(areOut: boolean): void;
   /** What its hull and glass mirror. */
   mirror(sky: Texture): void;
@@ -247,14 +249,14 @@ export function shipyard(kind: Kind): {
     `totalEmissiveRadiance += diffuseColor.rgb * ${vec(cabin)} * (0.55 + 0.45 * inverseTransformDirection(normal, viewMatrix).y) * (1.0 - uBurnt);`,
   );
   const inside = mouth![5];
-  const hot = partPaint(
-    uniforms,
-    `{ float deep = 1.0 - smoothstep(${n(inside)}, ${n(mouth![2] + 0.12)}, vAt.z); totalEmissiveRadiance += vec3(0.25, 0.62, 1.25) * deep * deep * deep * 3.0 * uFire * (1.0 - uBurnt); }`,
-    // Little of the sky gets into its mouth.
-    `diffuseColor.rgb *= 0.2 + 0.8 * smoothstep(${n(mouth![2] - 0.25)}, ${n(mouth![2] + 0.12)}, vAt.z);`,
-  );
+  const hotPaint = (own: typeof uniforms) =>
+    partPaint(
+      own,
+      `{ float deep = 1.0 - smoothstep(${n(inside)}, ${n(mouth![2] + 0.12)}, vAt.z); totalEmissiveRadiance += vec3(0.25, 0.62, 1.25) * deep * deep * deep * 3.0 * uFire * (1.0 - uBurnt); }`,
+      // Little of the sky gets into its mouth.
+      `diffuseColor.rgb *= 0.2 + 0.8 * smoothstep(${n(mouth![2] - 0.25)}, ${n(mouth![2] + 0.12)}, vAt.z);`,
+    );
   const cold = partPaint(uniforms, '');
-  const flame = new MeshBasicMaterial({ color: fire });
   const shown = new MeshBasicMaterial({ color: screen });
   const disc = new PlaneGeometry(1, 1);
   const nozzles = head.nozzles.flatMap(([x, y, z]): [number, number, number][] => [
@@ -263,6 +265,10 @@ export function shipyard(kind: Kind): {
   ]);
   const build = (): Craft => {
     const ship = new Group();
+    // Each ship has engines of its own, so that one can light them while another drifts.
+    const uFire = { value: 1 };
+    const hot = hotPaint({ ...uniforms, uFire });
+    const flame = new MeshBasicMaterial({ color: fire });
     const add = (name: PartName, material: Material, casts = false) => {
       const mesh = new Mesh(geometry[name], material);
       mesh.scale.setScalar(head.reach);
@@ -307,6 +313,11 @@ export function shipyard(kind: Kind): {
     detail(1e3);
     return Object.assign(ship, {
       detail,
+      /** How brightly its engines burn: 1 as it flies on. */
+      drive: (hard: number) => {
+        uFire.value = hard;
+        flame.color.copy(fire).multiplyScalar(hard);
+      },
       legs: (areOut: boolean) => {
         legs.visible = areOut;
       },

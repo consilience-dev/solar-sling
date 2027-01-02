@@ -378,6 +378,13 @@ function cable(rng: Rng): TubeGeometry {
   return new TubeGeometry(new CatmullRomCurve3(line), 90, rng.range(0.022, 0.045), 6);
 }
 
+export interface Float {
+  kind: 'block' | 'skin' | 'girder' | 'rib';
+  which: number;
+  size: number;
+  at: Vector3;
+  turned: Quaternion;
+}
 export interface Debris {
   group: Group;
   /** Holds the one piece of the other film. */
@@ -386,8 +393,10 @@ export interface Debris {
   thrown: Object3D[];
   /** One more piece, for another film: it is where it is told to be. */
   piece(now: { at: Vector3; turned: number } | undefined): void;
-  /** `size`: how large they are against the older film. */
-  update(t: number, size?: number): void;
+  /** Cold pieces that float in the way of a ship, for another film. */
+  floats(now: readonly Float[] | undefined): void;
+  /** `sheets`: only every so manyth sheet, rib and girder is there, and no block of rooms. They are so large then. */
+  update(t: number, sheets?: { each: number; size: number }): void;
 }
 export function debris(): Debris {
   const rng = makeRng(derive(0, 'attack-debris'));
@@ -488,6 +497,10 @@ export function debris(): Debris {
   one.scale.setScalar(chip.size);
   one.visible = false;
   const lone = new Group().add(one);
+  const grey = plating({ color: '#5b5d62', cell: 0.5, wear: 1, metal: 0.6, rough: 0.6 });
+  grey.vertexColors = true;
+  cooling(grey, { value: 0 });
+  const cold: Mesh[] = [];
   const over = v(...chip.axis).normalize();
   const turn = new Quaternion();
   return {
@@ -500,13 +513,30 @@ export function debris(): Debris {
       one.position.copy(now.at);
       one.quaternion.setFromAxisAngle(over, now.turned);
     },
-    update(t, size = 1) {
+    floats(now) {
+      for (const one of cold) one.visible = false;
+      for (const [i, { kind, which, size: large, at, turned }] of (now ?? []).entries()) {
+        const all = kindOf[kind];
+        const mesh = cold[i] ?? new Mesh(undefined, grey);
+        cold[i] = mesh;
+        mesh.geometry = all[which % all.length]!.g;
+        mesh.castShadow = mesh.receiveShadow = true;
+        lone.add(mesh);
+        mesh.visible = true;
+        mesh.position.copy(at);
+        mesh.quaternion.copy(turned);
+        mesh.scale.setScalar(large);
+      }
+    },
+    update(t, sheets) {
       const age = t - WHEN.blast;
       group.visible = age > 0;
       if (age <= 0) return;
       heat.value = Math.exp(-age / TUNING.cools);
-      for (const { mesh, go, axis, start, spin, whole } of all) {
-        mesh.scale.setScalar(whole * size);
+      for (const [i, { mesh, go, axis, start, spin, whole }] of all.entries()) {
+        mesh.visible = !sheets || (i < TUNING.many && i % sheets.each === 0);
+        if (!mesh.visible) continue;
+        mesh.scale.setScalar(whole * (sheets?.size ?? 1));
         mesh.position.copy(TANK).addScaledVector(go, age);
         mesh.quaternion.copy(start).premultiply(turn.setFromAxisAngle(axis, spin * age));
       }

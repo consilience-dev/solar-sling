@@ -24,7 +24,8 @@ describe('the end of the Titan in the newer film', () => {
       expect(turn(7).angleTo(turn(8))).toBeCloseTo(first, 4);
     }
   });
-  it('leaves parts of very different sizes, and one that is large', () => {
+  // Few and large: many of one size look like bricks. What is smaller is dust, sheets and ribs.
+  it('leaves few parts of very different sizes, and a few that are huge', () => {
     // Counts the places of a grid inside the hull that belong to each.
     const many = cells.map(() => 0);
     for (let z = -19; z < 18; z += 0.5)
@@ -33,8 +34,10 @@ describe('the end of the Titan in the newer film', () => {
     const all = many.reduce((a, b) => a + b);
     expect(many[0]! / all).toBeGreaterThan(0.08);
     expect(many[0]! / all).toBeLessThan(0.3);
-    expect(many.filter((n) => n > 0).length).toBeGreaterThan(20);
-    expect(many.filter((n) => n > 0 && n < all * 0.03).length).toBeGreaterThan(10);
+    expect(many.filter((n) => n > 0).length).toBeLessThan(20);
+    const huge = [...many].sort((a, b) => b - a).slice(0, 5);
+    expect(huge.reduce((a, b) => a + b) / all).toBeGreaterThan(0.5);
+    expect(many.filter((n) => n > 0 && n < all * 0.04).length).toBeGreaterThan(2);
   });
   it('leaves the older film as it was', () => {
     const at = (since: number | null) => {
