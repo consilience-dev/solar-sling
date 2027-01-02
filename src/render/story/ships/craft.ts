@@ -32,6 +32,8 @@ import { bytesOf, type PartName, readShip } from './read';
 
 /** The two small ships of the Titan: the Drop with eight seats, and the Ray for two, in which Taren gets away. */
 const TUNING = {
+  /** The torn corner: how far out it begins, in metres, how it slants, and how ragged it is. */
+  broken: { at: 3.4, slants: 0.35, ragged: 0.5 },
   /** Half as wide as the gaps between plates are, in metres, and how much of the light they swallow. */
   seam: { half: 0.006, dark: 0.88 },
   /** Paint: pearl, over metal; below bare metal; the crew's orange. */
@@ -72,6 +74,8 @@ const KINDS = {
 const FLAME = new CircleGeometry(1, 40);
 /** 0 to 1: how black it is burnt. Shared by all ships. */
 export const burnt = { value: 0 };
+/** 1: something has torn off the corner of a wing. Shared by all ships. */
+export const broken = { value: 0 };
 
 function curveMap(rows: readonly (readonly number[])[]): DataTexture {
   const t = new DataTexture(new Float32Array(rows.flat()), 256, 2, RGBAFormat, FloatType);
@@ -113,18 +117,21 @@ function hullPaint(
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\n#define SEAM ${n(seam.half)}\nvarying vec3 vAt, vOut; uniform float uBurnt; uniform vec3 uSun;\n${mirror}\n${marks}\n${KINDS[kind].marks}`,
+        `#include <common>\n#define SEAM ${n(seam.half)}\nvarying vec3 vAt, vOut; uniform float uBurnt, uBroken; uniform vec3 uSun;\n${mirror}\n${marks}\n${KINDS[kind].marks}`,
       )
       .replace(
         '#include <color_fragment>',
-        `Skin skin1 = skin(vAt, normalize(vOut));
+        `float left1 = uBroken > 0.5 ? ${n(TUNING.broken.at)} - vAt.x - ${n(TUNING.broken.slants)} * vAt.z - ${n(TUNING.broken.ragged)} * (abs(fract(vAt.z * 1.7) - 0.5) + 0.6 * abs(fract(vAt.z * 4.3 + 0.2) - 0.5)) : 9.0;
+        if (left1 < 0.0) discard;
+        Skin skin1 = skin(vAt, normalize(vOut));
         float pane1 = ${isWhole ? 'fill(-skin1.glass)' : '0.0'}, seal = fill(-0.045 - skin1.glass) * (1.0 - pane1), plain = (1.0 - skin1.belly) * (1.0 - skin1.stripe);
         diffuseColor.rgb = mix(${vec(new Color(paint.top))} * (1.0 + skin1.tone), ${vec(new Color(paint.belly))} * (1.0 + 2.0 * skin1.tone), skin1.belly);
         diffuseColor.rgb = mix(diffuseColor.rgb, ${vec(new Color(paint.stripe))}, skin1.stripe);
         float black = max(max(skin1.dark, seal), max(pane1, skin1.gloss));
         diffuseColor.rgb = mix(diffuseColor.rgb, ${vec(new Color(paint.dark))} * (1.0 - 0.7 * pane1), black);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55), skin1.lamp * (1.0 - skin1.dark));
-        diffuseColor.rgb *= 1.0 - uBurnt * 0.93;`,
+        diffuseColor.rgb *= 1.0 - uBurnt * 0.93;
+        diffuseColor.rgb *= 0.12 + 0.88 * smoothstep(0.0, 0.5, left1);`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -137,7 +144,7 @@ function hullPaint(
       .replace('#include <clearcoat_normal_fragment_begin>', 'vec3 clearcoatNormal = normal;')
       .replace(
         '#include <emissivemap_fragment>',
-        `totalEmissiveRadiance += skin1.light * (1.0 - uBurnt)${isWhole ? ` + pane1 * ${vec(TUNING.cabin)} * 0.06 * (1.0 - uBurnt)` : ''};`,
+        `totalEmissiveRadiance += vec3(5.0, 1.3, 0.2) * smoothstep(0.1, 0.0, left1); totalEmissiveRadiance += skin1.light * (1.0 - uBurnt)${isWhole ? ` + pane1 * ${vec(TUNING.cabin)} * 0.06 * (1.0 - uBurnt)` : ''};`,
       )
       .replace(
         '#include <lights_physical_fragment>',
@@ -212,7 +219,13 @@ export function shipyard(kind: Kind): {
   const uniforms: Record<string, IUniform> = {
     tCurves: { value: curveMap(own.curves.rows) },
     uSpan: { value: new Vector2(own.curves.from, own.curves.long) },
-    ...{ uBurnt: burnt, uSize: { value: head.reach }, uFire: { value: 1 }, uSun: { value: SUN } },
+    ...{
+      uBroken: broken,
+      uBurnt: burnt,
+      uSize: { value: head.reach },
+      uFire: { value: 1 },
+      uSun: { value: SUN },
+    },
   };
   const skin = hullPaint(kind, uniforms, head.reach, head.scale, false);
   const whole = hullPaint(kind, uniforms, head.reach, head.scale, true);

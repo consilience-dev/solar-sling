@@ -11,7 +11,7 @@ import {
   SphereGeometry,
   type Texture,
 } from 'three';
-import { burnt, type Craft, shipyard } from '../ships/craft';
+import { broken, burnt, type Craft, shipyard } from '../ships/craft';
 import { boat, NOZZLES as OLD } from '../study/boat';
 import { HULLS } from '../study/look';
 import { PROPOSED } from './script';
@@ -94,6 +94,8 @@ function sooty(m: MeshStandardMaterial): Material {
   return m;
 }
 
+/** Whether a corner of his ship is gone: 0 or 1. */
+export { broken };
 /** How much larger than one of its metres a boat's is, in the scene. */
 export const BOAT_SCALE = TUNING.scale;
 const RAY = PROPOSED.ships ? shipyard('ray') : null;

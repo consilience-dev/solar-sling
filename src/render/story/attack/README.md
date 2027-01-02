@@ -9,6 +9,7 @@ Everything is worked out from the time alone, so the scene can be stopped, wound
 | --------------------------------------------------- | ---------------------------------------- |
 | When things happen, paths, cameras, the laser's cut | `script.ts`                              |
 | Flames, puffs, fireballs and sparks                 | `bursts.ts`                              |
+| How the ship parts in the opening film, without air | `apart.ts`                               |
 | How the home ship is cut, sheds plates and breaks   | `wound.ts`                               |
 | Metal that melts and drips                          | `melt.ts`, `wound.ts`                    |
 | The thick, molten rim of the cut                    | `lips.ts`                                |
@@ -19,6 +20,7 @@ Everything is worked out from the time alone, so the scene can be stopped, wound
 | Worn steel for the bridge and Mira's window frame   | `worn.ts`, `worn.glsl`                   |
 | Light, layers and the finished picture              | `stage.ts`, `lay.glsl`, `finish.glsl`    |
 | The ships themselves                                | `../study/` (welded here to a few draws) |
+| The opening film's shots from outside, and its lens | `../opening/outside/`                    |
 
 The enemy ship is used as its model comes, so a change to the model shows here by itself.
 

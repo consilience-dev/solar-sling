@@ -37,7 +37,7 @@ const clamp = (t: number) => Math.min(1, Math.max(0, t));
 /** Its lamps, for the shader that draws them. */
 export const RING_LIGHT = { lens: LENS, color: TUNING.lamp };
 
-interface Stand {
+export interface Stand {
   at: Vector3;
   out: Vector3;
   ahead: Vector3;
@@ -141,10 +141,13 @@ function seat(to: Skin, plate: Place, spots: readonly Range[], lot: number) {
 export interface Guns {
   geometry: BufferGeometry;
   many: number;
-  turn(mesh: InstancedMesh, t: number): void;
+  /** `aim` holds weapon `i` at an angle of its own. */
+  turn(mesh: InstancedMesh, t: number, aim?: (i: number) => number | undefined): void;
 }
+/** Where each weapon stands, in the ring's own frame: its foot, and what is out and ahead from it. */
+export const gunStands = (): readonly Stand[] => nests().flatMap((n) => n.stands);
 export function guns(): Guns {
-  const places = nests().flatMap((n) => n.stands);
+  const places = gunStands();
   const { far, each, moves } = TUNING.turn;
   const [m, q, one] = [new Matrix4(), new Quaternion(), new Vector3(1, 1, 1)];
   const spin = new Quaternion();
@@ -161,12 +164,12 @@ export function guns(): Guns {
   return {
     geometry: gun(),
     many: places.length,
-    turn(mesh, t) {
+    turn(mesh, t, held) {
       stands.forEach((s, i) => {
         const x = t / each + i * 0.381;
         const n = Math.floor(x);
         const k = clamp((x - n) / moves);
-        const a = mix(aim(i, n - 1), aim(i, n), k * k * (3 - 2 * k));
+        const a = held?.(i) ?? mix(aim(i, n - 1), aim(i, n), k * k * (3 - 2 * k));
         mesh.setMatrixAt(
           i,
           m.compose(s.at, q.copy(s.q).multiply(spin.setFromAxisAngle(up, a)), one),

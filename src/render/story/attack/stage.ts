@@ -54,7 +54,6 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import { derive, makeRng } from '@/core/prng';
-import { lerp } from '../../../core/dmath';
 import noise from '../../celestial/study/noise.glsl?raw';
 import { resolveIncludes } from '../../core/glsl';
 import agx from '../../post/agx.glsl?raw';
@@ -62,17 +61,29 @@ import { BloomChain } from '../../post/bloom';
 import { FullscreenPass } from '../../post/fullscreen';
 import safeSample from '../../post/safe-sample.glsl?raw';
 import common from '../../shaders/common.glsl?raw';
+import depthGlsl from '../opening/outside/depth.glsl?raw';
+import { type Focus, Lens } from '../opening/outside/lens';
 import { CLAW, enemyShip } from '../study/enemy-ship';
 import kit from '../study/kit.glsl?raw';
 import { HULLS } from '../study/look';
 import { alloy, guns, RING_LIGHT } from '../study/ring';
+import { apart } from './apart';
 import ballFrag from './ball.frag.glsl?raw';
 import ballVert from './ball.vert.glsl?raw';
-import { BOAT_SCALE, boats, craftOf, NOZZLES, scorched } from './boats';
+import { BOAT_SCALE, boats, broken, craftOf, NOZZLES, scorched } from './boats';
 import boltFrag from './bolt.frag.glsl?raw';
 import boltVert from './bolt.vert.glsl?raw';
 import { type Bridge, bridge } from './bridge';
-import { type Ball, bursts, carried, isShown, leaves, type Style } from './bursts';
+import {
+  type Ball,
+  ballsNow,
+  bursts,
+  carried,
+  type Jet,
+  leaves,
+  type Spray,
+  type Style,
+} from './bursts';
 import corner from './corner.glsl?raw';
 import { type Debris, debris } from './debris';
 import energyFrag from './energy.frag.glsl?raw';
@@ -91,6 +102,7 @@ import layGlsl from './lay.glsl?raw';
 import night from './night.glsl?raw';
 import { people } from './people';
 import {
+  APART,
   awake,
   BEAM_WAY,
   beamEnd,
@@ -133,7 +145,14 @@ import { type Wreck, wreck } from './wreck';
 /** The attack on the home ship as a scene that runs live. Every frame is drawn from the time alone. */
 
 const TUNING = {
+  /**
+   * The newer film's end of the Titan: how much faster its shell of gas flies, how much gas is in it, and its light: how
+   * bright the flash is, how fast that fades, and what the glowing ends give.
+   */
+  ends: { fast: 2.2, gas: 0.1, bright: 9000, fades: 6, embers: 60 },
   near: 0.4,
+  /** Without its flash it shows once it has come to rest, so long after it comes. */
+  calm: 0.2,
   far: 24000,
   /** Size of each side of the sky's box. */
   sky: 2048,
@@ -162,6 +181,11 @@ const TUNING = {
   /** Where one of them stands to have its picture taken. */
   portrait: new Vector3(-24, 5, -4),
   apart: 0.42,
+  /** For how long a picture takes in the light of what flies, in seconds. */
+  shutter: 0.03,
+  up: new Vector3(0, 1, 0),
+  /** The same for a film of 24 pictures a second, in which nothing that flies leaves a gap. */
+  whole: 0.042,
   /** How far to the side of the hangar they keep. */
   berth: 17,
   /** From this far off only the light of a boat's engines is seen, and how large it stays, for each unit of distance. */
@@ -518,6 +542,16 @@ function flyBoat(o: Object3D, i: number, t: number): boolean {
   return true;
 }
 
+/** Puts a small ship where another film has it. False if that film has none. */
+function follow(o: Object3D, flown: Flown | undefined): boolean {
+  if (!flown) return false;
+  o.position.copy(flown.at);
+  o.scale.setScalar(1);
+  o.lookAt(boatWay.copy(flown.at).multiplyScalar(2).sub(flown.ahead));
+  o.rotateZ(flown.lean);
+  return true;
+}
+
 const [deck, onDeck, deckAt, deckTurn] = [
   new Matrix4(),
   new Matrix4(),
@@ -557,6 +591,49 @@ export interface Fire {
   heat: string;
   cover: string;
 }
+/** A small ship in flight: where it is, a place ahead of it, and how far it leans, in radians. */
+export interface Flown {
+  at: Vector3;
+  ahead: Vector3;
+  lean: number;
+}
+/** How a camera of another film shows a moment. */
+export interface Shown {
+  roll?: number;
+  /** What is up in the picture, for a camera that looks straight down. */
+  up?: Vector3;
+  /** Draws how far away everything is instead, for what is put in later: see depth.glsl. */
+  isDepth?: boolean;
+  focus?: Focus;
+  /** The enemy is simply there: without the flash of its arrival in the older film. */
+  isCalm?: boolean;
+  /** The time at which the enemy is drawn, when that is another than the ship's: where it stands and how hot it is. */
+  enemy?: number;
+  /** Small shots in the air, as bolt.vert.glsl reads them, and where the enemy's guns look meanwhile. */
+  volley?: {
+    bolts: InstancedBufferGeometry;
+    aim: (gun: number) => number | undefined;
+    /** The flash of a gun, which takes the place of the light of the enemy's fire. */
+    light: (t: number, near: Vector3) => { at: Vector3; bright: number } | undefined;
+  };
+  /** Where the small ships fly, instead of where the older film has them: the last is his. No place: it is not there. */
+  boats?: readonly (Flown | undefined)[];
+  /** Seconds since the Titan broke, as the newer film has it: see apart.ts. */
+  apart?: number;
+  /** His ship was struck: a corner of it is gone. */
+  isStruck?: boolean;
+  /** A piece of the wreck that flies by: where it is, and how far it has turned. */
+  piece?: { at: Vector3; turned: number };
+  /** Only the sky and the planet: without the ships. */
+  isBare?: boolean;
+  /** Without the small people of the older film. */
+  isEmpty?: boolean;
+  /** How much hotter its fire burns than in the older film. */
+  hot?: number;
+  /** How much light the picture takes in, and how bright the stars are, against the older film. */
+  exposure?: number;
+  stars?: number;
+}
 export interface Mode {
   /** `film` follows the script, the others circle one ship at rest. */
   view: 'film' | 'claw' | 'home' | 'boat';
@@ -571,6 +648,8 @@ export interface Mode {
   window?: number;
   /** Seen as a reflection in clear glass: how bright it is. */
   glass?: number;
+  /** A camera of another film: where it stands at a time, how it leans, and its lens. */
+  camera?: (t: number, look: Look) => Shown;
 }
 
 export class AttackStage {
@@ -599,7 +678,14 @@ export class AttackStage {
   private readonly heart = new PointLight(new Color(1, 0.16, 0.05), 0, 0, 1.4);
   private readonly fire = new PointLight(new Color(1, 0.5, 0.2), 0, 0, 1.6);
   /** Turns the enemy's guns to where they look at a time. */
-  private guns: ((t: number) => void) | null = null;
+  private guns: ((t: number, aim?: (gun: number) => number | undefined) => void) | null = null;
+  private depths: FullscreenPass<Record<string, { value: unknown }>> | null = null;
+  /** Another film's small shots. They are put in when they are first asked for. */
+  private readonly volleys = new Map<InstancedBufferGeometry, Mesh>();
+  /** What the newer film's end of the Titan throws out. It is put in when it is first asked for. */
+  private parts: { jets: Jet[]; balls: Ball[]; mesh: Mesh } | null = null;
+  private addParts!: () => { jets: Jet[]; balls: Ball[]; mesh: Mesh };
+  private addVolley!: (bolts: InstancedBufferGeometry) => Mesh;
   private readonly clawTime = { value: 0 };
   private readonly clawCharge = { value: 0 };
   private readonly clawAwake = { value: 1 };
@@ -624,6 +710,9 @@ export class AttackStage {
   private readonly fx;
   private size = { w: 2, h: 2 };
   private frame = 0;
+  /** The camera of another film, and its lens. */
+  private own: Shown | undefined;
+  private lens: Lens | null = null;
   /** The guns and the small shots, if they are asked for. */
   private readonly fight = PROPOSED.fight ? new Fight() : null;
   private readonly place = new Vector3();
@@ -647,7 +736,13 @@ export class AttackStage {
 
     // The ships.
     this.ship = breakableShip();
-    near.add(this.ship.group, this.people.group, this.debris.group, ...this.boats);
+    near.add(
+      this.ship.group,
+      this.people.group,
+      this.debris.group,
+      this.debris.lone,
+      ...this.boats,
+    );
     near.add(this.wreck.group);
     this.ship.group.add(this.bridge.group);
     let triangles = this.ship.triangles + this.people.triangles + this.bridge.triangles;
@@ -676,7 +771,7 @@ export class AttackStage {
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.frustumCulled = false;
         this.claw.add(mesh);
-        this.guns = (t) => turn(mesh, t);
+        this.guns = (t, aim) => turn(mesh, t, aim);
         triangles += (g.getAttribute('position').count / 3) * many;
       }
     }
@@ -734,12 +829,13 @@ export class AttackStage {
       ...{ tDepth: depth, uRange: range, uSize: { value: new Vector2() }, uT: { value: 0 } },
       ...{
         uSun: { value: SUN },
-        uFrom: { value: TANK },
+        uFrom: { value: TANK.clone() },
         uEye: { value: this.camera.position },
         uFlash: { value: new Color() },
       },
       ...{ tNoise: tex(noiseBox()), tHeat: tex(), tCover: tex() },
-      ...{ uPixel: { value: 0.001 }, uShutter: { value: 0.03 } },
+      ...{ uPixel: { value: 0.001 }, uShutter: { value: TUNING.shutter } },
+      uBits: { value: new Vector2(1, 1) },
     };
     const layer = (vertexShader: string, fragmentShader: string, isAdded: boolean) =>
       new RawShaderMaterial({
@@ -764,6 +860,7 @@ export class AttackStage {
       mesh.frustumCulled = false;
       mesh.renderOrder = order;
       scene.add(mesh);
+      return mesh;
     };
     this.jets = instanced(new BoxGeometry(2, 2, 2), this.bursts.jets.length, {
       iAt: 4,
@@ -785,7 +882,17 @@ export class AttackStage {
     put(this.soft, this.balls, layer(ballVert, ballFrag, false), 0);
     const sparks = layer(sparkVert, sparkFrag, true);
     sparks.side = 2;
-    put(this.bright, this.makeSparks(), sparks, 0);
+    put(this.bright, this.makeSparks(this.bursts.sprays), sparks, 0);
+    this.addParts = () => {
+      const { jets, balls, sprays } = apart();
+      const mesh = put(this.bright, this.makeSparks(sprays), sparks, 0);
+      return { jets, balls, mesh };
+    };
+    this.addVolley = (g) => {
+      const slim = layer(`#define SLIM\n${boltVert}`, `#define SLIM\n${boltFrag}`, true);
+      slim.side = 2;
+      return put(this.bright, g, slim, 1);
+    };
     if (this.fight) {
       const bolts = layer(boltVert, boltFrag, true);
       bolts.side = 2;
@@ -824,7 +931,11 @@ export class AttackStage {
           uGone: { value: 0 },
           uBlast: { value: 0 },
         },
-        ...{ uShieldHit: { value: SHIELD_HIT }, uBlastAt: { value: TANK }, uGas: { value: 1 } },
+        ...{
+          uShieldHit: { value: SHIELD_HIT },
+          uBlastAt: { value: TANK.clone() },
+          uGas: { value: 1 },
+        },
         ...{ uPress: { value: 0 }, uSince: { value: 0 }, uWarp: { value: -9 } },
         uShell: { value: SHELL_SPEED },
         ...{ uTail: { value: new Vector4() }, uDriveWay: { value: new Vector3() } },
@@ -1050,10 +1161,15 @@ export class AttackStage {
         ...{ glslVersion: GLSL3, depthTest: false, depthWrite: false, transparent: true },
         ...{
           blending: AdditiveBlending,
-          uniforms: { uTall: this.tall, uNight: this.night, uSeen: this.starsSeen },
+          uniforms: {
+            uTall: this.tall,
+            uNight: this.night,
+            uSeen: this.starsSeen,
+            uBright: this.starsBright,
+          },
         },
-        vertexShader: `in vec4 aTint; uniform float uTall, uSeen; uniform vec4 uNight; out vec3 vTint;
-          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); float rank = pow(clamp((abs(aTint.a) - 0.12) / 5.0, 0.0, 1.0), 0.11); vTint = aTint.rgb * 1.5 * smoothstep(1.0 - rank, 1.2 - rank, uSeen * 1.2);
+        vertexShader: `in vec4 aTint; uniform float uTall, uSeen, uBright; uniform vec4 uNight; out vec3 vTint;
+          void main() { float k = uTall / 1080.0, s = max(2.2, (2.0 + 1.5 * sqrt(abs(aTint.a))) * k); float rank = pow(clamp((abs(aTint.a) - 0.12) / 5.0, 0.0, 1.0), 0.11); vTint = aTint.rgb * 1.5 * uBright * smoothstep(1.0 - rank, 1.2 - rank, uSeen * 1.2);
             gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 100.0, 1.0); gl_PointSize = s;
             if (uNight.w > 0.0 ? dot(normalize(position), uNight.xyz) > cos(uNight.w) : aTint.a < 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             ${PROPOSED.space ? `if (aTint.a < 0.0) vTint *= smoothstep(${TUNING.faint.lens[0]!.toFixed(1)}, ${TUNING.faint.lens[1]!.toFixed(1)}, projectionMatrix[1][1]);` : ''} }`,
@@ -1100,6 +1216,7 @@ export class AttackStage {
     };
   }
   private readonly starsSeen = { value: 1 };
+  private readonly starsBright = { value: 1 };
   private readonly tall = { value: 1080 };
   /** Where the planet's night side is for this shot, and how large, in radians. Size 0: the sky as it is. */
   private readonly night = { value: new Vector4() };
@@ -1108,12 +1225,12 @@ export class AttackStage {
   /** What polished things mirror. */
   mirror: Texture | null = null;
 
-  private makeSparks(): InstancedBufferGeometry {
+  private makeSparks(sprays: readonly Spray[]): InstancedBufferGeometry {
     const rng = makeRng(derive(0, 'attack-sparks'));
     const [from, go, life]: number[][] = [[], [], []];
     const [p, w] = [new Vector3(), new Vector3()];
     const { share, narrow, wide } = TUNING.rays;
-    for (const s of this.bursts.sprays) {
+    for (const s of sprays) {
       const { at, way, go: along } = leaves(s);
       const rays = Array.from({ length: s.rays ?? 0 }, () => ({
         way: new Vector3(rng.normal(), rng.normal(), rng.normal())
@@ -1181,7 +1298,9 @@ export class AttackStage {
     const night = mode.view === 'film' && mode.shot ? NIGHTS.get(mode.shot) : undefined;
     if (night) this.night.value.set(night.planet.x, night.planet.y, night.planet.z, night.size);
     else this.night.value.w = 0;
-    if (mode.view === 'film') film(t, look, mode.shot);
+    this.own = mode.camera?.(t, look);
+    if (this.own) this.night.value.w = 0;
+    else if (mode.view === 'film') film(t, look, mode.shot);
     else if (mode.view === 'claw') {
       clawPose(WHEN.beam, look.to, this.way);
       const a = 3.78 + 0.5 * Math.sin(clock * 0.12);
@@ -1208,7 +1327,9 @@ export class AttackStage {
       look.at.copy(look.to).addScaledVector(p, far * zoom);
     }
     camera.position.copy(look.at);
+    camera.up.copy(this.own?.up ?? TUNING.up);
     camera.lookAt(look.to);
+    if (this.own?.roll) camera.rotateZ(this.own.roll);
     // A tall screen sees as wide as a flat one would at 3:2.
     const least = 1.5;
     const tan = Math.tan((look.fov * Math.PI) / 360) * Math.max(1, least / camera.aspect);
@@ -1220,18 +1341,23 @@ export class AttackStage {
   private lightUp(t: number, clock: number): void {
     const { lay, heart, fire, suns } = this;
     const u = lay.uniforms;
+    const foe = this.own?.enemy ?? t;
     const on = beamOn(t);
     const [glow, tint] = [u.uGlow.value, u.uGlowTint.value];
     for (const g of glow) g.w = 0;
     for (const g of u.uNozzles.value) g.w = 0;
     u.uTail.value.w = 0;
-    clawPose(this.mode.view === 'film' ? t : WHEN.beam, this.claw.position, this.claw.quaternion);
+    clawPose(this.mode.view === 'film' ? foe : WHEN.beam, this.claw.position, this.claw.quaternion);
     this.stretch(this.mode.view === 'film' ? warpStretch(t) : 1);
-    const heat = this.mode.view === 'film' ? charge(t) : 0.35;
+    const heat = this.mode.view === 'film' ? charge(foe) * (this.own?.hot ?? 1) : 0.35;
     this.clawTime.value = this.mode.view === 'film' ? t : clock;
     this.clawCharge.value = heat;
-    this.guns?.(this.clawTime.value);
-    this.clawAwake.value = this.mode.view === 'film' ? awake(t) : 1;
+    const volley = this.own?.volley;
+    this.guns?.(this.clawTime.value, volley?.aim);
+    if (volley && !this.volleys.has(volley.bolts))
+      this.volleys.set(volley.bolts, this.addVolley(volley.bolts));
+    for (const [bolts, mesh] of this.volleys) mesh.visible = bolts === volley?.bolts;
+    this.clawAwake.value = this.mode.view === 'film' ? awake(foe) : 1;
     this.clawRun.value = (this.mode.view === 'film' ? runOfLight(t) : null) ?? NO_RUN;
     const { rest, more, by, each } = TUNING.breath;
     const breath = 1 + by * Math.sin((this.clawTime.value * 2 * Math.PI) / each);
@@ -1239,6 +1365,11 @@ export class AttackStage {
     heart.position.copy(this.claw.position);
     if (HULLS) heart.color.lerpColors(WARM.rest, WARM.hot, Math.min(1, Math.max(0, heat)));
     heart.intensity = (HULLS ? 1500 : 5200) * Math.max(0, 0.4 + 1.6 * heat);
+    const flash = this.own?.volley?.light(t, this.camera.position);
+    if (flash) {
+      heart.position.copy(flash.at);
+      heart.intensity = flash.bright;
+    }
     glow[0]!.set(...this.claw.position.toArray(), 16 + 20 * heat);
     tint[0]!
       .set(3, HULLS ? 0.75 - 0.25 * Math.min(1, Math.max(0, heat)) : 0.5, HULLS ? 0.12 : 0.15)
@@ -1274,12 +1405,12 @@ export class AttackStage {
       glow[3]!.set(...SHIELD_HIT.toArray(), 2.6);
       tint[3]!.set(1.3, 1.5, 2.2).multiplyScalar(shield.press);
     }
-    u.uWarp.value = this.mode.view === 'film' ? t - WHEN.warp : -9;
+    u.uWarp.value = this.mode.view === 'film' && !this.own?.isCalm ? t - WHEN.warp : -9;
     clawPose(WHEN.warp + TUNING.warpSettles, u.uWarpAt.value, this.way);
 
     // The star that swells before the sky bends round it.
     const swell = smooth(SHOT.s1d + 0.8, WHEN.warp, t) * (t < WHEN.warp ? 1 : 0);
-    if (this.mode.view === 'film' && swell > 0) {
+    if (this.mode.view === 'film' && swell > 0 && !this.own?.isCalm) {
       glow[5]!.set(...u.uWarpAt.value.toArray(), 2 + 11 * swell);
       tint[5]!.set(2.2, 2.1, 2.4).multiplyScalar(0.3 + 1.4 * swell);
     }
@@ -1293,7 +1424,7 @@ export class AttackStage {
         o.getWorldDirection(boatWay),
         TUNING.nozzles,
       );
-      const hard = hisEngines(t);
+      const hard = this.own?.isStruck ? 0 : hisEngines(t);
       if (PROPOSED.space) {
         // Each of his four engines has its own small, white-hot nozzle, and no fog hangs behind them.
         u.uDriveWay.value.copy(boatWay);
@@ -1316,6 +1447,13 @@ export class AttackStage {
     }
     u.uBlast.value = Math.max(0, blast);
     u.uGas.value = this.mode.style === 'real' ? 1 : 0.1;
+    const since = this.own?.apart;
+    u.uBlastAt.value.copy(since === undefined ? TANK : APART.at);
+    if (since !== undefined) {
+      // No fireball stands there: only a shell of gas and dust, much faster than in the older film.
+      u.uBlast.value = Math.max(0, since * TUNING.ends.fast);
+      u.uGas.value = TUNING.ends.gas;
+    }
     this.blastFar(blast);
     // The lamp that stands for the brightest fire: the beam's end, then the blast.
     if (blast > 0) {
@@ -1341,6 +1479,11 @@ export class AttackStage {
         );
         tint[1]!.set(8, 5.6, 3.4).multiplyScalar(Math.exp(-age * 5));
       }
+    } else if (since !== undefined && since > 0) {
+      const { bright, fades, embers } = TUNING.ends;
+      fire.position.copy(APART.at).add(this.place.set(0, 1.5, 0));
+      fire.color.setRGB(1, 0.8, 0.6);
+      fire.intensity = bright * Math.exp(-since * fades) + embers * Math.exp(-since * 0.5);
     } else if (on > 0) {
       const isShield = t < WHEN.pierce;
       fire.position
@@ -1351,7 +1494,12 @@ export class AttackStage {
         on *
         (isShield ? 90 + 160 * u.uLoad.value : PROPOSED.space ? TUNING.hit.lights : 75) *
         (1 + 0.2 * Math.sin(t * 61));
-    } else if (this.mode.view === 'film' && t > WHEN.warp && t < WHEN.warp + TUNING.arrival.long) {
+    } else if (
+      this.mode.view === 'film' &&
+      !this.own?.isCalm &&
+      t > WHEN.warp &&
+      t < WHEN.warp + TUNING.arrival.long
+    ) {
       // The light of its arrival runs along the hull.
       const { from, to, long, bright, fade } = TUNING.arrival;
       const age = t - WHEN.warp;
@@ -1427,7 +1575,7 @@ export class AttackStage {
     const set = (g: InstancedBufferGeometry, k: string, i: number, ...v: number[]) =>
       (g.getAttribute(k) as InstancedBufferAttribute).set(v, i * v.length);
     if (this.mode.view === 'film')
-      for (const j of this.bursts.jets) {
+      for (const j of this.parts?.mesh.visible ? this.parts.jets : this.bursts.jets) {
         const age = t - j.from;
         if (age <= 0 || age >= j.life) continue;
         const k = age / j.life;
@@ -1466,26 +1614,20 @@ export class AttackStage {
     jets.instanceCount = n;
     for (const k of ['iAt', 'iWay', 'iShape', 'iLook']) jets.getAttribute(k).needsUpdate = true;
 
-    const seen: { b: Ball; at: Vector3; k: number; far: number }[] = [];
-    if (this.mode.view === 'film' && this.fx.tHeat.value)
-      for (const b of this.bursts.balls) {
-        const age = t - b.from;
-        if (age <= 0 || age >= b.life || !isShown(b, this.mode.style)) continue;
-        const at = carried(b.at, b.piece, poses, new Vector3()).addScaledVector(b.go, age);
-        seen.push({ b, at, k: lerp(b.skip ?? 0, 1, age / b.life), far: at.distanceToSquared(eye) });
-      }
-    seen.sort((x, y) => y.far - x.far);
-    seen.slice(-TUNING.mostBalls).forEach(({ b, at, k }, i) => {
+    const isOn = this.mode.view === 'film' && this.fx.tHeat.value !== null;
+    const seen = isOn
+      ? ballsNow(this.parts?.mesh.visible ? this.parts.balls : this.bursts.balls, t, {
+          ...{ style: this.mode.style, eye, isSteady: this.own !== undefined },
+          place: (b) => carried(b.at, b.piece, poses, new Vector3()),
+        })
+      : [];
+    seen.slice(-TUNING.mostBalls).forEach(({ b, at, k, isCurl }, i) => {
       set(balls, 'iAt', i, at.x, at.y, at.z, b.size);
       set(balls, 'iLook', i, k, b.turn, b.bright, b.size);
       const { from, to, until } = TUNING.straight;
       const isGreat = b.piece < 0 && b.from >= WHEN.blast && b.from < WHEN.blast + until;
-      set(
-        balls,
-        'iTorn',
-        i,
-        isGreat ? smooth(from, to, t - WHEN.blast) * (i % 3 === 1 ? TUNING.straight.curls : 1) : 0,
-      );
+      const straight = isGreat ? smooth(from, to, t - WHEN.blast) : 0;
+      set(balls, 'iTorn', i, b.isTorn ? 1 : straight * (isCurl ? TUNING.straight.curls : 1));
     });
     balls.instanceCount = Math.min(seen.length, TUNING.mostBalls);
     for (const k of ['iAt', 'iLook', 'iTorn']) balls.getAttribute(k).needsUpdate = true;
@@ -1496,12 +1638,23 @@ export class AttackStage {
     const { renderer, camera, mode } = this;
     const t = mode.view === 'film' ? time : 1;
     this.aim(t, clock);
+    const since = this.own?.apart;
+    APART.since = since ?? null;
+    if (since !== undefined) this.parts ??= this.addParts();
+    if (this.parts) this.parts.mesh.visible = since !== undefined;
+    // In the newer film nothing blinks, and what flies is drawn out over the whole picture.
+    this.fx.uBits.value.set(1, since === undefined ? 1 : 0);
+    this.fx.uShutter.value = since === undefined ? TUNING.shutter : TUNING.whole;
+    this.fx.uFrom.value.copy(since === undefined ? TANK : APART.at);
+    broken.value = this.own?.isStruck ? 1 : 0;
+    this.debris.piece(this.own?.piece);
     this.ship.update(t);
     this.bridge.update(t);
     this.fx.uT.value = t;
     this.boats.forEach((b, i) => {
-      b.visible = mode.view === 'film' && flyBoat(b, i, t);
-      if (b.visible && PROPOSED.ships) standOn(b, i, t);
+      const boats = this.own?.boats;
+      b.visible = mode.view === 'film' && (boats ? follow(b, boats[i]) : flyBoat(b, i, t));
+      if (b.visible && PROPOSED.ships && !boats) standOn(b, i, t);
       if (mode.view === 'boat' && i === (mode.boat?.which ?? TUNING.boats - 1)) {
         b.visible = true;
         b.position.copy(TUNING.portrait);
@@ -1517,7 +1670,7 @@ export class AttackStage {
         craft.detail((this.size.h * BOAT_SCALE * b.scale.x) / (lens * far));
         const leaves =
           i === TUNING.boats - 1 ? WHEN.last - 1 : WHEN.launch + i * TUNING.apart - PARK.runs;
-        const stands = mode.view === 'film' && t < leaves;
+        const stands = mode.view === 'film' && !boats && t < leaves;
         craft.legs(mode.view === 'boat' ? (mode.boat?.legs ?? false) : stands);
         b.getObjectByName('under')!.visible = stands;
       }
@@ -1532,9 +1685,12 @@ export class AttackStage {
     scorched.value = t >= SHOT.s60 && t < SHOT.s62 ? TUNING.scorched : 0;
     // What burns on something that flies needs its place.
     this.burn(t);
-    this.people.update(mode.view === 'film' ? t : 0);
-    this.ship.group.visible = mode.view !== 'claw';
-    this.claw.visible = mode.view !== 'home' && (mode.view === 'claw' || t > WHEN.warp);
+    this.people.update(mode.view === 'film' && !this.own?.isEmpty ? t : 0);
+    const isBare = this.own?.isBare ?? false;
+    this.ship.group.visible = mode.view !== 'claw' && !isBare;
+    this.claw.visible =
+      mode.view !== 'home' &&
+      (mode.view === 'claw' || t > WHEN.warp + (this.own?.isCalm ? TUNING.calm : 0));
 
     renderer.setRenderTarget(this.world);
     renderer.clear();
@@ -1560,10 +1716,25 @@ export class AttackStage {
       renderer.setRenderTarget(this.light);
       renderer.render(this.bright, camera);
     }
-    this.bloom.render(renderer, this.light);
+    let light = this.light;
+    if (this.own?.focus) {
+      this.lens ??= new Lens(this.light.texture, this.world.depthTexture!, TUNING.near, TUNING.far);
+      light = this.lens.render(renderer, this.light, this.own.focus, camera);
+    }
+    this.finish.uniforms.tWorld.value = light.texture;
+    this.finish.uniforms.uExposure.value = this.own?.exposure ?? 1;
+    this.starsBright.value = this.own?.stars ?? 1;
+    this.bloom.render(renderer, light);
     this.finish.uniforms.uFrame.value = this.frame++;
     this.finish.uniforms.uWindow.value = mode.window ?? 0;
     this.finish.uniforms.uGlass.value = mode.glass ?? 0;
     this.finish.render(renderer, null);
+    if (this.own?.isDepth) {
+      this.depths ??= new FullscreenPass(depthGlsl, {
+        tDepth: { value: this.world.depthTexture },
+        uRange: { value: new Vector2(TUNING.near, TUNING.far) },
+      });
+      this.depths.render(renderer, null);
+    }
   }
 }

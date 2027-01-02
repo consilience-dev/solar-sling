@@ -1,6 +1,6 @@
 import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { bursts, exitPoint, isShown, leaves } from './bursts';
+import { ballsNow, bursts, exitPoint, isShown, leaves } from './bursts';
 import { THROWN } from './debris';
 import {
   beamEnd,
@@ -329,5 +329,40 @@ describe('what waits for a word', () => {
       still: false,
       ships: false,
     });
+  });
+});
+
+describe('the balls of fire of the last blast', () => {
+  const { balls } = bursts();
+  const eye = new Vector3(-44, -12, -40);
+  const at = (t: number, isSteady: boolean) =>
+    ballsNow(balls, t, { style: 'mix', eye, isSteady, place: (b) => b.at.clone() });
+  /** How many balls change their kind or pass another, from one picture to the next. */
+  const changes = (isSteady: boolean) => {
+    let n = 0;
+    for (let i = 1; i < 60; i++) {
+      const [was, is] = [
+        at(WHEN.blast + i / 24, isSteady),
+        at(WHEN.blast + (i + 1) / 24, isSteady),
+      ];
+      const left = was.filter((x) => is.some((y) => y.b === x.b));
+      const same = is.filter((y) => was.some((x) => x.b === y.b));
+      left.forEach((x, k) => {
+        const y = same.find((z) => z.b === x.b)!;
+        if (x.isCurl !== y.isCurl || same[k]!.b !== x.b) n++;
+      });
+    }
+    return n;
+  };
+
+  it('keep their look and their order while they burn, so that the fire does not flicker', () => {
+    expect(changes(false)).toBeGreaterThan(50);
+    expect(changes(true)).toBe(0);
+  });
+
+  it('are never more than can be drawn at once', () => {
+    let most = 0;
+    for (let s = 0; s < 8; s += 1 / 12) most = Math.max(most, at(WHEN.blast + s, true).length);
+    expect(most).toBeLessThanOrEqual(160);
   });
 });

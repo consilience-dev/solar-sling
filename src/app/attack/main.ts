@@ -5,6 +5,7 @@ import { drawPane, paneScene } from '@/render/story/attack/pane';
 import { type PaneShot, paneView } from '@/render/story/attack/pane-view';
 import { TAKES, takeAt, WHEN } from '@/render/story/attack/script';
 import { AttackStage, type Mode } from '@/render/story/attack/stage';
+import { PARTS } from '@/render/story/opening/outside/shots';
 import { lineAt } from './lines';
 import { IS_REEL, Reel } from './reel';
 import { render as renderSound, Sound } from './sound';
@@ -105,7 +106,7 @@ async function start(): Promise<void> {
     renderer.toneMapping = NoToneMapping;
   };
   Object.assign(window, {
-    attack: { stage, renderer, size, WHEN, reel, renderSound, pane },
+    attack: { stage, renderer, size, WHEN, reel, parts: PARTS, renderSound, pane },
   });
   $('wait').hidden = true;
   $('bar').hidden = false;

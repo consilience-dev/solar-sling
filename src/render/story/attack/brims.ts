@@ -1,5 +1,5 @@
 import { type BufferAttribute, BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
-import { BREAKS, WHEN } from './script';
+import { BREAKS } from './script';
 
 /**
  * Where the ship parts, its ends are no straight line between plates. The metal has run back from them in round bays,
@@ -55,13 +55,18 @@ export function ranBack(grid: ArrayLike<number>, x: number, y: number, z: number
 }
 /** The same in the shader. `ran7` is above 0 where the metal is gone, and as far below 0 as the edge is away. */
 export const PARTED = `
+  // When the nose, the stern and the right hull part from the rest, and whether that is the newer film.
+  uniform vec4 uBreak;
   float soft7(vec3 x) { vec3 i = floor(x), f = x - i; return textureLod(tGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 32.0, 0.0).r; }
   float fromEnd7(float z, float piece) {
     if (piece < 0.5) return ${n(FORE)} - z;
     if (piece > 4.5 || (piece > 1.5 && piece < 2.5)) return z - ${n(AFT)};
     return piece < 1.5 ? min(z - ${n(FORE)}, ${n(AFT)} - z) : ${n(AFT)} - z;
   }
-  float broke7(vec3 p, float piece) { return uT - (piece < 0.5 || (piece < 1.5 && p.z < 1.0) ? ${n(WHEN.breakFore)} : ${n(WHEN.breakAft)}); }
+  float broke7(vec3 p, float piece) {
+    if (piece < 0.5 || (piece < 1.5 && p.z < 1.0)) return uT - uBreak.x;
+    return uT - ((piece > 3.5 && piece < 4.5) || (piece > 1.5 && piece < 2.5 && p.x > 2.6) ? uBreak.z : uBreak.y);
+  }
   float ran7(vec3 p, float piece, float age) {
     float gap = fromEnd7(p.z, piece); if (age <= 0.0 || gap > ${n(DEEPEST + 1)}) return -9.0;
     float grown = smoothstep(0.0, ${n(TUNING.runs)}, age);

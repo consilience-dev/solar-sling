@@ -58,11 +58,45 @@ export interface Ball {
   bright: number;
   piece: number;
   style: 'real' | 'film' | 'both';
+  /** It is drawn out into streaks from the start, away from where it burst. */
+  isTorn?: boolean;
 }
 /** Whether a ball of fire belongs to a look. */
 export const isShown = (b: Ball, style: Style): boolean =>
   b.style === 'both' ||
   b.style === (style === 'mix' ? (b.from >= WHEN.blast ? 'film' : 'real') : style);
+export interface BallNow {
+  b: Ball;
+  at: Vector3;
+  /** How much of its film has run, 0 to 1. */
+  k: number;
+  far: number;
+  /** One in three keeps its curls while the others are drawn out into streaks. */
+  isCurl: boolean;
+}
+/**
+ * The balls that burn at a time, the farthest first. `isSteady`: each keeps its place in that order and its curls for as
+ * long as it burns. Without it, as in the older film, both can change from one picture to the next, which flickers.
+ */
+export function ballsNow(
+  balls: readonly Ball[],
+  t: number,
+  how: { style: Style; eye: Vector3; isSteady: boolean; place: (b: Ball) => Vector3 },
+): BallNow[] {
+  const { style, eye, isSteady, place } = how;
+  const now: (BallNow & { n: number })[] = [];
+  for (const [n, b] of balls.entries()) {
+    const age = t - b.from;
+    if (age <= 0 || age >= b.life || !isShown(b, style)) continue;
+    const at = place(b).addScaledVector(b.go, age);
+    const skip = b.skip ?? 0;
+    const far = (isSteady ? b.at : at).distanceToSquared(eye);
+    now.push({ b, n, at, k: skip + (1 - skip) * (age / b.life), far, isCurl: false });
+  }
+  now.sort((x, y) => y.far - x.far);
+  for (const [i, x] of now.entries()) x.isCurl = (isSteady ? x.n : i) % 3 === 1;
+  return now;
+}
 /** Sparks (hot), ice (0) or scrap that glows a little. */
 export interface Spray {
   at: Vector3;

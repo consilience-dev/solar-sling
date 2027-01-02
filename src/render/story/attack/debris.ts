@@ -50,6 +50,8 @@ const TUNING = {
     { at: SHOT.s64 + 3.5, place: [-14, 4, -66], size: 1.7, kind: 'girder' },
     { at: SHOT.s64 + 1, place: [-44, 22, -58], size: 1.1, kind: 'block' },
   ],
+  /** The piece that strikes his ship: which girder, how large, how hot still, and round what it turns. */
+  chip: { which: 2, size: 0.3, hot: 0.55, axis: [0.4, 1, 0.3] },
   /** How black the fire left the pieces, at least and at most. */
   charred: [0, 0.62],
   /** Burnt black, it goes by close to the lens when all is quiet again, before the planet. */
@@ -378,8 +380,12 @@ function cable(rng: Rng): TubeGeometry {
 
 export interface Debris {
   group: Group;
+  /** Holds the one piece of the other film. */
+  lone: Group;
   /** The small ones that are thrown far out. */
   thrown: Object3D[];
+  /** One more piece, for another film: it is where it is told to be. */
+  piece(now: { at: Vector3; turned: number } | undefined): void;
   update(t: number): void;
 }
 export function debris(): Debris {
@@ -472,10 +478,27 @@ export function debris(): Debris {
     return one;
   });
   all.push(...thrown);
+  const { chip } = TUNING;
+  const its = { value: chip.hot };
+  const still = plating({ color: '#5b5d62', cell: 0.5, wear: 1, metal: 0.6, rough: 0.6 });
+  still.vertexColors = true;
+  cooling(still, its);
+  const one = new Mesh(kindOf.girder[chip.which]!.g, still);
+  one.scale.setScalar(chip.size);
+  one.visible = false;
+  const lone = new Group().add(one);
+  const over = v(...chip.axis).normalize();
   const turn = new Quaternion();
   return {
     group,
     thrown: thrown.map(({ mesh }) => mesh),
+    lone,
+    piece(now) {
+      one.visible = now !== undefined;
+      if (!now) return;
+      one.position.copy(now.at);
+      one.quaternion.setFromAxisAngle(over, now.turned);
+    },
     update(t) {
       const age = t - WHEN.blast;
       group.visible = age > 0;
